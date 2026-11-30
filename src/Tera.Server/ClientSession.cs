@@ -75,6 +75,16 @@ public sealed class ClientSession
 
     public void UpdatePosition(float x, float y, float z, short heading)
     {
+        if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+            return;
+
+        if (MathF.Abs(x) > 1_000_000f || MathF.Abs(y) > 1_000_000f || MathF.Abs(z) > 1_000_000f)
+            return;
+
+        // Ignore subnormal/origin corruption (e.g. from malformed packet decode)
+        if (MathF.Abs(x) < 1e-3f && MathF.Abs(y) < 1e-3f && MathF.Abs(z) < 1e-3f)
+            return;
+
         X = x;
         Y = y;
         Z = z;

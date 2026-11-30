@@ -122,6 +122,10 @@ public sealed partial class WorldHandlers
                 await session.SendSystemChatAsync($"Zone={session.CurrentZoneId} X={session.X:F1} Y={session.Y:F1} Z={session.Z:F1} Heading={session.Heading}", ct);
                 break;
 
+            case "/unstuck":
+                await TeleportAsync(session, 5, 16260f, 1253f, -4410f, ct);
+                break;
+
             case "/velika":
                 await TeleportAsync(session, 7005, 2684f, 9494f, 1720f, ct);
                 break;

@@ -1,0 +1,48 @@
+# NPC & Monster spawning packets (GF 115.02)
+
+packet S_SPAWN_NPC {
+    pad<4> Seats;
+    pad<4> Parts;
+    string NpcName = "";
+    uint64 GameId;
+    uint64 Target = 0;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading = 0;
+    uint32 Relation = 1;
+    uint32 TemplateId;
+    uint16 HuntingZoneId;
+    int32 ShapeId = 0;
+    int16 WalkSpeed = 60;
+    int16 RunSpeed = 120;
+    int16 Status = 0;
+    int16 Mode = 0;
+    int32 HpLevel = 5;
+    int16 QuestInfo = 0;
+    bool Visible = true;
+    bool Villager = true;
+    int32 SpawnType = 0;
+    uint64 ReplaceId = 0;
+    uint32 SpawnScript = 0;
+    uint32 ReplaceDespawnScript = 0;
+    bool Aggressive = false;
+    uint64 Owner = 0;
+    uint32 OccupiedByPartyId = 0;
+    uint32 OccupiedByPlayerId = 0;
+    bool Bomb = false;
+    bool BySpawnEvent = false;
+    uint32 BgTeam = 0;
+    uint32 ActiveCylinder = 0;
+    bool Repairable = false;
+    uint32 FlightInteractionType = 0;
+}
+
+packet S_DESPAWN_NPC {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    uint32 Type = 1;
+    uint32 Unk = 0;
+}

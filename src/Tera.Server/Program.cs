@@ -3,6 +3,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Tera.Database;
+using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Server;
 
@@ -12,7 +13,9 @@ var config = new ServerConfig
     Port = int.TryParse(Environment.GetEnvironmentVariable("TERA_PORT"), out int port) ? port : 7801,
     ServerName = Environment.GetEnvironmentVariable("TERA_SERVER_NAME") ?? "TeraEmu-115.02",
     OpcodeMapPath = Environment.GetEnvironmentVariable("TERA_OPCODE_MAP"),
-    DatabasePath = Environment.GetEnvironmentVariable("TERA_DB_PATH") ?? "data/tera.db"
+    DatabasePath = Environment.GetEnvironmentVariable("TERA_DB_PATH") ?? "data/tera.db",
+    DataCenterPath = Environment.GetEnvironmentVariable("TERA_DATACENTER_PATH")
+        ?? @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat"
 };
 
 OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exists(config.OpcodeMapPath)
@@ -21,6 +24,18 @@ OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exi
 
 ICharacterStore characterStore = new SqliteCharacterStore(config.DatabasePath);
 var world = new WorldManager();
+
+GameDataCatalog catalog = GameDataCatalog.Empty;
+if (File.Exists(config.DataCenterPath))
+{
+    Console.WriteLine($"Loading DataCenter: {config.DataCenterPath} ...");
+    catalog = GameDataCatalog.LoadFromEncryptedFile(config.DataCenterPath);
+    Console.WriteLine($"DataCenter  : v{catalog.DataCenterVersion} ({catalog.SkillTemplateCount} class skill sets, {catalog.NpcTemplateCount} NPC templates)");
+}
+else
+{
+    Console.WriteLine("DataCenter  : not found (running with fallback starter skills)");
+}
 
 Console.WriteLine("=== tera-server-emulator (AGPL-3.0) ===");
 Console.WriteLine($"Server Name : {config.ServerName}");
@@ -50,7 +65,7 @@ try
         tcp.NoDelay = true;
 
         long id = Interlocked.Increment(ref nextSessionId);
-        var session = new ClientSession(id, tcp, opcodes, config, characterStore, world);
+        var session = new ClientSession(id, tcp, opcodes, config, characterStore, world, catalog);
         activeTasks.Add(Task.Run(() => session.RunAsync(cts.Token), cts.Token));
     }
 }

@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Tera.Crypto;
 using Tera.Database;
+using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
 using Tera.Protocol.Packets;
@@ -28,6 +29,7 @@ public sealed partial class ClientSession
     private readonly ServerConfig _config;
     private readonly ICharacterStore _characters;
     private readonly WorldManager _world;
+    private readonly GameDataCatalog _catalog;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     private TeraSessionCrypto? _crypto;
@@ -36,6 +38,7 @@ public sealed partial class ClientSession
     private ulong _gameId;
     private uint _templateId;
     private uint _nextActionId = 1;
+    private ulong _nextNpcGameId = 0x0000A000_00000001UL;
     private float _x;
     private float _y;
     private float _z;
@@ -49,7 +52,8 @@ public sealed partial class ClientSession
         OpcodeMap opcodes,
         ServerConfig config,
         ICharacterStore characters,
-        WorldManager world)
+        WorldManager world,
+        GameDataCatalog catalog)
     {
         _sessionId = sessionId;
         _tcp = tcp;
@@ -58,6 +62,7 @@ public sealed partial class ClientSession
         _config = config;
         _characters = characters;
         _world = world;
+        _catalog = catalog;
     }
 
     public async Task RunAsync(CancellationToken ct)
@@ -447,18 +452,21 @@ public sealed partial class ClientSession
             Mp = 2000,
             MaxMp = 2000
         }.Encode(), ct);
-        await SendPacketAsync(new SSkillListPacket
-        {
-            Skills =
-            [
-                new SkillListEntry { Id = 10100, Active = true },
-                new SkillListEntry { Id = 20100, Active = true },
-                new SkillListEntry { Id = 30100, Active = true },
-                new SkillListEntry { Id = 40100, Active = true }
-            ]
-        }.Encode(), ct);
+        var starterSkills = _catalog.GetStarterSkills(_templateId, maxCount: 24)
+            .Select(id => new SkillListEntry { Id = id, Active = true })
+            .ToList();
+        await SendPacketAsync(new SSkillListPacket { Skills = starterSkills }.Encode(), ct);
         await SendInventoryAsync(ct);
-        await SendSystemChatAsync($"Welcome to {_config.ServerName}! Commands: /pos, /velika, /tp <zone> <x> <y> <z>", ct);
+
+        // Spawn a nearby sample NPC from the loaded DataCenter if available
+        var sampleNpc = _catalog.FindNpcsByZone(CurrentZoneId, limit: 1).FirstOrDefault()
+            ?? _catalog.FindNpcsByZone(63, limit: 1).FirstOrDefault();
+        if (sampleNpc is not null)
+        {
+            await SpawnNpcNearPlayerAsync(sampleNpc, 150f, 0f, ct);
+        }
+
+        await SendSystemChatAsync($"Welcome to {_config.ServerName}! Loaded {starterSkills.Count} class skills. Commands: /pos, /velika, /tp, /spawn <hz> <tid>, /npcs <hz>", ct);
     }
 
     private async Task SendInventoryAsync(CancellationToken ct)
@@ -609,10 +617,61 @@ public sealed partial class ClientSession
                 await TeleportAsync(zone, x, y, z, ct);
                 break;
 
+            case "/spawn" when parts.Length >= 3
+                && int.TryParse(parts[1], out int hzId)
+                && int.TryParse(parts[2], out int npcTid):
+            {
+                if (_catalog.TryGetNpc(hzId, npcTid, out var npc) && npc is not null)
+                {
+                    await SpawnNpcNearPlayerAsync(npc, 120f, 0f, ct);
+                    await SendSystemChatAsync($"Spawned NPC '{npc.Name}' (hz={npc.HuntingZoneId}, tid={npc.TemplateId}, lv={npc.Level}, hp={npc.MaxHp})", ct);
+                }
+                else
+                {
+                    await SendSystemChatAsync($"NPC not found in DataCenter (hz={hzId}, tid={npcTid}). Try /npcs {hzId}", ct);
+                }
+                break;
+            }
+
+            case "/npcs" when parts.Length >= 2 && int.TryParse(parts[1], out int listHz):
+            {
+                var found = _catalog.FindNpcsByZone(listHz, limit: 5).ToList();
+                if (found.Count == 0)
+                {
+                    await SendSystemChatAsync($"No NPCs found for huntingZoneId={listHz}.", ct);
+                }
+                else
+                {
+                    string summary = string.Join(" | ", found.Select(n => $"{n.TemplateId}:{n.Name}"));
+                    await SendSystemChatAsync($"Zone {listHz} NPCs: {summary}", ct);
+                }
+                break;
+            }
+
             default:
-                await SendSystemChatAsync("Unknown command. Try /pos, /velika, or /tp <zone> <x> <y> <z>", ct);
+                await SendSystemChatAsync("Unknown command. Try /pos, /velika, /tp <zone> <x> <y> <z>, /spawn <hz> <tid>, /npcs <hz>", ct);
                 break;
         }
+    }
+
+    private async Task SpawnNpcNearPlayerAsync(NpcTemplateInfo npc, float offsetX, float offsetY, CancellationToken ct)
+    {
+        ulong npcGameId = Interlocked.Increment(ref _nextNpcGameId);
+        byte[] pkt = new SSpawnNpcPacket
+        {
+            GameId = npcGameId,
+            X = _x + offsetX,
+            Y = _y + offsetY,
+            Z = _z,
+            Heading = _heading,
+            Relation = npc.IsVillager ? 1u : 12u,
+            TemplateId = (uint)npc.TemplateId,
+            HuntingZoneId = (ushort)npc.HuntingZoneId,
+            Villager = npc.IsVillager,
+            Aggressive = !npc.IsVillager
+        }.Encode();
+
+        await _world.BroadcastInZoneAsync(CurrentZoneId, pkt, excludeGameId: null, ct);
     }
 
     private async Task TeleportAsync(int zone, float x, float y, float z, CancellationToken ct)

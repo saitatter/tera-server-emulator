@@ -49,7 +49,23 @@ switch (command)
         var doc = DataCenterReader.LoadEncryptedFile(dcPath, key, iv);
         var sheets = doc.GetSheetNames();
         Console.WriteLine($"[probe-dc] Parsed DataCenter v{doc.Version}: {sheets.Count} sheet types, {doc.ElementSegments.Length} element segments, {doc.AttributeSegments.Length} attribute segments.");
-        Console.WriteLine($"[probe-dc] Sample sheets: {string.Join(", ", sheets.Take(15))}");
+        Console.WriteLine($"[probe-dc] Skill sheets: {string.Join(", ", sheets.Where(s => s.Contains("Skill", StringComparison.OrdinalIgnoreCase)).Take(20))}");
+        Console.WriteLine($"[probe-dc] Npc sheets  : {string.Join(", ", sheets.Where(s => s.Contains("Npc", StringComparison.OrdinalIgnoreCase) || s.Contains("Spawn", StringComparison.OrdinalIgnoreCase) || s.Contains("Territory", StringComparison.OrdinalIgnoreCase)).Take(20))}");
+
+        foreach (string probe in new[] { "SkillData", "LearnSkill", "NpcData" })
+        {
+            var firstSheet = doc.GetSheets(probe).FirstOrDefault();
+            if (firstSheet.NameIndex == 0) continue;
+            var firstChild = doc.GetChildren(firstSheet).FirstOrDefault();
+            var attrs = doc.GetAttributes(firstChild).Select(a => $"{a.Name}={a.Value}").Take(12);
+            Console.WriteLine($"[probe-dc] {probe} -> <{doc.GetName(firstChild.NameIndex)}> {string.Join(", ", attrs)}");
+            var grandChild = doc.GetChildren(firstChild).FirstOrDefault();
+            if (grandChild.NameIndex != 0)
+            {
+                var gAttrs = doc.GetAttributes(grandChild).Select(a => $"{a.Name}={a.Value}").Take(12);
+                Console.WriteLine($"[probe-dc]   child <{doc.GetName(grandChild.NameIndex)}> {string.Join(", ", gAttrs)}");
+            }
+        }
         break;
     }
     case "all":

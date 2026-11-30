@@ -34,18 +34,20 @@ if (Directory.Exists(gameDataCacheDir) || File.Exists(config.DataCenterPath))
     var sw = System.Diagnostics.Stopwatch.StartNew();
     catalog = GameDataCatalog.LoadOrBuildCache(config.DataCenterPath, gameDataCacheDir);
     sw.Stop();
-    Console.WriteLine($"DataCenter  : v{catalog.DataCenterVersion} ({catalog.SkillTemplateCount} class skill sets, {catalog.NpcTemplateCount} NPC templates) loaded in {sw.ElapsedMilliseconds} ms");
+    Console.WriteLine($"DataCenter  : v{catalog.DataCenterVersion} ({catalog.SkillTemplateCount} skill sets, {catalog.NpcTemplateCount} NPCs, {catalog.SpawnPointCount} spawns, {catalog.QuestCount} quests) loaded in {sw.ElapsedMilliseconds} ms");
 }
 else
 {
     Console.WriteLine("DataCenter  : not found (running with fallback starter skills)");
 }
 
+var worldHandlers = new WorldHandlers(characterStore, world, catalog);
 var dispatcher = new PacketDispatcher();
 dispatcher.RegisterModule(new SystemHandlers());
 dispatcher.RegisterModule(new LobbyHandlers(characterStore));
-dispatcher.RegisterModule(new WorldHandlers(characterStore, world, catalog));
+dispatcher.RegisterModule(worldHandlers);
 dispatcher.RegisterModule(new CombatHandlers(world));
+dispatcher.RegisterModule(new QuestHandlers(worldHandlers, catalog));
 
 Console.WriteLine("=== tera-server-emulator (AGPL-3.0) ===");
 Console.WriteLine($"Server Name : {config.ServerName}");

@@ -44,7 +44,7 @@ switch (command)
         var catalog = GameDataCatalog.LoadFromEncryptedFile(dcPath);
         catalog.ExportToDirectory(outDir);
         sw.Stop();
-        Console.WriteLine($"[export-data] Exported {catalog.SkillTemplateCount} skill sets and {catalog.NpcTemplateCount} NPC templates to {outDir} in {sw.ElapsedMilliseconds} ms.");
+        Console.WriteLine($"[export-data] Exported {catalog.SkillTemplateCount} skill sets, {catalog.NpcTemplateCount} NPC templates, {catalog.SpawnPointCount} spawns, and {catalog.QuestCount} quests to {outDir} in {sw.ElapsedMilliseconds} ms.");
         break;
     }
     case "probe-dc":
@@ -60,20 +60,21 @@ switch (command)
         var doc = DataCenterReader.LoadEncryptedFile(dcPath, key, iv);
         var sheets = doc.GetSheetNames();
         Console.WriteLine($"[probe-dc] Parsed DataCenter v{doc.Version}: {sheets.Count} sheet types, {doc.ElementSegments.Length} element segments, {doc.AttributeSegments.Length} attribute segments.");
-        Console.WriteLine($"[probe-dc] Skill sheets: {string.Join(", ", sheets.Where(s => s.Contains("Skill", StringComparison.OrdinalIgnoreCase)).Take(20))}");
-        Console.WriteLine($"[probe-dc] Npc sheets  : {string.Join(", ", sheets.Where(s => s.Contains("Npc", StringComparison.OrdinalIgnoreCase) || s.Contains("Spawn", StringComparison.OrdinalIgnoreCase) || s.Contains("Territory", StringComparison.OrdinalIgnoreCase)).Take(20))}");
+        Console.WriteLine($"[probe-dc] Quest sheets: {string.Join(", ", sheets.Where(s => s.Contains("Quest", StringComparison.OrdinalIgnoreCase)).Take(25))}");
+        Console.WriteLine($"[probe-dc] World sheets: {string.Join(", ", sheets.Where(s => s.Contains("World", StringComparison.OrdinalIgnoreCase) || s.Contains("Continent", StringComparison.OrdinalIgnoreCase) || s.Contains("Area", StringComparison.OrdinalIgnoreCase) || s.Contains("Zone", StringComparison.OrdinalIgnoreCase) || s.Contains("Loc", StringComparison.OrdinalIgnoreCase)).Take(30))}");
 
-        foreach (string probe in new[] { "SkillData", "LearnSkill", "NpcData" })
+        foreach (string probe in new[] { "StrSheet_NpcLoc", "StrSheet_TerritoryLoc", "HuntingZoneAreaList", "Quest", "StrSheet_Quest" })
         {
             var firstSheet = doc.GetSheets(probe).FirstOrDefault();
             if (firstSheet.NameIndex == 0) continue;
+            var sAttrs = doc.GetAttributes(firstSheet).Select(a => $"{a.Name}={a.Value}").Take(8);
             var firstChild = doc.GetChildren(firstSheet).FirstOrDefault();
-            var attrs = doc.GetAttributes(firstChild).Select(a => $"{a.Name}={a.Value}").Take(12);
-            Console.WriteLine($"[probe-dc] {probe} -> <{doc.GetName(firstChild.NameIndex)}> {string.Join(", ", attrs)}");
-            var grandChild = doc.GetChildren(firstChild).FirstOrDefault();
+            var attrs = firstChild.NameIndex != 0 ? doc.GetAttributes(firstChild).Select(a => $"{a.Name}={a.Value}").Take(10) : [];
+            Console.WriteLine($"[probe-dc] {probe} ({string.Join(", ", sAttrs)}) -> <{doc.GetName(firstChild.NameIndex)}> {string.Join(", ", attrs)}");
+            var grandChild = firstChild.NameIndex != 0 ? doc.GetChildren(firstChild).FirstOrDefault() : default;
             if (grandChild.NameIndex != 0)
             {
-                var gAttrs = doc.GetAttributes(grandChild).Select(a => $"{a.Name}={a.Value}").Take(12);
+                var gAttrs = doc.GetAttributes(grandChild).Select(a => $"{a.Name}={a.Value}").Take(10);
                 Console.WriteLine($"[probe-dc]   child <{doc.GetName(grandChild.NameIndex)}> {string.Join(", ", gAttrs)}");
             }
         }

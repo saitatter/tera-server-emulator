@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Tera.Database;
@@ -16,6 +17,7 @@ public sealed partial class WorldHandlers
     private readonly ICharacterStore _characters;
     private readonly WorldManager _world;
     private readonly GameDataCatalog _catalog;
+    private readonly ConcurrentDictionary<ulong, NpcTemplateInfo> _spawnedNpcs = new();
     private long _nextNpcGameId = 0x0000A000_00000001L;
 
     public WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog)
@@ -24,6 +26,9 @@ public sealed partial class WorldHandlers
         _world = world;
         _catalog = catalog;
     }
+
+    public bool TryGetSpawnedNpc(ulong gameId, out NpcTemplateInfo? npc) =>
+        _spawnedNpcs.TryGetValue(gameId, out npc);
 
     [PacketHandler(GameOpcode.C_LOAD_TOPO_FIN)]
     public async Task OnLoadTopoFin(ClientSession session, byte[] packet, CancellationToken ct)
@@ -59,14 +64,15 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(new SSkillListPacket { Skills = starterSkills }.Encode(), ct);
         await SendInventoryAsync(session, ct);
 
-        var sampleNpc = _catalog.FindNpcsByZone(session.CurrentZoneId, limit: 1).FirstOrDefault()
-            ?? _catalog.FindNpcsByZone(63, limit: 1).FirstOrDefault();
-        if (sampleNpc is not null)
+        // Automatically populate nearby official NPCs & monsters from DataCenter spawns
+        var nearby = _catalog.GetNearbySpawns(session.CurrentZoneId, session.X, session.Y, radius: 6000f, maxCount: 60);
+        foreach (var (sp, tmpl) in nearby)
         {
-            await SpawnNpcNearPlayerAsync(session, sampleNpc, 150f, 0f, ct);
+            await SpawnNpcAtAsync(session, tmpl, sp.X, sp.Y, sp.Z, ct, broadcast: false);
         }
 
-        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} class skills. Commands: /pos, /velika, /tp, /spawn <hz> <tid>, /npcs <hz>", ct);
+        Console.WriteLine($"[Session {session.SessionId}] Populated {nearby.Count} official NPC/monster spawn(s) near ({session.X:F0}, {session.Y:F0}) in zone {session.CurrentZoneId}.");
+        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} skills & {nearby.Count} nearby NPCs. Try /velika, /pos, /unstuck, /spawn <hz> <tid>", ct);
     }
 
     [PacketHandler(GameOpcode.C_SHOW_ITEMLIST)]
@@ -181,26 +187,36 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
     }
 
-    private async Task SpawnNpcNearPlayerAsync(ClientSession session, NpcTemplateInfo npc, float offsetX, float offsetY, CancellationToken ct)
+    private Task SpawnNpcNearPlayerAsync(ClientSession session, NpcTemplateInfo npc, float offsetX, float offsetY, CancellationToken ct) =>
+        SpawnNpcAtAsync(session, npc, session.X + offsetX, session.Y + offsetY, session.Z, ct, broadcast: true);
+
+    private async Task SpawnNpcAtAsync(ClientSession session, NpcTemplateInfo npc, float x, float y, float z, CancellationToken ct, bool broadcast)
     {
         ulong npcGameId = (ulong)Interlocked.Increment(ref _nextNpcGameId);
+        _spawnedNpcs[npcGameId] = npc;
+
+        bool hasQuest = _catalog.GetQuestsForNpc(npc.HuntingZoneId, npc.TemplateId).Count > 0;
+
         byte[] pkt = new SSpawnNpcPacket
         {
             GameId = npcGameId,
-            X = session.X + offsetX,
-            Y = session.Y + offsetY,
-            Z = session.Z,
+            X = x,
+            Y = y,
+            Z = z,
             Heading = session.Heading,
             Relation = npc.IsVillager ? 1 : 12,
             TemplateId = (uint)npc.TemplateId,
             HuntingZoneId = (ushort)npc.HuntingZoneId,
             ShapeId = npc.ShapeId,
+            QuestInfo = hasQuest ? (short)2 : (short)0,
             Villager = npc.IsVillager,
             Aggressive = !npc.IsVillager
         }.Encode();
 
-        Console.WriteLine($"[Session {session.SessionId}] Spawning NPC '{npc.Name}' (hz={npc.HuntingZoneId}, tid={npc.TemplateId}, shape={npc.ShapeId}) at ({session.X + offsetX:F1}, {session.Y + offsetY:F1}, {session.Z:F1})");
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, pkt, excludeGameId: null, ct);
+        if (broadcast)
+            await _world.BroadcastInZoneAsync(session.CurrentZoneId, pkt, excludeGameId: null, ct);
+        else
+            await session.SendPacketAsync(pkt, ct, quiet: true);
     }
 
     private static Task SendInventoryAsync(ClientSession session, CancellationToken ct)

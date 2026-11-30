@@ -72,3 +72,359 @@ public sealed record SItemlistPacket
     }
 }
 
+public sealed record CUseItemPacket
+{
+    public ulong OwnerId { get; init; }
+    public uint ItemId { get; init; }
+    public ulong DbId { get; init; }
+    public ulong Target { get; init; }
+    public int Amount { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_USE_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(OwnerId);
+        writer.WriteUInt32(ItemId);
+        writer.WriteUInt64(DbId);
+        writer.WriteUInt64(Target);
+        writer.WriteInt32(Amount);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        return writer.ToArray();
+    }
+
+    public static CUseItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_OwnerId = reader.ReadUInt64();
+        uint v_ItemId = reader.ReadUInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        ulong v_Target = reader.ReadUInt64();
+        int v_Amount = reader.ReadInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        return new CUseItemPacket
+        {
+            OwnerId = v_OwnerId,
+            ItemId = v_ItemId,
+            DbId = v_DbId,
+            Target = v_Target,
+            Amount = v_Amount,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+        };
+    }
+}
+
+public sealed record CUnequipItemPacket
+{
+    public uint PlayerId { get; init; }
+    public uint ProfileSlot { get; init; }
+    public uint InvenSlot { get; init; }
+    public uint ItemId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_UNEQUIP_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(PlayerId);
+        writer.WriteUInt32(ProfileSlot);
+        writer.WriteUInt32(InvenSlot);
+        writer.WriteUInt32(ItemId);
+        return writer.ToArray();
+    }
+
+    public static CUnequipItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_PlayerId = reader.ReadUInt32();
+        uint v_ProfileSlot = reader.ReadUInt32();
+        uint v_InvenSlot = reader.ReadUInt32();
+        uint v_ItemId = reader.ReadUInt32();
+        return new CUnequipItemPacket
+        {
+            PlayerId = v_PlayerId,
+            ProfileSlot = v_ProfileSlot,
+            InvenSlot = v_InvenSlot,
+            ItemId = v_ItemId,
+        };
+    }
+}
+
+public sealed record CMoveItemPacket
+{
+    public uint GameId { get; init; }
+    public uint FromSlot { get; init; }
+    public uint ToSlot { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_MOVE_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(GameId);
+        writer.WriteUInt32(FromSlot);
+        writer.WriteUInt32(ToSlot);
+        return writer.ToArray();
+    }
+
+    public static CMoveItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_GameId = reader.ReadUInt32();
+        uint v_FromSlot = reader.ReadUInt32();
+        uint v_ToSlot = reader.ReadUInt32();
+        return new CMoveItemPacket
+        {
+            GameId = v_GameId,
+            FromSlot = v_FromSlot,
+            ToSlot = v_ToSlot,
+        };
+    }
+}
+
+public sealed record CDelItemPacket
+{
+    public uint GameId { get; init; }
+    public uint Slot { get; init; }
+    public uint Amount { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_DEL_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(GameId);
+        writer.WriteUInt32(Slot);
+        writer.WriteUInt32(Amount);
+        return writer.ToArray();
+    }
+
+    public static CDelItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_GameId = reader.ReadUInt32();
+        uint v_Slot = reader.ReadUInt32();
+        uint v_Amount = reader.ReadUInt32();
+        return new CDelItemPacket
+        {
+            GameId = v_GameId,
+            Slot = v_Slot,
+            Amount = v_Amount,
+        };
+    }
+}
+
+public sealed record SEquipItemPacket
+{
+    public ulong GameId { get; init; }
+    public uint Slot { get; init; }
+    public uint ItemId { get; init; }
+    public uint Enchant { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_EQUIP_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Slot);
+        writer.WriteUInt32(ItemId);
+        writer.WriteUInt32(Enchant);
+        return writer.ToArray();
+    }
+
+    public static SEquipItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Slot = reader.ReadUInt32();
+        uint v_ItemId = reader.ReadUInt32();
+        uint v_Enchant = reader.ReadUInt32();
+        return new SEquipItemPacket
+        {
+            GameId = v_GameId,
+            Slot = v_Slot,
+            ItemId = v_ItemId,
+            Enchant = v_Enchant,
+        };
+    }
+}
+
+public sealed record SUnequipItemPacket
+{
+    public ulong GameId { get; init; }
+    public uint Slot { get; init; }
+    public uint ItemId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_UNEQUIP_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Slot);
+        writer.WriteUInt32(ItemId);
+        return writer.ToArray();
+    }
+
+    public static SUnequipItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Slot = reader.ReadUInt32();
+        uint v_ItemId = reader.ReadUInt32();
+        return new SUnequipItemPacket
+        {
+            GameId = v_GameId,
+            Slot = v_Slot,
+            ItemId = v_ItemId,
+        };
+    }
+}
+
+public sealed record SSpawnDropitemPacket
+{
+    public ulong GameId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public uint Item { get; init; }
+    public int Amount { get; init; } = 1;
+    public int Expiry { get; init; } = 60000;
+    public bool Explode { get; init; } = false;
+    public bool Masterwork { get; init; } = false;
+    public uint Enchant { get; init; } = 0;
+    public ulong Source { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SPAWN_DROPITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt64(GameId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteUInt32(Item);
+        writer.WriteInt32(Amount);
+        writer.WriteInt32(Expiry);
+        writer.WriteBool(Explode);
+        writer.WriteBool(Masterwork);
+        writer.WriteUInt32(Enchant);
+        writer.WriteUInt64(Source);
+        return writer.ToArray();
+    }
+
+    public static SSpawnDropitemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(4);
+        ulong v_GameId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        uint v_Item = reader.ReadUInt32();
+        int v_Amount = reader.ReadInt32();
+        int v_Expiry = reader.ReadInt32();
+        bool v_Explode = reader.ReadBool();
+        bool v_Masterwork = reader.ReadBool();
+        uint v_Enchant = reader.ReadUInt32();
+        ulong v_Source = reader.ReadUInt64();
+        return new SSpawnDropitemPacket
+        {
+            GameId = v_GameId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Item = v_Item,
+            Amount = v_Amount,
+            Expiry = v_Expiry,
+            Explode = v_Explode,
+            Masterwork = v_Masterwork,
+            Enchant = v_Enchant,
+            Source = v_Source,
+        };
+    }
+}
+
+public sealed record SDespawnDropitemPacket
+{
+    public ulong GameId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DESPAWN_DROPITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        return writer.ToArray();
+    }
+
+    public static SDespawnDropitemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        return new SDespawnDropitemPacket
+        {
+            GameId = v_GameId,
+        };
+    }
+}
+
+public sealed record CTryLootDropitemPacket
+{
+    public ulong GameId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_TRY_LOOT_DROPITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        return writer.ToArray();
+    }
+
+    public static CTryLootDropitemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        return new CTryLootDropitemPacket
+        {
+            GameId = v_GameId,
+        };
+    }
+}
+

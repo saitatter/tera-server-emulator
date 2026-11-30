@@ -18,8 +18,10 @@ public sealed record CharacterRecord
     public required byte[] Shape { get; init; }      // 64 bytes
     public int Appearance2 { get; init; }
     public int Level { get; init; } = 1;
-    public long Hp { get; init; } = 500;
-    public int Mp { get; init; } = 500;
+    public long Exp { get; init; }
+    public long Hp { get; init; } = 5000;
+    public int Mp { get; init; } = 2000;
+    public long Money { get; init; } = 100000;
     public int WorldId { get; init; } = 1;
     public int GuardId { get; init; } = 2;
     public int SectionId { get; init; } = 8;

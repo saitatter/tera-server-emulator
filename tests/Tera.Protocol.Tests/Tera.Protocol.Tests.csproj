@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Tera.Protocol\Tera.Protocol.csproj" />
+    <ProjectReference Include="..\..\src\Tera.Database\Tera.Database.csproj" />
   </ItemGroup>
 
 </Project>

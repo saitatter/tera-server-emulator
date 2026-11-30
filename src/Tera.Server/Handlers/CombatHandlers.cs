@@ -9,12 +9,19 @@ namespace Tera.Server.Handlers;
 public sealed class CombatHandlers
 {
     private readonly WorldManager _world;
+    private readonly WorldHandlers _worldHandlers;
+    private readonly List<Func<ClientSession, SpawnedNpc, CancellationToken, Task>> _onMonsterKilled = [];
     private uint _nextActionId = 1;
+    private uint _nextHitId = 1;
 
-    public CombatHandlers(WorldManager world)
+    public CombatHandlers(WorldManager world, WorldHandlers worldHandlers)
     {
         _world = world;
+        _worldHandlers = worldHandlers;
     }
+
+    public void RegisterMonsterKilledHook(Func<ClientSession, SpawnedNpc, CancellationToken, Task> hook) =>
+        _onMonsterKilled.Add(hook);
 
     [PacketHandler(GameOpcode.C_SKILL_LEARN_LIST)]
     public Task OnSkillLearnList(ClientSession session, byte[] packet, CancellationToken ct) =>
@@ -32,6 +39,51 @@ public sealed class CombatHandlers
     {
         var req = CStartInstanceSkillPacket.Decode(packet);
         return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_START_COMBO_INSTANT_SKILL)]
+    public Task OnStartComboInstantSkill(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CStartComboInstantSkillPacket.Decode(packet);
+        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_START_TARGETED_SKILL)]
+    public Task OnStartTargetedSkill(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CStartTargetedSkillPacket.Decode(packet);
+        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.DestX, req.DestY, req.DestZ, target: 0, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_PRESS_SKILL)]
+    public Task OnPressSkill(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CPressSkillPacket.Decode(packet);
+        if (!req.Press)
+        {
+            byte[] end = new SActionEndPacket
+            {
+                GameId = session.GameId,
+                X = req.X,
+                Y = req.Y,
+                Z = req.Z,
+                Heading = req.Heading,
+                TemplateId = session.TemplateId,
+                SkillId = req.SkillId,
+                Type = 10,
+                ActionId = _nextActionId
+            }.Encode();
+            return _world.BroadcastInZoneAsync(session.CurrentZoneId, end, excludeGameId: null, ct);
+        }
+
+        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_NOTIMELINE_SKILL)]
+    public Task OnNoTimelineSkill(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CNotimelineSkillPacket.Decode(packet);
+        return PlaySkillActionAsync(session, req.SkillId, session.X, session.Y, session.Z, session.Heading, moving: false, session.X, session.Y, session.Z, target: 0, ct);
     }
 
     [PacketHandler(GameOpcode.C_CANCEL_SKILL)]
@@ -66,7 +118,7 @@ public sealed class CombatHandlers
         ulong target,
         CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is null || !session.Alive)
             return;
 
         Console.WriteLine($"[Session {session.SessionId}] Cast skill 0x{skillId:X} (id={skillId & 0xFFFFFF}) at ({x:F1}, {y:F1}, {z:F1})");
@@ -97,6 +149,13 @@ public sealed class CombatHandlers
 
         await _world.BroadcastInZoneAsync(session.CurrentZoneId, stage, excludeGameId: null, ct);
 
+        // Apply combat hit resolution against nearby/targeted hostile monsters
+        var hitTargets = _worldHandlers.FindCombatTargets(session.CurrentZoneId, x, y, z, target, maxRange: 380f, maxTargets: 4);
+        if (hitTargets.Count > 0)
+        {
+            await ResolveSkillHitsAsync(session, skillId, hitTargets, ct);
+        }
+
         _ = Task.Run(async () =>
         {
             try
@@ -121,5 +180,186 @@ public sealed class CombatHandlers
                 // Session closed during skill animation
             }
         }, ct);
+    }
+
+    private async Task ResolveSkillHitsAsync(
+        ClientSession session,
+        ulong skillId,
+        IReadOnlyList<SpawnedNpc> targets,
+        CancellationToken ct)
+    {
+        long nowMs = Environment.TickCount64;
+
+        foreach (var npc in targets)
+        {
+            bool isCrit = Random.Shared.Next(100) < 25;
+            long baseDamage = 150L + session.Level * 85L + Random.Shared.Next(0, 80 + session.Level * 15);
+            long damage = isCrit ? baseDamage * 2 : baseDamage;
+
+            var (newHp, killed, wasAlive) = npc.ApplyDamage(damage, session.GameId);
+            if (!wasAlive)
+                continue;
+
+            uint hitId = Interlocked.Increment(ref _nextHitId);
+
+            byte[] resultPkt = new SEachSkillResultPacket
+            {
+                Source = session.GameId,
+                Owner = session.GameId,
+                Target = npc.GameId,
+                TemplateId = session.TemplateId,
+                SkillId = skillId,
+                Id = hitId,
+                Value = damage,
+                Type = 1,
+                DamageType = 1,
+                Crit = isCrit
+            }.Encode();
+            await _world.BroadcastInZoneAsync(session.CurrentZoneId, resultPkt, excludeGameId: null, ct);
+
+            byte[] hpPkt = new SCreatureChangeHpPacket
+            {
+                CurHp = newHp,
+                MaxHp = npc.MaxHp,
+                Diff = -damage,
+                Type = 0,
+                Target = npc.GameId,
+                Source = session.GameId,
+                Crit = isCrit
+            }.Encode();
+            await _world.BroadcastInZoneAsync(session.CurrentZoneId, hpPkt, excludeGameId: null, ct);
+
+            byte[] statusPkt = new SNpcStatusPacket
+            {
+                GameId = npc.GameId,
+                HpLevel = npc.ComputeHpLevel(),
+                Target = killed ? 0UL : session.GameId,
+                Status = killed ? 0 : 1
+            }.Encode();
+            await _world.BroadcastInZoneAsync(session.CurrentZoneId, statusPkt, excludeGameId: null, ct);
+
+            if (npc.IsBoss)
+            {
+                byte[] bossGage = new SBossGageInfoPacket
+                {
+                    GameId = npc.GameId,
+                    HuntingZoneId = (uint)npc.Template.HuntingZoneId,
+                    TemplateId = (uint)npc.Template.TemplateId,
+                    Target = killed ? 0UL : session.GameId,
+                    HpDiff = -damage,
+                    CurHp = newHp,
+                    MaxHp = npc.MaxHp
+                }.Encode();
+                await _world.BroadcastInZoneAsync(session.CurrentZoneId, bossGage, excludeGameId: null, ct);
+            }
+
+            if (killed)
+            {
+                await HandleMonsterDeathAsync(session, npc, ct);
+            }
+            else if (npc.TryConsumeRetaliationCooldown(nowMs))
+            {
+                await HandleMonsterRetaliationAsync(session, npc, ct);
+            }
+        }
+    }
+
+    private async Task HandleMonsterDeathAsync(ClientSession session, SpawnedNpc npc, CancellationToken ct)
+    {
+        Console.WriteLine($"[Session {session.SessionId}] Killed '{npc.Template.Name}' (hz={npc.Template.HuntingZoneId}, tid={npc.Template.TemplateId}, lv={npc.Template.Level})");
+
+        byte[] despawn = new SDespawnNpcPacket
+        {
+            GameId = npc.GameId,
+            X = npc.X,
+            Y = npc.Y,
+            Z = npc.Z,
+            Type = 5 // Death animation
+        }.Encode();
+        await _world.BroadcastInZoneAsync(npc.ZoneId, despawn, excludeGameId: null, ct);
+
+        long xpGain = Math.Max(50L, npc.Template.Level * 120L);
+        bool leveledUp = session.AddExp(xpGain, out _);
+
+        await session.SendPacketAsync(new SPlayerChangeExpPacket
+        {
+            TotalExp = session.Exp,
+            GainedTotalExp = xpGain,
+            LevelExp = session.Exp,
+            NextLevelExp = ClientSession.ExpRequiredForLevel(session.Level)
+        }.Encode(), ct);
+
+        if (leveledUp)
+        {
+            await _world.BroadcastInZoneAsync(session.CurrentZoneId,
+                new SUserLevelupPacket { GameId = session.GameId, Level = session.Level }.Encode(),
+                excludeGameId: null, ct);
+            await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+            await session.SendSystemChatAsync($"Level Up! You are now level {session.Level}.", ct);
+        }
+
+        // Notify loot drop & quest progression hooks
+        foreach (var hook in _onMonsterKilled)
+        {
+            try
+            {
+                await hook(session, npc, ct);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Combat] Post-kill hook error: {ex.Message}");
+            }
+        }
+
+        // Schedule automatic respawn after 15 seconds
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), CancellationToken.None);
+                await _worldHandlers.RespawnNpcAsync(npc, CancellationToken.None);
+            }
+            catch
+            {
+                // Server shutting down
+            }
+        });
+    }
+
+    private async Task HandleMonsterRetaliationAsync(ClientSession session, SpawnedNpc npc, CancellationToken ct)
+    {
+        if (!session.Alive)
+            return;
+
+        long mobDamage = Math.Max(25L, npc.Template.Level * 30L + Random.Shared.Next(10, 40));
+        var (newHp, died) = session.ApplyDamage(mobDamage);
+
+        byte[] hpPkt = new SCreatureChangeHpPacket
+        {
+            CurHp = newHp,
+            MaxHp = session.MaxHp,
+            Diff = -mobDamage,
+            Type = 0,
+            Target = session.GameId,
+            Source = npc.GameId,
+            Crit = false
+        }.Encode();
+        await _world.BroadcastInZoneAsync(session.CurrentZoneId, hpPkt, excludeGameId: null, ct);
+        await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+
+        if (died)
+        {
+            Console.WriteLine($"[Session {session.SessionId}] Player '{session.ActiveCharacter?.Name}' died to '{npc.Template.Name}'.");
+            byte[] life = new SCreatureLifePacket
+            {
+                GameId = session.GameId,
+                X = session.X,
+                Y = session.Y,
+                Z = session.Z,
+                Alive = false,
+                Res = false
+            }.Encode();
+            await _world.BroadcastInZoneAsync(session.CurrentZoneId, life, excludeGameId: null, ct);
+        }
     }
 }

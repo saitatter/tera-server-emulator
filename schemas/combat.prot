@@ -89,3 +89,73 @@ packet C_CANCEL_SKILL {
     uint64 SkillId;
     uint32 Type;
 }
+
+packet C_START_COMBO_INSTANT_SKILL {
+    pad<8> TargetsHeader;
+    pad<8> EndpointsHeader;
+    uint64 SkillId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+}
+
+packet C_START_TARGETED_SKILL {
+    pad<8> TargetsHeader;
+    uint64 SkillId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    float DestX;
+    float DestY;
+    float DestZ;
+}
+
+packet C_PRESS_SKILL {
+    uint64 SkillId;
+    bool Press;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+}
+
+packet C_NOTIMELINE_SKILL {
+    uint64 SkillId;
+}
+
+# S_EACH_SKILL_RESULT.14 (GF 115.02)
+packet S_EACH_SKILL_RESULT {
+    pad<4> ReactionAnimSeq;
+    uint64 Source;
+    uint64 Owner = 0;
+    uint64 Target;
+    uint32 TemplateId;
+    uint64 SkillId;
+    int32 Targeting = 0;
+    int32 Area = 0;
+    uint32 Id = 1;
+    int32 Time = 0;
+    int64 Value = 0;
+    uint16 Type = 1;
+    uint16 DamageType = 1;
+    bool Crit = false;
+    bool StackExplode = false;
+    bool SuperArmor = false;
+    uint32 SuperArmorId = 0;
+    uint32 HitCylinderId = 0;
+    bool ReactionEnable = false;
+    bool ReactionPush = false;
+    bool ReactionAir = false;
+    bool ReactionAirChain = false;
+    float ReactionX = 0.0f;
+    float ReactionY = 0.0f;
+    float ReactionZ = 0.0f;
+    int16 ReactionHeading = 0;
+    uint32 ReactionSkillId = 0;
+    uint32 ReactionStage = 0;
+    uint32 ReactionId = 0;
+    uint32 ReactionEffect = 0;
+    uint32 ReactionEffectType = 0;
+}

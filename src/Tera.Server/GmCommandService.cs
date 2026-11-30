@@ -18,6 +18,8 @@ public sealed class GmCommandService
     private readonly WorldManager _world;
     private readonly WorldHandlers _worldHandlers;
     private readonly GameDataCatalog _catalog;
+    private InventoryHandlers? _inventoryHandlers;
+    private SocialHandlers? _socialHandlers;
 
     public GmCommandService(WorldManager world, WorldHandlers worldHandlers, GameDataCatalog catalog)
     {
@@ -25,6 +27,9 @@ public sealed class GmCommandService
         _worldHandlers = worldHandlers;
         _catalog = catalog;
     }
+
+    public void AttachInventoryHandlers(InventoryHandlers inventory) => _inventoryHandlers = inventory;
+    public void AttachSocialHandlers(SocialHandlers social) => _socialHandlers = social;
 
     public async Task<string> ExecuteAsync(ClientSession? target, string rawCommand, CancellationToken ct)
     {
@@ -110,41 +115,49 @@ public sealed class GmCommandService
             }
 
             case "heal":
-                await target.SendPacketAsync(new SPlayerStatUpdatePacket
-                {
-                    Level = (short)target.ActiveCharacter.Level,
-                    Hp = 5000,
-                    MaxHp = 5000,
-                    Mp = 2000,
-                    MaxMp = 2000,
-                    Stamina = 120,
-                    MaxStamina = 120,
-                    Resolve = 1000,
-                    MaxResolve = 1000
-                }.Encode(), ct);
+                target.RestoreFullVitals();
+                target.PersistProgression();
+                await target.SendPacketAsync(target.BuildStatUpdatePacket().Encode(), ct);
                 await target.SendPacketAsync(new SPlayerChangeStaminaPacket { Current = 1000, Max = 1000 }.Encode(), ct);
-                await target.SendPacketAsync(new SPlayerChangeMpPacket { Current = 2000, Max = 2000, Target = target.GameId, Source = target.GameId }.Encode(), ct);
+                await target.SendPacketAsync(new SPlayerChangeMpPacket { Current = target.CurrentMp, Max = target.MaxMp, Target = target.GameId, Source = target.GameId }.Encode(), ct);
                 return "Restored HP/MP/Stamina/RE to 100%.";
 
             case "level" when parts.Length >= 2 && int.TryParse(parts[1], out int newLevel):
             {
-                int clamped = Math.Clamp(newLevel, 1, 70);
+                target.SetLevel(newLevel);
                 await _world.BroadcastInZoneAsync(target.CurrentZoneId,
-                    new SUserLevelupPacket { GameId = target.GameId, Level = clamped }.Encode(),
+                    new SUserLevelupPacket { GameId = target.GameId, Level = target.Level }.Encode(),
                     excludeGameId: null, ct);
-                await target.SendPacketAsync(new SPlayerStatUpdatePacket
-                {
-                    Level = (short)clamped,
-                    Hp = 5000 + clamped * 500L,
-                    MaxHp = 5000 + clamped * 500L,
-                    Mp = 2000 + clamped * 100,
-                    MaxMp = 2000 + clamped * 100
-                }.Encode(), ct);
-                return $"Set level to {clamped}.";
+                await target.SendPacketAsync(target.BuildStatUpdatePacket().Encode(), ct);
+                return $"Set level to {target.Level}.";
+            }
+
+            case "give" when parts.Length >= 2 && uint.TryParse(parts[1], out uint giveItemId):
+            {
+                uint amount = parts.Length >= 3 && uint.TryParse(parts[2], out uint parsedAmt) ? Math.Clamp(parsedAmt, 1, 9999) : 1;
+                if (_inventoryHandlers is null)
+                    return "Inventory system unavailable.";
+                await _inventoryHandlers.GiveItemAsync(target, giveItemId, amount, ct);
+                return $"Added item #{giveItemId} x{amount} to {target.ActiveCharacter.Name}'s inventory.";
+            }
+
+            case "gold" when parts.Length >= 2 && long.TryParse(parts[1], out long goldDelta):
+            {
+                target.AddMoney(goldDelta);
+                if (_inventoryHandlers is not null)
+                    await _inventoryHandlers.SendInventoryAsync(target, ct);
+                return $"Updated gold by {goldDelta:+#;-#;0} (Total: {target.Money}).";
+            }
+
+            case "party" when parts.Length >= 2:
+            {
+                if (_socialHandlers is null)
+                    return "Social system unavailable.";
+                return await _socialHandlers.InviteToPartyAsync(target, parts[1], ct);
             }
 
             default:
-                return "Commands: !pos, !velika, !highwatch, !lumbertown, !stepstone, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>, !npcs <hz>, !heal, !level <1-70>, !players, !broadcast <msg>";
+                return "Commands: !pos, !velika, !highwatch, !lumbertown, !stepstone, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>, !npcs <hz>, !heal, !level <1-70>, !give <itemId> [qty], !gold <delta>, !party <player>, !players, !broadcast <msg>";
         }
     }
 }

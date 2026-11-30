@@ -88,3 +88,204 @@ public sealed record SDespawnUserPacket
     }
 }
 
+public sealed record SSpawnUserPacket
+{
+    public string Name { get; init; } = "";
+    public string GuildName { get; init; } = "";
+    public string GuildRank { get; init; } = "";
+    public byte[] Details { get; init; } = [];
+    public byte[] Shape { get; init; } = [];
+    public string GuildTitle { get; init; } = "";
+    public string Title { get; init; } = "";
+    public uint ServerId { get; init; } = 1;
+    public uint PlayerId { get; init; }
+    public ulong GameId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; } = 0;
+    public int Relation { get; init; } = 1;
+    public uint TemplateId { get; init; }
+    public int Unk6 { get; init; } = 0;
+    public int Unk7 { get; init; } = 0;
+    public bool Visible { get; init; } = true;
+    public bool Alive { get; init; } = true;
+    public byte[] Appearance { get; init; } = new byte[8];
+    public uint Weapon { get; init; } = 0;
+    public uint Body { get; init; } = 0;
+    public uint Hand { get; init; } = 0;
+    public uint Feet { get; init; } = 0;
+    public uint Underwear { get; init; } = 0;
+    public uint Head { get; init; } = 0;
+    public uint Face { get; init; } = 0;
+    public int SpawnFx { get; init; } = 0;
+    public int Mount { get; init; } = 0;
+    public int Pose { get; init; } = 0;
+    public int TitleId { get; init; } = 0;
+    public ulong ShuttleId { get; init; } = 0;
+    public int WeaponEnchant { get; init; } = 0;
+    public bool Beginner { get; init; } = false;
+    public int Level { get; init; } = 1;
+    public bool Gm { get; init; } = false;
+    public bool GmInvisible { get; init; } = false;
+    public float Scale { get; init; } = 1.0f;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SPAWN_USER;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Name = writer.ReserveOffset();
+        int off_GuildName = writer.ReserveOffset();
+        int off_GuildRank = writer.ReserveOffset();
+        int off_Details = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Details.Length);
+        int off_Shape = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Shape.Length);
+        int off_GuildTitle = writer.ReserveOffset();
+        int off_Title = writer.ReserveOffset();
+        writer.WriteUInt32(ServerId);
+        writer.WriteUInt32(PlayerId);
+        writer.WriteUInt64(GameId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        writer.WriteInt32(Relation);
+        writer.WriteUInt32(TemplateId);
+        writer.WriteInt32(Unk6);
+        writer.WriteInt32(Unk7);
+        writer.WriteBool(Visible);
+        writer.WriteBool(Alive);
+        { byte[] _fb = new byte[8]; Array.Copy(Appearance, _fb, Math.Min(Appearance.Length, 8)); writer.WriteBytes(_fb); }
+        writer.WriteUInt32(Weapon);
+        writer.WriteUInt32(Body);
+        writer.WriteUInt32(Hand);
+        writer.WriteUInt32(Feet);
+        writer.WriteUInt32(Underwear);
+        writer.WriteUInt32(Head);
+        writer.WriteUInt32(Face);
+        writer.WriteInt32(SpawnFx);
+        writer.WriteInt32(Mount);
+        writer.WriteInt32(Pose);
+        writer.WriteInt32(TitleId);
+        writer.WriteUInt64(ShuttleId);
+        writer.WriteInt32(WeaponEnchant);
+        writer.WriteBool(Beginner);
+        writer.WriteInt32(Level);
+        writer.WriteBool(Gm);
+        writer.WriteBool(GmInvisible);
+        writer.WriteSingle(Scale);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        writer.PatchOffsetHere(off_GuildName);
+        writer.WriteUtf16String(GuildName);
+        writer.PatchOffsetHere(off_GuildRank);
+        writer.WriteUtf16String(GuildRank);
+        if (Details.Length > 0) { writer.PatchOffsetHere(off_Details); writer.WriteBytes(Details); }
+        if (Shape.Length > 0) { writer.PatchOffsetHere(off_Shape); writer.WriteBytes(Shape); }
+        writer.PatchOffsetHere(off_GuildTitle);
+        writer.WriteUtf16String(GuildTitle);
+        writer.PatchOffsetHere(off_Title);
+        writer.WriteUtf16String(Title);
+        return writer.ToArray();
+    }
+
+    public static SSpawnUserPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Name = reader.ReadUInt16();
+        ushort off_GuildName = reader.ReadUInt16();
+        ushort off_GuildRank = reader.ReadUInt16();
+        ushort off_Details = reader.ReadUInt16();
+        ushort cnt_Details = reader.ReadUInt16();
+        ushort off_Shape = reader.ReadUInt16();
+        ushort cnt_Shape = reader.ReadUInt16();
+        ushort off_GuildTitle = reader.ReadUInt16();
+        ushort off_Title = reader.ReadUInt16();
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_PlayerId = reader.ReadUInt32();
+        ulong v_GameId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        int v_Relation = reader.ReadInt32();
+        uint v_TemplateId = reader.ReadUInt32();
+        int v_Unk6 = reader.ReadInt32();
+        int v_Unk7 = reader.ReadInt32();
+        bool v_Visible = reader.ReadBool();
+        bool v_Alive = reader.ReadBool();
+        byte[] v_Appearance = reader.ReadBytes(8).ToArray();
+        uint v_Weapon = reader.ReadUInt32();
+        uint v_Body = reader.ReadUInt32();
+        uint v_Hand = reader.ReadUInt32();
+        uint v_Feet = reader.ReadUInt32();
+        uint v_Underwear = reader.ReadUInt32();
+        uint v_Head = reader.ReadUInt32();
+        uint v_Face = reader.ReadUInt32();
+        int v_SpawnFx = reader.ReadInt32();
+        int v_Mount = reader.ReadInt32();
+        int v_Pose = reader.ReadInt32();
+        int v_TitleId = reader.ReadInt32();
+        ulong v_ShuttleId = reader.ReadUInt64();
+        int v_WeaponEnchant = reader.ReadInt32();
+        bool v_Beginner = reader.ReadBool();
+        int v_Level = reader.ReadInt32();
+        bool v_Gm = reader.ReadBool();
+        bool v_GmInvisible = reader.ReadBool();
+        float v_Scale = reader.ReadSingle();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        string v_GuildName = reader.ReadUtf16StringAt(off_GuildName);
+        string v_GuildRank = reader.ReadUtf16StringAt(off_GuildRank);
+        byte[] v_Details = reader.ReadBytesAt(off_Details, cnt_Details).ToArray();
+        byte[] v_Shape = reader.ReadBytesAt(off_Shape, cnt_Shape).ToArray();
+        string v_GuildTitle = reader.ReadUtf16StringAt(off_GuildTitle);
+        string v_Title = reader.ReadUtf16StringAt(off_Title);
+        return new SSpawnUserPacket
+        {
+            Name = v_Name,
+            GuildName = v_GuildName,
+            GuildRank = v_GuildRank,
+            Details = v_Details,
+            Shape = v_Shape,
+            GuildTitle = v_GuildTitle,
+            Title = v_Title,
+            ServerId = v_ServerId,
+            PlayerId = v_PlayerId,
+            GameId = v_GameId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+            Relation = v_Relation,
+            TemplateId = v_TemplateId,
+            Unk6 = v_Unk6,
+            Unk7 = v_Unk7,
+            Visible = v_Visible,
+            Alive = v_Alive,
+            Appearance = v_Appearance,
+            Weapon = v_Weapon,
+            Body = v_Body,
+            Hand = v_Hand,
+            Feet = v_Feet,
+            Underwear = v_Underwear,
+            Head = v_Head,
+            Face = v_Face,
+            SpawnFx = v_SpawnFx,
+            Mount = v_Mount,
+            Pose = v_Pose,
+            TitleId = v_TitleId,
+            ShuttleId = v_ShuttleId,
+            WeaponEnchant = v_WeaponEnchant,
+            Beginner = v_Beginner,
+            Level = v_Level,
+            Gm = v_Gm,
+            GmInvisible = v_GmInvisible,
+            Scale = v_Scale,
+        };
+    }
+}
+

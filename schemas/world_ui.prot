@@ -12,3 +12,46 @@ packet S_DESPAWN_USER {
     uint64 GameId;
     uint32 Type = 1;
 }
+
+# S_SPAWN_USER (GF 115.02 multiplayer visibility)
+packet S_SPAWN_USER {
+    string Name = "";
+    string GuildName = "";
+    string GuildRank = "";
+    bytes Details;
+    bytes Shape;
+    string GuildTitle = "";
+    string Title = "";
+    uint32 ServerId = 1;
+    uint32 PlayerId;
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading = 0;
+    int32 Relation = 1;
+    uint32 TemplateId;
+    int32 Unk6 = 0;
+    int32 Unk7 = 0;
+    bool Visible = true;
+    bool Alive = true;
+    fixedbytes<8> Appearance;
+    uint32 Weapon = 0;
+    uint32 Body = 0;
+    uint32 Hand = 0;
+    uint32 Feet = 0;
+    uint32 Underwear = 0;
+    uint32 Head = 0;
+    uint32 Face = 0;
+    int32 SpawnFx = 0;
+    int32 Mount = 0;
+    int32 Pose = 0;
+    int32 TitleId = 0;
+    uint64 ShuttleId = 0;
+    int32 WeaponEnchant = 0;
+    bool Beginner = false;
+    int32 Level = 1;
+    bool Gm = false;
+    bool GmInvisible = false;
+    float Scale = 1.0f;
+}

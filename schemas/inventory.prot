@@ -24,3 +24,70 @@ packet S_ITEMLIST {
     bool Open = true;
     bool Requested = true;
 }
+
+packet C_USE_ITEM {
+    uint64 OwnerId;
+    uint32 ItemId;
+    uint64 DbId;
+    uint64 Target;
+    int32 Amount;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+}
+
+packet C_UNEQUIP_ITEM {
+    uint32 PlayerId;
+    uint32 ProfileSlot;
+    uint32 InvenSlot;
+    uint32 ItemId;
+}
+
+packet C_MOVE_ITEM {
+    uint32 GameId;
+    uint32 FromSlot;
+    uint32 ToSlot;
+}
+
+packet C_DEL_ITEM {
+    uint32 GameId;
+    uint32 Slot;
+    uint32 Amount;
+}
+
+packet S_EQUIP_ITEM {
+    uint64 GameId;
+    uint32 Slot;
+    uint32 ItemId;
+    uint32 Enchant = 0;
+}
+
+packet S_UNEQUIP_ITEM {
+    uint64 GameId;
+    uint32 Slot;
+    uint32 ItemId;
+}
+
+packet S_SPAWN_DROPITEM {
+    pad<4> Owners;
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    uint32 Item;
+    int32 Amount = 1;
+    int32 Expiry = 60000;
+    bool Explode = false;
+    bool Masterwork = false;
+    uint32 Enchant = 0;
+    uint64 Source = 0;
+}
+
+packet S_DESPAWN_DROPITEM {
+    uint64 GameId;
+}
+
+packet C_TRY_LOOT_DROPITEM {
+    uint64 GameId;
+}

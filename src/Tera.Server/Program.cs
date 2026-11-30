@@ -25,7 +25,11 @@ OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exi
     : OpcodeMap.CreateDefault();
 
 ICharacterStore characterStore = new SqliteCharacterStore(config.DatabasePath);
+IInventoryStore inventoryStore = new SqliteInventoryStore(config.DatabasePath);
+IQuestStore questStore = new SqliteQuestStore(config.DatabasePath);
+IFriendStore friendStore = new SqliteFriendStore(config.DatabasePath);
 var world = new WorldManager();
+var parties = new PartyManager();
 
 GameDataCatalog catalog = GameDataCatalog.Empty;
 string gameDataCacheDir = Path.Combine("data", "game_data");
@@ -42,16 +46,27 @@ else
 }
 
 var worldHandlers = new WorldHandlers(characterStore, world, catalog);
+var inventoryHandlers = new InventoryHandlers(inventoryStore, world);
+var questHandlers = new QuestHandlers(worldHandlers, world, catalog, questStore, inventoryHandlers);
+var socialHandlers = new SocialHandlers(world, parties, friendStore);
 var gmService = new GmCommandService(world, worldHandlers, catalog);
 worldHandlers.AttachGmService(gmService);
+worldHandlers.AttachInventoryHandlers(inventoryHandlers);
+worldHandlers.AttachQuestHandlers(questHandlers);
+gmService.AttachInventoryHandlers(inventoryHandlers);
+gmService.AttachSocialHandlers(socialHandlers);
 
 var dispatcher = new PacketDispatcher();
 dispatcher.RegisterModule(new SystemHandlers());
 dispatcher.RegisterModule(new LobbyHandlers(characterStore));
 dispatcher.RegisterModule(worldHandlers);
-dispatcher.RegisterModule(new CombatHandlers(world));
-dispatcher.RegisterModule(new QuestHandlers(worldHandlers, catalog));
-dispatcher.RegisterModule(new SocialHandlers(world));
+dispatcher.RegisterModule(inventoryHandlers);
+var combatHandlers = new CombatHandlers(world, worldHandlers);
+combatHandlers.RegisterMonsterKilledHook(inventoryHandlers.OnMonsterKilledAsync);
+combatHandlers.RegisterMonsterKilledHook(questHandlers.OnMonsterKilledAsync);
+dispatcher.RegisterModule(combatHandlers);
+dispatcher.RegisterModule(questHandlers);
+dispatcher.RegisterModule(socialHandlers);
 
 Console.WriteLine("=== tera-server-emulator (AGPL-3.0) ===");
 Console.WriteLine($"Server Name : {config.ServerName}");

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
+using Tera.Database;
 using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
@@ -9,18 +11,83 @@ namespace Tera.Server.Handlers;
 
 public sealed class QuestHandlers
 {
-    private readonly WorldHandlers _worldHandlers;
-    private readonly GameDataCatalog _catalog;
+    private sealed record DialogChoice(int QuestId, bool IsTurnIn);
 
-    public QuestHandlers(WorldHandlers worldHandlers, GameDataCatalog catalog)
+    private readonly WorldHandlers _worldHandlers;
+    private readonly WorldManager _world;
+    private readonly GameDataCatalog _catalog;
+    private readonly IQuestStore _quests;
+    private readonly InventoryHandlers _inventoryHandlers;
+    private readonly ConcurrentDictionary<long, List<DialogChoice>> _activeDialogs = new();
+
+    public QuestHandlers(
+        WorldHandlers worldHandlers,
+        WorldManager world,
+        GameDataCatalog catalog,
+        IQuestStore quests,
+        InventoryHandlers inventoryHandlers)
     {
         _worldHandlers = worldHandlers;
+        _world = world;
         _catalog = catalog;
+        _quests = quests;
+        _inventoryHandlers = inventoryHandlers;
+    }
+
+    public async Task SendActiveQuestsAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return;
+
+        await session.SendPacketAsync(new SClearQuestInfoPacket().Encode(), ct, quiet: true);
+        var active = _quests.GetByCharacter(session.ActiveCharacter.Id, includeCompleted: false);
+        if (active.Count == 0)
+            return;
+
+        await SendQuestInfoAsync(session, active, ct);
+    }
+
+    public async Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct)
+    {
+        if (killer.ActiveCharacter is null)
+            return;
+
+        int charId = killer.ActiveCharacter.Id;
+        var active = _quests.GetByCharacter(charId, includeCompleted: false);
+        if (active.Count == 0)
+            return;
+
+        var updated = new List<CharacterQuestRecord>();
+        foreach (var q in active)
+        {
+            if (q.Progress >= q.TargetCount)
+                continue;
+
+            var next = _quests.IncrementProgress(charId, q.QuestId, delta: 1);
+            if (next is not null)
+            {
+                updated.Add(next);
+                if (next.Progress >= next.TargetCount)
+                {
+                    await killer.SendSystemChatAsync($"Quest #{next.QuestId} objective complete ({next.Progress}/{next.TargetCount})! Return to the quest NPC to claim your reward.", ct);
+                }
+                else
+                {
+                    await killer.SendSystemChatAsync($"Quest #{next.QuestId} progress: {next.Progress}/{next.TargetCount}.", ct);
+                }
+            }
+        }
+
+        if (updated.Count > 0)
+            await SendQuestInfoAsync(killer, updated, ct);
     }
 
     [PacketHandler(GameOpcode.C_NPC_CONTACT)]
     public async Task OnNpcContact(ClientSession session, byte[] packet, CancellationToken ct)
     {
+        if (session.ActiveCharacter is null)
+            return;
+
         var req = CNpcContactPacket.Decode(packet);
         if (!_worldHandlers.TryGetSpawnedNpc(req.GameId, out var npc) || npc is null)
         {
@@ -28,16 +95,38 @@ public sealed class QuestHandlers
             return;
         }
 
-        var quests = _catalog.GetQuestsForNpc(npc.HuntingZoneId, npc.TemplateId);
-        Console.WriteLine($"[Session {session.SessionId}] Contacted NPC '{npc.Name}' (hz={npc.HuntingZoneId}, tid={npc.TemplateId}, quests={quests.Count})");
+        int charId = session.ActiveCharacter.Id;
+        var npcQuests = _catalog.GetQuestsForNpc(npc.HuntingZoneId, npc.TemplateId);
+        var existingById = _quests.GetByCharacter(charId, includeCompleted: true)
+            .ToDictionary(q => q.QuestId);
+
+        Console.WriteLine($"[Session {session.SessionId}] Contacted NPC '{npc.Name}' (hz={npc.HuntingZoneId}, tid={npc.TemplateId}, quests={npcQuests.Count})");
 
         var buttons = new List<DialogButtonEntry>();
+        var choices = new List<DialogChoice>();
         uint idx = 1;
-        foreach (int qid in quests.Take(5))
+
+        foreach (int qid in npcQuests.Take(5))
         {
-            buttons.Add(new DialogButtonEntry { Id = idx++, Icon = 2, Type = 2, Text = $"Quest #{qid}" });
+            if (existingById.TryGetValue(qid, out var rec))
+            {
+                if (rec.Completed)
+                    continue;
+                if (rec.Progress >= rec.TargetCount)
+                {
+                    buttons.Add(new DialogButtonEntry { Id = idx++, Icon = 3, Type = 2, Text = $"Complete Quest #{qid}" });
+                    choices.Add(new DialogChoice(qid, IsTurnIn: true));
+                }
+            }
+            else
+            {
+                buttons.Add(new DialogButtonEntry { Id = idx++, Icon = 2, Type = 2, Text = $"Accept Quest #{qid}" });
+                choices.Add(new DialogChoice(qid, IsTurnIn: false));
+            }
         }
+
         buttons.Add(new DialogButtonEntry { Id = idx, Icon = 1, Type = 1, Text = "Goodbye" });
+        _activeDialogs[session.SessionId] = choices;
 
         await session.SendPacketAsync(new SDialogPacket
         {
@@ -45,20 +134,130 @@ public sealed class QuestHandlers
             Npc = req.GameId,
             Id = 1,
             DialogType = 1,
-            QuestId = quests.Count > 0 ? (uint)quests[0] : 0u,
+            QuestId = choices.Count > 0 ? (uint)choices[0].QuestId : 0u,
             CanClose = true
         }.Encode(), ct);
     }
 
     [PacketHandler(GameOpcode.C_DIALOG)]
-    public Task OnDialogSelect(ClientSession session, byte[] packet, CancellationToken ct)
+    public async Task OnDialogSelect(ClientSession session, byte[] packet, CancellationToken ct)
     {
+        if (session.ActiveCharacter is null)
+            return;
+
         var req = CDialogPacket.Decode(packet);
         Console.WriteLine($"[Session {session.SessionId}] Dialog choice id={req.Id}, index={req.Index}");
-        return session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
+
+        if (_activeDialogs.TryRemove(session.SessionId, out var choices)
+            && req.Index >= 1
+            && req.Index <= choices.Count)
+        {
+            var choice = choices[(int)req.Index - 1];
+            int charId = session.ActiveCharacter.Id;
+
+            if (choice.IsTurnIn)
+            {
+                await CompleteQuestAndRewardAsync(session, choice.QuestId, ct);
+            }
+            else
+            {
+                _quests.Accept(charId, choice.QuestId, targetCount: 3);
+                var rec = _quests.Get(charId, choice.QuestId);
+                if (rec is not null)
+                    await SendQuestInfoAsync(session, [rec], ct);
+                await session.SendSystemChatAsync($"Accepted Quest #{choice.QuestId}: Defeat 3 monsters in the area (0/3).", ct);
+            }
+        }
+
+        await session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
     }
 
     [PacketHandler(GameOpcode.C_DIALOG_EVENT)]
-    public Task OnDialogEvent(ClientSession session, byte[] packet, CancellationToken ct) =>
-        session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
+    public Task OnDialogEvent(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        _activeDialogs.TryRemove(session.SessionId, out _);
+        return session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CANCEL_QUEST)]
+    public async Task OnCancelQuest(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return;
+
+        var req = CCancelQuestPacket.Decode(packet);
+        if (_quests.Abandon(session.ActiveCharacter.Id, (int)req.QuestId))
+        {
+            await SendActiveQuestsAsync(session, ct);
+            await session.SendSystemChatAsync($"Abandoned Quest #{req.QuestId}.", ct);
+        }
+    }
+
+    [PacketHandler(GameOpcode.C_COMPLETE_QUEST)]
+    public async Task OnCompleteQuest(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return;
+
+        var req = CCompleteQuestPacket.Decode(packet);
+        await CompleteQuestAndRewardAsync(session, (int)req.QuestId, ct);
+    }
+
+    private async Task CompleteQuestAndRewardAsync(ClientSession session, int questId, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return;
+
+        int charId = session.ActiveCharacter.Id;
+        var rec = _quests.Get(charId, questId);
+        if (rec is null || rec.Completed)
+            return;
+
+        if (!_quests.Complete(charId, questId))
+            return;
+
+        long xpReward = 350L + session.Level * 150L;
+        long goldReward = 500L + session.Level * 100L;
+        bool leveledUp = session.AddExp(xpReward, out _);
+        session.AddMoney(goldReward);
+
+        await session.SendPacketAsync(new SPlayerChangeExpPacket
+        {
+            TotalExp = session.Exp,
+            GainedTotalExp = xpReward,
+            LevelExp = session.Exp,
+            NextLevelExp = ClientSession.ExpRequiredForLevel(session.Level)
+        }.Encode(), ct);
+
+        if (leveledUp)
+        {
+            await _world.BroadcastInZoneAsync(session.CurrentZoneId,
+                new SUserLevelupPacket { GameId = session.GameId, Level = session.Level }.Encode(),
+                excludeGameId: null, ct);
+            await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+        }
+
+        await _inventoryHandlers.SendInventoryAsync(session, ct);
+        await SendActiveQuestsAsync(session, ct);
+        await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {xpReward} XP and {goldReward} gold.", ct);
+    }
+
+    private static Task SendQuestInfoAsync(ClientSession session, IReadOnlyList<CharacterQuestRecord> records, CancellationToken ct)
+    {
+        var entries = records.Select(q => new QuestInfoEntry
+        {
+            Tasks = [new QuestTaskEntry { Id = 1, Progress = (uint)q.Progress }],
+            QuestId = (uint)q.QuestId,
+            DbId = (uint)q.QuestId,
+            Step = (uint)q.Step,
+            Completed = q.Completed,
+            CanAbandon = true
+        }).ToList();
+
+        return session.SendPacketAsync(new SQuestInfoPacket
+        {
+            Quests = entries,
+            HideTracker = false
+        }.Encode(), ct);
+    }
 }

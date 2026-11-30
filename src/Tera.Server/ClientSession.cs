@@ -42,6 +42,17 @@ public sealed class ClientSession
     public float Z { get; private set; }
     public short Heading { get; private set; }
 
+    public int Level { get; private set; } = 1;
+    public long Exp { get; private set; }
+    public long MaxHp => 4500L + Level * 500L;
+    public long CurrentHp { get; private set; } = 5000;
+    public int MaxMp => 1900 + Level * 100;
+    public int CurrentMp { get; private set; } = 2000;
+    public long Money { get; private set; } = 100000;
+    public bool Alive { get; private set; } = true;
+
+    public static long ExpRequiredForLevel(int level) => Math.Max(1, level) * 500L;
+
     public ClientSession(
         long sessionId,
         TcpClient tcp,
@@ -71,7 +82,119 @@ public sealed class ClientSession
         Y = character.Y;
         Z = character.Z;
         Heading = character.Heading;
+        Level = Math.Clamp(character.Level, 1, 70);
+        Exp = Math.Max(0, character.Exp);
+        CurrentHp = character.Hp > 0 ? Math.Min(character.Hp, MaxHp) : MaxHp;
+        CurrentMp = character.Mp > 0 ? Math.Min(character.Mp, MaxMp) : MaxMp;
+        Money = Math.Max(0, character.Money);
+        Alive = CurrentHp > 0;
     }
+
+    public (long NewHp, bool Died) ApplyDamage(long amount)
+    {
+        if (!Alive || amount <= 0)
+            return (CurrentHp, false);
+
+        CurrentHp = Math.Max(0, CurrentHp - amount);
+        bool died = CurrentHp == 0;
+        if (died)
+            Alive = false;
+        return (CurrentHp, died);
+    }
+
+    public void Heal(long hpAmount, int mpAmount)
+    {
+        if (!Alive)
+            return;
+        CurrentHp = Math.Min(MaxHp, CurrentHp + Math.Max(0, hpAmount));
+        CurrentMp = Math.Min(MaxMp, CurrentMp + Math.Max(0, mpAmount));
+    }
+
+    public void RestoreFullVitals()
+    {
+        Alive = true;
+        CurrentHp = MaxHp;
+        CurrentMp = MaxMp;
+    }
+
+    public void ConsumeMp(int amount)
+    {
+        CurrentMp = Math.Max(0, CurrentMp - Math.Max(0, amount));
+    }
+
+    public bool AddExp(long gainedExp, out int levelsGained)
+    {
+        levelsGained = 0;
+        if (gainedExp <= 0 || Level >= 70)
+            return false;
+
+        Exp += gainedExp;
+        while (Level < 70 && Exp >= ExpRequiredForLevel(Level))
+        {
+            Exp -= ExpRequiredForLevel(Level);
+            Level++;
+            levelsGained++;
+            CurrentHp = MaxHp;
+            CurrentMp = MaxMp;
+        }
+
+        if (Level >= 70)
+            Exp = 0;
+
+        PersistProgression();
+        return levelsGained > 0;
+    }
+
+    public void SetLevel(int newLevel)
+    {
+        Level = Math.Clamp(newLevel, 1, 70);
+        Exp = 0;
+        CurrentHp = MaxHp;
+        CurrentMp = MaxMp;
+        Alive = true;
+        PersistProgression();
+    }
+
+    public void AddMoney(long delta)
+    {
+        Money = Math.Max(0, Money + delta);
+        PersistProgression();
+    }
+
+    public void PersistProgression()
+    {
+        if (ActiveCharacter is null)
+            return;
+
+        ActiveCharacter = ActiveCharacter with
+        {
+            Level = Level,
+            Exp = Exp,
+            Hp = CurrentHp,
+            Mp = CurrentMp,
+            Money = Money
+        };
+        _characters.UpdateProgression(ActiveCharacter.Id, Level, Exp, CurrentHp, CurrentMp, Money);
+    }
+
+    public SPlayerStatUpdatePacket BuildStatUpdatePacket() => new()
+    {
+        Level = (short)Level,
+        Hp = CurrentHp,
+        MaxHp = MaxHp,
+        Mp = CurrentMp,
+        MaxMp = MaxMp,
+        Alive = Alive,
+        Power = 50 + Level * 2,
+        Endurance = 50 + Level * 2,
+        AttackMin = 80 + Level * 25,
+        AttackMax = 120 + Level * 35,
+        Defense = 80 + Level * 15,
+        Stamina = 120,
+        MaxStamina = 120,
+        Resolve = 1000,
+        MaxResolve = 1000
+    };
 
     public void UpdatePosition(float x, float y, float z, short heading)
     {
@@ -96,6 +219,7 @@ public sealed class ClientSession
         if (ActiveCharacter is not null)
         {
             _characters.UpdateLocation(ActiveCharacter.Id, CurrentZoneId, X, Y, Z, Heading);
+            PersistProgression();
             _world.Leave(GameId);
             byte[] despawn = new SDespawnUserPacket { GameId = GameId, Type = 1 }.Encode();
             _ = _world.BroadcastInZoneAsync(CurrentZoneId, despawn, excludeGameId: GameId, CancellationToken.None);

@@ -203,3 +203,143 @@ public sealed record SDialogPacket
     }
 }
 
+public sealed record QuestTaskEntry
+{
+    public uint Id { get; init; } = 1;
+    public uint Progress { get; init; } = 0;
+}
+
+public sealed record QuestInfoEntry
+{
+    public IReadOnlyList<QuestTaskEntry> Tasks { get; init; } = [];
+    public uint QuestId { get; init; }
+    public uint DbId { get; init; }
+    public uint Step { get; init; } = 1;
+    public uint Visibility { get; init; } = 1;
+    public uint Force { get; init; } = 0;
+    public bool Completed { get; init; } = false;
+    public bool CanAbandon { get; init; } = true;
+}
+
+public sealed record SQuestInfoPacket
+{
+    public IReadOnlyList<QuestInfoEntry> Quests { get; init; } = [];
+    public bool HideTracker { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_QUEST_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Quests.Count);
+        int off_Quests = writer.ReserveOffset();
+        writer.WriteBool(HideTracker);
+        int prev_Quests = -1;
+        for (int idx_Quests = 0; idx_Quests < Quests.Count; idx_Quests++)
+        {
+            var item_Quests = Quests[idx_Quests];
+            if (idx_Quests == 0) writer.PatchOffsetHere(off_Quests); else writer.PatchOffsetHere(prev_Quests);
+            int here_Quests = writer.Position;
+            writer.WriteUInt16((ushort)here_Quests);
+            prev_Quests = writer.ReserveOffset();
+            writer.WriteUInt16((ushort)item_Quests.Tasks.Count);
+            int off_Tasks = writer.ReserveOffset();
+            writer.WriteUInt32(item_Quests.QuestId);
+            writer.WriteUInt32(item_Quests.DbId);
+            writer.WriteUInt32(item_Quests.Step);
+            writer.WriteUInt32(item_Quests.Visibility);
+            writer.WriteUInt32(item_Quests.Force);
+            writer.WriteBool(item_Quests.Completed);
+            writer.WriteBool(item_Quests.CanAbandon);
+            int prev_Tasks = -1;
+            for (int idx_Tasks = 0; idx_Tasks < item_Quests.Tasks.Count; idx_Tasks++)
+            {
+                var item_Tasks = item_Quests.Tasks[idx_Tasks];
+                if (idx_Tasks == 0) writer.PatchOffsetHere(off_Tasks); else writer.PatchOffsetHere(prev_Tasks);
+                int here_Tasks = writer.Position;
+                writer.WriteUInt16((ushort)here_Tasks);
+                prev_Tasks = writer.ReserveOffset();
+                writer.WriteUInt32(item_Tasks.Id);
+                writer.WriteUInt32(item_Tasks.Progress);
+            }
+        }
+        return writer.ToArray();
+    }
+}
+
+public sealed record SClearQuestInfoPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CLEAR_QUEST_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static SClearQuestInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new SClearQuestInfoPacket
+        {
+        };
+    }
+}
+
+public sealed record CCancelQuestPacket
+{
+    public uint QuestId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_CANCEL_QUEST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(QuestId);
+        return writer.ToArray();
+    }
+
+    public static CCancelQuestPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_QuestId = reader.ReadUInt32();
+        return new CCancelQuestPacket
+        {
+            QuestId = v_QuestId,
+        };
+    }
+}
+
+public sealed record CCompleteQuestPacket
+{
+    public uint QuestId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_COMPLETE_QUEST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(QuestId);
+        return writer.ToArray();
+    }
+
+    public static CCompleteQuestPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_QuestId = reader.ReadUInt32();
+        return new CCompleteQuestPacket
+        {
+            QuestId = v_QuestId,
+        };
+    }
+}
+

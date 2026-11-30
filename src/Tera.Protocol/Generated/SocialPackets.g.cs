@@ -74,3 +74,535 @@ public sealed record SSocialPacket
     }
 }
 
+public sealed record CWhisperPacket
+{
+    public string Target { get; init; } = string.Empty;
+    public string Message { get; init; } = string.Empty;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_WHISPER;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Target = writer.ReserveOffset();
+        int off_Message = writer.ReserveOffset();
+        writer.PatchOffsetHere(off_Target);
+        writer.WriteUtf16String(Target);
+        writer.PatchOffsetHere(off_Message);
+        writer.WriteUtf16String(Message);
+        return writer.ToArray();
+    }
+
+    public static CWhisperPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Target = reader.ReadUInt16();
+        ushort off_Message = reader.ReadUInt16();
+        string v_Target = reader.ReadUtf16StringAt(off_Target);
+        string v_Message = reader.ReadUtf16StringAt(off_Message);
+        return new CWhisperPacket
+        {
+            Target = v_Target,
+            Message = v_Message,
+        };
+    }
+}
+
+public sealed record SWhisperPacket
+{
+    public string Name { get; init; } = string.Empty;
+    public string Recipient { get; init; } = string.Empty;
+    public string Message { get; init; } = string.Empty;
+    public ulong GameId { get; init; }
+    public bool IsWorldEventTarget { get; init; } = false;
+    public bool Gm { get; init; } = false;
+    public bool Founder { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_WHISPER;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Name = writer.ReserveOffset();
+        int off_Recipient = writer.ReserveOffset();
+        int off_Message = writer.ReserveOffset();
+        writer.WriteUInt64(GameId);
+        writer.WriteBool(IsWorldEventTarget);
+        writer.WriteBool(Gm);
+        writer.WriteBool(Founder);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        writer.PatchOffsetHere(off_Recipient);
+        writer.WriteUtf16String(Recipient);
+        writer.PatchOffsetHere(off_Message);
+        writer.WriteUtf16String(Message);
+        return writer.ToArray();
+    }
+
+    public static SWhisperPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Name = reader.ReadUInt16();
+        ushort off_Recipient = reader.ReadUInt16();
+        ushort off_Message = reader.ReadUInt16();
+        ulong v_GameId = reader.ReadUInt64();
+        bool v_IsWorldEventTarget = reader.ReadBool();
+        bool v_Gm = reader.ReadBool();
+        bool v_Founder = reader.ReadBool();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        string v_Recipient = reader.ReadUtf16StringAt(off_Recipient);
+        string v_Message = reader.ReadUtf16StringAt(off_Message);
+        return new SWhisperPacket
+        {
+            Name = v_Name,
+            Recipient = v_Recipient,
+            Message = v_Message,
+            GameId = v_GameId,
+            IsWorldEventTarget = v_IsWorldEventTarget,
+            Gm = v_Gm,
+            Founder = v_Founder,
+        };
+    }
+}
+
+public sealed record PartyMemberEntry
+{
+    public string Name { get; init; } = string.Empty;
+    public uint ServerId { get; init; } = 1;
+    public uint PlayerId { get; init; }
+    public uint Level { get; init; } = 1;
+    public uint Class { get; init; } = 0;
+    public bool Online { get; init; } = true;
+    public ulong GameId { get; init; }
+    public int Order { get; init; } = 0;
+    public bool CanInvite { get; init; } = true;
+    public uint Laurel { get; init; } = 0;
+    public bool Awakened { get; init; } = false;
+}
+
+public sealed record SPartyMemberListPacket
+{
+    public IReadOnlyList<PartyMemberEntry> Members { get; init; } = [];
+    public bool Im { get; init; } = false;
+    public bool Raid { get; init; } = false;
+    public uint LeaderServerId { get; init; } = 1;
+    public uint LeaderPlayerId { get; init; } = 0;
+    public uint LootMethod { get; init; } = 0;
+    public uint LootRarity { get; init; } = 0;
+    public bool LootCombat { get; init; } = false;
+    public bool LootRoll { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PARTY_MEMBER_LIST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Members.Count);
+        int off_Members = writer.ReserveOffset();
+        writer.WriteBool(Im);
+        writer.WriteBool(Raid);
+        writer.WriteUInt32(LeaderServerId);
+        writer.WriteUInt32(LeaderPlayerId);
+        writer.WriteUInt32(LootMethod);
+        writer.WriteUInt32(LootRarity);
+        writer.WriteBool(LootCombat);
+        writer.WriteBool(LootRoll);
+        int prev_Members = -1;
+        for (int idx_Members = 0; idx_Members < Members.Count; idx_Members++)
+        {
+            var item_Members = Members[idx_Members];
+            if (idx_Members == 0) writer.PatchOffsetHere(off_Members); else writer.PatchOffsetHere(prev_Members);
+            int here_Members = writer.Position;
+            writer.WriteUInt16((ushort)here_Members);
+            prev_Members = writer.ReserveOffset();
+            int off_Name = writer.ReserveOffset();
+            writer.WriteUInt32(item_Members.ServerId);
+            writer.WriteUInt32(item_Members.PlayerId);
+            writer.WriteUInt32(item_Members.Level);
+            writer.WriteUInt32(item_Members.Class);
+            writer.WriteBool(item_Members.Online);
+            writer.WriteUInt64(item_Members.GameId);
+            writer.WriteInt32(item_Members.Order);
+            writer.WriteBool(item_Members.CanInvite);
+            writer.WriteUInt32(item_Members.Laurel);
+            writer.WriteBool(item_Members.Awakened);
+            writer.PatchOffsetHere(off_Name);
+            writer.WriteUtf16String(item_Members.Name);
+        }
+        return writer.ToArray();
+    }
+}
+
+public sealed record SLeavePartyPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_LEAVE_PARTY;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static SLeavePartyPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new SLeavePartyPacket
+        {
+        };
+    }
+}
+
+public sealed record SPartyMemberStatUpdatePacket
+{
+    public uint ServerId { get; init; } = 1;
+    public uint PlayerId { get; init; }
+    public long CurHp { get; init; }
+    public int CurMp { get; init; }
+    public long MaxHp { get; init; }
+    public int MaxMp { get; init; }
+    public short Level { get; init; } = 1;
+    public short InCombat { get; init; } = 0;
+    public short Vitality { get; init; } = 120;
+    public bool Alive { get; init; } = true;
+    public int Stamina { get; init; } = 120;
+    public int CurRe { get; init; } = 1000;
+    public int MaxRe { get; init; } = 1000;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PARTY_MEMBER_STAT_UPDATE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(ServerId);
+        writer.WriteUInt32(PlayerId);
+        writer.WriteInt64(CurHp);
+        writer.WriteInt32(CurMp);
+        writer.WriteInt64(MaxHp);
+        writer.WriteInt32(MaxMp);
+        writer.WriteInt16(Level);
+        writer.WriteInt16(InCombat);
+        writer.WriteInt16(Vitality);
+        writer.WriteBool(Alive);
+        writer.WriteInt32(Stamina);
+        writer.WriteInt32(CurRe);
+        writer.WriteInt32(MaxRe);
+        return writer.ToArray();
+    }
+
+    public static SPartyMemberStatUpdatePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_PlayerId = reader.ReadUInt32();
+        long v_CurHp = reader.ReadInt64();
+        int v_CurMp = reader.ReadInt32();
+        long v_MaxHp = reader.ReadInt64();
+        int v_MaxMp = reader.ReadInt32();
+        short v_Level = reader.ReadInt16();
+        short v_InCombat = reader.ReadInt16();
+        short v_Vitality = reader.ReadInt16();
+        bool v_Alive = reader.ReadBool();
+        int v_Stamina = reader.ReadInt32();
+        int v_CurRe = reader.ReadInt32();
+        int v_MaxRe = reader.ReadInt32();
+        return new SPartyMemberStatUpdatePacket
+        {
+            ServerId = v_ServerId,
+            PlayerId = v_PlayerId,
+            CurHp = v_CurHp,
+            CurMp = v_CurMp,
+            MaxHp = v_MaxHp,
+            MaxMp = v_MaxMp,
+            Level = v_Level,
+            InCombat = v_InCombat,
+            Vitality = v_Vitality,
+            Alive = v_Alive,
+            Stamina = v_Stamina,
+            CurRe = v_CurRe,
+            MaxRe = v_MaxRe,
+        };
+    }
+}
+
+public sealed record CLeavePartyPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_LEAVE_PARTY;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static CLeavePartyPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new CLeavePartyPacket
+        {
+        };
+    }
+}
+
+public sealed record CDismissPartyPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_DISMISS_PARTY;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static CDismissPartyPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new CDismissPartyPacket
+        {
+        };
+    }
+}
+
+public sealed record CBanPartyMemberPacket
+{
+    public uint ServerId { get; init; }
+    public uint PlayerId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_BAN_PARTY_MEMBER;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(ServerId);
+        writer.WriteUInt32(PlayerId);
+        return writer.ToArray();
+    }
+
+    public static CBanPartyMemberPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_PlayerId = reader.ReadUInt32();
+        return new CBanPartyMemberPacket
+        {
+            ServerId = v_ServerId,
+            PlayerId = v_PlayerId,
+        };
+    }
+}
+
+public sealed record FriendEntry
+{
+    public string Name { get; init; } = string.Empty;
+    public string MyNote { get; init; } = "";
+    public string TheirNote { get; init; } = "";
+    public uint Id { get; init; }
+    public uint Group { get; init; } = 0;
+    public uint Level { get; init; } = 1;
+    public uint Race { get; init; } = 0;
+    public uint Class { get; init; } = 0;
+    public uint Gender { get; init; } = 0;
+    public uint Status { get; init; } = 0;
+}
+
+public sealed record SFriendListPacket
+{
+    public IReadOnlyList<FriendEntry> Friends { get; init; } = [];
+    public string PersonalNote { get; init; } = "";
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_FRIEND_LIST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Friends.Count);
+        int off_Friends = writer.ReserveOffset();
+        int off_PersonalNote = writer.ReserveOffset();
+        int prev_Friends = -1;
+        for (int idx_Friends = 0; idx_Friends < Friends.Count; idx_Friends++)
+        {
+            var item_Friends = Friends[idx_Friends];
+            if (idx_Friends == 0) writer.PatchOffsetHere(off_Friends); else writer.PatchOffsetHere(prev_Friends);
+            int here_Friends = writer.Position;
+            writer.WriteUInt16((ushort)here_Friends);
+            prev_Friends = writer.ReserveOffset();
+            int off_Name = writer.ReserveOffset();
+            int off_MyNote = writer.ReserveOffset();
+            int off_TheirNote = writer.ReserveOffset();
+            writer.WriteUInt32(item_Friends.Id);
+            writer.WriteUInt32(item_Friends.Group);
+            writer.WriteUInt32(item_Friends.Level);
+            writer.WriteUInt32(item_Friends.Race);
+            writer.WriteUInt32(item_Friends.Class);
+            writer.WriteUInt32(item_Friends.Gender);
+            writer.WriteUInt32(item_Friends.Status);
+            writer.PatchOffsetHere(off_Name);
+            writer.WriteUtf16String(item_Friends.Name);
+            writer.PatchOffsetHere(off_MyNote);
+            writer.WriteUtf16String(item_Friends.MyNote);
+            writer.PatchOffsetHere(off_TheirNote);
+            writer.WriteUtf16String(item_Friends.TheirNote);
+        }
+        writer.PatchOffsetHere(off_PersonalNote);
+        writer.WriteUtf16String(PersonalNote);
+        return writer.ToArray();
+    }
+}
+
+public sealed record CAddFriendPacket
+{
+    public string Name { get; init; } = string.Empty;
+    public string Message { get; init; } = "";
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_ADD_FRIEND;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Name = writer.ReserveOffset();
+        int off_Message = writer.ReserveOffset();
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        writer.PatchOffsetHere(off_Message);
+        writer.WriteUtf16String(Message);
+        return writer.ToArray();
+    }
+
+    public static CAddFriendPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Name = reader.ReadUInt16();
+        ushort off_Message = reader.ReadUInt16();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        string v_Message = reader.ReadUtf16StringAt(off_Message);
+        return new CAddFriendPacket
+        {
+            Name = v_Name,
+            Message = v_Message,
+        };
+    }
+}
+
+public sealed record SAddFriendPacket
+{
+    public string Name { get; init; } = string.Empty;
+    public uint Id { get; init; }
+    public uint Level { get; init; } = 1;
+    public uint Race { get; init; } = 0;
+    public uint Class { get; init; } = 0;
+    public uint Gender { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_ADD_FRIEND;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Name = writer.ReserveOffset();
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(Level);
+        writer.WriteUInt32(Race);
+        writer.WriteUInt32(Class);
+        writer.WriteUInt32(Gender);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        return writer.ToArray();
+    }
+
+    public static SAddFriendPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Name = reader.ReadUInt16();
+        uint v_Id = reader.ReadUInt32();
+        uint v_Level = reader.ReadUInt32();
+        uint v_Race = reader.ReadUInt32();
+        uint v_Class = reader.ReadUInt32();
+        uint v_Gender = reader.ReadUInt32();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        return new SAddFriendPacket
+        {
+            Name = v_Name,
+            Id = v_Id,
+            Level = v_Level,
+            Race = v_Race,
+            Class = v_Class,
+            Gender = v_Gender,
+        };
+    }
+}
+
+public sealed record CDeleteFriendPacket
+{
+    public uint Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_DELETE_FRIEND;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static CDeleteFriendPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Id = reader.ReadUInt32();
+        return new CDeleteFriendPacket
+        {
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record SDeleteFriendPacket
+{
+    public uint Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DELETE_FRIEND;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static SDeleteFriendPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Id = reader.ReadUInt32();
+        return new SDeleteFriendPacket
+        {
+            Id = v_Id,
+        };
+    }
+}
+

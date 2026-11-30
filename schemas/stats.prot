@@ -107,3 +107,16 @@ packet S_CREATURE_CHANGE_HP {
     uint64 Source;
     bool Crit = false;
 }
+
+packet S_PLAYER_CHANGE_EXP {
+    int64 TotalExp;
+    int64 GainedTotalExp;
+    int64 LevelExp;
+    int64 NextLevelExp;
+    int64 Field5 = 0;
+    int32 Field6 = 0;
+    int32 RestedCurr = 0;
+    int32 RestedMax = 0;
+    float Field9 = 0.0f;
+    int32 Field10 = 0;
+}

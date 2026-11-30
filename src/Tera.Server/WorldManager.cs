@@ -17,6 +17,13 @@ public sealed class WorldManager
 
     public IReadOnlyList<ClientSession> GetOnlineSessions() => _sessions.Values.ToList();
 
+    public IReadOnlyList<ClientSession> GetSessionsInZone(int zoneId, ulong? excludeGameId = null) =>
+        _sessions.Values
+            .Where(s => s.ActiveCharacter is not null
+                && s.CurrentZoneId == zoneId
+                && (!excludeGameId.HasValue || s.GameId != excludeGameId.Value))
+            .ToList();
+
     public ClientSession? FindByCharacterName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))

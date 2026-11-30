@@ -356,3 +356,321 @@ public sealed record CCancelSkillPacket
     }
 }
 
+public sealed record CStartComboInstantSkillPacket
+{
+    public ulong SkillId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_START_COMBO_INSTANT_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(SkillId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        return writer.ToArray();
+    }
+
+    public static CStartComboInstantSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        reader.Skip(8);
+        ulong v_SkillId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        return new CStartComboInstantSkillPacket
+        {
+            SkillId = v_SkillId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+        };
+    }
+}
+
+public sealed record CStartTargetedSkillPacket
+{
+    public ulong SkillId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; }
+    public float DestX { get; init; }
+    public float DestY { get; init; }
+    public float DestZ { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_START_TARGETED_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(SkillId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        writer.WriteSingle(DestX);
+        writer.WriteSingle(DestY);
+        writer.WriteSingle(DestZ);
+        return writer.ToArray();
+    }
+
+    public static CStartTargetedSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        ulong v_SkillId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        float v_DestX = reader.ReadSingle();
+        float v_DestY = reader.ReadSingle();
+        float v_DestZ = reader.ReadSingle();
+        return new CStartTargetedSkillPacket
+        {
+            SkillId = v_SkillId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+            DestX = v_DestX,
+            DestY = v_DestY,
+            DestZ = v_DestZ,
+        };
+    }
+}
+
+public sealed record CPressSkillPacket
+{
+    public ulong SkillId { get; init; }
+    public bool Press { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_PRESS_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SkillId);
+        writer.WriteBool(Press);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        return writer.ToArray();
+    }
+
+    public static CPressSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SkillId = reader.ReadUInt64();
+        bool v_Press = reader.ReadBool();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        return new CPressSkillPacket
+        {
+            SkillId = v_SkillId,
+            Press = v_Press,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+        };
+    }
+}
+
+public sealed record CNotimelineSkillPacket
+{
+    public ulong SkillId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_NOTIMELINE_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SkillId);
+        return writer.ToArray();
+    }
+
+    public static CNotimelineSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SkillId = reader.ReadUInt64();
+        return new CNotimelineSkillPacket
+        {
+            SkillId = v_SkillId,
+        };
+    }
+}
+
+public sealed record SEachSkillResultPacket
+{
+    public ulong Source { get; init; }
+    public ulong Owner { get; init; } = 0;
+    public ulong Target { get; init; }
+    public uint TemplateId { get; init; }
+    public ulong SkillId { get; init; }
+    public int Targeting { get; init; } = 0;
+    public int Area { get; init; } = 0;
+    public uint Id { get; init; } = 1;
+    public int Time { get; init; } = 0;
+    public long Value { get; init; } = 0;
+    public ushort Type { get; init; } = 1;
+    public ushort DamageType { get; init; } = 1;
+    public bool Crit { get; init; } = false;
+    public bool StackExplode { get; init; } = false;
+    public bool SuperArmor { get; init; } = false;
+    public uint SuperArmorId { get; init; } = 0;
+    public uint HitCylinderId { get; init; } = 0;
+    public bool ReactionEnable { get; init; } = false;
+    public bool ReactionPush { get; init; } = false;
+    public bool ReactionAir { get; init; } = false;
+    public bool ReactionAirChain { get; init; } = false;
+    public float ReactionX { get; init; } = 0.0f;
+    public float ReactionY { get; init; } = 0.0f;
+    public float ReactionZ { get; init; } = 0.0f;
+    public short ReactionHeading { get; init; } = 0;
+    public uint ReactionSkillId { get; init; } = 0;
+    public uint ReactionStage { get; init; } = 0;
+    public uint ReactionId { get; init; } = 0;
+    public uint ReactionEffect { get; init; } = 0;
+    public uint ReactionEffectType { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_EACH_SKILL_RESULT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt64(Source);
+        writer.WriteUInt64(Owner);
+        writer.WriteUInt64(Target);
+        writer.WriteUInt32(TemplateId);
+        writer.WriteUInt64(SkillId);
+        writer.WriteInt32(Targeting);
+        writer.WriteInt32(Area);
+        writer.WriteUInt32(Id);
+        writer.WriteInt32(Time);
+        writer.WriteInt64(Value);
+        writer.WriteUInt16(Type);
+        writer.WriteUInt16(DamageType);
+        writer.WriteBool(Crit);
+        writer.WriteBool(StackExplode);
+        writer.WriteBool(SuperArmor);
+        writer.WriteUInt32(SuperArmorId);
+        writer.WriteUInt32(HitCylinderId);
+        writer.WriteBool(ReactionEnable);
+        writer.WriteBool(ReactionPush);
+        writer.WriteBool(ReactionAir);
+        writer.WriteBool(ReactionAirChain);
+        writer.WriteSingle(ReactionX);
+        writer.WriteSingle(ReactionY);
+        writer.WriteSingle(ReactionZ);
+        writer.WriteInt16(ReactionHeading);
+        writer.WriteUInt32(ReactionSkillId);
+        writer.WriteUInt32(ReactionStage);
+        writer.WriteUInt32(ReactionId);
+        writer.WriteUInt32(ReactionEffect);
+        writer.WriteUInt32(ReactionEffectType);
+        return writer.ToArray();
+    }
+
+    public static SEachSkillResultPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(4);
+        ulong v_Source = reader.ReadUInt64();
+        ulong v_Owner = reader.ReadUInt64();
+        ulong v_Target = reader.ReadUInt64();
+        uint v_TemplateId = reader.ReadUInt32();
+        ulong v_SkillId = reader.ReadUInt64();
+        int v_Targeting = reader.ReadInt32();
+        int v_Area = reader.ReadInt32();
+        uint v_Id = reader.ReadUInt32();
+        int v_Time = reader.ReadInt32();
+        long v_Value = reader.ReadInt64();
+        ushort v_Type = reader.ReadUInt16();
+        ushort v_DamageType = reader.ReadUInt16();
+        bool v_Crit = reader.ReadBool();
+        bool v_StackExplode = reader.ReadBool();
+        bool v_SuperArmor = reader.ReadBool();
+        uint v_SuperArmorId = reader.ReadUInt32();
+        uint v_HitCylinderId = reader.ReadUInt32();
+        bool v_ReactionEnable = reader.ReadBool();
+        bool v_ReactionPush = reader.ReadBool();
+        bool v_ReactionAir = reader.ReadBool();
+        bool v_ReactionAirChain = reader.ReadBool();
+        float v_ReactionX = reader.ReadSingle();
+        float v_ReactionY = reader.ReadSingle();
+        float v_ReactionZ = reader.ReadSingle();
+        short v_ReactionHeading = reader.ReadInt16();
+        uint v_ReactionSkillId = reader.ReadUInt32();
+        uint v_ReactionStage = reader.ReadUInt32();
+        uint v_ReactionId = reader.ReadUInt32();
+        uint v_ReactionEffect = reader.ReadUInt32();
+        uint v_ReactionEffectType = reader.ReadUInt32();
+        return new SEachSkillResultPacket
+        {
+            Source = v_Source,
+            Owner = v_Owner,
+            Target = v_Target,
+            TemplateId = v_TemplateId,
+            SkillId = v_SkillId,
+            Targeting = v_Targeting,
+            Area = v_Area,
+            Id = v_Id,
+            Time = v_Time,
+            Value = v_Value,
+            Type = v_Type,
+            DamageType = v_DamageType,
+            Crit = v_Crit,
+            StackExplode = v_StackExplode,
+            SuperArmor = v_SuperArmor,
+            SuperArmorId = v_SuperArmorId,
+            HitCylinderId = v_HitCylinderId,
+            ReactionEnable = v_ReactionEnable,
+            ReactionPush = v_ReactionPush,
+            ReactionAir = v_ReactionAir,
+            ReactionAirChain = v_ReactionAirChain,
+            ReactionX = v_ReactionX,
+            ReactionY = v_ReactionY,
+            ReactionZ = v_ReactionZ,
+            ReactionHeading = v_ReactionHeading,
+            ReactionSkillId = v_ReactionSkillId,
+            ReactionStage = v_ReactionStage,
+            ReactionId = v_ReactionId,
+            ReactionEffect = v_ReactionEffect,
+            ReactionEffectType = v_ReactionEffectType,
+        };
+    }
+}
+

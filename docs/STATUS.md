@@ -17,11 +17,11 @@
 
 | Component | Status | Notes |
 | :--- | :--- | :--- |
-| `Tera.Crypto` | Verified | SHA-0 matches FIPS 180 vectors; Pike cipher matches known keystream vectors; bidirectional session crypto tested. |
-| `Tera.Launcher` | Verified (Live) | `WM_COPYDATA` IPC (`LAUNCHER_CLASS`) + Protobuf `ServerList` works with unmodified `TERA.exe`. |
-| `Tera.Server` (Handshake) | Verified (Live) | Accepts TCP connections from `TERA.exe` and completes 4-byte + 4×128-byte key exchange. |
-| `Tera.Protocol` (Login) | In Progress | 28 core GF `115.02` opcodes loaded; live `C_CHECK_VERSION` & `C_LOGIN_ARBITER` verification pending next click. |
+| `Tera.Crypto` | Verified | SHA-0 matches FIPS 180 vectors; Pike cipher matches known keystream vectors; bidirectional session crypto tested (7/7 tests). |
+| `Tera.Launcher` | Verified (Live) | Borderless WebView2 desktop launcher with `WM_COPYDATA` IPC (`LAUNCHER_CLASS`), Protobuf `ServerList`, GM Console, and live IPC logs. |
+| `Tera.Server` (Transport & Lobby) | Verified (Live) | Encrypted handshake, `C_CHECK_VERSION`, `C_LOGIN_ARBITER`, character creation/selection/deletion, and world entry (`S_LOGIN`, `S_LOAD_TOPO`, `S_SPAWN_ME`). |
+| `Tera.DataCenter` | Verified (Live) | Decrypts `DataCenter_Final_EUR.dat` v387463 and caches 102 skill sets, 25,979 NPCs, 42,002 spawns, and 2,591 quests in `data/game_data/`. |
+| `Tera.Database` | Verified (Unit + Live) | SQLite stores for characters/progression (`SqliteCharacterStore`), inventory/equipment (`SqliteInventoryStore`), quests (`SqliteQuestStore`), and friends (`SqliteFriendStore`). |
+| `Tera.Protocol` | Verified (Unit + Live) | 2,156 GF `115.02` opcodes registered; 120 implemented across 62 generated + hand-authored packet schemas (11/11 tests). |
+| Gameplay Systems (Combat, Loot, Quests, Social) | Implemented (Pending Live Test) | Live damage/crits (`S_EACH_SKILL_RESULT`), mob HP/death/respawn, XP/level-up, persistent inventory/potions/equipment, loot drops, multiplayer `S_SPAWN_USER`, quest acceptance/kill-tracking/rewards, whispers, party, and friends. |
 | `Tera.Portal` | Scaffolded | Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`. |
-| DataCenter Reader | Not Started | Planned for Phase 3 (`DataCenter_Final_EUR.dat`). |
-| Persistence (SQLite) | Not Started | Planned for Phase 2 (accounts & characters). |
-| World & Gameplay | Not Started | Planned for Phases 3–4. |

@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using Microsoft.Data.Sqlite;
+using Tera.Database;
+using Tera.Protocol.Generated;
+
+namespace Tera.Protocol.Tests;
+
+public sealed class GameplayAndPersistenceTests
+{
+    [Fact]
+    public void GeneratedCombatAndXpPackets_Roundtrip()
+    {
+        byte[] dmgWire = new SEachSkillResultPacket
+        {
+            Source = 0x80000001UL,
+            Owner = 0x80000001UL,
+            Target = 0xA0000005UL,
+            TemplateId = 10705,
+            SkillId = 0x04010001UL,
+            Id = 42,
+            Value = 1337,
+            Type = 1,
+            DamageType = 1,
+            Crit = true
+        }.Encode();
+
+        var dmgDecoded = SEachSkillResultPacket.Decode(dmgWire);
+        Assert.Equal(0x80000001UL, dmgDecoded.Source);
+        Assert.Equal(0xA0000005UL, dmgDecoded.Target);
+        Assert.Equal(1337L, dmgDecoded.Value);
+        Assert.True(dmgDecoded.Crit);
+
+        byte[] expWire = new SPlayerChangeExpPacket
+        {
+            TotalExp = 450,
+            GainedTotalExp = 150,
+            LevelExp = 450,
+            NextLevelExp = 1000
+        }.Encode();
+
+        var expDecoded = SPlayerChangeExpPacket.Decode(expWire);
+        Assert.Equal(450L, expDecoded.TotalExp);
+        Assert.Equal(150L, expDecoded.GainedTotalExp);
+        Assert.Equal(1000L, expDecoded.NextLevelExp);
+    }
+
+    [Fact]
+    public void GeneratedMultiplayerAndQuestPackets_Roundtrip()
+    {
+        byte[] userWire = new SSpawnUserPacket
+        {
+            Name = "Ceva",
+            GuildName = "TeraEmu",
+            Details = new byte[32],
+            Shape = new byte[64],
+            ServerId = 1,
+            PlayerId = 7,
+            GameId = 0x00008000_00000007UL,
+            X = 889f,
+            Y = 4132f,
+            Z = 1777f,
+            Heading = 1234,
+            TemplateId = 10705,
+            Appearance = [1, 2, 3, 4, 5, 6, 7, 8],
+            Level = 65
+        }.Encode();
+
+        var userDecoded = SSpawnUserPacket.Decode(userWire);
+        Assert.Equal("Ceva", userDecoded.Name);
+        Assert.Equal("TeraEmu", userDecoded.GuildName);
+        Assert.Equal(65, userDecoded.Level);
+        Assert.Equal(889f, userDecoded.X);
+
+        byte[] questWire = new SQuestInfoPacket
+        {
+            Quests =
+            [
+                new QuestInfoEntry
+                {
+                    Tasks = [new QuestTaskEntry { Id = 1, Progress = 2 }],
+                    QuestId = 1001,
+                    DbId = 1001,
+                    Step = 1,
+                    Completed = false,
+                    CanAbandon = true
+                }
+            ]
+        }.Encode();
+
+        var questReader = new PacketReader(questWire);
+        Assert.Equal(questWire.Length, questReader.Length);
+        Assert.Equal((ushort)GameOpcode.S_QUEST_INFO, questReader.Opcode);
+        Assert.Equal(1, questReader.ReadUInt16()); // Quests count
+        Assert.True(questReader.ReadUInt16() >= 8); // Quests offset
+    }
+
+    [Fact]
+    public void GeneratedSocialAndLootPackets_Roundtrip()
+    {
+        byte[] whisperWire = new SWhisperPacket
+        {
+            Name = "Alice",
+            Recipient = "Bob",
+            Message = "<FONT>Hello Velika!</FONT>",
+            GameId = 0x80000001UL
+        }.Encode();
+
+        var whisperDecoded = SWhisperPacket.Decode(whisperWire);
+        Assert.Equal("Alice", whisperDecoded.Name);
+        Assert.Equal("Bob", whisperDecoded.Recipient);
+        Assert.Equal("<FONT>Hello Velika!</FONT>", whisperDecoded.Message);
+
+        byte[] partyWire = new SPartyMemberListPacket
+        {
+            Members =
+            [
+                new PartyMemberEntry { Name = "Alice", PlayerId = 1, Level = 10, GameId = 0x80000001UL },
+                new PartyMemberEntry { Name = "Bob", PlayerId = 2, Level = 12, GameId = 0x80000002UL }
+            ],
+            LeaderPlayerId = 1
+        }.Encode();
+
+        var partyReader = new PacketReader(partyWire);
+        Assert.Equal(partyWire.Length, partyReader.Length);
+        Assert.Equal((ushort)GameOpcode.S_PARTY_MEMBER_LIST, partyReader.Opcode);
+        Assert.Equal(2, partyReader.ReadUInt16()); // Members count
+        Assert.True(partyReader.ReadUInt16() >= 8); // Members offset
+
+        byte[] dropWire = new SSpawnDropitemPacket
+        {
+            GameId = 0x0000C000_00000001UL,
+            X = 100f,
+            Y = 200f,
+            Z = 300f,
+            Item = 20000000,
+            Amount = 250
+        }.Encode();
+
+        var dropDecoded = SSpawnDropitemPacket.Decode(dropWire);
+        Assert.Equal(20000000u, dropDecoded.Item);
+        Assert.Equal(250, dropDecoded.Amount);
+    }
+
+    [Fact]
+    public void SqliteStores_PersistProgressionInventoryQuestsAndFriends()
+    {
+        string tempDb = Path.Combine(Path.GetTempPath(), $"tera_test_{Guid.NewGuid():N}.db");
+        try
+        {
+            var chars = new SqliteCharacterStore(tempDb);
+            int charId = chars.Create(new CharacterRecord
+            {
+                AccountName = "dev",
+                Name = "TestHero",
+                Gender = 0,
+                Race = 3,
+                Class = 4,
+                Appearance = new byte[8],
+                Details = new byte[32],
+                Shape = new byte[64]
+            });
+
+            chars.UpdateProgression(charId, level: 5, exp: 320, hp: 6500, mp: 2300, money: 123456);
+            var loaded = chars.GetById(charId);
+            Assert.NotNull(loaded);
+            Assert.Equal(5, loaded!.Level);
+            Assert.Equal(320L, loaded.Exp);
+            Assert.Equal(123456L, loaded.Money);
+
+            var inv = new SqliteInventoryStore(tempDb);
+            inv.EnsureStarterItems(charId);
+            Assert.Equal(3, inv.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory).Count);
+
+            // Stacking Health Potions (6550) should increment existing slot 0 from 10 -> 15
+            inv.AddItem(charId, 6550, 5);
+            Assert.Equal(15u, inv.GetBySlot(charId, SqliteInventoryStore.ContainerInventory, 0)!.Amount);
+
+            // Equipping/moving to equipment container and consuming
+            Assert.True(inv.MoveOrSwap(charId, SqliteInventoryStore.ContainerInventory, 2, SqliteInventoryStore.ContainerEquipment, 1));
+            Assert.NotNull(inv.GetBySlot(charId, SqliteInventoryStore.ContainerEquipment, 1));
+            Assert.True(inv.ConsumeOrDelete(charId, SqliteInventoryStore.ContainerInventory, 0, 5));
+            Assert.Equal(10u, inv.GetBySlot(charId, SqliteInventoryStore.ContainerInventory, 0)!.Amount);
+
+            var quests = new SqliteQuestStore(tempDb);
+            quests.Accept(charId, 5001, targetCount: 2);
+            var q1 = quests.IncrementProgress(charId, 5001);
+            Assert.Equal(1, q1!.Progress);
+            var q2 = quests.IncrementProgress(charId, 5001);
+            Assert.Equal(2, q2!.Progress);
+            Assert.Equal(2, q2.Step);
+            Assert.True(quests.Complete(charId, 5001));
+            Assert.Empty(quests.GetByCharacter(charId, includeCompleted: false));
+
+            var friends = new SqliteFriendStore(tempDb);
+            int fid = friends.AddFriend(charId, "Partner");
+            Assert.Single(friends.GetFriends(charId));
+            Assert.True(friends.RemoveFriend(charId, fid));
+            Assert.Empty(friends.GetFriends(charId));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(tempDb))
+                File.Delete(tempDb);
+        }
+    }
+}

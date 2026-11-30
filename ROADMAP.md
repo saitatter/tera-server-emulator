@@ -2,27 +2,29 @@
 
 Development milestones for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**.
 
-## Phase 1 — Transport, Crypto & Launcher *(In Progress)*
+## Phase 1 — Transport, Crypto & Launcher *(Complete)*
 - [x] .NET 9 solution scaffold under AGPL-3.0 (`Tera.Crypto`, `Tera.Protocol`, `Tera.Server`, `Tera.Portal`, `Tera.Launcher`)
 - [x] Clean-room SHA-0 + Bluehole/Pike stream cipher (`Tera.Crypto`) verified against FIPS 180 and Pike keystream vectors
-- [x] Native Windows launcher (`Tera.Launcher`) using `WM_COPYDATA` IPC (`LAUNCHER_CLASS`) and Protobuf `ServerList`
+- [x] Native Windows WebView2 launcher (`Tera.Launcher`) using `WM_COPYDATA` IPC (`LAUNCHER_CLASS`) and Protobuf `ServerList`
 - [x] Unmodified `TERA.exe` (GF `115.02`) displays `TeraEmu-115.02` in Server Select and completes TCP + 4×128-byte key exchange
-- [ ] Verify live `C_CHECK_VERSION` → `S_CHECK_VERSION` and `C_LOGIN_ARBITER` → `S_LOGIN_ARBITER` flow
+- [x] Live `C_CHECK_VERSION` → `S_CHECK_VERSION` and `C_LOGIN_ARBITER` → `S_LOGIN_ARBITER` verified
 
-## Phase 2 — Character Lobby & Persistence
-- [ ] Full `S_GET_USER_LIST` serialization for GF `115.02`
-- [ ] Character name check, creation (`C_CAN_CREATE_USER`, `C_CREATE_USER`), and deletion
-- [ ] SQLite persistence (`Tera.Database`) for accounts and characters
-- [ ] Character selection (`C_SELECT_USER` → `S_SELECT_USER`)
+## Phase 2 — Character Lobby & Persistence *(Complete)*
+- [x] Full `S_GET_USER_LIST` serialization for GF `115.02`
+- [x] Character name check, creation (`C_CAN_CREATE_USER`, `C_CREATE_USER`), lobby slot ordering, and deletion
+- [x] SQLite persistence (`Tera.Database`) for characters, progression (level/XP/HP/MP/gold), inventory, quests, and friends
+- [x] Character selection (`C_SELECT_USER` → `S_SELECT_USER`)
 
-## Phase 3 — World Entry & Movement
-- [ ] `DataCenter_Final_EUR.dat` reader for static game tables (continents, zones, skills, items, NPC templates)
-- [ ] World login sequence (`S_LOGIN`, `S_LOAD_TOPO`, `C_LOAD_TOPO_FIN`, `S_SPAWN_ME`)
-- [ ] Player movement (`C_PLAYER_LOCATION` / `S_USER_LOCATION`) and multi-client visibility (`S_SPAWN_USER`, `S_DESPAWN_USER`)
-- [ ] Chat (`C_CHAT` / `S_CHAT`) and GM commands
+## Phase 3 — World Entry & Movement *(Complete)*
+- [x] `DataCenter_Final_EUR.dat` reader & TSV cache (`Tera.DataCenter`) for skills, NPC templates, world spawns, and quests
+- [x] World login sequence (`S_LOGIN`, `S_LOAD_TOPO`, `C_LOAD_TOPO_FIN`, `S_SPAWN_ME`)
+- [x] Player movement (`C_PLAYER_LOCATION` / `S_USER_LOCATION`) and multi-client visibility (`S_SPAWN_USER`, `S_DESPAWN_USER`)
+- [x] Chat (`C_CHAT` / `S_CHAT`, `C_WHISPER` / `S_WHISPER`) and unified GM commands (`!` chat + localhost GM Bridge)
 
-## Phase 4 — Gameplay Systems
-- [ ] NPCs, monsters, spawning, and aggro/AI
-- [ ] Action combat, skills (`C_START_SKILL` / `S_ACTION_STAGE` / `S_EACH_SKILL_RESULT`), HP/MP/stamina
-- [ ] Inventory, equipment, loot drops, and NPC merchants
-- [ ] Quests, dungeons, parties, and guilds
+## Phase 4 — Gameplay Systems *(Implemented; Live Verification In Progress)*
+- [x] NPCs, monsters, official DataCenter spawning, aggro retaliation, death (`S_DESPAWN_NPC`), and 15s respawn
+- [x] Action combat (`C_START_SKILL`, `C_START_INSTANCE_SKILL`, `C_START_COMBO_INSTANT_SKILL`, `C_START_TARGETED_SKILL`, `C_PRESS_SKILL`, `C_NOTIMELINE_SKILL`, `S_ACTION_STAGE`, `S_ACTION_END`, `S_EACH_SKILL_RESULT`, `S_CREATURE_CHANGE_HP`, `S_BOSS_GAGE_INFO`), XP (`S_PLAYER_CHANGE_EXP`), and level-up (`S_USER_LEVELUP`)
+- [x] Persistent inventory & equipment (`S_ITEMLIST`, `C_USE_ITEM`, `C_UNEQUIP_ITEM`, `C_MOVE_ITEM`, `C_DEL_ITEM`), consumables, and monster loot drops (`S_SPAWN_DROPITEM`, `S_DESPAWN_DROPITEM`, `C_TRY_LOOT_DROPITEM`)
+- [x] Quests (`C_NPC_CONTACT`, `S_DIALOG`, `C_DIALOG`, `S_QUEST_INFO`, `C_CANCEL_QUEST`, `C_COMPLETE_QUEST`), kill-objective tracking, and XP/gold rewards
+- [x] Social systems: emotes (`C_SOCIAL`/`S_SOCIAL`), whispers (`C_WHISPER`/`S_WHISPER`), party management (`S_PARTY_MEMBER_LIST`, `C_LEAVE_PARTY`, `C_DISMISS_PARTY`, `C_BAN_PARTY_MEMBER`, `!party`), and persistent friend lists (`C_ADD_FRIEND`, `C_DELETE_FRIEND`, `S_FRIEND_LIST`)
+- [ ] Live multi-client end-to-end verification of combat damage, loot drops, quest turn-ins, `S_SPAWN_USER`, and parties in unmodified `TERA.exe`

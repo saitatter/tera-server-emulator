@@ -11,3 +11,117 @@ packet S_SOCIAL {
     uint32 Unk1 = 0;
     uint32 Unk2 = 0;
 }
+
+# Whisper chat packets (GF 115.02)
+packet C_WHISPER {
+    string Target;
+    string Message;
+}
+
+packet S_WHISPER {
+    string Name;
+    string Recipient;
+    string Message;
+    uint64 GameId;
+    bool IsWorldEventTarget = false;
+    bool Gm = false;
+    bool Founder = false;
+}
+
+# Party packets (GF 115.02)
+struct PartyMemberEntry {
+    string Name;
+    uint32 ServerId = 1;
+    uint32 PlayerId;
+    uint32 Level = 1;
+    uint32 Class = 0;
+    bool Online = true;
+    uint64 GameId;
+    int32 Order = 0;
+    bool CanInvite = true;
+    uint32 Laurel = 0;
+    bool Awakened = false;
+}
+
+packet S_PARTY_MEMBER_LIST {
+    array<PartyMemberEntry> Members;
+    bool Im = false;
+    bool Raid = false;
+    uint32 LeaderServerId = 1;
+    uint32 LeaderPlayerId = 0;
+    uint32 LootMethod = 0;
+    uint32 LootRarity = 0;
+    bool LootCombat = false;
+    bool LootRoll = false;
+}
+
+packet S_LEAVE_PARTY {
+}
+
+packet S_PARTY_MEMBER_STAT_UPDATE {
+    uint32 ServerId = 1;
+    uint32 PlayerId;
+    int64 CurHp;
+    int32 CurMp;
+    int64 MaxHp;
+    int32 MaxMp;
+    int16 Level = 1;
+    int16 InCombat = 0;
+    int16 Vitality = 120;
+    bool Alive = true;
+    int32 Stamina = 120;
+    int32 CurRe = 1000;
+    int32 MaxRe = 1000;
+}
+
+packet C_LEAVE_PARTY {
+}
+
+packet C_DISMISS_PARTY {
+}
+
+packet C_BAN_PARTY_MEMBER {
+    uint32 ServerId;
+    uint32 PlayerId;
+}
+
+# Friend list packets (GF 115.02)
+struct FriendEntry {
+    string Name;
+    string MyNote = "";
+    string TheirNote = "";
+    uint32 Id;
+    uint32 Group = 0;
+    uint32 Level = 1;
+    uint32 Race = 0;
+    uint32 Class = 0;
+    uint32 Gender = 0;
+    uint32 Status = 0;
+}
+
+packet S_FRIEND_LIST {
+    array<FriendEntry> Friends;
+    string PersonalNote = "";
+}
+
+packet C_ADD_FRIEND {
+    string Name;
+    string Message = "";
+}
+
+packet S_ADD_FRIEND {
+    string Name;
+    uint32 Id;
+    uint32 Level = 1;
+    uint32 Race = 0;
+    uint32 Class = 0;
+    uint32 Gender = 0;
+}
+
+packet C_DELETE_FRIEND {
+    uint32 Id;
+}
+
+packet S_DELETE_FRIEND {
+    uint32 Id;
+}

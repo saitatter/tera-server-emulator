@@ -47,3 +47,35 @@ packet S_DIALOG {
     uint32 Unk8 = 0;
     bool CanClose = true;
 }
+
+struct QuestTaskEntry {
+    uint32 Id = 1;
+    uint32 Progress = 0;
+}
+
+struct QuestInfoEntry {
+    array<QuestTaskEntry> Tasks;
+    uint32 QuestId;
+    uint32 DbId;
+    uint32 Step = 1;
+    uint32 Visibility = 1;
+    uint32 Force = 0;
+    bool Completed = false;
+    bool CanAbandon = true;
+}
+
+packet S_QUEST_INFO {
+    array<QuestInfoEntry> Quests;
+    bool HideTracker = false;
+}
+
+packet S_CLEAR_QUEST_INFO {
+}
+
+packet C_CANCEL_QUEST {
+    uint32 QuestId;
+}
+
+packet C_COMPLETE_QUEST {
+    uint32 QuestId;
+}

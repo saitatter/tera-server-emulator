@@ -233,3 +233,111 @@ public sealed record SDespawnNpcPacket
     }
 }
 
+public sealed record SNpcStatusPacket
+{
+    public ulong GameId { get; init; }
+    public bool Enraged { get; init; } = false;
+    public int RemainingEnrageTime { get; init; } = 0;
+    public int HpLevel { get; init; } = 5;
+    public ulong Target { get; init; } = 0;
+    public int Status { get; init; } = 1;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_NPC_STATUS;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteBool(Enraged);
+        writer.WriteInt32(RemainingEnrageTime);
+        writer.WriteInt32(HpLevel);
+        writer.WriteUInt64(Target);
+        writer.WriteInt32(Status);
+        return writer.ToArray();
+    }
+
+    public static SNpcStatusPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        bool v_Enraged = reader.ReadBool();
+        int v_RemainingEnrageTime = reader.ReadInt32();
+        int v_HpLevel = reader.ReadInt32();
+        ulong v_Target = reader.ReadUInt64();
+        int v_Status = reader.ReadInt32();
+        return new SNpcStatusPacket
+        {
+            GameId = v_GameId,
+            Enraged = v_Enraged,
+            RemainingEnrageTime = v_RemainingEnrageTime,
+            HpLevel = v_HpLevel,
+            Target = v_Target,
+            Status = v_Status,
+        };
+    }
+}
+
+public sealed record SBossGageInfoPacket
+{
+    public ulong GameId { get; init; }
+    public uint HuntingZoneId { get; init; }
+    public uint TemplateId { get; init; }
+    public ulong Target { get; init; } = 0;
+    public int Unk1 { get; init; } = 0;
+    public float HpDiff { get; init; } = 0.0f;
+    public byte Unk2 { get; init; } = 0;
+    public long CurHp { get; init; } = 1000;
+    public long MaxHp { get; init; } = 1000;
+    public byte Unk3 { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_BOSS_GAGE_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(HuntingZoneId);
+        writer.WriteUInt32(TemplateId);
+        writer.WriteUInt64(Target);
+        writer.WriteInt32(Unk1);
+        writer.WriteSingle(HpDiff);
+        writer.WriteByte(Unk2);
+        writer.WriteInt64(CurHp);
+        writer.WriteInt64(MaxHp);
+        writer.WriteByte(Unk3);
+        return writer.ToArray();
+    }
+
+    public static SBossGageInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_HuntingZoneId = reader.ReadUInt32();
+        uint v_TemplateId = reader.ReadUInt32();
+        ulong v_Target = reader.ReadUInt64();
+        int v_Unk1 = reader.ReadInt32();
+        float v_HpDiff = reader.ReadSingle();
+        byte v_Unk2 = reader.ReadByte();
+        long v_CurHp = reader.ReadInt64();
+        long v_MaxHp = reader.ReadInt64();
+        byte v_Unk3 = reader.ReadByte();
+        return new SBossGageInfoPacket
+        {
+            GameId = v_GameId,
+            HuntingZoneId = v_HuntingZoneId,
+            TemplateId = v_TemplateId,
+            Target = v_Target,
+            Unk1 = v_Unk1,
+            HpDiff = v_HpDiff,
+            Unk2 = v_Unk2,
+            CurHp = v_CurHp,
+            MaxHp = v_MaxHp,
+            Unk3 = v_Unk3,
+        };
+    }
+}
+

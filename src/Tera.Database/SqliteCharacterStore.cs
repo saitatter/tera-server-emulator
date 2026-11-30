@@ -45,8 +45,10 @@ public sealed class SqliteCharacterStore : ICharacterStore
                 shape BLOB NOT NULL,
                 appearance2 INTEGER NOT NULL DEFAULT 100,
                 level INTEGER NOT NULL DEFAULT 1,
-                hp INTEGER NOT NULL DEFAULT 500,
-                mp INTEGER NOT NULL DEFAULT 500,
+                exp INTEGER NOT NULL DEFAULT 0,
+                hp INTEGER NOT NULL DEFAULT 5000,
+                mp INTEGER NOT NULL DEFAULT 2000,
+                money INTEGER NOT NULL DEFAULT 100000,
                 world_id INTEGER NOT NULL DEFAULT 1,
                 guard_id INTEGER NOT NULL DEFAULT 2,
                 section_id INTEGER NOT NULL DEFAULT 8,
@@ -70,7 +72,9 @@ public sealed class SqliteCharacterStore : ICharacterStore
             "ALTER TABLE characters ADD COLUMN x REAL NOT NULL DEFAULT 16260.0;",
             "ALTER TABLE characters ADD COLUMN y REAL NOT NULL DEFAULT 1253.0;",
             "ALTER TABLE characters ADD COLUMN z REAL NOT NULL DEFAULT -4410.0;",
-            "ALTER TABLE characters ADD COLUMN heading INTEGER NOT NULL DEFAULT 0;"
+            "ALTER TABLE characters ADD COLUMN heading INTEGER NOT NULL DEFAULT 0;",
+            "ALTER TABLE characters ADD COLUMN exp INTEGER NOT NULL DEFAULT 0;",
+            "ALTER TABLE characters ADD COLUMN money INTEGER NOT NULL DEFAULT 100000;"
         })
         {
             try
@@ -94,7 +98,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, account_name, name, gender, race, class, appearance, details, shape,
-                   appearance2, level, hp, mp, world_id, guard_id, section_id,
+                   appearance2, level, exp, hp, mp, money, world_id, guard_id, section_id,
                    zone_id, x, y, z, heading, lobby_slot, last_logout_time, created_at_unix
             FROM characters
             WHERE account_name = $account
@@ -119,7 +123,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, account_name, name, gender, race, class, appearance, details, shape,
-                   appearance2, level, hp, mp, world_id, guard_id, section_id,
+                   appearance2, level, exp, hp, mp, money, world_id, guard_id, section_id,
                    zone_id, x, y, z, heading, lobby_slot, last_logout_time, created_at_unix
             FROM characters
             WHERE id = $id;
@@ -157,11 +161,11 @@ public sealed class SqliteCharacterStore : ICharacterStore
         cmd.CommandText = """
             INSERT INTO characters (
                 account_name, name, gender, race, class, appearance, details, shape,
-                appearance2, level, hp, mp, world_id, guard_id, section_id,
+                appearance2, level, exp, hp, mp, money, world_id, guard_id, section_id,
                 zone_id, x, y, z, heading, lobby_slot, last_logout_time, created_at_unix
             ) VALUES (
                 $account, $name, $gender, $race, $class, $appearance, $details, $shape,
-                $appearance2, $level, $hp, $mp, $worldId, $guardId, $sectionId,
+                $appearance2, $level, $exp, $hp, $mp, $money, $worldId, $guardId, $sectionId,
                 $zoneId, $x, $y, $z, $heading, $lobbySlot, $lastLogout, $createdAt
             );
             SELECT last_insert_rowid();
@@ -176,8 +180,10 @@ public sealed class SqliteCharacterStore : ICharacterStore
         cmd.Parameters.AddWithValue("$shape", character.Shape);
         cmd.Parameters.AddWithValue("$appearance2", character.Appearance2);
         cmd.Parameters.AddWithValue("$level", character.Level);
+        cmd.Parameters.AddWithValue("$exp", character.Exp);
         cmd.Parameters.AddWithValue("$hp", character.Hp);
         cmd.Parameters.AddWithValue("$mp", character.Mp);
+        cmd.Parameters.AddWithValue("$money", character.Money);
         cmd.Parameters.AddWithValue("$worldId", character.WorldId);
         cmd.Parameters.AddWithValue("$guardId", character.GuardId);
         cmd.Parameters.AddWithValue("$sectionId", character.SectionId);
@@ -246,6 +252,26 @@ public sealed class SqliteCharacterStore : ICharacterStore
         cmd.ExecuteNonQuery();
     }
 
+    public void UpdateProgression(int id, int level, long exp, long hp, int mp, long money)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE characters
+            SET level = $level, exp = $exp, hp = $hp, mp = $mp, money = $money
+            WHERE id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$level", level);
+        cmd.Parameters.AddWithValue("$exp", exp);
+        cmd.Parameters.AddWithValue("$hp", hp);
+        cmd.Parameters.AddWithValue("$mp", mp);
+        cmd.Parameters.AddWithValue("$money", money);
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
     private static CharacterRecord ReadRecord(SqliteDataReader r) => new()
     {
         Id = r.GetInt32(0),
@@ -259,18 +285,20 @@ public sealed class SqliteCharacterStore : ICharacterStore
         Shape = (byte[])r.GetValue(8),
         Appearance2 = r.GetInt32(9),
         Level = r.GetInt32(10),
-        Hp = r.GetInt64(11),
-        Mp = r.GetInt32(12),
-        WorldId = r.GetInt32(13),
-        GuardId = r.GetInt32(14),
-        SectionId = r.GetInt32(15),
-        ZoneId = r.GetInt32(16),
-        X = r.GetFloat(17),
-        Y = r.GetFloat(18),
-        Z = r.GetFloat(19),
-        Heading = r.GetInt16(20),
-        LobbySlot = r.GetInt32(21),
-        LastLogoutTime = r.GetInt64(22),
-        CreatedAtUnix = r.GetInt64(23)
+        Exp = r.GetInt64(11),
+        Hp = r.GetInt64(12),
+        Mp = r.GetInt32(13),
+        Money = r.GetInt64(14),
+        WorldId = r.GetInt32(15),
+        GuardId = r.GetInt32(16),
+        SectionId = r.GetInt32(17),
+        ZoneId = r.GetInt32(18),
+        X = r.GetFloat(19),
+        Y = r.GetFloat(20),
+        Z = r.GetFloat(21),
+        Heading = r.GetInt16(22),
+        LobbySlot = r.GetInt32(23),
+        LastLogoutTime = r.GetInt64(24),
+        CreatedAtUnix = r.GetInt64(25)
     };
 }

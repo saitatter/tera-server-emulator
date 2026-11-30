@@ -22,6 +22,20 @@ switch (command)
     case "gen-progress":
         ProgressGenerator.Generate(repoRoot);
         break;
+    case "extract-dc-key":
+    {
+        var extracted = DataCenterKeyExtractor.ExtractFromRunningTera();
+        if (extracted is null)
+        {
+            Console.Error.WriteLine("[extract-dc-key] Could not find key/IV pattern in running TERA.exe.");
+            return 1;
+        }
+        string keyHex = Convert.ToHexString(extracted.Value.Key);
+        string ivHex = Convert.ToHexString(extracted.Value.Iv);
+        Console.WriteLine($"[extract-dc-key] KEY = {keyHex}");
+        Console.WriteLine($"[extract-dc-key] IV  = {ivHex}");
+        break;
+    }
     case "probe-dc":
     {
         string dcPath = args.Length > 1 ? args[1] : @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";

@@ -12,10 +12,11 @@ namespace Tera.DataCenter;
 public static class DataCenterCrypto
 {
     /// <summary>
-    /// Known GF 114/115 x64 DataCenter AES-128-CFB key and IV.
+    /// Verified GF 115.02 x64 (DataCenter v387463) AES-128-CFB key and IV
+    /// (recovered from TERA.exe RVA 0x11F4AF4).
     /// </summary>
-    public static readonly byte[] Gf115Key = Convert.FromHexString("3B4B9E0D88B1801819192028EB2A2776");
-    public static readonly byte[] Gf115Iv = Convert.FromHexString("C87DF92745156D0603148F1B5D63F714");
+    public static readonly byte[] Gf115Key = Convert.FromHexString("3347A174F9040D4768A0B05558DC866B");
+    public static readonly byte[] Gf115Iv = Convert.FromHexString("E490562821AF3E1176C98D3CB9EC4601");
 
     /// <summary>
     /// Decrypts a raw AES-128-CFB buffer (handles non-16-byte-aligned trailing bytes cleanly).

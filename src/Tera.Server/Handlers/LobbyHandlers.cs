@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using Tera.Database;
+using Tera.Protocol;
+using Tera.Protocol.Packets;
+using Tera.Server.Dispatching;
+
+namespace Tera.Server.Handlers;
+
+public sealed class LobbyHandlers
+{
+    private readonly ICharacterStore _characters;
+
+    public LobbyHandlers(ICharacterStore characters)
+    {
+        _characters = characters;
+    }
+
+    [PacketHandler(GameOpcode.C_GET_USER_LIST)]
+    public async Task OnGetUserList(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var stored = _characters.GetByAccount(session.AccountName);
+        var entries = stored.Select(c => new LobbyCharacterEntry
+        {
+            Id = c.Id,
+            Name = c.Name,
+            Gender = c.Gender,
+            Race = c.Race,
+            Class = c.Class,
+            Appearance = c.Appearance,
+            Details = c.Details,
+            Shape = c.Shape,
+            Appearance2 = c.Appearance2,
+            Level = c.Level,
+            Hp = c.Hp,
+            Mp = c.Mp,
+            WorldId = c.WorldId,
+            GuardId = c.GuardId,
+            SectionId = c.SectionId,
+            LastLogoutTime = c.LastLogoutTime,
+            LobbySlot = c.LobbySlot
+        }).ToList();
+
+        Console.WriteLine($"[Session {session.SessionId}] Sending {entries.Count} character(s) for account '{session.AccountName}'.");
+        await session.SendPacketAsync(new SGetUserListPacket(entries, session.Config.MaxCharactersPerAccount).Encode((ushort)GameOpcode.S_GET_USER_LIST), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CAN_CREATE_USER)]
+    public Task OnCanCreateUser(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        bool canCreate = _characters.GetByAccount(session.AccountName).Count < session.Config.MaxCharactersPerAccount;
+        return session.SendPacketAsync(new SCanCreateUserPacket(canCreate).Encode((ushort)GameOpcode.S_CAN_CREATE_USER), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_STR_EVALUATE_LIST)]
+    public Task OnStrEvaluateList(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CStrEvaluateListPacket.Decode(packet);
+        uint result = string.IsNullOrWhiteSpace(req.Name) || req.Name.Length < 2 || req.Name.Length > 16 ? 1u : 0u;
+        return session.SendPacketAsync(new SStrEvaluateListPacket(req.Name, req.Type, result).Encode((ushort)GameOpcode.S_STR_EVALUATE_LIST), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CHECK_USERNAME)]
+    public Task OnCheckUserName(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CCheckUserNamePacket.Decode(packet);
+        bool ok = !string.IsNullOrWhiteSpace(req.Name) && !_characters.IsNameTaken(req.Name);
+        Console.WriteLine($"[Session {session.SessionId}] Check username '{req.Name}' -> ok={ok}");
+        return session.SendPacketAsync(new SCheckUserNamePacket(ok).Encode((ushort)GameOpcode.S_CHECK_USERNAME), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CREATE_USER)]
+    public Task OnCreateUser(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CCreateUserPacket.Decode(packet);
+        if (string.IsNullOrWhiteSpace(req.Name) || _characters.IsNameTaken(req.Name))
+        {
+            Console.WriteLine($"[Session {session.SessionId}] Create character '{req.Name}' rejected.");
+            return session.SendPacketAsync(new SCreateUserPacket(false).Encode((ushort)GameOpcode.S_CREATE_USER), ct);
+        }
+
+        int newId = _characters.Create(new CharacterRecord
+        {
+            AccountName = session.AccountName,
+            Name = req.Name,
+            Gender = req.Gender,
+            Race = req.Race,
+            Class = req.Class,
+            Appearance = req.Appearance,
+            Details = req.Details,
+            Shape = req.Shape,
+            Appearance2 = req.Appearance2
+        });
+
+        Console.WriteLine($"[Session {session.SessionId}] Created character id={newId} name='{req.Name}' (race={req.Race}, gender={req.Gender}, class={req.Class}).");
+        return session.SendPacketAsync(new SCreateUserPacket(true).Encode((ushort)GameOpcode.S_CREATE_USER), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_DELETE_USER)]
+    public Task OnDeleteUser(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CDeleteUserPacket.Decode(packet);
+        bool deleted = _characters.Delete(req.CharacterId, session.AccountName);
+        return session.SendPacketAsync(new SDeleteUserPacket(deleted).Encode((ushort)GameOpcode.S_DELETE_USER), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CHANGE_USER_LOBBY_SLOT_ID)]
+    public Task OnChangeLobbySlot(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CChangeUserLobbySlotIdPacket.Decode(packet);
+        _characters.UpdateLobbySlots(session.AccountName, req.Positions);
+        return Task.CompletedTask;
+    }
+
+    [PacketHandler(GameOpcode.C_SELECT_USER)]
+    public async Task OnSelectUser(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CSelectUserPacket.Decode(packet);
+        var character = _characters.GetById(req.CharacterId);
+        if (character is null || !string.Equals(character.AccountName, session.AccountName, StringComparison.Ordinal))
+            return;
+
+        session.AttachCharacter(character);
+        Console.WriteLine($"[Session {session.SessionId}] Entering world as '{character.Name}' (id={character.Id}, template={session.TemplateId}, zone={session.CurrentZoneId}, pos=({session.X:F1},{session.Y:F1},{session.Z:F1}))");
+
+        await session.SendPacketAsync(new SSelectUserPacket().Encode((ushort)GameOpcode.S_SELECT_USER), ct);
+        await session.SendPacketAsync(new SLoginPacket
+        {
+            GameId = session.GameId,
+            ServerId = 2800,
+            DbId = character.Id,
+            Name = character.Name,
+            TemplateId = session.TemplateId,
+            Appearance = character.Appearance,
+            Details = character.Details,
+            Shape = character.Shape,
+            Appearance2 = character.Appearance2,
+            Level = (short)character.Level
+        }.Encode((ushort)GameOpcode.S_LOGIN), ct);
+
+        await session.SendPacketAsync(new SLoadTopoPacket(session.CurrentZoneId, session.X, session.Y, session.Z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_RETURN_TO_LOBBY)]
+    public Task OnReturnToLobby(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        session.SaveAndLeaveWorld();
+        return session.SendPacketAsync(new SReturnToLobbyPacket().Encode((ushort)GameOpcode.S_RETURN_TO_LOBBY), ct);
+    }
+}

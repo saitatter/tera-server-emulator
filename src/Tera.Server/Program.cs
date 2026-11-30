@@ -6,6 +6,8 @@ using Tera.Database;
 using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Server;
+using Tera.Server.Dispatching;
+using Tera.Server.Handlers;
 
 var config = new ServerConfig
 {
@@ -37,11 +39,17 @@ else
     Console.WriteLine("DataCenter  : not found (running with fallback starter skills)");
 }
 
+var dispatcher = new PacketDispatcher();
+dispatcher.RegisterModule(new SystemHandlers());
+dispatcher.RegisterModule(new LobbyHandlers(characterStore));
+dispatcher.RegisterModule(new WorldHandlers(characterStore, world, catalog));
+dispatcher.RegisterModule(new CombatHandlers(world));
+
 Console.WriteLine("=== tera-server-emulator (AGPL-3.0) ===");
 Console.WriteLine($"Server Name : {config.ServerName}");
 Console.WriteLine($"Listen      : {config.BindAddress}:{config.Port}");
 Console.WriteLine($"Database    : {Path.GetFullPath(config.DatabasePath)}");
-Console.WriteLine($"Opcodes     : {opcodes.Count} loaded");
+Console.WriteLine($"Opcodes     : {opcodes.Count} loaded ({dispatcher.HandlerCount} handlers registered)");
 
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
@@ -65,7 +73,7 @@ try
         tcp.NoDelay = true;
 
         long id = Interlocked.Increment(ref nextSessionId);
-        var session = new ClientSession(id, tcp, opcodes, config, characterStore, world, catalog);
+        var session = new ClientSession(id, tcp, opcodes, config, characterStore, world, dispatcher);
         activeTasks.Add(Task.Run(() => session.RunAsync(cts.Token), cts.Token));
     }
 }

@@ -23,7 +23,8 @@ public sealed record SSpawnNpcPacket
     public short RunSpeed { get; init; } = 120;
     public short Status { get; init; } = 0;
     public short Mode { get; init; } = 0;
-    public int HpLevel { get; init; } = 5;
+    public int RemainingEnrageTime { get; init; } = 0;
+    public short HpLevel { get; init; } = 5;
     public short QuestInfo { get; init; } = 0;
     public bool Visible { get; init; } = true;
     public bool Villager { get; init; } = true;
@@ -66,7 +67,8 @@ public sealed record SSpawnNpcPacket
         writer.WriteInt16(RunSpeed);
         writer.WriteInt16(Status);
         writer.WriteInt16(Mode);
-        writer.WriteInt32(HpLevel);
+        writer.WriteInt32(RemainingEnrageTime);
+        writer.WriteInt16(HpLevel);
         writer.WriteInt16(QuestInfo);
         writer.WriteBool(Visible);
         writer.WriteBool(Villager);
@@ -109,7 +111,8 @@ public sealed record SSpawnNpcPacket
         short v_RunSpeed = reader.ReadInt16();
         short v_Status = reader.ReadInt16();
         short v_Mode = reader.ReadInt16();
-        int v_HpLevel = reader.ReadInt32();
+        int v_RemainingEnrageTime = reader.ReadInt32();
+        short v_HpLevel = reader.ReadInt16();
         short v_QuestInfo = reader.ReadInt16();
         bool v_Visible = reader.ReadBool();
         bool v_Villager = reader.ReadBool();
@@ -145,6 +148,7 @@ public sealed record SSpawnNpcPacket
             RunSpeed = v_RunSpeed,
             Status = v_Status,
             Mode = v_Mode,
+            RemainingEnrageTime = v_RemainingEnrageTime,
             HpLevel = v_HpLevel,
             QuestInfo = v_QuestInfo,
             Visible = v_Visible,

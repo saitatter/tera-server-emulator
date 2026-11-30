@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Tera.Database;
+using Tera.DataCenter;
+using Tera.Protocol;
+using Tera.Protocol.Generated;
+using Tera.Protocol.Packets;
+using Tera.Server.Dispatching;
+
+namespace Tera.Server.Handlers;
+
+public sealed partial class WorldHandlers
+{
+    private readonly ICharacterStore _characters;
+    private readonly WorldManager _world;
+    private readonly GameDataCatalog _catalog;
+    private long _nextNpcGameId = 0x0000A000_00000001L;
+
+    public WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog)
+    {
+        _characters = characters;
+        _world = world;
+        _catalog = catalog;
+    }
+
+    [PacketHandler(GameOpcode.C_LOAD_TOPO_FIN)]
+    public async Task OnLoadTopoFin(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return;
+
+        _world.Join(session.GameId, session);
+        Console.WriteLine($"[Session {session.SessionId}] Spawning '{session.ActiveCharacter.Name}' in zone {session.CurrentZoneId} at ({session.X:F1}, {session.Y:F1}, {session.Z:F1})");
+
+        await session.SendPacketAsync(new SSpawnMePacket(session.GameId, session.X, session.Y, session.Z, session.Heading).Encode((ushort)GameOpcode.S_SPAWN_ME), ct);
+        await session.SendPacketAsync(new SCurrentChannelPacket(session.CurrentZoneId).Encode((ushort)GameOpcode.S_CURRENT_CHANNEL), ct);
+        await session.SendPacketAsync(new SServerTimePacket { Time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }.Encode(), ct);
+        await session.SendPacketAsync(new SGuardPkPolicyPacket { CanCombat = false }.Encode(), ct);
+        await session.SendPacketAsync(new SPlayerStatUpdatePacket
+        {
+            Level = (short)session.ActiveCharacter.Level,
+            Hp = 5000,
+            MaxHp = 5000,
+            Mp = 2000,
+            MaxMp = 2000
+        }.Encode(), ct);
+
+        var starterSkills = _catalog.GetStarterSkills(session.TemplateId, maxCount: 24)
+            .Select(id => new SkillListEntry { Id = id, Active = true })
+            .ToList();
+        await session.SendPacketAsync(new SSkillListPacket { Skills = starterSkills }.Encode(), ct);
+        await SendInventoryAsync(session, ct);
+
+        var sampleNpc = _catalog.FindNpcsByZone(session.CurrentZoneId, limit: 1).FirstOrDefault()
+            ?? _catalog.FindNpcsByZone(63, limit: 1).FirstOrDefault();
+        if (sampleNpc is not null)
+        {
+            await SpawnNpcNearPlayerAsync(session, sampleNpc, 150f, 0f, ct);
+        }
+
+        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} class skills. Commands: /pos, /velika, /tp, /spawn <hz> <tid>, /npcs <hz>", ct);
+    }
+
+    [PacketHandler(GameOpcode.C_SHOW_ITEMLIST)]
+    public Task OnShowItemList(ClientSession session, byte[] packet, CancellationToken ct) =>
+        SendInventoryAsync(session, ct);
+
+    [PacketHandler(GameOpcode.C_PLAYER_LOCATION, quiet: true)]
+    public async Task OnPlayerLocation(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return;
+
+        var loc = CPlayerLocationPacket.Decode(packet);
+        session.UpdatePosition(loc.X, loc.Y, loc.Z, loc.Heading);
+
+        byte[] wire = new SUserLocationPacket(
+            session.GameId, loc.X, loc.Y, loc.Z, loc.Heading, loc.LookDirection,
+            Speed: 150, loc.DestX, loc.DestY, loc.DestZ, loc.MoveType, loc.InShuttle != 0)
+            .Encode((ushort)GameOpcode.S_USER_LOCATION);
+
+        await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: session.GameId, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CHAT)]
+    public async Task OnChat(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return;
+
+        var chat = CChatPacket.Decode(packet);
+        string plain = HtmlTagRegex().Replace(chat.Message, string.Empty).Trim();
+        Console.WriteLine($"[Session {session.SessionId}] Chat ({session.ActiveCharacter.Name}, ch={chat.Channel}): {plain}");
+
+        if (plain.StartsWith('/'))
+        {
+            await HandleSlashCommandAsync(session, plain, ct);
+            return;
+        }
+
+        byte[] wire = new SChatPacket(chat.Channel, session.GameId, session.ActiveCharacter.Name, chat.Message)
+            .Encode((ushort)GameOpcode.S_CHAT);
+        await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: null, ct);
+    }
+
+    private async Task HandleSlashCommandAsync(ClientSession session, string command, CancellationToken ct)
+    {
+        string[] parts = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string cmd = parts[0].ToLowerInvariant();
+
+        switch (cmd)
+        {
+            case "/pos":
+                await session.SendSystemChatAsync($"Zone={session.CurrentZoneId} X={session.X:F1} Y={session.Y:F1} Z={session.Z:F1} Heading={session.Heading}", ct);
+                break;
+
+            case "/velika":
+                await TeleportAsync(session, 7005, 2684f, 9494f, 1720f, ct);
+                break;
+
+            case "/tp" when parts.Length >= 5
+                && int.TryParse(parts[1], out int zone)
+                && float.TryParse(parts[2], CultureInfo.InvariantCulture, out float x)
+                && float.TryParse(parts[3], CultureInfo.InvariantCulture, out float y)
+                && float.TryParse(parts[4], CultureInfo.InvariantCulture, out float z):
+                await TeleportAsync(session, zone, x, y, z, ct);
+                break;
+
+            case "/spawn" when parts.Length >= 3
+                && int.TryParse(parts[1], out int hzId)
+                && int.TryParse(parts[2], out int npcTid):
+            {
+                if (_catalog.TryGetNpc(hzId, npcTid, out var npc) && npc is not null)
+                {
+                    await SpawnNpcNearPlayerAsync(session, npc, 120f, 0f, ct);
+                    await session.SendSystemChatAsync($"Spawned '{npc.Name}' (hz={npc.HuntingZoneId}, tid={npc.TemplateId}, shape={npc.ShapeId}, lv={npc.Level})", ct);
+                }
+                else
+                {
+                    await session.SendSystemChatAsync($"NPC not found (hz={hzId}, tid={npcTid}). Try /npcs {hzId}", ct);
+                }
+                break;
+            }
+
+            case "/npcs" when parts.Length >= 2 && int.TryParse(parts[1], out int listHz):
+            {
+                var found = _catalog.FindNpcsByZone(listHz, limit: 5).ToList();
+                string msg = found.Count == 0
+                    ? $"No visible NPCs found for huntingZoneId={listHz}."
+                    : $"Zone {listHz} NPCs: {string.Join(" | ", found.Select(n => $"{n.TemplateId}:{n.Name}"))}";
+                await session.SendSystemChatAsync(msg, ct);
+                break;
+            }
+
+            default:
+                await session.SendSystemChatAsync("Commands: /pos, /velika, /tp <zone> <x> <y> <z>, /spawn <hz> <tid>, /npcs <hz>", ct);
+                break;
+        }
+    }
+
+    private async Task TeleportAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)
+    {
+        session.CurrentZoneId = zone;
+        session.UpdatePosition(x, y, z, session.Heading);
+
+        if (session.ActiveCharacter is not null)
+            _characters.UpdateLocation(session.ActiveCharacter.Id, zone, x, y, z, session.Heading);
+
+        await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
+    }
+
+    private async Task SpawnNpcNearPlayerAsync(ClientSession session, NpcTemplateInfo npc, float offsetX, float offsetY, CancellationToken ct)
+    {
+        ulong npcGameId = (ulong)Interlocked.Increment(ref _nextNpcGameId);
+        byte[] pkt = new SSpawnNpcPacket
+        {
+            GameId = npcGameId,
+            X = session.X + offsetX,
+            Y = session.Y + offsetY,
+            Z = session.Z,
+            Heading = session.Heading,
+            Relation = npc.IsVillager ? 1u : 12u,
+            TemplateId = (uint)npc.TemplateId,
+            HuntingZoneId = (ushort)npc.HuntingZoneId,
+            ShapeId = npc.ShapeId,
+            Villager = npc.IsVillager,
+            Aggressive = !npc.IsVillager
+        }.Encode();
+
+        Console.WriteLine($"[Session {session.SessionId}] Spawning NPC '{npc.Name}' (hz={npc.HuntingZoneId}, tid={npc.TemplateId}, shape={npc.ShapeId}) at ({session.X + offsetX:F1}, {session.Y + offsetY:F1}, {session.Z:F1})");
+        await _world.BroadcastInZoneAsync(session.CurrentZoneId, pkt, excludeGameId: null, ct);
+    }
+
+    private static Task SendInventoryAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return Task.CompletedTask;
+
+        return session.SendPacketAsync(new SItemlistPacket
+        {
+            GameId = session.GameId,
+            Container = 0,
+            Pocket = 0,
+            NumPockets = 1,
+            Size = 72,
+            Money = 100000,
+            First = true,
+            More = false,
+            LastInBatch = true,
+            Open = true,
+            Requested = true
+        }.Encode(), ct);
+    }
+
+    [GeneratedRegex("<[^>]+>")]
+    private static partial Regex HtmlTagRegex();
+}

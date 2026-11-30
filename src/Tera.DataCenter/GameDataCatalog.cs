@@ -5,6 +5,7 @@ namespace Tera.DataCenter;
 public sealed record NpcTemplateInfo(
     int HuntingZoneId,
     int TemplateId,
+    int ShapeId,
     string Name,
     int Level,
     long MaxHp,
@@ -65,6 +66,7 @@ public sealed class GameDataCatalog
                 int tid = GetIntAttr(doc, tmpl, "id");
                 if (tid == 0) continue;
 
+                int shapeId = GetIntAttr(doc, tmpl, "shapeId");
                 float scale = GetFloatAttr(doc, tmpl, "scale", 1.0f);
                 bool villager = GetBoolAttr(doc, tmpl, "villager");
                 int level = 1;
@@ -84,7 +86,7 @@ public sealed class GameDataCatalog
                     ? en
                     : GetStringAttr(doc, tmpl, "name");
 
-                catalog._npcs[(hzId, tid)] = new NpcTemplateInfo(hzId, tid, displayName, level, maxHp, scale, villager);
+                catalog._npcs[(hzId, tid)] = new NpcTemplateInfo(hzId, tid, shapeId, displayName, level, maxHp, scale, villager);
             }
         }
 
@@ -138,7 +140,9 @@ public sealed class GameDataCatalog
         _npcs.TryGetValue((huntingZoneId, templateId), out npc);
 
     public IEnumerable<NpcTemplateInfo> FindNpcsByZone(int huntingZoneId, int limit = 10) =>
-        _npcs.Values.Where(n => n.HuntingZoneId == huntingZoneId).Take(limit);
+        _npcs.Values
+            .Where(n => n.HuntingZoneId == huntingZoneId && n.ShapeId > 0 && !string.IsNullOrEmpty(n.Name))
+            .Take(limit);
 
     private static int GetIntAttr(DataCenterDocument doc, DcElement elem, string attrName, int fallback = 0)
     {

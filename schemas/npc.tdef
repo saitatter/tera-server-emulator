@@ -18,7 +18,8 @@ packet S_SPAWN_NPC {
     int16 RunSpeed = 120;
     int16 Status = 0;
     int16 Mode = 0;
-    int32 HpLevel = 5;
+    int32 RemainingEnrageTime = 0;
+    int16 HpLevel = 5;
     int16 QuestInfo = 0;
     bool Visible = true;
     bool Villager = true;

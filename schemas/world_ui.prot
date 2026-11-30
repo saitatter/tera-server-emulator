@@ -64,3 +64,34 @@ packet C_END_MOVIE {
     uint32 Movie;
     bool Unk = false;
 }
+
+# Mounts / Vehicles (GF 115.02)
+packet S_MOUNT_VEHICLE {
+    uint64 GameId;
+    uint32 Id;
+    uint32 Skill = 0;
+    bool Unk = false;
+}
+
+packet S_UNMOUNT_VEHICLE {
+    uint64 GameId;
+    uint32 Skill = 0;
+}
+
+packet C_UNMOUNT_VEHICLE {
+}
+
+# Campfires / Bonfires (GF 115.02)
+packet S_SPAWN_BONFIRE {
+    uint64 GameId;
+    uint32 Id = 600;
+    float X;
+    float Y;
+    float Z;
+    uint32 Status = 1;
+}
+
+packet S_DESPAWN_BONFIRE {
+    uint64 GameId;
+    bool Unk = false;
+}

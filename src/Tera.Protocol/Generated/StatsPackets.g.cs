@@ -570,3 +570,129 @@ public sealed record SPlayerChangeExpPacket
     }
 }
 
+public sealed record SAbnormalityBeginPacket
+{
+    public ulong Target { get; init; }
+    public ulong Source { get; init; }
+    public uint Id { get; init; }
+    public long Duration { get; init; } = 60000;
+    public int Unk { get; init; } = 0;
+    public int Stacks { get; init; } = 1;
+    public int Unk2 { get; init; } = 0;
+    public int Unk3 { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_ABNORMALITY_BEGIN;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Target);
+        writer.WriteUInt64(Source);
+        writer.WriteUInt32(Id);
+        writer.WriteInt64(Duration);
+        writer.WriteInt32(Unk);
+        writer.WriteInt32(Stacks);
+        writer.WriteInt32(Unk2);
+        writer.WriteInt32(Unk3);
+        return writer.ToArray();
+    }
+
+    public static SAbnormalityBeginPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_Target = reader.ReadUInt64();
+        ulong v_Source = reader.ReadUInt64();
+        uint v_Id = reader.ReadUInt32();
+        long v_Duration = reader.ReadInt64();
+        int v_Unk = reader.ReadInt32();
+        int v_Stacks = reader.ReadInt32();
+        int v_Unk2 = reader.ReadInt32();
+        int v_Unk3 = reader.ReadInt32();
+        return new SAbnormalityBeginPacket
+        {
+            Target = v_Target,
+            Source = v_Source,
+            Id = v_Id,
+            Duration = v_Duration,
+            Unk = v_Unk,
+            Stacks = v_Stacks,
+            Unk2 = v_Unk2,
+            Unk3 = v_Unk3,
+        };
+    }
+}
+
+public sealed record SAbnormalityRefreshPacket
+{
+    public ulong Target { get; init; }
+    public uint Id { get; init; }
+    public long Duration { get; init; } = 60000;
+    public int Unk { get; init; } = 0;
+    public int Stacks { get; init; } = 1;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_ABNORMALITY_REFRESH;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Target);
+        writer.WriteUInt32(Id);
+        writer.WriteInt64(Duration);
+        writer.WriteInt32(Unk);
+        writer.WriteInt32(Stacks);
+        return writer.ToArray();
+    }
+
+    public static SAbnormalityRefreshPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_Target = reader.ReadUInt64();
+        uint v_Id = reader.ReadUInt32();
+        long v_Duration = reader.ReadInt64();
+        int v_Unk = reader.ReadInt32();
+        int v_Stacks = reader.ReadInt32();
+        return new SAbnormalityRefreshPacket
+        {
+            Target = v_Target,
+            Id = v_Id,
+            Duration = v_Duration,
+            Unk = v_Unk,
+            Stacks = v_Stacks,
+        };
+    }
+}
+
+public sealed record SAbnormalityEndPacket
+{
+    public ulong Target { get; init; }
+    public uint Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_ABNORMALITY_END;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Target);
+        writer.WriteUInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static SAbnormalityEndPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_Target = reader.ReadUInt64();
+        uint v_Id = reader.ReadUInt32();
+        return new SAbnormalityEndPacket
+        {
+            Target = v_Target,
+            Id = v_Id,
+        };
+    }
+}
+

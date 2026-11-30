@@ -160,8 +160,26 @@ public sealed class GmCommandService
                 await target.SendPacketAsync(new SPlayMoviePacket { Movie = movieId }.Encode(), ct);
                 return $"Playing cinematic movie #{movieId}.";
 
+            case "mount":
+            {
+                uint mountId = parts.Length >= 2 && uint.TryParse(parts[1], out uint mId) ? mId : (target.MountId == 0 ? 1u : 0u);
+                await _worldHandlers.MountAsync(target, mountId, ct);
+                return mountId == 0 ? "Unmounted." : $"Mounted vehicle #{mountId} (+130 Run Speed).";
+            }
+
+            case "campfire":
+                await _worldHandlers.SpawnCampfireAsync(target, ct);
+                return "Spawned campfire and restored HP/MP.";
+
+            case "buff" when parts.Length >= 2 && uint.TryParse(parts[1], out uint buffId):
+            {
+                long durMs = parts.Length >= 3 && int.TryParse(parts[2], out int secs) ? Math.Clamp(secs, 1, 600) * 1000L : 60_000L;
+                await _worldHandlers.ApplyAbnormalityAsync(target, buffId, durMs, ct);
+                return $"Applied abnormality #{buffId} for {durMs / 1000}s.";
+            }
+
             default:
-                return "Commands: !pos, !velika, !highwatch, !lumbertown, !stepstone, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>, !npcs <hz>, !heal, !level <1-70>, !give <itemId> [qty], !gold <delta>, !party <player>, !movie <id>, !players, !broadcast <msg>";
+                return "Commands: !pos, !velika, !highwatch, !lumbertown, !stepstone, !unstuck, !tp, !spawn, !npcs, !heal, !level, !give, !gold, !party, !movie, !mount [id], !campfire, !buff <id> [s], !players, !broadcast";
         }
     }
 }

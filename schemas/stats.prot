@@ -120,3 +120,28 @@ packet S_PLAYER_CHANGE_EXP {
     float Field9 = 0.0f;
     int32 Field10 = 0;
 }
+
+# Abnormalities / Buffs & Debuffs (GF 115.02)
+packet S_ABNORMALITY_BEGIN {
+    uint64 Target;
+    uint64 Source;
+    uint32 Id;
+    int64 Duration = 60000;
+    int32 Unk = 0;
+    int32 Stacks = 1;
+    int32 Unk2 = 0;
+    int32 Unk3 = 0;
+}
+
+packet S_ABNORMALITY_REFRESH {
+    uint64 Target;
+    uint32 Id;
+    int64 Duration = 60000;
+    int32 Unk = 0;
+    int32 Stacks = 1;
+}
+
+packet S_ABNORMALITY_END {
+    uint64 Target;
+    uint32 Id;
+}

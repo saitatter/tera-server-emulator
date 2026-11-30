@@ -46,7 +46,7 @@ else
 }
 
 var worldHandlers = new WorldHandlers(characterStore, world, catalog);
-var inventoryHandlers = new InventoryHandlers(inventoryStore, world);
+var inventoryHandlers = new InventoryHandlers(inventoryStore, world, worldHandlers);
 var questHandlers = new QuestHandlers(worldHandlers, world, catalog, questStore, inventoryHandlers);
 var socialHandlers = new SocialHandlers(world, parties, friendStore);
 var gmService = new GmCommandService(world, worldHandlers, catalog);

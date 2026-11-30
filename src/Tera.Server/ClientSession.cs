@@ -50,6 +50,10 @@ public sealed class ClientSession
     public int CurrentMp { get; private set; } = 2000;
     public long Money { get; private set; } = 100000;
     public bool Alive { get; private set; } = true;
+    public uint MountId { get; set; }
+    public HashSet<ulong> VisibleNpcIds { get; } = [];
+    public float LastAoiX { get; set; } = float.NaN;
+    public float LastAoiY { get; set; } = float.NaN;
 
     public static long ExpRequiredForLevel(int level) => Math.Max(1, level) * 500L;
 
@@ -185,6 +189,7 @@ public sealed class ClientSession
         Mp = CurrentMp,
         MaxMp = MaxMp,
         Alive = Alive,
+        RunSpeedBonus = MountId != 0 ? (short)130 : (short)0,
         Power = 50 + Level * 2,
         Endurance = 50 + Level * 2,
         AttackMin = 80 + Level * 25,

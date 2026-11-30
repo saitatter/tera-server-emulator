@@ -345,3 +345,169 @@ public sealed record CEndMoviePacket
     }
 }
 
+public sealed record SMountVehiclePacket
+{
+    public ulong GameId { get; init; }
+    public uint Id { get; init; }
+    public uint Skill { get; init; } = 0;
+    public bool Unk { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_MOUNT_VEHICLE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(Skill);
+        writer.WriteBool(Unk);
+        return writer.ToArray();
+    }
+
+    public static SMountVehiclePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Id = reader.ReadUInt32();
+        uint v_Skill = reader.ReadUInt32();
+        bool v_Unk = reader.ReadBool();
+        return new SMountVehiclePacket
+        {
+            GameId = v_GameId,
+            Id = v_Id,
+            Skill = v_Skill,
+            Unk = v_Unk,
+        };
+    }
+}
+
+public sealed record SUnmountVehiclePacket
+{
+    public ulong GameId { get; init; }
+    public uint Skill { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_UNMOUNT_VEHICLE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Skill);
+        return writer.ToArray();
+    }
+
+    public static SUnmountVehiclePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Skill = reader.ReadUInt32();
+        return new SUnmountVehiclePacket
+        {
+            GameId = v_GameId,
+            Skill = v_Skill,
+        };
+    }
+}
+
+public sealed record CUnmountVehiclePacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_UNMOUNT_VEHICLE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static CUnmountVehiclePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new CUnmountVehiclePacket
+        {
+        };
+    }
+}
+
+public sealed record SSpawnBonfirePacket
+{
+    public ulong GameId { get; init; }
+    public uint Id { get; init; } = 600;
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public uint Status { get; init; } = 1;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SPAWN_BONFIRE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Id);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteUInt32(Status);
+        return writer.ToArray();
+    }
+
+    public static SSpawnBonfirePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Id = reader.ReadUInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        uint v_Status = reader.ReadUInt32();
+        return new SSpawnBonfirePacket
+        {
+            GameId = v_GameId,
+            Id = v_Id,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Status = v_Status,
+        };
+    }
+}
+
+public sealed record SDespawnBonfirePacket
+{
+    public ulong GameId { get; init; }
+    public bool Unk { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DESPAWN_BONFIRE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteBool(Unk);
+        return writer.ToArray();
+    }
+
+    public static SDespawnBonfirePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        bool v_Unk = reader.ReadBool();
+        return new SDespawnBonfirePacket
+        {
+            GameId = v_GameId,
+            Unk = v_Unk,
+        };
+    }
+}
+

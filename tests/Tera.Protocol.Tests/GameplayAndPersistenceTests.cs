@@ -143,6 +143,28 @@ public sealed class GameplayAndPersistenceTests
     }
 
     [Fact]
+    public void GeneratedMountBonfireAbnormalityAndMoviePackets_Roundtrip()
+    {
+        byte[] mountWire = new SMountVehiclePacket { GameId = 0x80000001UL, Id = 28, Skill = 0 }.Encode();
+        var mountDecoded = SMountVehiclePacket.Decode(mountWire);
+        Assert.Equal(28u, mountDecoded.Id);
+
+        byte[] fireWire = new SSpawnBonfirePacket { GameId = 0xB0000001UL, Id = 600, X = 10f, Y = 20f, Z = 30f }.Encode();
+        var fireDecoded = SSpawnBonfirePacket.Decode(fireWire);
+        Assert.Equal(600u, fireDecoded.Id);
+        Assert.Equal(10f, fireDecoded.X);
+
+        byte[] buffWire = new SAbnormalityBeginPacket { Target = 0x80000001UL, Source = 0x80000001UL, Id = 4000, Duration = 60000, Stacks = 1 }.Encode();
+        var buffDecoded = SAbnormalityBeginPacket.Decode(buffWire);
+        Assert.Equal(4000u, buffDecoded.Id);
+        Assert.Equal(60000L, buffDecoded.Duration);
+
+        byte[] movieWire = new SPlayMoviePacket { Movie = 3001 }.Encode();
+        var movieDecoded = SPlayMoviePacket.Decode(movieWire);
+        Assert.Equal(3001u, movieDecoded.Movie);
+    }
+
+    [Fact]
     public void SqliteStores_PersistProgressionInventoryQuestsAndFriends()
     {
         string tempDb = Path.Combine(Path.GetTempPath(), $"tera_test_{Guid.NewGuid():N}.db");

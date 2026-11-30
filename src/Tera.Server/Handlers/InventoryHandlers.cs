@@ -23,16 +23,19 @@ public sealed class InventoryHandlers
     public const uint GoldItemId = 20000000;
     public const uint HealthPotionId = 6550;
     public const uint ManaPotionId = 6552;
+    public const uint CampfireItemId = 600;
 
     private readonly IInventoryStore _inventory;
     private readonly WorldManager _world;
+    private readonly WorldHandlers _worldHandlers;
     private readonly ConcurrentDictionary<ulong, DroppedLoot> _drops = new();
     private long _nextDropGameId = 0x0000C000_00000001L;
 
-    public InventoryHandlers(IInventoryStore inventory, WorldManager world)
+    public InventoryHandlers(IInventoryStore inventory, WorldManager world, WorldHandlers worldHandlers)
     {
         _inventory = inventory;
         _world = world;
+        _worldHandlers = worldHandlers;
     }
 
     public async Task SendInventoryAsync(ClientSession session, CancellationToken ct, bool open = false, bool requested = false)
@@ -218,6 +221,14 @@ public sealed class InventoryHandlers
 
         if (item is null)
             return;
+
+        if (item.ItemId == CampfireItemId)
+        {
+            _inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1);
+            await _worldHandlers.SpawnCampfireAsync(session, ct);
+            await SendInventoryAsync(session, ct);
+            return;
+        }
 
         if (item.ItemId == HealthPotionId || item.ItemId == ManaPotionId)
         {

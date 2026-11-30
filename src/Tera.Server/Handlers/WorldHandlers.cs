@@ -187,7 +187,7 @@ public sealed partial class WorldHandlers
             Y = session.Y + offsetY,
             Z = session.Z,
             Heading = session.Heading,
-            Relation = npc.IsVillager ? 1u : 12u,
+            Relation = npc.IsVillager ? 1 : 12,
             TemplateId = (uint)npc.TemplateId,
             HuntingZoneId = (ushort)npc.HuntingZoneId,
             ShapeId = npc.ShapeId,

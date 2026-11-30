@@ -41,6 +41,7 @@ public sealed class ClientSession
     public SessionPhase Phase { get; private set; } = SessionPhase.Connecting;
     internal int ZoneVisit { get; private set; }
     internal (uint ActionId, ulong SkillId)? ActiveSkill { get; set; }
+    internal (int Type, int Id)? ShopContract { get; set; }
     public CharacterRecord? ActiveCharacter { get; private set; }
     public ulong GameId { get; private set; }
     public uint TemplateId { get; private set; }
@@ -138,6 +139,7 @@ public sealed class ClientSession
         Phase = SessionPhase.LoadingWorld;
         ZoneVisit++;
         ActiveSkill = null;
+        ShopContract = null;
         CurrentZoneId = zoneId;
         X = x;
         Y = y;

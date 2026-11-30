@@ -46,4 +46,5 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Resolve skill learning, item eligibility and applied stats, and native party invitation transitions
 - [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [x] Verify the empty native store category and product streams through encrypted loopback
+- [x] Verify the native store and Dressing Room contract responses and cancellation through encrypted loopback
 - [ ] Capture Tikat Shop and Dressing Room activation independently, then implement their local catalogs and preview flow

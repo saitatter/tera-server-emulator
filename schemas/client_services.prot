@@ -54,17 +54,46 @@ packet S_SHOW_AWESOMIUMWEB_SHOP {
 }
 
 packet S_INGAMESHOP_CATEGORY_BEGIN {
-    byte Unknown = 0;
+    byte Unknown = 1;
 }
 
 packet S_INGAMESHOP_CATEGORY_END {
-    byte Unknown = 0;
+    byte Unknown = 1;
 }
 
 packet S_INGAMESHOP_PRODUCT_BEGIN {
-    byte Unknown = 0;
+    byte Unknown = 1;
 }
 
 packet S_INGAMESHOP_PRODUCT_END {
-    byte Unknown = 0;
+    byte Unknown = 1;
+}
+
+packet S_REQUEST_CONTRACT {
+    string SenderName;
+    string RecipientName;
+    bytes Data;
+    uint64 SenderId;
+    uint64 RecipientId;
+    int32 Type;
+    int32 Id;
+    uint32 ServerId = 1;
+    int32 Unknown = 0;
+    int32 Time = 0;
+}
+
+packet C_CANCEL_CONTRACT {
+    int32 Type;
+    int32 Id;
+}
+
+packet S_CANCEL_CONTRACT {
+    uint64 SenderId;
+    uint64 RecipientId;
+    int32 Type;
+    int32 Id;
+}
+
+packet S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST {
+    pad<4> Products;
 }

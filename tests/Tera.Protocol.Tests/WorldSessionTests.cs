@@ -347,6 +347,45 @@ public sealed class WorldSessionTests
             [GameOpcode.S_INGAMESHOP_CATEGORY_BEGIN, GameOpcode.S_INGAMESHOP_CATEGORY_END,
              GameOpcode.S_INGAMESHOP_PRODUCT_BEGIN, GameOpcode.S_INGAMESHOP_PRODUCT_END],
             products.Select(OpcodeOf));
+        Assert.All(products, packet => Assert.Equal(1, packet[4]));
+
+        await RequestContract(91);
+        Assert.DoesNotContain(GameOpcode.S_REQUEST_CONTRACT, await client.BarrierAsync());
+        await RequestContract(77);
+        var style = await client.ReadThroughAsync(GameOpcode.S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST);
+        var contract = SRequestContractPacket.Decode(style.Single(packet => OpcodeOf(packet) == GameOpcode.S_REQUEST_CONTRACT));
+        Assert.Equal(77, contract.Type);
+        Assert.Equal("First", contract.SenderName);
+        Assert.Equal(new byte[4], contract.Data);
+        Assert.Equal(0, new PacketReader(style[^1]).ReadUInt16());
+
+        await client.SendAsync(new CCancelContractPacket { Type = 77, Id = contract.Id + 1 }.Encode());
+        Assert.DoesNotContain(GameOpcode.S_CANCEL_CONTRACT, await client.BarrierAsync());
+        await client.SendAsync(new CCancelContractPacket { Type = 77, Id = contract.Id }.Encode());
+        Assert.Equal(contract.Id, SCancelContractPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_CANCEL_CONTRACT))[^1]).Id);
+
+        byte[] options = [1, 0, 0, 0];
+        await RequestContract(63, options);
+        var nativeStore = await client.ReadThroughAsync(GameOpcode.S_INGAMESHOP_PRODUCT_END);
+        var storeContract = SRequestContractPacket.Decode(nativeStore[0]);
+        Assert.Equal(63, storeContract.Type);
+        Assert.Equal(options, storeContract.Data);
+        Assert.Equal(products.Select(OpcodeOf), nativeStore.Skip(1).Select(OpcodeOf));
+
+        Task RequestContract(int type, byte[]? options = null) => client.SendAsync(GameOpcode.C_REQUEST_CONTRACT, writer =>
+        {
+            writer.WriteUInt64(0);
+            writer.WriteUInt16(34);
+            writer.WriteUInt16(36);
+            writer.WriteUInt16((ushort)(options?.Length ?? 0));
+            writer.WriteInt32(type);
+            writer.WriteInt32(0);
+            writer.WriteInt32(0);
+            writer.WriteInt32(0);
+            writer.WriteUtf16String("");
+            if (options is not null)
+                writer.WriteBytes(options);
+        });
     }
 
     private static GameOpcode OpcodeOf(byte[] packet) => (GameOpcode)new PacketReader(packet).Opcode;

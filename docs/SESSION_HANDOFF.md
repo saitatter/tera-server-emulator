@@ -3,8 +3,8 @@
 ## Current Local Setup
 - **Repository:** `C:\Users\saita\Desktop\repos\tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0).
 - **Extracted Client:** `C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe` (GF EU `115.02` x64, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`).
-- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` (game protocol) and `http://127.0.0.1:7802/` (localhost GM Bridge). The source registers 2,156 mapped opcodes, with 136 routes/send sites. Cache schema 2 adds quest titles, single prerequisites, sample labels, and work-object motion IDs from DataCenter v387463.
-- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261130-154527/` and logs to `data/tera-server-20261130-154800.stdout.log` (PID 6784 at startup). The desktop client returned to the lobby before the old process was stopped. The new process loaded the existing SQLite database and answered the status and web shop endpoints with HTTP 200.
+- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` (game protocol) and `http://127.0.0.1:7802/` (localhost GM Bridge). The source registers 2,156 mapped opcodes, with 141 routes/send sites. Cache schema 2 adds quest titles, single prerequisites, sample labels, and work-object motion IDs from DataCenter v387463.
+- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261130-160053/` and logs to `data/tera-server-20261130-160123.stdout.log` (PID 40832 at startup). The previous server logged a graceful shutdown and session closure. The current process loaded the existing SQLite database and answered the status and web shop endpoints with HTTP 200.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
 
 ## Latest Work on 2026-11-30
@@ -13,6 +13,7 @@
 - The Downloads archive supplied a TW `100.02` `WorldServer.exe` for static comparison. Its dialog handler established the corrected 28-byte offsets. Its quest update sender established the linked objective count array. Its contract switch linked type `77` to Dressing Room and `91` to accessory transformation. The archive, extracted artifacts, and decompiled output remain local. See [Protocol evidence](PROTOCOL.md#tw-10002-server-archive-comparison).
 - Implemented corrected dialog selection, catalog titles, a single-quest prerequisite check, objective counters, collection motion, and the empty native store product stream. The real-catalog smoke confirmed one bark sample in the tracker packet, delivery to Glennock, and persistent quest completion. All 28 solution tests passed, and the build had zero warnings or errors.
 - After deployment, the original GF client selected the turn-in button, completed `59901`, and accepted `59902`. The restart preserved the existing character and bark sample. SQLite confirmed completion and a timestamp, and the live trace shows the level-up and refreshed achievement list.
+- Continued static analysis of the archive traced the type-`63` native store and type-`77` style contract from dispatch to their response streams. The deployed build replies to both contract types with local empty catalogs, supports cancellation, and passes all 28 tests. The user confirmed that the observed web shop request came from **TERA Shop**. Separate GF activation requests for Tikat Shop and Dressing Room are still pending.
 
 ## Earlier Client Panel Work on 2026-11-30
 

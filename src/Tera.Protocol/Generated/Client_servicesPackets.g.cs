@@ -229,7 +229,7 @@ public sealed record SShowAwesomiumwebShopPacket
 
 public sealed record SIngameshopCategoryBeginPacket
 {
-    public byte Unknown { get; init; } = 0;
+    public byte Unknown { get; init; } = 1;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_INGAMESHOP_CATEGORY_BEGIN;
 
@@ -255,7 +255,7 @@ public sealed record SIngameshopCategoryBeginPacket
 
 public sealed record SIngameshopCategoryEndPacket
 {
-    public byte Unknown { get; init; } = 0;
+    public byte Unknown { get; init; } = 1;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_INGAMESHOP_CATEGORY_END;
 
@@ -281,7 +281,7 @@ public sealed record SIngameshopCategoryEndPacket
 
 public sealed record SIngameshopProductBeginPacket
 {
-    public byte Unknown { get; init; } = 0;
+    public byte Unknown { get; init; } = 1;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_INGAMESHOP_PRODUCT_BEGIN;
 
@@ -307,7 +307,7 @@ public sealed record SIngameshopProductBeginPacket
 
 public sealed record SIngameshopProductEndPacket
 {
-    public byte Unknown { get; init; } = 0;
+    public byte Unknown { get; init; } = 1;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_INGAMESHOP_PRODUCT_END;
 
@@ -327,6 +327,170 @@ public sealed record SIngameshopProductEndPacket
         return new SIngameshopProductEndPacket
         {
             Unknown = v_Unknown,
+        };
+    }
+}
+
+public sealed record SRequestContractPacket
+{
+    public string SenderName { get; init; } = string.Empty;
+    public string RecipientName { get; init; } = string.Empty;
+    public byte[] Data { get; init; } = [];
+    public ulong SenderId { get; init; }
+    public ulong RecipientId { get; init; }
+    public int Type { get; init; }
+    public int Id { get; init; }
+    public uint ServerId { get; init; } = 1;
+    public int Unknown { get; init; } = 0;
+    public int Time { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_REQUEST_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_SenderName = writer.ReserveOffset();
+        int off_RecipientName = writer.ReserveOffset();
+        int off_Data = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Data.Length);
+        writer.WriteUInt64(SenderId);
+        writer.WriteUInt64(RecipientId);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Id);
+        writer.WriteUInt32(ServerId);
+        writer.WriteInt32(Unknown);
+        writer.WriteInt32(Time);
+        writer.PatchOffsetHere(off_SenderName);
+        writer.WriteUtf16String(SenderName);
+        writer.PatchOffsetHere(off_RecipientName);
+        writer.WriteUtf16String(RecipientName);
+        if (Data.Length > 0) { writer.PatchOffsetHere(off_Data); writer.WriteBytes(Data); }
+        return writer.ToArray();
+    }
+
+    public static SRequestContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_SenderName = reader.ReadUInt16();
+        ushort off_RecipientName = reader.ReadUInt16();
+        ushort off_Data = reader.ReadUInt16();
+        ushort cnt_Data = reader.ReadUInt16();
+        ulong v_SenderId = reader.ReadUInt64();
+        ulong v_RecipientId = reader.ReadUInt64();
+        int v_Type = reader.ReadInt32();
+        int v_Id = reader.ReadInt32();
+        uint v_ServerId = reader.ReadUInt32();
+        int v_Unknown = reader.ReadInt32();
+        int v_Time = reader.ReadInt32();
+        string v_SenderName = reader.ReadUtf16StringAt(off_SenderName);
+        string v_RecipientName = reader.ReadUtf16StringAt(off_RecipientName);
+        byte[] v_Data = reader.ReadBytesAt(off_Data, cnt_Data).ToArray();
+        return new SRequestContractPacket
+        {
+            SenderName = v_SenderName,
+            RecipientName = v_RecipientName,
+            Data = v_Data,
+            SenderId = v_SenderId,
+            RecipientId = v_RecipientId,
+            Type = v_Type,
+            Id = v_Id,
+            ServerId = v_ServerId,
+            Unknown = v_Unknown,
+            Time = v_Time,
+        };
+    }
+}
+
+public sealed record CCancelContractPacket
+{
+    public int Type { get; init; }
+    public int Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_CANCEL_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static CCancelContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Type = reader.ReadInt32();
+        int v_Id = reader.ReadInt32();
+        return new CCancelContractPacket
+        {
+            Type = v_Type,
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record SCancelContractPacket
+{
+    public ulong SenderId { get; init; }
+    public ulong RecipientId { get; init; }
+    public int Type { get; init; }
+    public int Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CANCEL_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SenderId);
+        writer.WriteUInt64(RecipientId);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static SCancelContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SenderId = reader.ReadUInt64();
+        ulong v_RecipientId = reader.ReadUInt64();
+        int v_Type = reader.ReadInt32();
+        int v_Id = reader.ReadInt32();
+        return new SCancelContractPacket
+        {
+            SenderId = v_SenderId,
+            RecipientId = v_RecipientId,
+            Type = v_Type,
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record SRequestStyleShopMarkProductlistPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[4]);
+        return writer.ToArray();
+    }
+
+    public static SRequestStyleShopMarkProductlistPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(4);
+        return new SRequestStyleShopMarkProductlistPacket
+        {
         };
     }
 }

@@ -291,6 +291,11 @@ public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Chara
             writer.WriteInt32(c.Appearance2);
             writer.WriteInt32(0);    // achievement_points
             writer.WriteInt32(-1);   // laurel (none)
+
+            // GF 115.02 extra fixed fields before lobby_slot (+22 bytes vs patch 93.04,
+            // verified live from C_CHANGE_USER_LOBBY_SLOT_ID reading details[0..4])
+            writer.WriteBytes(new byte[22]);
+
             writer.WriteInt32(c.LobbySlot);
             writer.WriteInt32(0);    // guild_logo_id
             writer.WriteInt32(0);    // awakening_level

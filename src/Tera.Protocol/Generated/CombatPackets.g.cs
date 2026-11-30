@@ -80,7 +80,7 @@ public sealed record SSkillLearnListPacket
 
 public sealed record CStartSkillPacket
 {
-    public uint SkillId { get; init; }
+    public ulong SkillId { get; init; }
     public short Heading { get; init; }
     public float X { get; init; }
     public float Y { get; init; }
@@ -100,7 +100,7 @@ public sealed record CStartSkillPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt32(SkillId);
+        writer.WriteUInt64(SkillId);
         writer.WriteInt16(Heading);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
@@ -118,7 +118,7 @@ public sealed record CStartSkillPacket
     public static CStartSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        uint v_SkillId = reader.ReadUInt32();
+        ulong v_SkillId = reader.ReadUInt64();
         short v_Heading = reader.ReadInt16();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
@@ -150,7 +150,7 @@ public sealed record CStartSkillPacket
 
 public sealed record CStartInstanceSkillPacket
 {
-    public uint SkillId { get; init; }
+    public ulong SkillId { get; init; }
     public float X { get; init; }
     public float Y { get; init; }
     public float Z { get; init; }
@@ -164,9 +164,8 @@ public sealed record CStartInstanceSkillPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteUInt32(SkillId);
+        writer.WriteBytes(new byte[16]);
+        writer.WriteUInt64(SkillId);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
         writer.WriteSingle(Z);
@@ -178,9 +177,8 @@ public sealed record CStartInstanceSkillPacket
     public static CStartInstanceSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
-        reader.Skip(4);
-        uint v_SkillId = reader.ReadUInt32();
+        reader.Skip(16);
+        ulong v_SkillId = reader.ReadUInt64();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
         float v_Z = reader.ReadSingle();
@@ -215,7 +213,7 @@ public sealed record SActionStagePacket
     public float Z { get; init; }
     public short Heading { get; init; }
     public uint TemplateId { get; init; }
-    public uint SkillId { get; init; }
+    public ulong SkillId { get; init; }
     public uint Stage { get; init; } = 0;
     public float Speed { get; init; } = 1.0f;
     public float ProjectileSpeed { get; init; } = 1.0f;
@@ -242,7 +240,7 @@ public sealed record SActionStagePacket
         writer.WriteSingle(Z);
         writer.WriteInt16(Heading);
         writer.WriteUInt32(TemplateId);
-        writer.WriteUInt32(SkillId);
+        writer.WriteUInt64(SkillId);
         writer.WriteUInt32(Stage);
         writer.WriteSingle(Speed);
         writer.WriteSingle(ProjectileSpeed);
@@ -278,7 +276,7 @@ public sealed record SActionEndPacket
     public float Z { get; init; }
     public short Heading { get; init; }
     public uint TemplateId { get; init; }
-    public uint SkillId { get; init; }
+    public ulong SkillId { get; init; }
     public uint Type { get; init; } = 0;
     public uint ActionId { get; init; } = 1;
 
@@ -295,7 +293,7 @@ public sealed record SActionEndPacket
         writer.WriteSingle(Z);
         writer.WriteInt16(Heading);
         writer.WriteUInt32(TemplateId);
-        writer.WriteUInt32(SkillId);
+        writer.WriteUInt64(SkillId);
         writer.WriteUInt32(Type);
         writer.WriteUInt32(ActionId);
         return writer.ToArray();
@@ -310,7 +308,7 @@ public sealed record SActionEndPacket
         float v_Z = reader.ReadSingle();
         short v_Heading = reader.ReadInt16();
         uint v_TemplateId = reader.ReadUInt32();
-        uint v_SkillId = reader.ReadUInt32();
+        ulong v_SkillId = reader.ReadUInt64();
         uint v_Type = reader.ReadUInt32();
         uint v_ActionId = reader.ReadUInt32();
         return new SActionEndPacket

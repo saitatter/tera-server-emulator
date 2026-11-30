@@ -21,7 +21,7 @@ packet S_SKILL_LEARN_LIST {
 }
 
 packet C_START_SKILL {
-    uint32 SkillId;
+    uint64 SkillId;
     int16 Heading;
     float X;
     float Y;
@@ -36,9 +36,8 @@ packet C_START_SKILL {
 }
 
 packet C_START_INSTANCE_SKILL {
-    pad<4> Targets;
-    pad<4> Endpoints;
-    uint32 SkillId;
+    pad<16> HeaderFields;
+    uint64 SkillId;
     float X;
     float Y;
     float Z;
@@ -61,7 +60,7 @@ packet S_ACTION_STAGE {
     float Z;
     int16 Heading;
     uint32 TemplateId;
-    uint32 SkillId;
+    uint64 SkillId;
     uint32 Stage = 0;
     float Speed = 1.0f;
     float ProjectileSpeed = 1.0f;
@@ -81,7 +80,7 @@ packet S_ACTION_END {
     float Z;
     int16 Heading;
     uint32 TemplateId;
-    uint32 SkillId;
+    uint64 SkillId;
     uint32 Type = 0;
     uint32 ActionId = 1;
 }

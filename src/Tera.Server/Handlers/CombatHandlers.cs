@@ -36,7 +36,7 @@ public sealed class CombatHandlers
 
     private async Task PlaySkillActionAsync(
         ClientSession session,
-        uint skillId,
+        ulong skillId,
         float x, float y, float z,
         short heading,
         bool moving,
@@ -46,6 +46,8 @@ public sealed class CombatHandlers
     {
         if (session.ActiveCharacter is null)
             return;
+
+        Console.WriteLine($"[Session {session.SessionId}] Cast skill 0x{skillId:X} (id={skillId & 0xFFFFFF}) at ({x:F1}, {y:F1}, {z:F1})");
 
         uint actionId = Interlocked.Increment(ref _nextActionId);
         session.UpdatePosition(x, y, z, heading);

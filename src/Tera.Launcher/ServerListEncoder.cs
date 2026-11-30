@@ -51,7 +51,7 @@ public static class ServerListEncoder
         WriteUtf16Bytes(ms, 5, s.Queue);
         WriteUtf16Bytes(ms, 6, s.Population);
 
-        uint ipv4 = 0x0100007F; // 127.0.0.1 in little-endian host-order fallback
+        uint ipv4 = 0;
         if (IPAddress.TryParse(s.Host, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
         {
             byte[] addrBytes = ip.GetAddressBytes();
@@ -62,7 +62,9 @@ public static class ServerListEncoder
         WriteFixed32(ms, 8, s.Port);
         WriteFixed32(ms, 9, s.Available ? 1u : 0u);
         WriteUtf16Bytes(ms, 10, s.UnavailableMessage);
-        if (!string.IsNullOrEmpty(s.Host))
+
+        // Only send optional host field when no IPv4 address was parsed
+        if (ipv4 == 0 && !string.IsNullOrEmpty(s.Host))
         {
             WriteUtf16Bytes(ms, 11, s.Host);
         }

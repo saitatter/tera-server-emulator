@@ -64,6 +64,24 @@ public sealed class TeraCryptoTests
     }
 
     [Fact]
+    public void TeraCryptor_MatchesKnownPikeKeystreamVectors()
+    {
+        byte[] key = new byte[KeyUtils.KeySize];
+        Array.Fill(key, (byte)0x12);
+
+        var cryptor = new TeraCryptor(key);
+
+        byte[] block1 = new byte[32];
+        Array.Fill(block1, (byte)0xCE);
+        cryptor.Apply(block1);
+        Assert.Equal("1B429BB891E2A631190550A609D2A815DDB58D0866CE2D7BB3894246C4C26D0D", Convert.ToHexString(block1));
+
+        byte[] block2 = new byte[32];
+        cryptor.Apply(block2);
+        Assert.Equal("1EB1321C0CB111044A7264336DC9521C8C18BBE6B5AF4EE227CCE206990D60EF", Convert.ToHexString(block2));
+    }
+
+    [Fact]
     public void TeraSessionCrypto_ClientServerBidirectionalRoundtrip()
     {
         var rng = new Random(11502);

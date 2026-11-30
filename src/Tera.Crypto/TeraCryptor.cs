@@ -5,8 +5,8 @@ using System.Buffers.Binary;
 namespace Tera.Crypto;
 
 /// <summary>
-/// Clean-room implementation of TERA's Bluehole stream cipher.
-/// Uses three additive lagged shift registers (sizes 55, 57, 58) seeded via iterative SHA-0 expansion.
+/// Clean-room implementation of TERA's Pike stream cipher (Ross Anderson's lagged Fibonacci generator).
+/// Uses three additive lagged registers (sizes 55, 57, 58) seeded via iterative SHA-0 expansion.
 /// </summary>
 public sealed class TeraCryptor
 {
@@ -27,7 +27,8 @@ public sealed class TeraCryptor
         }
 
         Span<byte> buffer = stackalloc byte[ExpandedKeySize];
-        for (int i = 0; i < ExpandedKeySize; i++)
+        buffer[0] = 128;
+        for (int i = 1; i < ExpandedKeySize; i++)
         {
             buffer[i] = key[i % KeyUtils.KeySize];
         }
@@ -89,14 +90,13 @@ public sealed class TeraCryptor
 
     private uint NextWord()
     {
-        int sumCount = _r0.Sum + _r1.Sum + _r2.Sum;
-        int majority = sumCount >= 2 ? 1 : 0;
+        bool majority = (_r0.Carry && _r1.Carry) || (_r2.Carry && (_r0.Carry || _r1.Carry));
 
-        if (_r0.Sum == majority) _r0.Step();
-        if (_r1.Sum == majority) _r1.Step();
-        if (_r2.Sum == majority) _r2.Step();
+        if (_r0.Carry == majority) _r0.Step();
+        if (_r1.Carry == majority) _r1.Step();
+        if (_r2.Carry == majority) _r2.Step();
 
-        return _r0.Current ^ _r1.Current ^ _r2.Current;
+        return _r0.Sum ^ _r1.Sum ^ _r2.Sum;
     }
 
     private sealed class CryptorRegister
@@ -106,8 +106,8 @@ public sealed class TeraCryptor
         private int _pos1;
         private int _pos2;
 
-        public int Sum { get; private set; }
-        public uint Current => _buffer[_pos1];
+        public bool Carry { get; private set; }
+        public uint Sum { get; private set; }
 
         public CryptorRegister(int size, int initialPos2)
         {
@@ -115,7 +115,6 @@ public sealed class TeraCryptor
             _buffer = new uint[size];
             _pos1 = 0;
             _pos2 = initialPos2;
-            Sum = 0;
         }
 
         public int Load(ReadOnlySpan<byte> source, int offset)
@@ -132,11 +131,10 @@ public sealed class TeraCryptor
         {
             uint v1 = _buffer[_pos1];
             uint v2 = _buffer[_pos2];
-            uint min = v1 <= v2 ? v1 : v2;
-            uint next = unchecked(v1 + v2);
+            ulong wide = (ulong)v1 + v2;
 
-            _buffer[_pos1] = next;
-            Sum = min > next ? 1 : 0;
+            Sum = (uint)wide;
+            Carry = wide > uint.MaxValue;
 
             _pos1++;
             if (_pos1 == _size) _pos1 = 0;

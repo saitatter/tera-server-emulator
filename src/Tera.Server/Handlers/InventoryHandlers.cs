@@ -51,40 +51,41 @@ public sealed class InventoryHandlers
 
         var invenEntries = invenRecords.Select(r => new InventoryItemEntry
         {
-            Id = r.ItemId,
+            Id = (int)r.ItemId,
             DbId = (ulong)r.DbId,
             OwnerId = session.GameId,
             Slot = r.Slot,
-            Amount = r.Amount,
-            Enchant = r.Enchant,
-            Soulbound = r.Soulbound
+            Amount = (int)r.Amount,
+            Enchant = (int)r.Enchant,
+            SoulboundStatus = r.Soulbound ? 1 : 0
         }).ToList();
 
         var equipEntries = equipRecords.Select(r => new InventoryItemEntry
         {
-            Id = r.ItemId,
+            Id = (int)r.ItemId,
             DbId = (ulong)r.DbId,
             OwnerId = session.GameId,
             Slot = r.Slot,
-            Amount = r.Amount,
-            Enchant = r.Enchant,
-            Soulbound = r.Soulbound
+            Amount = (int)r.Amount,
+            Enchant = (int)r.Enchant,
+            SoulboundStatus = r.Soulbound ? 1 : 0
         }).ToList();
 
         await session.SendPacketAsync(new SItemlistPacket
         {
             Items = invenEntries,
             GameId = session.GameId,
-            Container = SqliteInventoryStore.ContainerInventory,
+            Container = (int)SqliteInventoryStore.ContainerInventory,
             Pocket = 0,
             NumPockets = 1,
-            Size = SqliteInventoryStore.MaxInventorySlots,
-            Money = (ulong)Math.Max(0, session.Money),
+            Size = (int)SqliteInventoryStore.MaxInventorySlots,
+            Money = Math.Max(0, session.Money),
+            LootPriority = 0,
+            Open = open,
+            Requested = requested,
             First = true,
             More = equipEntries.Count > 0,
-            LastInBatch = equipEntries.Count == 0,
-            Open = open,
-            Requested = requested
+            LastInBatch = equipEntries.Count == 0
         }.Encode(), ct);
 
         if (equipEntries.Count > 0)
@@ -93,16 +94,17 @@ public sealed class InventoryHandlers
             {
                 Items = equipEntries,
                 GameId = session.GameId,
-                Container = SqliteInventoryStore.ContainerEquipment,
+                Container = (int)SqliteInventoryStore.ContainerEquipment,
                 Pocket = 0,
                 NumPockets = 1,
                 Size = 24,
-                Money = (ulong)Math.Max(0, session.Money),
+                Money = Math.Max(0, session.Money),
+                LootPriority = 0,
+                Open = open,
+                Requested = requested,
                 First = false,
                 More = false,
-                LastInBatch = true,
-                Open = open,
-                Requested = requested
+                LastInBatch = true
             }.Encode(), ct);
         }
     }

@@ -257,6 +257,7 @@ public sealed partial class WorldHandlers
 
         var nearby = _spatial.QueryNearby(session.CurrentZoneId, session.X, session.Y, radius: 5500f, maxCount: 65);
         var desiredIds = new HashSet<ulong>(nearby.Count);
+        var questVillagers = new List<WorldQuestVillagerEntry>();
         int newlySpawned = 0;
 
         foreach (var npc in nearby)
@@ -267,15 +268,26 @@ public sealed partial class WorldHandlers
                 await session.SendPacketAsync(BuildSpawnNpcPacket(npc), ct, quiet: true);
                 if (_catalog.GetQuestsForNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId).Count > 0)
                 {
-                    await session.SendPacketAsync(new SQuestVillagerInfoPacket
+                    questVillagers.Add(new WorldQuestVillagerEntry
                     {
-                        HuntingZoneId = (uint)npc.Template.HuntingZoneId,
-                        TemplateId = (uint)npc.Template.TemplateId,
-                        Status = 2
-                    }.Encode(), ct, quiet: true);
+                        Template = npc.Template.TemplateId,
+                        HuntingZone = npc.Template.HuntingZoneId,
+                        X = npc.X,
+                        Y = npc.Y,
+                        Z = npc.Z,
+                        Zone = session.CurrentZoneId
+                    });
                 }
                 newlySpawned++;
             }
+        }
+
+        if (questVillagers.Count > 0)
+        {
+            await session.SendPacketAsync(new SWorldQuestVillagerInfoPacket
+            {
+                Npcs = questVillagers
+            }.Encode(), ct, quiet: true);
         }
 
         // Despawn out-of-range NPCs

@@ -10,24 +10,37 @@ public sealed record SPlayerStatUpdatePacket
 {
     public long Hp { get; init; } = 5000;
     public int Mp { get; init; } = 2000;
-    public int FlightEnergy { get; init; } = 1000;
+    public long Drain { get; init; } = 0;
     public long MaxHp { get; init; } = 5000;
     public int MaxMp { get; init; } = 2000;
     public int Power { get; init; } = 50;
     public int Endurance { get; init; } = 50;
-    public int ImpactFactor { get; init; } = 50;
-    public int BalanceFactor { get; init; } = 50;
-    public short RunSpeed { get; init; } = 150;
-    public short WalkSpeed { get; init; } = 50;
-    public short AttackSpeed { get; init; } = 100;
     public float CritRate { get; init; } = 50.0f;
     public float CritResist { get; init; } = 50.0f;
     public float CritPower { get; init; } = 2.0f;
+    public float CritPowerPhysical { get; init; } = 2.0f;
+    public float CritPowerMagical { get; init; } = 2.0f;
+    public short AttackSpeed { get; init; } = 100;
+    public short RunSpeed { get; init; } = 150;
+    public short WalkSpeed { get; init; } = 50;
+    public int ImpactFactor { get; init; } = 50;
+    public int BalanceFactor { get; init; } = 50;
+    public int TotalAttack { get; init; } = 150;
+    public int TotalDefense { get; init; } = 100;
     public int AttackMin { get; init; } = 100;
     public int AttackMax { get; init; } = 150;
+    public int AttackPhysicalMin { get; init; } = 100;
+    public int AttackPhysicalMax { get; init; } = 150;
+    public int AttackMagicalMin { get; init; } = 100;
+    public int AttackMagicalMax { get; init; } = 150;
     public int Defense { get; init; } = 100;
-    public int Impact { get; init; } = 100;
-    public int Balance { get; init; } = 100;
+    public int DefensePhysical { get; init; } = 100;
+    public int DefenseMagical { get; init; } = 100;
+    public int DefenseReductionPhysical { get; init; } = 0;
+    public int DefenseReductionMagical { get; init; } = 0;
+    public float PiercingPhysical { get; init; } = 0.0f;
+    public float PiercingMagical { get; init; } = 0.0f;
+    public float HealValue { get; init; } = 0.0f;
     public float ResistWeakening { get; init; } = 30.0f;
     public float ResistPeriodic { get; init; } = 30.0f;
     public float ResistStun { get; init; } = 30.0f;
@@ -41,32 +54,53 @@ public sealed record SPlayerStatUpdatePacket
     public float CritRateBonus { get; init; } = 0.0f;
     public float CritResistBonus { get; init; } = 0.0f;
     public float CritPowerBonus { get; init; } = 0.0f;
+    public float CritPowerPhysicalBonus { get; init; } = 0.0f;
+    public float CritPowerMagicalBonus { get; init; } = 0.0f;
     public int AttackMinBonus { get; init; } = 0;
     public int AttackMaxBonus { get; init; } = 0;
     public int DefenseBonus { get; init; } = 0;
-    public int ImpactBonus { get; init; } = 0;
-    public int BalanceBonus { get; init; } = 0;
+    public int AttackPhysicalMinBonus { get; init; } = 0;
+    public int AttackPhysicalMaxBonus { get; init; } = 0;
+    public int DefensePhysicalBonus { get; init; } = 0;
+    public int AttackMagicalMinBonus { get; init; } = 0;
+    public int AttackMagicalMaxBonus { get; init; } = 0;
+    public int DefenseMagicalBonus { get; init; } = 0;
+    public int DefenseReductionPhysicalBonus { get; init; } = 0;
+    public int DefenseReductionMagicalBonus { get; init; } = 0;
+    public float PiercingPhysicalBonus { get; init; } = 0.0f;
+    public float PiercingMagicalBonus { get; init; } = 0.0f;
     public float ResistWeakeningBonus { get; init; } = 0.0f;
     public float ResistPeriodicBonus { get; init; } = 0.0f;
     public float ResistStunBonus { get; init; } = 0.0f;
-    public short Level { get; init; } = 1;
-    public short Status { get; init; } = 0;
+    public ushort Level { get; init; } = 1;
+    public ushort Status { get; init; } = 0;
+    public ushort ConditionLevel { get; init; } = 2;
     public bool Alive { get; init; } = true;
     public int HpBonus { get; init; } = 0;
     public int MpBonus { get; init; } = 0;
-    public int Stamina { get; init; } = 120;
-    public int MaxStamina { get; init; } = 120;
+    public int Condition { get; init; } = 120;
+    public int ConditionMax { get; init; } = 120;
+    public int Stamina { get; init; } = 1000;
+    public int StaminaMax { get; init; } = 1000;
     public int StaminaBonus { get; init; } = 0;
-    public int Resolve { get; init; } = 1000;
-    public int MaxResolve { get; init; } = 1000;
-    public int ItemLevelInventory { get; init; } = 1;
-    public int ItemLevel { get; init; } = 1;
+    public int Infamy { get; init; } = 0;
+    public float ItemLevelInventory { get; init; } = 1.0f;
+    public float ItemLevel { get; init; } = 1.0f;
     public int Edge { get; init; } = 0;
+    public float EdgePercentage { get; init; } = 0.0f;
     public int EdgeTimeRemaining { get; init; } = 0;
-    public int MaxEdge { get; init; } = 10;
-    public int FireEdge { get; init; } = 0;
-    public int IceEdge { get; init; } = 0;
-    public int LightningEdge { get; init; } = 0;
+    public int EdgeMin { get; init; } = 0;
+    public int TrueLevel { get; init; } = 1;
+    public float FlightEnergy { get; init; } = 1000.0f;
+    public uint FlightId { get; init; } = 0;
+    public float FlightSpeedMul { get; init; } = 1.0f;
+    public float GroundBoostEnergy { get; init; } = 1000.0f;
+    public uint FireEdge { get; init; } = 0;
+    public uint IceEdge { get; init; } = 0;
+    public uint LightningEdge { get; init; } = 0;
+    public uint AdventureCoins { get; init; } = 1000;
+    public uint AdventureCoinsMax { get; init; } = 1000;
+    public uint AffectedByCampfire { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_PLAYER_STAT_UPDATE;
 
@@ -77,24 +111,37 @@ public sealed record SPlayerStatUpdatePacket
         var writer = new PacketWriter(opcode, 128);
         writer.WriteInt64(Hp);
         writer.WriteInt32(Mp);
-        writer.WriteInt32(FlightEnergy);
+        writer.WriteInt64(Drain);
         writer.WriteInt64(MaxHp);
         writer.WriteInt32(MaxMp);
         writer.WriteInt32(Power);
         writer.WriteInt32(Endurance);
-        writer.WriteInt32(ImpactFactor);
-        writer.WriteInt32(BalanceFactor);
-        writer.WriteInt16(RunSpeed);
-        writer.WriteInt16(WalkSpeed);
-        writer.WriteInt16(AttackSpeed);
         writer.WriteSingle(CritRate);
         writer.WriteSingle(CritResist);
         writer.WriteSingle(CritPower);
+        writer.WriteSingle(CritPowerPhysical);
+        writer.WriteSingle(CritPowerMagical);
+        writer.WriteInt16(AttackSpeed);
+        writer.WriteInt16(RunSpeed);
+        writer.WriteInt16(WalkSpeed);
+        writer.WriteInt32(ImpactFactor);
+        writer.WriteInt32(BalanceFactor);
+        writer.WriteInt32(TotalAttack);
+        writer.WriteInt32(TotalDefense);
         writer.WriteInt32(AttackMin);
         writer.WriteInt32(AttackMax);
+        writer.WriteInt32(AttackPhysicalMin);
+        writer.WriteInt32(AttackPhysicalMax);
+        writer.WriteInt32(AttackMagicalMin);
+        writer.WriteInt32(AttackMagicalMax);
         writer.WriteInt32(Defense);
-        writer.WriteInt32(Impact);
-        writer.WriteInt32(Balance);
+        writer.WriteInt32(DefensePhysical);
+        writer.WriteInt32(DefenseMagical);
+        writer.WriteInt32(DefenseReductionPhysical);
+        writer.WriteInt32(DefenseReductionMagical);
+        writer.WriteSingle(PiercingPhysical);
+        writer.WriteSingle(PiercingMagical);
+        writer.WriteSingle(HealValue);
         writer.WriteSingle(ResistWeakening);
         writer.WriteSingle(ResistPeriodic);
         writer.WriteSingle(ResistStun);
@@ -108,32 +155,53 @@ public sealed record SPlayerStatUpdatePacket
         writer.WriteSingle(CritRateBonus);
         writer.WriteSingle(CritResistBonus);
         writer.WriteSingle(CritPowerBonus);
+        writer.WriteSingle(CritPowerPhysicalBonus);
+        writer.WriteSingle(CritPowerMagicalBonus);
         writer.WriteInt32(AttackMinBonus);
         writer.WriteInt32(AttackMaxBonus);
         writer.WriteInt32(DefenseBonus);
-        writer.WriteInt32(ImpactBonus);
-        writer.WriteInt32(BalanceBonus);
+        writer.WriteInt32(AttackPhysicalMinBonus);
+        writer.WriteInt32(AttackPhysicalMaxBonus);
+        writer.WriteInt32(DefensePhysicalBonus);
+        writer.WriteInt32(AttackMagicalMinBonus);
+        writer.WriteInt32(AttackMagicalMaxBonus);
+        writer.WriteInt32(DefenseMagicalBonus);
+        writer.WriteInt32(DefenseReductionPhysicalBonus);
+        writer.WriteInt32(DefenseReductionMagicalBonus);
+        writer.WriteSingle(PiercingPhysicalBonus);
+        writer.WriteSingle(PiercingMagicalBonus);
         writer.WriteSingle(ResistWeakeningBonus);
         writer.WriteSingle(ResistPeriodicBonus);
         writer.WriteSingle(ResistStunBonus);
-        writer.WriteInt16(Level);
-        writer.WriteInt16(Status);
+        writer.WriteUInt16(Level);
+        writer.WriteUInt16(Status);
+        writer.WriteUInt16(ConditionLevel);
         writer.WriteBool(Alive);
         writer.WriteInt32(HpBonus);
         writer.WriteInt32(MpBonus);
+        writer.WriteInt32(Condition);
+        writer.WriteInt32(ConditionMax);
         writer.WriteInt32(Stamina);
-        writer.WriteInt32(MaxStamina);
+        writer.WriteInt32(StaminaMax);
         writer.WriteInt32(StaminaBonus);
-        writer.WriteInt32(Resolve);
-        writer.WriteInt32(MaxResolve);
-        writer.WriteInt32(ItemLevelInventory);
-        writer.WriteInt32(ItemLevel);
+        writer.WriteInt32(Infamy);
+        writer.WriteSingle(ItemLevelInventory);
+        writer.WriteSingle(ItemLevel);
         writer.WriteInt32(Edge);
+        writer.WriteSingle(EdgePercentage);
         writer.WriteInt32(EdgeTimeRemaining);
-        writer.WriteInt32(MaxEdge);
-        writer.WriteInt32(FireEdge);
-        writer.WriteInt32(IceEdge);
-        writer.WriteInt32(LightningEdge);
+        writer.WriteInt32(EdgeMin);
+        writer.WriteInt32(TrueLevel);
+        writer.WriteSingle(FlightEnergy);
+        writer.WriteUInt32(FlightId);
+        writer.WriteSingle(FlightSpeedMul);
+        writer.WriteSingle(GroundBoostEnergy);
+        writer.WriteUInt32(FireEdge);
+        writer.WriteUInt32(IceEdge);
+        writer.WriteUInt32(LightningEdge);
+        writer.WriteUInt32(AdventureCoins);
+        writer.WriteUInt32(AdventureCoinsMax);
+        writer.WriteUInt32(AffectedByCampfire);
         return writer.ToArray();
     }
 
@@ -142,24 +210,37 @@ public sealed record SPlayerStatUpdatePacket
         var reader = new PacketReader(fullPacket);
         long v_Hp = reader.ReadInt64();
         int v_Mp = reader.ReadInt32();
-        int v_FlightEnergy = reader.ReadInt32();
+        long v_Drain = reader.ReadInt64();
         long v_MaxHp = reader.ReadInt64();
         int v_MaxMp = reader.ReadInt32();
         int v_Power = reader.ReadInt32();
         int v_Endurance = reader.ReadInt32();
-        int v_ImpactFactor = reader.ReadInt32();
-        int v_BalanceFactor = reader.ReadInt32();
-        short v_RunSpeed = reader.ReadInt16();
-        short v_WalkSpeed = reader.ReadInt16();
-        short v_AttackSpeed = reader.ReadInt16();
         float v_CritRate = reader.ReadSingle();
         float v_CritResist = reader.ReadSingle();
         float v_CritPower = reader.ReadSingle();
+        float v_CritPowerPhysical = reader.ReadSingle();
+        float v_CritPowerMagical = reader.ReadSingle();
+        short v_AttackSpeed = reader.ReadInt16();
+        short v_RunSpeed = reader.ReadInt16();
+        short v_WalkSpeed = reader.ReadInt16();
+        int v_ImpactFactor = reader.ReadInt32();
+        int v_BalanceFactor = reader.ReadInt32();
+        int v_TotalAttack = reader.ReadInt32();
+        int v_TotalDefense = reader.ReadInt32();
         int v_AttackMin = reader.ReadInt32();
         int v_AttackMax = reader.ReadInt32();
+        int v_AttackPhysicalMin = reader.ReadInt32();
+        int v_AttackPhysicalMax = reader.ReadInt32();
+        int v_AttackMagicalMin = reader.ReadInt32();
+        int v_AttackMagicalMax = reader.ReadInt32();
         int v_Defense = reader.ReadInt32();
-        int v_Impact = reader.ReadInt32();
-        int v_Balance = reader.ReadInt32();
+        int v_DefensePhysical = reader.ReadInt32();
+        int v_DefenseMagical = reader.ReadInt32();
+        int v_DefenseReductionPhysical = reader.ReadInt32();
+        int v_DefenseReductionMagical = reader.ReadInt32();
+        float v_PiercingPhysical = reader.ReadSingle();
+        float v_PiercingMagical = reader.ReadSingle();
+        float v_HealValue = reader.ReadSingle();
         float v_ResistWeakening = reader.ReadSingle();
         float v_ResistPeriodic = reader.ReadSingle();
         float v_ResistStun = reader.ReadSingle();
@@ -173,54 +254,88 @@ public sealed record SPlayerStatUpdatePacket
         float v_CritRateBonus = reader.ReadSingle();
         float v_CritResistBonus = reader.ReadSingle();
         float v_CritPowerBonus = reader.ReadSingle();
+        float v_CritPowerPhysicalBonus = reader.ReadSingle();
+        float v_CritPowerMagicalBonus = reader.ReadSingle();
         int v_AttackMinBonus = reader.ReadInt32();
         int v_AttackMaxBonus = reader.ReadInt32();
         int v_DefenseBonus = reader.ReadInt32();
-        int v_ImpactBonus = reader.ReadInt32();
-        int v_BalanceBonus = reader.ReadInt32();
+        int v_AttackPhysicalMinBonus = reader.ReadInt32();
+        int v_AttackPhysicalMaxBonus = reader.ReadInt32();
+        int v_DefensePhysicalBonus = reader.ReadInt32();
+        int v_AttackMagicalMinBonus = reader.ReadInt32();
+        int v_AttackMagicalMaxBonus = reader.ReadInt32();
+        int v_DefenseMagicalBonus = reader.ReadInt32();
+        int v_DefenseReductionPhysicalBonus = reader.ReadInt32();
+        int v_DefenseReductionMagicalBonus = reader.ReadInt32();
+        float v_PiercingPhysicalBonus = reader.ReadSingle();
+        float v_PiercingMagicalBonus = reader.ReadSingle();
         float v_ResistWeakeningBonus = reader.ReadSingle();
         float v_ResistPeriodicBonus = reader.ReadSingle();
         float v_ResistStunBonus = reader.ReadSingle();
-        short v_Level = reader.ReadInt16();
-        short v_Status = reader.ReadInt16();
+        ushort v_Level = reader.ReadUInt16();
+        ushort v_Status = reader.ReadUInt16();
+        ushort v_ConditionLevel = reader.ReadUInt16();
         bool v_Alive = reader.ReadBool();
         int v_HpBonus = reader.ReadInt32();
         int v_MpBonus = reader.ReadInt32();
+        int v_Condition = reader.ReadInt32();
+        int v_ConditionMax = reader.ReadInt32();
         int v_Stamina = reader.ReadInt32();
-        int v_MaxStamina = reader.ReadInt32();
+        int v_StaminaMax = reader.ReadInt32();
         int v_StaminaBonus = reader.ReadInt32();
-        int v_Resolve = reader.ReadInt32();
-        int v_MaxResolve = reader.ReadInt32();
-        int v_ItemLevelInventory = reader.ReadInt32();
-        int v_ItemLevel = reader.ReadInt32();
+        int v_Infamy = reader.ReadInt32();
+        float v_ItemLevelInventory = reader.ReadSingle();
+        float v_ItemLevel = reader.ReadSingle();
         int v_Edge = reader.ReadInt32();
+        float v_EdgePercentage = reader.ReadSingle();
         int v_EdgeTimeRemaining = reader.ReadInt32();
-        int v_MaxEdge = reader.ReadInt32();
-        int v_FireEdge = reader.ReadInt32();
-        int v_IceEdge = reader.ReadInt32();
-        int v_LightningEdge = reader.ReadInt32();
+        int v_EdgeMin = reader.ReadInt32();
+        int v_TrueLevel = reader.ReadInt32();
+        float v_FlightEnergy = reader.ReadSingle();
+        uint v_FlightId = reader.ReadUInt32();
+        float v_FlightSpeedMul = reader.ReadSingle();
+        float v_GroundBoostEnergy = reader.ReadSingle();
+        uint v_FireEdge = reader.ReadUInt32();
+        uint v_IceEdge = reader.ReadUInt32();
+        uint v_LightningEdge = reader.ReadUInt32();
+        uint v_AdventureCoins = reader.ReadUInt32();
+        uint v_AdventureCoinsMax = reader.ReadUInt32();
+        uint v_AffectedByCampfire = reader.ReadUInt32();
         return new SPlayerStatUpdatePacket
         {
             Hp = v_Hp,
             Mp = v_Mp,
-            FlightEnergy = v_FlightEnergy,
+            Drain = v_Drain,
             MaxHp = v_MaxHp,
             MaxMp = v_MaxMp,
             Power = v_Power,
             Endurance = v_Endurance,
-            ImpactFactor = v_ImpactFactor,
-            BalanceFactor = v_BalanceFactor,
-            RunSpeed = v_RunSpeed,
-            WalkSpeed = v_WalkSpeed,
-            AttackSpeed = v_AttackSpeed,
             CritRate = v_CritRate,
             CritResist = v_CritResist,
             CritPower = v_CritPower,
+            CritPowerPhysical = v_CritPowerPhysical,
+            CritPowerMagical = v_CritPowerMagical,
+            AttackSpeed = v_AttackSpeed,
+            RunSpeed = v_RunSpeed,
+            WalkSpeed = v_WalkSpeed,
+            ImpactFactor = v_ImpactFactor,
+            BalanceFactor = v_BalanceFactor,
+            TotalAttack = v_TotalAttack,
+            TotalDefense = v_TotalDefense,
             AttackMin = v_AttackMin,
             AttackMax = v_AttackMax,
+            AttackPhysicalMin = v_AttackPhysicalMin,
+            AttackPhysicalMax = v_AttackPhysicalMax,
+            AttackMagicalMin = v_AttackMagicalMin,
+            AttackMagicalMax = v_AttackMagicalMax,
             Defense = v_Defense,
-            Impact = v_Impact,
-            Balance = v_Balance,
+            DefensePhysical = v_DefensePhysical,
+            DefenseMagical = v_DefenseMagical,
+            DefenseReductionPhysical = v_DefenseReductionPhysical,
+            DefenseReductionMagical = v_DefenseReductionMagical,
+            PiercingPhysical = v_PiercingPhysical,
+            PiercingMagical = v_PiercingMagical,
+            HealValue = v_HealValue,
             ResistWeakening = v_ResistWeakening,
             ResistPeriodic = v_ResistPeriodic,
             ResistStun = v_ResistStun,
@@ -234,32 +349,53 @@ public sealed record SPlayerStatUpdatePacket
             CritRateBonus = v_CritRateBonus,
             CritResistBonus = v_CritResistBonus,
             CritPowerBonus = v_CritPowerBonus,
+            CritPowerPhysicalBonus = v_CritPowerPhysicalBonus,
+            CritPowerMagicalBonus = v_CritPowerMagicalBonus,
             AttackMinBonus = v_AttackMinBonus,
             AttackMaxBonus = v_AttackMaxBonus,
             DefenseBonus = v_DefenseBonus,
-            ImpactBonus = v_ImpactBonus,
-            BalanceBonus = v_BalanceBonus,
+            AttackPhysicalMinBonus = v_AttackPhysicalMinBonus,
+            AttackPhysicalMaxBonus = v_AttackPhysicalMaxBonus,
+            DefensePhysicalBonus = v_DefensePhysicalBonus,
+            AttackMagicalMinBonus = v_AttackMagicalMinBonus,
+            AttackMagicalMaxBonus = v_AttackMagicalMaxBonus,
+            DefenseMagicalBonus = v_DefenseMagicalBonus,
+            DefenseReductionPhysicalBonus = v_DefenseReductionPhysicalBonus,
+            DefenseReductionMagicalBonus = v_DefenseReductionMagicalBonus,
+            PiercingPhysicalBonus = v_PiercingPhysicalBonus,
+            PiercingMagicalBonus = v_PiercingMagicalBonus,
             ResistWeakeningBonus = v_ResistWeakeningBonus,
             ResistPeriodicBonus = v_ResistPeriodicBonus,
             ResistStunBonus = v_ResistStunBonus,
             Level = v_Level,
             Status = v_Status,
+            ConditionLevel = v_ConditionLevel,
             Alive = v_Alive,
             HpBonus = v_HpBonus,
             MpBonus = v_MpBonus,
+            Condition = v_Condition,
+            ConditionMax = v_ConditionMax,
             Stamina = v_Stamina,
-            MaxStamina = v_MaxStamina,
+            StaminaMax = v_StaminaMax,
             StaminaBonus = v_StaminaBonus,
-            Resolve = v_Resolve,
-            MaxResolve = v_MaxResolve,
+            Infamy = v_Infamy,
             ItemLevelInventory = v_ItemLevelInventory,
             ItemLevel = v_ItemLevel,
             Edge = v_Edge,
+            EdgePercentage = v_EdgePercentage,
             EdgeTimeRemaining = v_EdgeTimeRemaining,
-            MaxEdge = v_MaxEdge,
+            EdgeMin = v_EdgeMin,
+            TrueLevel = v_TrueLevel,
+            FlightEnergy = v_FlightEnergy,
+            FlightId = v_FlightId,
+            FlightSpeedMul = v_FlightSpeedMul,
+            GroundBoostEnergy = v_GroundBoostEnergy,
             FireEdge = v_FireEdge,
             IceEdge = v_IceEdge,
             LightningEdge = v_LightningEdge,
+            AdventureCoins = v_AdventureCoins,
+            AdventureCoinsMax = v_AdventureCoinsMax,
+            AffectedByCampfire = v_AffectedByCampfire,
         };
     }
 }

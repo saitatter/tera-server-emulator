@@ -1,28 +1,59 @@
-# Inventory packets (GF 115.02)
+# Inventory packets (GF 115.02 / S_ITEMLIST.7, majorPatchVersion >= 114)
 
 struct InventoryItemEntry {
-    uint32 Id;
+    pad<4> Crystals;
+    pad<4> PassivitySets;
+    pad<4> MergedPassivities;
+    pad<4> EquipmentStats;
+    string CustomString = "";
+    int32 Id;
     uint64 DbId;
     uint64 OwnerId;
     uint32 Slot;
-    uint32 Amount;
-    uint32 Enchant;
-    bool Soulbound;
+    int32 Amount;
+    int32 Enchant = 0;
+    int32 Durability = 0;
+    int32 SoulboundStatus = 0;
+    int32 PassivitySet = 0;
+    int32 ExtraPassivitySets = 0;
+    int32 Remodel = 0;
+    uint32 Dye = 0;
+    int32 DyeSecRemaining = -1;
+    int64 DyeDate = 0;
+    int64 DyeExpiryDate = 0;
+    bool Masterwork = false;
+    int32 Enigma = 0;
+    int32 EnchantAdvantage = 0;
+    int32 EnchantBonus = 0;
+    int32 EnchantBonusMaxPlus = 0;
+    uint64 BoundToPlayer = 0;
+    bool Awakened = false;
+    int32 LiberationStatus = 0;
+    int32 Feedstock = 0;
+    int32 BoundToItem = 0;
+    bool HasEtching = false;
+    bool Pcbang = false;
+    int64 Xp = 0;
+    bool Damaged = false;
+    uint32 DungeonResonanceEtching = 0;
+    bool FromMonthlyPassStyleShop = false;
+    int64 AvailableUntil = 0;
 }
 
 packet S_ITEMLIST {
     array<InventoryItemEntry> Items;
     uint64 GameId;
-    uint32 Container = 0;
-    uint32 Pocket = 0;
-    uint32 NumPockets = 1;
-    uint32 Size = 72;
-    uint64 Money = 100000;
+    int32 Container = 0;
+    int32 Pocket = 0;
+    int32 NumPockets = 1;
+    int32 Size = 72;
+    int64 Money = 100000;
+    int32 LootPriority = 0;
+    bool Open = false;
+    bool Requested = false;
     bool First = true;
     bool More = false;
     bool LastInBatch = true;
-    bool Open = true;
-    bool Requested = true;
 }
 
 packet C_USE_ITEM {

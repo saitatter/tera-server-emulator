@@ -203,28 +203,39 @@ public sealed record SDialogPacket
     }
 }
 
-public sealed record QuestTaskEntry
+public sealed record QuestDialogEntry
 {
-    public uint Id { get; init; } = 1;
-    public uint Progress { get; init; } = 0;
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public int HuntingZoneId { get; init; }
+    public int TemplateId { get; init; }
+    public int Zone { get; init; }
 }
 
 public sealed record QuestInfoEntry
 {
-    public IReadOnlyList<QuestTaskEntry> Tasks { get; init; } = [];
-    public uint QuestId { get; init; }
-    public uint DbId { get; init; }
-    public uint Step { get; init; } = 1;
-    public uint Visibility { get; init; } = 1;
-    public uint Force { get; init; } = 0;
-    public bool Completed { get; init; } = false;
-    public bool CanAbandon { get; init; } = true;
+    public IReadOnlyList<QuestDialogEntry> Dialogs { get; init; } = [];
+    public int Id { get; init; }
+    public int DbId { get; init; }
+    public int Step { get; init; } = 1;
+    public int Unk2 { get; init; } = 1;
+    public int Unk3 { get; init; } = 0;
+    public bool Unk4 { get; init; } = true;
+    public bool Unk5 { get; init; } = false;
+    public bool Unk6 { get; init; } = false;
+    public bool ShowTracker { get; init; } = true;
+    public bool Unk7 { get; init; } = false;
+    public bool Unk8 { get; init; } = false;
+    public bool Eligible { get; init; } = true;
+    public int Unk9 { get; init; } = 0;
+    public int Unk10 { get; init; } = 0;
+    public int Unk11 { get; init; } = 0;
 }
 
 public sealed record SQuestInfoPacket
 {
     public IReadOnlyList<QuestInfoEntry> Quests { get; init; } = [];
-    public bool HideTracker { get; init; } = false;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_QUEST_INFO;
 
@@ -235,7 +246,6 @@ public sealed record SQuestInfoPacket
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt16((ushort)Quests.Count);
         int off_Quests = writer.ReserveOffset();
-        writer.WriteBool(HideTracker);
         int prev_Quests = -1;
         for (int idx_Quests = 0; idx_Quests < Quests.Count; idx_Quests++)
         {
@@ -244,25 +254,38 @@ public sealed record SQuestInfoPacket
             int here_Quests = writer.Position;
             writer.WriteUInt16((ushort)here_Quests);
             prev_Quests = writer.ReserveOffset();
-            writer.WriteUInt16((ushort)item_Quests.Tasks.Count);
-            int off_Tasks = writer.ReserveOffset();
-            writer.WriteUInt32(item_Quests.QuestId);
-            writer.WriteUInt32(item_Quests.DbId);
-            writer.WriteUInt32(item_Quests.Step);
-            writer.WriteUInt32(item_Quests.Visibility);
-            writer.WriteUInt32(item_Quests.Force);
-            writer.WriteBool(item_Quests.Completed);
-            writer.WriteBool(item_Quests.CanAbandon);
-            int prev_Tasks = -1;
-            for (int idx_Tasks = 0; idx_Tasks < item_Quests.Tasks.Count; idx_Tasks++)
+            writer.WriteUInt16((ushort)item_Quests.Dialogs.Count);
+            int off_Dialogs = writer.ReserveOffset();
+            writer.WriteBytes(new byte[4]);
+            writer.WriteInt32(item_Quests.Id);
+            writer.WriteInt32(item_Quests.DbId);
+            writer.WriteInt32(item_Quests.Step);
+            writer.WriteInt32(item_Quests.Unk2);
+            writer.WriteInt32(item_Quests.Unk3);
+            writer.WriteBool(item_Quests.Unk4);
+            writer.WriteBool(item_Quests.Unk5);
+            writer.WriteBool(item_Quests.Unk6);
+            writer.WriteBool(item_Quests.ShowTracker);
+            writer.WriteBool(item_Quests.Unk7);
+            writer.WriteBool(item_Quests.Unk8);
+            writer.WriteBool(item_Quests.Eligible);
+            writer.WriteInt32(item_Quests.Unk9);
+            writer.WriteInt32(item_Quests.Unk10);
+            writer.WriteInt32(item_Quests.Unk11);
+            int prev_Dialogs = -1;
+            for (int idx_Dialogs = 0; idx_Dialogs < item_Quests.Dialogs.Count; idx_Dialogs++)
             {
-                var item_Tasks = item_Quests.Tasks[idx_Tasks];
-                if (idx_Tasks == 0) writer.PatchOffsetHere(off_Tasks); else writer.PatchOffsetHere(prev_Tasks);
-                int here_Tasks = writer.Position;
-                writer.WriteUInt16((ushort)here_Tasks);
-                prev_Tasks = writer.ReserveOffset();
-                writer.WriteUInt32(item_Tasks.Id);
-                writer.WriteUInt32(item_Tasks.Progress);
+                var item_Dialogs = item_Quests.Dialogs[idx_Dialogs];
+                if (idx_Dialogs == 0) writer.PatchOffsetHere(off_Dialogs); else writer.PatchOffsetHere(prev_Dialogs);
+                int here_Dialogs = writer.Position;
+                writer.WriteUInt16((ushort)here_Dialogs);
+                prev_Dialogs = writer.ReserveOffset();
+                writer.WriteSingle(item_Dialogs.X);
+                writer.WriteSingle(item_Dialogs.Y);
+                writer.WriteSingle(item_Dialogs.Z);
+                writer.WriteInt32(item_Dialogs.HuntingZoneId);
+                writer.WriteInt32(item_Dialogs.TemplateId);
+                writer.WriteInt32(item_Dialogs.Zone);
             }
         }
         return writer.ToArray();
@@ -374,6 +397,50 @@ public sealed record SQuestVillagerInfoPacket
             TemplateId = v_TemplateId,
             Status = v_Status,
         };
+    }
+}
+
+public sealed record WorldQuestVillagerEntry
+{
+    public int Unk1 { get; init; } = 0;
+    public int Template { get; init; }
+    public int HuntingZone { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public int Zone { get; init; }
+}
+
+public sealed record SWorldQuestVillagerInfoPacket
+{
+    public IReadOnlyList<WorldQuestVillagerEntry> Npcs { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_WORLD_QUEST_VILLAGER_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Npcs.Count);
+        int off_Npcs = writer.ReserveOffset();
+        int prev_Npcs = -1;
+        for (int idx_Npcs = 0; idx_Npcs < Npcs.Count; idx_Npcs++)
+        {
+            var item_Npcs = Npcs[idx_Npcs];
+            if (idx_Npcs == 0) writer.PatchOffsetHere(off_Npcs); else writer.PatchOffsetHere(prev_Npcs);
+            int here_Npcs = writer.Position;
+            writer.WriteUInt16((ushort)here_Npcs);
+            prev_Npcs = writer.ReserveOffset();
+            writer.WriteInt32(item_Npcs.Unk1);
+            writer.WriteInt32(item_Npcs.Template);
+            writer.WriteInt32(item_Npcs.HuntingZone);
+            writer.WriteSingle(item_Npcs.X);
+            writer.WriteSingle(item_Npcs.Y);
+            writer.WriteSingle(item_Npcs.Z);
+            writer.WriteInt32(item_Npcs.Zone);
+        }
+        return writer.ToArray();
     }
 }
 

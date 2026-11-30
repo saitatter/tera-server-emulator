@@ -78,12 +78,12 @@ public sealed class GameplayAndPersistenceTests
             [
                 new QuestInfoEntry
                 {
-                    Tasks = [new QuestTaskEntry { Id = 1, Progress = 2 }],
-                    QuestId = 1001,
-                    DbId = 1001,
+                    Dialogs = [new QuestDialogEntry { X = 17631f, Y = 2250f, Z = -4421f, HuntingZoneId = 599, TemplateId = 121, Zone = 5 }],
+                    Id = 59901,
+                    DbId = 59901,
                     Step = 1,
-                    Completed = false,
-                    CanAbandon = true
+                    ShowTracker = true,
+                    Eligible = true
                 }
             ]
         }.Encode();

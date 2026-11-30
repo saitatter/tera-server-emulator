@@ -183,22 +183,32 @@ public sealed class ClientSession
 
     public SPlayerStatUpdatePacket BuildStatUpdatePacket() => new()
     {
-        Level = (short)Level,
         Hp = CurrentHp,
-        MaxHp = MaxHp,
         Mp = CurrentMp,
+        Drain = 0,
+        MaxHp = MaxHp,
         MaxMp = MaxMp,
-        Alive = Alive,
-        RunSpeedBonus = MountId != 0 ? (short)130 : (short)0,
         Power = 50 + Level * 2,
         Endurance = 50 + Level * 2,
         AttackMin = 80 + Level * 25,
         AttackMax = 120 + Level * 35,
+        AttackPhysicalMin = 80 + Level * 25,
+        AttackPhysicalMax = 120 + Level * 35,
+        AttackMagicalMin = 80 + Level * 25,
+        AttackMagicalMax = 120 + Level * 35,
+        TotalAttack = 120 + Level * 35,
         Defense = 80 + Level * 15,
-        Stamina = 120,
-        MaxStamina = 120,
-        Resolve = 1000,
-        MaxResolve = 1000
+        DefensePhysical = 80 + Level * 15,
+        DefenseMagical = 80 + Level * 15,
+        TotalDefense = 80 + Level * 15,
+        RunSpeedBonus = MountId != 0 ? (short)130 : (short)0,
+        Level = (ushort)Level,
+        TrueLevel = Level,
+        Alive = Alive,
+        Condition = 120,
+        ConditionMax = 120,
+        Stamina = 1000,
+        StaminaMax = 1000
     };
 
     public void UpdatePosition(float x, float y, float z, short heading)

@@ -48,25 +48,38 @@ packet S_DIALOG {
     bool CanClose = true;
 }
 
-struct QuestTaskEntry {
-    uint32 Id = 1;
-    uint32 Progress = 0;
+# S_QUEST_INFO.2 (GF 115.02)
+struct QuestDialogEntry {
+    float X;
+    float Y;
+    float Z;
+    int32 HuntingZoneId;
+    int32 TemplateId;
+    int32 Zone;
 }
 
 struct QuestInfoEntry {
-    array<QuestTaskEntry> Tasks;
-    uint32 QuestId;
-    uint32 DbId;
-    uint32 Step = 1;
-    uint32 Visibility = 1;
-    uint32 Force = 0;
-    bool Completed = false;
-    bool CanAbandon = true;
+    array<QuestDialogEntry> Dialogs;
+    pad<4> Tasks;
+    int32 Id;
+    int32 DbId;
+    int32 Step = 1;
+    int32 Unk2 = 1;
+    int32 Unk3 = 0;
+    bool Unk4 = true;
+    bool Unk5 = false;
+    bool Unk6 = false;
+    bool ShowTracker = true;
+    bool Unk7 = false;
+    bool Unk8 = false;
+    bool Eligible = true;
+    int32 Unk9 = 0;
+    int32 Unk10 = 0;
+    int32 Unk11 = 0;
 }
 
 packet S_QUEST_INFO {
     array<QuestInfoEntry> Quests;
-    bool HideTracker = false;
 }
 
 packet S_CLEAR_QUEST_INFO {
@@ -84,4 +97,18 @@ packet S_QUEST_VILLAGER_INFO {
     uint32 HuntingZoneId;
     uint32 TemplateId;
     uint32 Status = 2;
+}
+
+struct WorldQuestVillagerEntry {
+    int32 Unk1 = 0;
+    int32 Template;
+    int32 HuntingZone;
+    float X;
+    float Y;
+    float Z;
+    int32 Zone;
+}
+
+packet S_WORLD_QUEST_VILLAGER_INFO {
+    array<WorldQuestVillagerEntry> Npcs;
 }

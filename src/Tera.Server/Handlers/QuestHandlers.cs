@@ -258,18 +258,30 @@ public sealed class QuestHandlers
     {
         var entries = records.Select(q => new QuestInfoEntry
         {
-            Tasks = [new QuestTaskEntry { Id = 1, Progress = (uint)q.Progress }],
-            QuestId = (uint)q.QuestId,
-            DbId = (uint)q.QuestId,
-            Step = (uint)q.Step,
-            Completed = q.Completed,
-            CanAbandon = true
+            Dialogs =
+            [
+                new QuestDialogEntry
+                {
+                    X = session.X,
+                    Y = session.Y,
+                    Z = session.Z,
+                    HuntingZoneId = 599,
+                    TemplateId = 121,
+                    Zone = session.CurrentZoneId
+                }
+            ],
+            Id = q.QuestId,
+            DbId = q.QuestId,
+            Step = q.Step,
+            Unk2 = 1,
+            Unk4 = true,
+            ShowTracker = true,
+            Eligible = true
         }).ToList();
 
         return session.SendPacketAsync(new SQuestInfoPacket
         {
-            Quests = entries,
-            HideTracker = false
+            Quests = entries
         }.Encode(), ct);
     }
 }

@@ -8,29 +8,56 @@ namespace Tera.Protocol.Generated;
 
 public sealed record InventoryItemEntry
 {
-    public uint Id { get; init; }
+    public string CustomString { get; init; } = "";
+    public int Id { get; init; }
     public ulong DbId { get; init; }
     public ulong OwnerId { get; init; }
     public uint Slot { get; init; }
-    public uint Amount { get; init; }
-    public uint Enchant { get; init; }
-    public bool Soulbound { get; init; }
+    public int Amount { get; init; }
+    public int Enchant { get; init; } = 0;
+    public int Durability { get; init; } = 0;
+    public int SoulboundStatus { get; init; } = 0;
+    public int PassivitySet { get; init; } = 0;
+    public int ExtraPassivitySets { get; init; } = 0;
+    public int Remodel { get; init; } = 0;
+    public uint Dye { get; init; } = 0;
+    public int DyeSecRemaining { get; init; } = -1;
+    public long DyeDate { get; init; } = 0;
+    public long DyeExpiryDate { get; init; } = 0;
+    public bool Masterwork { get; init; } = false;
+    public int Enigma { get; init; } = 0;
+    public int EnchantAdvantage { get; init; } = 0;
+    public int EnchantBonus { get; init; } = 0;
+    public int EnchantBonusMaxPlus { get; init; } = 0;
+    public ulong BoundToPlayer { get; init; } = 0;
+    public bool Awakened { get; init; } = false;
+    public int LiberationStatus { get; init; } = 0;
+    public int Feedstock { get; init; } = 0;
+    public int BoundToItem { get; init; } = 0;
+    public bool HasEtching { get; init; } = false;
+    public bool Pcbang { get; init; } = false;
+    public long Xp { get; init; } = 0;
+    public bool Damaged { get; init; } = false;
+    public uint DungeonResonanceEtching { get; init; } = 0;
+    public bool FromMonthlyPassStyleShop { get; init; } = false;
+    public long AvailableUntil { get; init; } = 0;
 }
 
 public sealed record SItemlistPacket
 {
     public IReadOnlyList<InventoryItemEntry> Items { get; init; } = [];
     public ulong GameId { get; init; }
-    public uint Container { get; init; } = 0;
-    public uint Pocket { get; init; } = 0;
-    public uint NumPockets { get; init; } = 1;
-    public uint Size { get; init; } = 72;
-    public ulong Money { get; init; } = 100000;
+    public int Container { get; init; } = 0;
+    public int Pocket { get; init; } = 0;
+    public int NumPockets { get; init; } = 1;
+    public int Size { get; init; } = 72;
+    public long Money { get; init; } = 100000;
+    public int LootPriority { get; init; } = 0;
+    public bool Open { get; init; } = false;
+    public bool Requested { get; init; } = false;
     public bool First { get; init; } = true;
     public bool More { get; init; } = false;
     public bool LastInBatch { get; init; } = true;
-    public bool Open { get; init; } = true;
-    public bool Requested { get; init; } = true;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_ITEMLIST;
 
@@ -42,16 +69,17 @@ public sealed record SItemlistPacket
         writer.WriteUInt16((ushort)Items.Count);
         int off_Items = writer.ReserveOffset();
         writer.WriteUInt64(GameId);
-        writer.WriteUInt32(Container);
-        writer.WriteUInt32(Pocket);
-        writer.WriteUInt32(NumPockets);
-        writer.WriteUInt32(Size);
-        writer.WriteUInt64(Money);
+        writer.WriteInt32(Container);
+        writer.WriteInt32(Pocket);
+        writer.WriteInt32(NumPockets);
+        writer.WriteInt32(Size);
+        writer.WriteInt64(Money);
+        writer.WriteInt32(LootPriority);
+        writer.WriteBool(Open);
+        writer.WriteBool(Requested);
         writer.WriteBool(First);
         writer.WriteBool(More);
         writer.WriteBool(LastInBatch);
-        writer.WriteBool(Open);
-        writer.WriteBool(Requested);
         int prev_Items = -1;
         for (int idx_Items = 0; idx_Items < Items.Count; idx_Items++)
         {
@@ -60,13 +88,45 @@ public sealed record SItemlistPacket
             int here_Items = writer.Position;
             writer.WriteUInt16((ushort)here_Items);
             prev_Items = writer.ReserveOffset();
-            writer.WriteUInt32(item_Items.Id);
+            writer.WriteBytes(new byte[4]);
+            writer.WriteBytes(new byte[4]);
+            writer.WriteBytes(new byte[4]);
+            writer.WriteBytes(new byte[4]);
+            int off_CustomString = writer.ReserveOffset();
+            writer.WriteInt32(item_Items.Id);
             writer.WriteUInt64(item_Items.DbId);
             writer.WriteUInt64(item_Items.OwnerId);
             writer.WriteUInt32(item_Items.Slot);
-            writer.WriteUInt32(item_Items.Amount);
-            writer.WriteUInt32(item_Items.Enchant);
-            writer.WriteBool(item_Items.Soulbound);
+            writer.WriteInt32(item_Items.Amount);
+            writer.WriteInt32(item_Items.Enchant);
+            writer.WriteInt32(item_Items.Durability);
+            writer.WriteInt32(item_Items.SoulboundStatus);
+            writer.WriteInt32(item_Items.PassivitySet);
+            writer.WriteInt32(item_Items.ExtraPassivitySets);
+            writer.WriteInt32(item_Items.Remodel);
+            writer.WriteUInt32(item_Items.Dye);
+            writer.WriteInt32(item_Items.DyeSecRemaining);
+            writer.WriteInt64(item_Items.DyeDate);
+            writer.WriteInt64(item_Items.DyeExpiryDate);
+            writer.WriteBool(item_Items.Masterwork);
+            writer.WriteInt32(item_Items.Enigma);
+            writer.WriteInt32(item_Items.EnchantAdvantage);
+            writer.WriteInt32(item_Items.EnchantBonus);
+            writer.WriteInt32(item_Items.EnchantBonusMaxPlus);
+            writer.WriteUInt64(item_Items.BoundToPlayer);
+            writer.WriteBool(item_Items.Awakened);
+            writer.WriteInt32(item_Items.LiberationStatus);
+            writer.WriteInt32(item_Items.Feedstock);
+            writer.WriteInt32(item_Items.BoundToItem);
+            writer.WriteBool(item_Items.HasEtching);
+            writer.WriteBool(item_Items.Pcbang);
+            writer.WriteInt64(item_Items.Xp);
+            writer.WriteBool(item_Items.Damaged);
+            writer.WriteUInt32(item_Items.DungeonResonanceEtching);
+            writer.WriteBool(item_Items.FromMonthlyPassStyleShop);
+            writer.WriteInt64(item_Items.AvailableUntil);
+            writer.PatchOffsetHere(off_CustomString);
+            writer.WriteUtf16String(item_Items.CustomString);
         }
         return writer.ToArray();
     }

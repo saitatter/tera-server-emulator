@@ -2,6 +2,7 @@
 
 using System.Net;
 using System.Net.Sockets;
+using Tera.Database;
 using Tera.Protocol;
 using Tera.Server;
 
@@ -10,16 +11,20 @@ var config = new ServerConfig
     BindAddress = Environment.GetEnvironmentVariable("TERA_BIND_ADDRESS") ?? "127.0.0.1",
     Port = int.TryParse(Environment.GetEnvironmentVariable("TERA_PORT"), out int port) ? port : 7801,
     ServerName = Environment.GetEnvironmentVariable("TERA_SERVER_NAME") ?? "TeraEmu-115.02",
-    OpcodeMapPath = Environment.GetEnvironmentVariable("TERA_OPCODE_MAP")
+    OpcodeMapPath = Environment.GetEnvironmentVariable("TERA_OPCODE_MAP"),
+    DatabasePath = Environment.GetEnvironmentVariable("TERA_DB_PATH") ?? "data/tera.db"
 };
 
 OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exists(config.OpcodeMapPath)
     ? OpcodeMap.LoadFromFile(config.OpcodeMapPath)
     : OpcodeMap.CreateDefault();
 
-Console.WriteLine($"=== tera-server-emulator (AGPL-3.0) ===");
+ICharacterStore characterStore = new SqliteCharacterStore(config.DatabasePath);
+
+Console.WriteLine("=== tera-server-emulator (AGPL-3.0) ===");
 Console.WriteLine($"Server Name : {config.ServerName}");
 Console.WriteLine($"Listen      : {config.BindAddress}:{config.Port}");
+Console.WriteLine($"Database    : {Path.GetFullPath(config.DatabasePath)}");
 Console.WriteLine($"Opcodes     : {opcodes.Count} loaded");
 
 using var cts = new CancellationTokenSource();
@@ -44,7 +49,7 @@ try
         tcp.NoDelay = true;
 
         long id = Interlocked.Increment(ref nextSessionId);
-        var session = new ClientSession(id, tcp, opcodes, config);
+        var session = new ClientSession(id, tcp, opcodes, config, characterStore);
         activeTasks.Add(Task.Run(() => session.RunAsync(cts.Token), cts.Token));
     }
 }

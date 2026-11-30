@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+namespace Tera.Database;
+
+public interface ICharacterStore
+{
+    IReadOnlyList<CharacterRecord> GetByAccount(string accountName);
+    CharacterRecord? GetById(int id);
+    bool IsNameTaken(string name);
+    int Create(CharacterRecord character);
+    bool Delete(int id, string accountName);
+    void UpdateLobbySlots(string accountName, IReadOnlyList<(int CharacterId, int Slot)> slots);
+}

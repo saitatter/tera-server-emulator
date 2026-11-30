@@ -41,8 +41,17 @@ public sealed class OpcodeMap
         map.Register("S_GET_USER_LIST", 39197);
         map.Register("C_CAN_CREATE_USER", 41834);
         map.Register("S_CAN_CREATE_USER", 51407);
+        map.Register("C_STR_EVALUATE_LIST", 23227);
+        map.Register("S_STR_EVALUATE_LIST", 30986);
+        map.Register("C_CHECK_USERNAME", 30568);
+        map.Register("S_CHECK_USERNAME", 60519);
         map.Register("C_CREATE_USER", 61692);
         map.Register("S_CREATE_USER", 21098);
+        map.Register("C_DELETE_USER", 65513);
+        map.Register("S_DELETE_USER", 62252);
+        map.Register("C_CANCEL_DELETE_USER", 47751);
+        map.Register("S_CANCEL_DELETE_USER", 49821);
+        map.Register("C_CHANGE_USER_LOBBY_SLOT_ID", 48668);
         map.Register("C_SELECT_USER", 42040);
         map.Register("S_SELECT_USER", 58624);
 

@@ -13,11 +13,14 @@
    - Omitting the optional Protobuf `host` field when IPv4 `address` is set resolved the initial `Can't connect to server.` error.
 2. **First live TCP connection & 4×128-byte crypto handshake**:
    - Clicking **Enter Server** connected `TERA.exe` (`127.0.0.1:58525`) to `Tera.Server` (`127.0.0.1:7801`) and completed the unencrypted 4-byte greeting + 4×128-byte key exchange.
-3. **Pike stream cipher verified against known-answer test vectors**:
-   - Fixed `expanded_key[0] = 128` in `TeraCryptor` SHA-0 key expansion and fixed keystream output to XOR each generator's `Sum` (not `buffer[pos1]`).
-   - All 7 unit tests in `Tera.Crypto.Tests` (FIPS 180 SHA-0 + Pike keystream vectors) and 4 unit tests in `Tera.Protocol.Tests` pass.
+3. **Pike stream cipher verified & live Character Lobby reached**:
+   - Fixed `expanded_key[0] = 128` in `TeraCryptor` SHA-0 key expansion and XORed each generator's `Sum`.
+   - Live client decrypted `C_CHECK_VERSION` (`[0]=387463, [1]=387410`), `C_LOGIN_ARBITER` (`account='dev', patch=9901, lang=6`), `C_GET_USER_LIST`, `C_HARDWARE_INFO`, and `C_CAN_CREATE_USER`.
+4. **SQLite persistence & Character Creation implemented**:
+   - Added `Tera.Database` (`SqliteCharacterStore` backed by `data/tera.db`).
+   - Implemented `S_CAN_CREATE_USER`, `C/S_STR_EVALUATE_LIST`, `C/S_CHECK_USERNAME`, `C/S_CREATE_USER`, `C/S_DELETE_USER`, `C_CHANGE_USER_LOBBY_SLOT_ID`, `C/S_SELECT_USER`, and full `S_GET_USER_LIST` with appearance/details/shape serialization.
+   - 13/13 unit tests passing (`Tera.Crypto.Tests`: 7, `Tera.Protocol.Tests`: 6).
 
 ## Next Investigation Target
-1. User clicks **Enter Server** against the restarted `Tera.Server` (with the verified Pike cipher).
-2. Capture the live decrypted `C_CHECK_VERSION` (verify reported client/protocol version entries) and `C_LOGIN_ARBITER` (verify exact GF `115.02` field offsets).
-3. Complete the login-to-lobby transition (`S_LOGIN_ARBITER` → `C_GET_USER_LIST` → `S_GET_USER_LIST`) so the client reaches Character Select cleanly.
+1. User reconnects to `TeraEmu-115.02`, creates a character in-game, verifies it renders properly in `S_GET_USER_LIST`, and clicks Play (`C_SELECT_USER`).
+2. Implement Phase 3 world entry (`S_LOGIN`, `S_LOAD_TOPO`, `C_LOAD_TOPO_FIN`, `S_SPAWN_ME`) so the created character spawns in the world.

@@ -86,6 +86,76 @@ public sealed class ProtocolTests
         Assert.True(map.TryGetOpcode("S_LOGIN_ARBITER", out ushort sLogin) && sLogin == 43140);
         Assert.True(map.TryGetOpcode("C_GET_USER_LIST", out ushort cUsers) && cUsers == 49866);
         Assert.True(map.TryGetOpcode("S_GET_USER_LIST", out ushort sUsers) && sUsers == 39197);
+        Assert.True(map.TryGetOpcode("C_CREATE_USER", out ushort cCreate) && cCreate == 61692);
+        Assert.True(map.TryGetOpcode("S_CREATE_USER", out ushort sCreate) && sCreate == 21098);
+        Assert.True(map.TryGetOpcode("C_CHECK_USERNAME", out ushort cCheckName) && cCheckName == 30568);
+        Assert.True(map.TryGetOpcode("S_CHECK_USERNAME", out ushort sCheckName) && sCheckName == 60519);
         Assert.True(map.TryGetOpcode("S_LOGIN", out ushort sEnter) && sEnter == 37454);
+    }
+
+    [Fact]
+    public void CCreateUserPacket_DecodesKnownWireVector()
+    {
+        // Known x64 C_CREATE_USER body for character "Asuna" (prefixed with 4-byte header)
+        byte[] body =
+        [
+            0x27, 0x00, 0x33, 0x00, 0x20, 0x00, 0x53, 0x00, 0x40, 0x00,
+            0x01, 0x00, 0x00, 0x00, // gender = 1 (Female)
+            0x04, 0x00, 0x00, 0x00, // race = 4 (Elin)
+            0x0C, 0x00, 0x00, 0x00, // class = 12 (Valkyrie)
+            0x65, 0x1E, 0x0B, 0x01, 0x09, 0x19, 0x04, 0x00, // appearance (8 bytes)
+            0x00,                   // is_second_character = false
+            0x64, 0x00, 0x00, 0x00, // appearance2 = 100
+            0x41, 0x00, 0x73, 0x00, 0x75, 0x00, 0x6E, 0x00, 0x61, 0x00, 0x00, 0x00, // "Asuna\0"
+            0x0D, 0x13, 0x1A, 0x08, 0x00, 0x00, 0x00, 0x00, 0x1F, 0x0A, 0x04, 0x00, 0x17, 0x0A, 0x00, 0x00,
+            0x09, 0x00, 0x0C, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x15, 0x1F, 0x0E, 0x16, 0x1D, 0x10, 0x10, 0x00,
+            0x01, 0x13, 0x10, 0x13, 0x13, 0x10, 0x13, 0x13, 0x13, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F,
+            0x10, 0x13, 0x0A, 0x00, 0x05, 0x0B, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        ];
+
+        byte[] full = new byte[body.Length + 4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(full.AsSpan(0, 2), (ushort)full.Length);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(full.AsSpan(2, 2), 61692);
+        Buffer.BlockCopy(body, 0, full, 4, body.Length);
+
+        var decoded = CCreateUserPacket.Decode(full);
+        Assert.Equal("Asuna", decoded.Name);
+        Assert.Equal(1, decoded.Gender);
+        Assert.Equal(4, decoded.Race);
+        Assert.Equal(12, decoded.Class);
+        Assert.Equal(100, decoded.Appearance2);
+        Assert.Equal(8, decoded.Appearance.Length);
+        Assert.Equal(32, decoded.Details.Length);
+        Assert.Equal(64, decoded.Shape.Length);
+    }
+
+    [Fact]
+    public void SGetUserListPacket_EncodesCharacterListWithValidHeader()
+    {
+        var pkt = new SGetUserListPacket(
+        [
+            new LobbyCharacterEntry
+            {
+                Id = 1,
+                Name = "TestHero",
+                Gender = 0,
+                Race = 0,
+                Class = 0,
+                Appearance = new byte[8],
+                Details = new byte[32],
+                Shape = new byte[64],
+                LobbySlot = 1
+            }
+        ]);
+
+        byte[] wire = pkt.Encode(39197);
+        var reader = new PacketReader(wire);
+        Assert.Equal(wire.Length, reader.Length);
+        Assert.Equal(39197, reader.Opcode);
+        Assert.Equal(1, reader.ReadUInt16()); // character count
+        ushort firstOffset = reader.ReadUInt16();
+        Assert.True(firstOffset >= 31);
     }
 }

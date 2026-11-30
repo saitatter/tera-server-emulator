@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using Tera.Crypto;
+using Tera.Database;
 using Tera.Protocol;
 using Tera.Protocol.Packets;
 
@@ -11,7 +12,7 @@ namespace Tera.Server;
 
 /// <summary>
 /// Manages a single connected TERA game client: unencrypted 4x128-byte key exchange,
-/// encrypted packet framing, and packet dispatch.
+/// encrypted packet framing, and named-opcode packet dispatch.
 /// </summary>
 public sealed class ClientSession
 {
@@ -22,17 +23,25 @@ public sealed class ClientSession
     private readonly NetworkStream _stream;
     private readonly OpcodeMap _opcodes;
     private readonly ServerConfig _config;
+    private readonly ICharacterStore _characters;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     private TeraSessionCrypto? _crypto;
+    private string _accountName = "dev";
 
-    public ClientSession(long sessionId, TcpClient tcp, OpcodeMap opcodes, ServerConfig config)
+    public ClientSession(
+        long sessionId,
+        TcpClient tcp,
+        OpcodeMap opcodes,
+        ServerConfig config,
+        ICharacterStore characters)
     {
         _sessionId = sessionId;
         _tcp = tcp;
         _stream = tcp.GetStream();
         _opcodes = opcodes;
         _config = config;
+        _characters = characters;
     }
 
     public async Task RunAsync(CancellationToken ct)
@@ -69,7 +78,6 @@ public sealed class ClientSession
 
     private async Task PerformHandshakeAsync(CancellationToken ct)
     {
-        // 1. Server sends initial 4-byte greeting (01 00 00 00)
         await _stream.WriteAsync(InitialGreeting, ct);
 
         byte[] clientKey1 = new byte[KeyUtils.KeySize];
@@ -77,16 +85,9 @@ public sealed class ClientSession
         byte[] serverKey1 = RandomNumberGenerator.GetBytes(KeyUtils.KeySize);
         byte[] serverKey2 = RandomNumberGenerator.GetBytes(KeyUtils.KeySize);
 
-        // 2. Client -> Server: clientKey1 (128 bytes)
         await ReadExactAsync(clientKey1, ct);
-
-        // 3. Server -> Client: serverKey1 (128 bytes)
         await _stream.WriteAsync(serverKey1, ct);
-
-        // 4. Client -> Server: clientKey2 (128 bytes)
         await ReadExactAsync(clientKey2, ct);
-
-        // 5. Server -> Client: serverKey2 (128 bytes)
         await _stream.WriteAsync(serverKey2, ct);
 
         _crypto = TeraSessionCrypto.CreateServer(clientKey1, clientKey2, serverKey1, serverKey2);
@@ -105,9 +106,7 @@ public sealed class ClientSession
             ushort opcode = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(2, 2));
 
             if (length < PacketReader.HeaderSize)
-            {
                 throw new InvalidDataException($"Invalid packet length {length} (opcode 0x{opcode:X4}).");
-            }
 
             byte[] packet = new byte[length];
             Buffer.BlockCopy(header, 0, packet, 0, PacketReader.HeaderSize);
@@ -128,52 +127,196 @@ public sealed class ClientSession
         string name = _opcodes.GetNameOrHex(opcode);
         Console.WriteLine($"[Session {_sessionId}] C->S {name} ({packet.Length} bytes)");
 
-        if (_opcodes.TryGetOpcode("C_CHECK_VERSION", out ushort checkVersionCode) && opcode == checkVersionCode)
+        switch (name)
         {
-            var req = CCheckVersionPacket.Decode(packet);
-            string versions = string.Join(", ", req.Versions.Select(v => $"[{v.Index}]={v.Value}"));
-            Console.WriteLine($"[Session {_sessionId}] Client versions: {versions}");
+            case "C_CHECK_VERSION":
+                await HandleCheckVersionAsync(packet, ct);
+                return;
 
-            ushort respCode = _opcodes.TryGetOpcode("S_CHECK_VERSION", out ushort sCode)
-                ? sCode
-                : OpcodeMap.DefaultSCheckVersion;
+            case "C_LOGIN_ARBITER":
+                await HandleLoginArbiterAsync(packet, ct);
+                return;
 
-            await SendPacketAsync(new SCheckVersionPacket(true).Encode(respCode), ct);
+            case "C_SET_VISIBLE_RANGE":
+            case "C_HARDWARE_INFO":
+                return;
+
+            case "C_GET_USER_LIST":
+                await HandleGetUserListAsync(ct);
+                return;
+
+            case "C_CAN_CREATE_USER":
+                await HandleCanCreateUserAsync(ct);
+                return;
+
+            case "C_STR_EVALUATE_LIST":
+                await HandleStrEvaluateListAsync(packet, ct);
+                return;
+
+            case "C_CHECK_USERNAME":
+                await HandleCheckUserNameAsync(packet, ct);
+                return;
+
+            case "C_CREATE_USER":
+                await HandleCreateUserAsync(packet, ct);
+                return;
+
+            case "C_DELETE_USER":
+                await HandleDeleteUserAsync(packet, ct);
+                return;
+
+            case "C_CHANGE_USER_LOBBY_SLOT_ID":
+                HandleChangeLobbySlot(packet);
+                return;
+
+            case "C_SELECT_USER":
+                await HandleSelectUserAsync(packet, ct);
+                return;
+
+            default:
+                int previewLen = Math.Min(packet.Length, 32);
+                Console.WriteLine($"[Session {_sessionId}] Unhandled payload preview: {Convert.ToHexString(packet.AsSpan(0, previewLen))}");
+                return;
+        }
+    }
+
+    private async Task HandleCheckVersionAsync(byte[] packet, CancellationToken ct)
+    {
+        var req = CCheckVersionPacket.Decode(packet);
+        string versions = string.Join(", ", req.Versions.Select(v => $"[{v.Index}]={v.Value}"));
+        Console.WriteLine($"[Session {_sessionId}] Client versions: {versions}");
+
+        await SendByNameAsync("S_CHECK_VERSION", code => new SCheckVersionPacket(true).Encode(code), ct);
+    }
+
+    private async Task HandleLoginArbiterAsync(byte[] packet, CancellationToken ct)
+    {
+        var login = CLoginArbiterPacket.Decode(packet);
+        _accountName = string.IsNullOrWhiteSpace(login.AccountName) ? "dev" : login.AccountName;
+        Console.WriteLine($"[Session {_sessionId}] Login request: account='{_accountName}', patch={login.PatchVersion}, lang={login.Language}, ticketLen={login.Ticket.Length}");
+
+        await SendByNameAsync("S_LOADING_SCREEN_CONTROL_INFO", code => new SLoadingScreenControlInfoPacket(false).Encode(code), ct);
+        await SendByNameAsync("S_REMAIN_PLAY_TIME", code => new SRemainPlayTimePacket().Encode(code), ct);
+        await SendByNameAsync("S_LOGIN_ARBITER", code => new SLoginArbiterPacket(true).Encode(code), ct);
+        await SendByNameAsync("S_LOGIN_ACCOUNT_INFO", code => new SLoginAccountInfoPacket(_config.ServerName, 1).Encode(code), ct);
+    }
+
+    private async Task HandleGetUserListAsync(CancellationToken ct)
+    {
+        IReadOnlyList<CharacterRecord> stored = _characters.GetByAccount(_accountName);
+        var entries = stored.Select(c => new LobbyCharacterEntry
+        {
+            Id = c.Id,
+            Name = c.Name,
+            Gender = c.Gender,
+            Race = c.Race,
+            Class = c.Class,
+            Appearance = c.Appearance,
+            Details = c.Details,
+            Shape = c.Shape,
+            Appearance2 = c.Appearance2,
+            Level = c.Level,
+            Hp = c.Hp,
+            Mp = c.Mp,
+            WorldId = c.WorldId,
+            GuardId = c.GuardId,
+            SectionId = c.SectionId,
+            LastLogoutTime = c.LastLogoutTime,
+            LobbySlot = c.LobbySlot
+        }).ToList();
+
+        Console.WriteLine($"[Session {_sessionId}] Sending {entries.Count} character(s) for account '{_accountName}'.");
+        await SendByNameAsync("S_GET_USER_LIST", code => new SGetUserListPacket(entries, _config.MaxCharactersPerAccount).Encode(code), ct);
+    }
+
+    private async Task HandleCanCreateUserAsync(CancellationToken ct)
+    {
+        int count = _characters.GetByAccount(_accountName).Count;
+        bool canCreate = count < _config.MaxCharactersPerAccount;
+        await SendByNameAsync("S_CAN_CREATE_USER", code => new SCanCreateUserPacket(canCreate).Encode(code), ct);
+    }
+
+    private async Task HandleStrEvaluateListAsync(byte[] packet, CancellationToken ct)
+    {
+        var req = CStrEvaluateListPacket.Decode(packet);
+        uint result = string.IsNullOrWhiteSpace(req.Name) || req.Name.Length < 2 || req.Name.Length > 16 ? 1u : 0u;
+        Console.WriteLine($"[Session {_sessionId}] Evaluate name '{req.Name}' (type={req.Type}) -> result={result}");
+        await SendByNameAsync("S_STR_EVALUATE_LIST", code => new SStrEvaluateListPacket(req.Name, req.Type, result).Encode(code), ct);
+    }
+
+    private async Task HandleCheckUserNameAsync(byte[] packet, CancellationToken ct)
+    {
+        var req = CCheckUserNamePacket.Decode(packet);
+        bool ok = !string.IsNullOrWhiteSpace(req.Name) && !_characters.IsNameTaken(req.Name);
+        Console.WriteLine($"[Session {_sessionId}] Check username '{req.Name}' -> ok={ok}");
+        await SendByNameAsync("S_CHECK_USERNAME", code => new SCheckUserNamePacket(ok).Encode(code), ct);
+    }
+
+    private async Task HandleCreateUserAsync(byte[] packet, CancellationToken ct)
+    {
+        var req = CCreateUserPacket.Decode(packet);
+        if (string.IsNullOrWhiteSpace(req.Name) || _characters.IsNameTaken(req.Name))
+        {
+            Console.WriteLine($"[Session {_sessionId}] Create character '{req.Name}' rejected (invalid or taken).");
+            await SendByNameAsync("S_CREATE_USER", code => new SCreateUserPacket(false).Encode(code), ct);
             return;
         }
 
-        if (_opcodes.TryGetOpcode("C_LOGIN_ARBITER", out ushort loginCode) && opcode == loginCode)
+        int newId = _characters.Create(new CharacterRecord
         {
-            var login = CLoginArbiterPacket.Decode(packet);
-            Console.WriteLine($"[Session {_sessionId}] Login request: account='{login.AccountName}', patch={login.PatchVersion}, lang={login.Language}, ticketLen={login.Ticket.Length}");
+            AccountName = _accountName,
+            Name = req.Name,
+            Gender = req.Gender,
+            Race = req.Race,
+            Class = req.Class,
+            Appearance = req.Appearance,
+            Details = req.Details,
+            Shape = req.Shape,
+            Appearance2 = req.Appearance2
+        });
 
-            if (_opcodes.TryGetOpcode("S_LOADING_SCREEN_CONTROL_INFO", out ushort loadingCode))
-                await SendPacketAsync(new SLoadingScreenControlInfoPacket(false).Encode(loadingCode), ct);
+        Console.WriteLine($"[Session {_sessionId}] Created character id={newId} name='{req.Name}' (race={req.Race}, gender={req.Gender}, class={req.Class}).");
+        await SendByNameAsync("S_CREATE_USER", code => new SCreateUserPacket(true).Encode(code), ct);
+    }
 
-            if (_opcodes.TryGetOpcode("S_REMAIN_PLAY_TIME", out ushort playTimeCode))
-                await SendPacketAsync(new SRemainPlayTimePacket().Encode(playTimeCode), ct);
+    private async Task HandleDeleteUserAsync(byte[] packet, CancellationToken ct)
+    {
+        var req = CDeleteUserPacket.Decode(packet);
+        bool deleted = _characters.Delete(req.CharacterId, _accountName);
+        Console.WriteLine($"[Session {_sessionId}] Delete character id={req.CharacterId} -> deleted={deleted}");
+        await SendByNameAsync("S_DELETE_USER", code => new SDeleteUserPacket(deleted).Encode(code), ct);
+    }
 
-            if (_opcodes.TryGetOpcode("S_LOGIN_ARBITER", out ushort loginArbiterRespCode))
-                await SendPacketAsync(new SLoginArbiterPacket(true).Encode(loginArbiterRespCode), ct);
+    private void HandleChangeLobbySlot(byte[] packet)
+    {
+        var req = CChangeUserLobbySlotIdPacket.Decode(packet);
+        _characters.UpdateLobbySlots(_accountName, req.Positions);
+        Console.WriteLine($"[Session {_sessionId}] Updated {req.Positions.Count} lobby slot(s).");
+    }
 
-            if (_opcodes.TryGetOpcode("S_LOGIN_ACCOUNT_INFO", out ushort accountInfoCode))
-                await SendPacketAsync(new SLoginAccountInfoPacket(_config.ServerName, 1).Encode(accountInfoCode), ct);
-
+    private async Task HandleSelectUserAsync(byte[] packet, CancellationToken ct)
+    {
+        var req = CSelectUserPacket.Decode(packet);
+        var character = _characters.GetById(req.CharacterId);
+        if (character is null || !string.Equals(character.AccountName, _accountName, StringComparison.Ordinal))
+        {
+            Console.WriteLine($"[Session {_sessionId}] Select character id={req.CharacterId} denied.");
             return;
         }
 
-        if (_opcodes.TryGetOpcode("C_GET_USER_LIST", out ushort getUserListCode) && opcode == getUserListCode)
+        Console.WriteLine($"[Session {_sessionId}] Selected character id={character.Id} name='{character.Name}' (world entry next!).");
+        await SendByNameAsync("S_SELECT_USER", code => new SSelectUserPacket().Encode(code), ct);
+    }
+
+    private async Task SendByNameAsync(string opcodeName, Func<ushort, byte[]> encode, CancellationToken ct)
+    {
+        if (!_opcodes.TryGetOpcode(opcodeName, out ushort code))
         {
-            if (_opcodes.TryGetOpcode("S_GET_USER_LIST", out ushort sUserListCode))
-            {
-                await SendPacketAsync(new SGetUserListEmptyPacket().Encode(sUserListCode), ct);
-            }
+            Console.WriteLine($"[Session {_sessionId}] Warning: opcode '{opcodeName}' not registered.");
             return;
         }
 
-        // Log first 32 bytes of unhandled packets for protocol discovery
-        int previewLen = Math.Min(packet.Length, 32);
-        Console.WriteLine($"[Session {_sessionId}] Unhandled payload preview: {Convert.ToHexString(packet.AsSpan(0, previewLen))}");
+        await SendPacketAsync(encode(code), ct);
     }
 
     public async Task SendPacketAsync(byte[] packet, CancellationToken ct)

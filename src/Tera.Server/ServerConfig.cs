@@ -8,4 +8,6 @@ public sealed record ServerConfig
     public int Port { get; init; } = 7801;
     public string ServerName { get; init; } = "TeraEmu-115.02";
     public string? OpcodeMapPath { get; init; }
+    public string DatabasePath { get; init; } = "data/tera.db";
+    public int MaxCharactersPerAccount { get; init; } = 8;
 }

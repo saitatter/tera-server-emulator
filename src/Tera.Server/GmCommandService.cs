@@ -179,8 +179,14 @@ public sealed class GmCommandService
             }
 
             case "dress":
-                await _worldHandlers.OpenDressingRoomAsync(target, ct);
-                return "Opened native Dressing Room (3D preview).";
+                return await _worldHandlers.OpenDressingRoomAsync(target, ct)
+                    ? "Requested the Dressing Room."
+                    : "The Dressing Room requires a living character.";
+
+            case "tikat":
+                return await _worldHandlers.OpenNativeShopAsync(target, ct)
+                    ? "Sent the native store contract and empty catalog for client verification."
+                    : "The native store requires a living character.";
 
             case "campfire":
                 await _worldHandlers.SpawnCampfireAsync(target, ct);
@@ -194,7 +200,7 @@ public sealed class GmCommandService
             }
 
             default:
-                return "Commands: !pos, !velika, !highwatch, !lumbertown, !stepstone, !unstuck, !tp, !spawn, !npcs, !heal, !level, !give, !gold, !party, !movie, !mount [id], !campfire, !buff <id> [s], !players, !broadcast";
+                return "Commands: !pos, !velika, !highwatch, !lumbertown, !stepstone, !unstuck, !tp, !spawn, !npcs, !heal, !level, !give, !gold, !party, !movie, !mount [id], !dress, !tikat, !campfire, !buff <id> [s], !players, !broadcast";
         }
     }
 }

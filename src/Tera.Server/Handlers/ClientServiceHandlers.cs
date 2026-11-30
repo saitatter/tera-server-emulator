@@ -87,7 +87,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     [PacketHandler(GameOpcode.C_REQUEST_CONTRACT)]
     public async Task OnRequestContract(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (packet.Length < 34 || !session.Alive || session.ActiveCharacter is not { } character)
+        if (packet.Length < 34 || !session.Alive || session.ActiveCharacter is null)
             return;
 
         var reader = new PacketReader(packet) { Position = 14 };
@@ -111,6 +111,20 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             data = packet.AsSpan(dataOffset, dataLength).ToArray();
         }
 
+        await OpenShopContractAsync(session, type, data, ct);
+    }
+
+    public Task<bool> OpenStyleShopAsync(ClientSession session, CancellationToken ct) =>
+        OpenShopContractAsync(session, StyleShopType, new byte[4], ct);
+
+    public Task<bool> OpenNativeShopAsync(ClientSession session, CancellationToken ct) =>
+        OpenShopContractAsync(session, InGameShopType, [], ct);
+
+    private async Task<bool> OpenShopContractAsync(ClientSession session, int type, byte[] data, CancellationToken ct)
+    {
+        if (!session.Alive || session.ActiveCharacter is not { } character)
+            return false;
+
         if (session.ShopContract is { } previous)
             await CloseShopContractAsync(session, previous.Type, previous.Id, ct);
 
@@ -124,32 +138,12 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             Id = id,
             Data = data
         }.Encode(), ct);
-
         if (type == InGameShopType)
             await SendShopProductsAsync(session, ct);
         else
             await session.SendPacketAsync(new SRequestStyleShopMarkProductlistPacket().Encode(), ct);
-    }
 
-    public async Task OpenStyleShopAsync(ClientSession session, CancellationToken ct)
-    {
-        if (!session.Alive || session.ActiveCharacter is not { } character)
-            return;
-
-        if (session.ShopContract is { } previous)
-            await CloseShopContractAsync(session, previous.Type, previous.Id, ct);
-
-        int id = Interlocked.Increment(ref _nextShopContract);
-        session.ShopContract = (StyleShopType, id);
-        await session.SendPacketAsync(new SRequestContractPacket
-        {
-            SenderId = session.GameId,
-            SenderName = character.Name,
-            Type = StyleShopType,
-            Id = id,
-            Data = new byte[4]
-        }.Encode(), ct);
-        await session.SendPacketAsync(new SRequestStyleShopMarkProductlistPacket().Encode(), ct);
+        return true;
     }
 
     [PacketHandler(GameOpcode.C_CANCEL_CONTRACT)]

@@ -373,6 +373,15 @@ public sealed class WorldSessionTests
         Assert.Equal(options, storeContract.Data);
         Assert.Equal(products.Select(OpcodeOf), nativeStore.Skip(1).Select(OpcodeOf));
 
+        await client.ChatAsync("!tikat");
+        var probe = await client.ReadThroughAsync(GameOpcode.S_INGAMESHOP_PRODUCT_END);
+        Assert.Equal(storeContract.Id, SCancelContractPacket.Decode(probe[0]).Id);
+        var probeContract = SRequestContractPacket.Decode(probe[1]);
+        Assert.Equal(63, probeContract.Type);
+        Assert.NotEqual(storeContract.Id, probeContract.Id);
+        Assert.Empty(probeContract.Data);
+        Assert.Equal(products.Select(OpcodeOf), probe.Skip(2).Select(OpcodeOf));
+
         Task RequestContract(int type, byte[]? options = null) => client.SendAsync(GameOpcode.C_REQUEST_CONTRACT, writer =>
         {
             writer.WriteUInt64(0);

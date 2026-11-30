@@ -62,7 +62,7 @@ public sealed partial class WorldHandlers
 
         Console.WriteLine($"[Session {session.SessionId}] Populated {spawnedCount} official NPC/monster spawn(s) near ({session.X:F0}, {session.Y:F0}) in zone {session.CurrentZoneId}.");
 
-        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {session.ActiveCharacter.Name}'s class skills & {spawnedCount} nearby NPCs. Commands: !velika, !mount, !dress, !campfire, !pos, !unstuck, !tp, !spawn", ct);
+        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {session.ActiveCharacter.Name}'s class skills & {spawnedCount} nearby NPCs. Commands: !velika, !mount, !dress, !tikat, !campfire, !pos, !unstuck, !tp, !spawn", ct);
     }
 
     public Task SendSkillListAsync(ClientSession session, CancellationToken ct)
@@ -76,8 +76,11 @@ public sealed partial class WorldHandlers
         return session.SendPacketAsync(new SSkillListPacket { Skills = skills }.Encode(), ct);
     }
 
-    public Task OpenDressingRoomAsync(ClientSession session, CancellationToken ct) =>
+    public Task<bool> OpenDressingRoomAsync(ClientSession session, CancellationToken ct) =>
         _services.OpenStyleShopAsync(session, ct);
+
+    public Task<bool> OpenNativeShopAsync(ClientSession session, CancellationToken ct) =>
+        _services.OpenNativeShopAsync(session, ct);
 
     [PacketHandler(GameOpcode.C_END_MOVIE)]
     public Task OnEndMovie(ClientSession session, byte[] packet, CancellationToken ct)

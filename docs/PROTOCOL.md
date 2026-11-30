@@ -103,3 +103,29 @@ The user supplied a local server archive containing a TW `100.02` `WorldServer.e
 | `0x1406cbc70`, `0x140cfeaa0` and `0x140690d10` | The solo contract sends `S_REQUEST_CONTRACT`. The native store supplies request data and streams its catalog. Style Shop supplies a four-byte promotion state and sends a linked list of marked products. The emulator uses the standard preview state and empty catalogs. GF menu activation still needs a desktop trace. |
 
 Work-object template `81809` is linked to quest `59901`, task 2, by the client DataCenter's `WorkObjectData`. Achievement `5991` has a single active check condition pointing to that quest. An isolated TCP test using the real catalog completed the visit, work-object interaction, delivery, and turn-in. The server reported the corresponding achievement and timestamp. The work-object interaction and updated panel rendering remain to be observed in the desktop client.
+
+### Native store wire layouts in TW `100.02`
+
+Ghidra 12.1.4 resolved the serializers in the TW `WorldServer.exe` identified above. The initialization at `0x140091fb0` reserves the two-byte length. The write routines at `0x140070070`, `0x1400701d0`, and `0x1400703e0` establish the two-byte, four-byte, and terminated UTF-16LE writes. The offsets below are decimal and relative to each client packet's own header.
+
+| Packet | UTF-16LE string offset slots | 32-bit field positions | Minimum fixed bytes | Serializer |
+| :--- | :--- | :--- | ---: | :--- |
+| `S_INGAMESHOP_CATEGORY_DATA` | 4, 6, 8 | 10, 14 | 18 | `0x140ca98d0`, `0x140c8e5c0` |
+| `S_INGAMESHOP_PRODUCT_DATA` | 4, 6, 8, 10, 12, 14, 16, 18 | 20, 24, 28, 32, 36, 40 | 44 | `0x140caf530` |
+| `S_INGAMESHOP_PRODUCT_TAG` | 4, 6 | | 8 | `0x140ca9f50` |
+| `S_INGAMESHOP_PRODUCT_ITEMID` | 4, 6 | | 8 | `0x140ca9d00` |
+| `S_INGAMESHOP_PRODUCT_SUBPROD` | 4, 6, 8 | 10 | 14 | `0x140ca9df0`, `0x140c8e1f0` |
+
+- The direct and contract senders at `0x140cfaf20` and `0x140cfeaa0` emit the category stream before the product stream. Each product can be followed by tag, item-ID, and subproduct records before the next product. The wrappers assemble these as independently framed client packets inside the original server's internal relay.
+- The database ingest routines at `0x140bf2ab0` and `0x140bf2e10` index categories and products by their first string. The first strings in the tag, item-ID, and subproduct packets identify the owning product. The TW detail request at `0x140328fc0` reads a string offset at byte 4 and looks up that product key at `0x140bd2170`. The client-facing packets use two-byte string offsets. The database-side `DBS_INGAMESHOP_*` records use four-byte string offsets.
+- The remaining string meanings, numeric values, and item-ID string syntax require evidence before streaming the local catalog. The installed GF client SHA-256 matched [Status](STATUS.md). GF acceptance of the TW layouts requires a desktop test.
+
+### TW style purchases and companion requests
+
+| Request | TW observation |
+| :--- | :--- |
+| `C_STYLE_SHOP_BUY_REPUTATION_ITEM` and `C_STYLE_SHOP_BUY_TCAT_ITEM` | `0x14033b0f0` and `0x14033b200` require at least 16 bytes, read the 32-bit item selection at byte 12, and require the caller's type-77 contract. The TCAT acknowledgement at `0x140691670` adds a single byte. The reputation success packet at `0x1406916f0` is header-only. |
+| `C_BUY_INGAMESTORE_TCATPRODUCT` | `0x140305610` requires at least 24 bytes. It checks the type-63 contract ID at byte 12 and forwards two 32-bit values at bytes 16 and 20. The money-product request has a separate handler at `0x140305450`. |
+| `C_REQUEST_SERVANT_INFO_LIST` | `0x14032d460` requires 13 bytes and forwards the byte at offset 12. |
+| `C_REQUEST_SPAWN_SERVANT` | `0x14032daf0` requires 24 bytes and forwards the 32-bit value at byte 12 and the 64-bit value at byte 16. |
+| `C_REQUEST_DESPAWN_SERVANT` and `C_SHOW_PETMANAGER` | `0x140327830` requires 12 bytes and looks up the current servant. `0x140334970` queries pet-manager state without reading a request field. |

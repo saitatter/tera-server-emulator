@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Tera.Crypto;
 using Tera.Database;
 using Tera.Protocol;
@@ -12,9 +14,9 @@ namespace Tera.Server;
 
 /// <summary>
 /// Manages a single connected TERA game client: unencrypted 4x128-byte key exchange,
-/// encrypted packet framing, and named-opcode packet dispatch.
+/// encrypted packet framing, lobby character management, and world entry/movement/chat.
 /// </summary>
-public sealed class ClientSession
+public sealed partial class ClientSession
 {
     private static readonly byte[] InitialGreeting = [0x01, 0x00, 0x00, 0x00];
 
@@ -24,17 +26,27 @@ public sealed class ClientSession
     private readonly OpcodeMap _opcodes;
     private readonly ServerConfig _config;
     private readonly ICharacterStore _characters;
+    private readonly WorldManager _world;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     private TeraSessionCrypto? _crypto;
     private string _accountName = "dev";
+    private CharacterRecord? _activeCharacter;
+    private ulong _gameId;
+    private float _x;
+    private float _y;
+    private float _z;
+    private short _heading;
+
+    public int CurrentZoneId { get; private set; }
 
     public ClientSession(
         long sessionId,
         TcpClient tcp,
         OpcodeMap opcodes,
         ServerConfig config,
-        ICharacterStore characters)
+        ICharacterStore characters,
+        WorldManager world)
     {
         _sessionId = sessionId;
         _tcp = tcp;
@@ -42,6 +54,7 @@ public sealed class ClientSession
         _opcodes = opcodes;
         _config = config;
         _characters = characters;
+        _world = world;
     }
 
     public async Task RunAsync(CancellationToken ct)
@@ -70,9 +83,20 @@ public sealed class ClientSession
         }
         finally
         {
+            SaveAndLeaveWorld();
             _tcp.Dispose();
             _sendLock.Dispose();
             Console.WriteLine($"[Session {_sessionId}] Closed.");
+        }
+    }
+
+    private void SaveAndLeaveWorld()
+    {
+        if (_activeCharacter is not null)
+        {
+            _characters.UpdateLocation(_activeCharacter.Id, CurrentZoneId, _x, _y, _z, _heading);
+            _world.Leave(_gameId);
+            _activeCharacter = null;
         }
     }
 
@@ -125,7 +149,9 @@ public sealed class ClientSession
     private async Task HandlePacketAsync(ushort opcode, byte[] packet, CancellationToken ct)
     {
         string name = _opcodes.GetNameOrHex(opcode);
-        Console.WriteLine($"[Session {_sessionId}] C->S {name} ({packet.Length} bytes)");
+
+        if (name != "C_PLAYER_LOCATION" && name != "C_REQUEST_GAMESTAT_PING")
+            Console.WriteLine($"[Session {_sessionId}] C->S {name} ({packet.Length} bytes)");
 
         switch (name)
         {
@@ -139,6 +165,8 @@ public sealed class ClientSession
 
             case "C_SET_VISIBLE_RANGE":
             case "C_HARDWARE_INFO":
+            case "C_LOAD_TOPO_PROGRESS":
+            case "C_VISIT_NEW_SECTION":
                 return;
 
             case "C_GET_USER_LIST":
@@ -171,6 +199,34 @@ public sealed class ClientSession
 
             case "C_SELECT_USER":
                 await HandleSelectUserAsync(packet, ct);
+                return;
+
+            case "C_LOAD_TOPO_FIN":
+                await HandleLoadTopoFinAsync(ct);
+                return;
+
+            case "C_PLAYER_LOCATION":
+                await HandlePlayerLocationAsync(packet, ct);
+                return;
+
+            case "C_CHAT":
+                await HandleChatAsync(packet, ct);
+                return;
+
+            case "C_REQUEST_GAMESTAT_PING":
+                await SendByNameAsync("S_RESPONSE_GAMESTAT_PONG", code => new SResponseGamestatPongPacket().Encode(code), ct, quiet: true);
+                return;
+
+            case "C_SIMPLE_TIP_REPEAT_CHECK":
+            {
+                var req = CSimpleTipRepeatCheckPacket.Decode(packet);
+                await SendByNameAsync("S_SIMPLE_TIP_REPEAT_CHECK", code => new SSimpleTipRepeatCheckPacket(req.TipId, false).Encode(code), ct);
+                return;
+            }
+
+            case "C_RETURN_TO_LOBBY":
+                SaveAndLeaveWorld();
+                await SendByNameAsync("S_RETURN_TO_LOBBY", code => new SReturnToLobbyPacket().Encode(code), ct);
                 return;
 
             default:
@@ -304,11 +360,142 @@ public sealed class ClientSession
             return;
         }
 
-        Console.WriteLine($"[Session {_sessionId}] Selected character id={character.Id} name='{character.Name}' (world entry next!).");
+        _activeCharacter = character;
+        _gameId = 0x00008000_00000000UL | (uint)character.Id;
+        CurrentZoneId = character.ZoneId;
+        _x = character.X;
+        _y = character.Y;
+        _z = character.Z;
+        _heading = character.Heading;
+
+        uint templateId = TeraTemplateId.Compute(character.Race, character.Gender, character.Class);
+        Console.WriteLine($"[Session {_sessionId}] Entering world as '{character.Name}' (id={character.Id}, template={templateId}, zone={CurrentZoneId}, pos=({_x:F1},{_y:F1},{_z:F1}))");
+
         await SendByNameAsync("S_SELECT_USER", code => new SSelectUserPacket().Encode(code), ct);
+        await SendByNameAsync("S_LOGIN", code => new SLoginPacket
+        {
+            GameId = _gameId,
+            ServerId = 2800,
+            DbId = character.Id,
+            Name = character.Name,
+            TemplateId = templateId,
+            Appearance = character.Appearance,
+            Details = character.Details,
+            Shape = character.Shape,
+            Appearance2 = character.Appearance2,
+            Level = (short)character.Level
+        }.Encode(code), ct);
+
+        await SendByNameAsync("S_LOAD_TOPO", code => new SLoadTopoPacket(CurrentZoneId, _x, _y, _z).Encode(code), ct);
     }
 
-    private async Task SendByNameAsync(string opcodeName, Func<ushort, byte[]> encode, CancellationToken ct)
+    private async Task HandleLoadTopoFinAsync(CancellationToken ct)
+    {
+        if (_activeCharacter is null)
+            return;
+
+        _world.Join(_gameId, this);
+        Console.WriteLine($"[Session {_sessionId}] Spawning '{_activeCharacter.Name}' in zone {CurrentZoneId} at ({_x:F1}, {_y:F1}, {_z:F1})");
+
+        await SendByNameAsync("S_SPAWN_ME", code => new SSpawnMePacket(_gameId, _x, _y, _z, _heading).Encode(code), ct);
+        await SendByNameAsync("S_CURRENT_CHANNEL", code => new SCurrentChannelPacket(CurrentZoneId).Encode(code), ct);
+        await SendSystemChatAsync($"Welcome to {_config.ServerName}! Commands: /pos, /velika, /tp <zone> <x> <y> <z>", ct);
+    }
+
+    private async Task HandlePlayerLocationAsync(byte[] packet, CancellationToken ct)
+    {
+        if (_activeCharacter is null)
+            return;
+
+        var loc = CPlayerLocationPacket.Decode(packet);
+        _x = loc.X;
+        _y = loc.Y;
+        _z = loc.Z;
+        _heading = loc.Heading;
+
+        if (_opcodes.TryGetOpcode("S_USER_LOCATION", out ushort code))
+        {
+            byte[] wire = new SUserLocationPacket(
+                _gameId, loc.X, loc.Y, loc.Z, loc.Heading, loc.LookDirection,
+                Speed: 150, loc.DestX, loc.DestY, loc.DestZ, loc.MoveType, loc.InShuttle != 0).Encode(code);
+
+            await _world.BroadcastInZoneAsync(CurrentZoneId, wire, excludeGameId: _gameId, ct);
+        }
+    }
+
+    private async Task HandleChatAsync(byte[] packet, CancellationToken ct)
+    {
+        if (_activeCharacter is null)
+            return;
+
+        var chat = CChatPacket.Decode(packet);
+        string plain = StripHtmlTags(chat.Message).Trim();
+        Console.WriteLine($"[Session {_sessionId}] Chat ({_activeCharacter.Name}, ch={chat.Channel}): {plain}");
+
+        if (plain.StartsWith('/'))
+        {
+            await HandleSlashCommandAsync(plain, ct);
+            return;
+        }
+
+        if (_opcodes.TryGetOpcode("S_CHAT", out ushort code))
+        {
+            byte[] wire = new SChatPacket(chat.Channel, _gameId, _activeCharacter.Name, chat.Message).Encode(code);
+            await _world.BroadcastInZoneAsync(CurrentZoneId, wire, excludeGameId: null, ct);
+        }
+    }
+
+    private async Task HandleSlashCommandAsync(string command, CancellationToken ct)
+    {
+        string[] parts = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string cmd = parts[0].ToLowerInvariant();
+
+        switch (cmd)
+        {
+            case "/pos":
+                await SendSystemChatAsync($"Zone={CurrentZoneId} X={_x:F1} Y={_y:F1} Z={_z:F1} Heading={_heading}", ct);
+                break;
+
+            case "/velika":
+                await TeleportAsync(7005, 2684f, 9494f, 1720f, ct);
+                break;
+
+            case "/tp" when parts.Length >= 5
+                && int.TryParse(parts[1], out int zone)
+                && float.TryParse(parts[2], CultureInfo.InvariantCulture, out float x)
+                && float.TryParse(parts[3], CultureInfo.InvariantCulture, out float y)
+                && float.TryParse(parts[4], CultureInfo.InvariantCulture, out float z):
+                await TeleportAsync(zone, x, y, z, ct);
+                break;
+
+            default:
+                await SendSystemChatAsync("Unknown command. Try /pos, /velika, or /tp <zone> <x> <y> <z>", ct);
+                break;
+        }
+    }
+
+    private async Task TeleportAsync(int zone, float x, float y, float z, CancellationToken ct)
+    {
+        CurrentZoneId = zone;
+        _x = x;
+        _y = y;
+        _z = z;
+
+        if (_activeCharacter is not null)
+            _characters.UpdateLocation(_activeCharacter.Id, zone, x, y, z, _heading);
+
+        await SendByNameAsync("S_LOAD_TOPO", code => new SLoadTopoPacket(zone, x, y, z).Encode(code), ct);
+    }
+
+    private async Task SendSystemChatAsync(string text, CancellationToken ct)
+    {
+        await SendByNameAsync(
+            "S_CHAT",
+            code => new SChatPacket(0, 0, "System", $"<FONT>{text}</FONT>", IsGm: true).Encode(code),
+            ct);
+    }
+
+    private async Task SendByNameAsync(string opcodeName, Func<ushort, byte[]> encode, CancellationToken ct, bool quiet = false)
     {
         if (!_opcodes.TryGetOpcode(opcodeName, out ushort code))
         {
@@ -316,10 +503,10 @@ public sealed class ClientSession
             return;
         }
 
-        await SendPacketAsync(encode(code), ct);
+        await SendPacketAsync(encode(code), ct, quiet);
     }
 
-    public async Task SendPacketAsync(byte[] packet, CancellationToken ct)
+    public async Task SendPacketAsync(byte[] packet, CancellationToken ct, bool quiet = false)
     {
         if (_crypto is null)
             throw new InvalidOperationException("Cannot send encrypted packet before handshake completes.");
@@ -340,7 +527,8 @@ public sealed class ClientSession
             _sendLock.Release();
         }
 
-        Console.WriteLine($"[Session {_sessionId}] S->C {name} ({packet.Length} bytes)");
+        if (!quiet)
+            Console.WriteLine($"[Session {_sessionId}] S->C {name} ({packet.Length} bytes)");
     }
 
     private async Task ReadExactAsync(Memory<byte> buffer, CancellationToken ct)
@@ -354,4 +542,9 @@ public sealed class ClientSession
             totalRead += read;
         }
     }
+
+    [GeneratedRegex("<[^>]+>")]
+    private static partial Regex HtmlTagRegex();
+
+    private static string StripHtmlTags(string input) => HtmlTagRegex().Replace(input, string.Empty);
 }

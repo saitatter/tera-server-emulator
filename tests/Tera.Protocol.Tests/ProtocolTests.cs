@@ -158,4 +158,41 @@ public sealed class ProtocolTests
         ushort firstOffset = reader.ReadUInt16();
         Assert.True(firstOffset >= 31);
     }
+
+    [Fact]
+    public void WorldPackets_TemplateIdAndSLoadTopoAndSSpawnMe_EncodeCleanly()
+    {
+        // Castanic (3), Male (0), Sorcerer (4) -> 10705
+        Assert.Equal(10705u, TeraTemplateId.Compute(race: 3, gender: 0, charClass: 4));
+
+        byte[] topo = new SLoadTopoPacket(5, 16260f, 1253f, -4410f).Encode(47256);
+        var topoReader = new PacketReader(topo);
+        Assert.Equal(21, topoReader.Length);
+        Assert.Equal(47256, topoReader.Opcode);
+        Assert.Equal(5, topoReader.ReadInt32());
+        Assert.Equal(16260f, topoReader.ReadSingle());
+        Assert.Equal(1253f, topoReader.ReadSingle());
+        Assert.Equal(-4410f, topoReader.ReadSingle());
+        Assert.False(topoReader.ReadBool());
+
+        byte[] spawn = new SSpawnMePacket(0x00008000_00000001UL, 16260f, 1253f, -4410f, 0).Encode(64411);
+        var spawnReader = new PacketReader(spawn);
+        Assert.Equal(28, spawnReader.Length);
+        Assert.Equal(64411, spawnReader.Opcode);
+
+        byte[] login = new SLoginPacket
+        {
+            GameId = 0x00008000_00000001UL,
+            ServerId = 2800,
+            DbId = 1,
+            Name = "Ceva",
+            TemplateId = 10705,
+            Appearance = new byte[8],
+            Details = new byte[32],
+            Shape = new byte[64]
+        }.Encode(37454);
+        var loginReader = new PacketReader(login);
+        Assert.Equal(login.Length, loginReader.Length);
+        Assert.Equal(37454, loginReader.Opcode);
+    }
 }

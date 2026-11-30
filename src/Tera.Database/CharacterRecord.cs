@@ -23,6 +23,11 @@ public sealed record CharacterRecord
     public int WorldId { get; init; } = 1;
     public int GuardId { get; init; } = 2;
     public int SectionId { get; init; } = 8;
+    public int ZoneId { get; init; } = 5;
+    public float X { get; init; } = 16260.0f;
+    public float Y { get; init; } = 1253.0f;
+    public float Z { get; init; } = -4410.0f;
+    public short Heading { get; init; }
     public int LobbySlot { get; init; } = 1;
     public long LastLogoutTime { get; init; }
     public long CreatedAtUnix { get; init; }

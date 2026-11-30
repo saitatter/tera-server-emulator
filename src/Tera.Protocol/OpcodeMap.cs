@@ -55,13 +55,27 @@ public sealed class OpcodeMap
         map.Register("C_SELECT_USER", 42040);
         map.Register("S_SELECT_USER", 58624);
 
-        // World Entry & Lobby Return
+        // World Entry, Movement, Chat & Lobby Return
         map.Register("S_LOGIN", 37454);
         map.Register("S_LOAD_TOPO", 47256);
         map.Register("C_LOAD_TOPO_PROGRESS", 39341);
         map.Register("S_LOAD_TOPO_PROGRESS", 43511);
         map.Register("C_LOAD_TOPO_FIN", 37250);
         map.Register("S_SPAWN_ME", 64411);
+        map.Register("S_CURRENT_CHANNEL", 57159);
+        map.Register("S_PLAYER_STAT_UPDATE", 59898);
+        map.Register("C_PLAYER_LOCATION", 50765);
+        map.Register("S_USER_LOCATION", 42667);
+        map.Register("S_SPAWN_USER", 61100);
+        map.Register("S_DESPAWN_USER", 32415);
+        map.Register("C_CHAT", 55478);
+        map.Register("S_CHAT", 41194);
+        map.Register("C_REQUEST_GAMESTAT_PING", 30221);
+        map.Register("S_RESPONSE_GAMESTAT_PONG", 25608);
+        map.Register("C_SIMPLE_TIP_REPEAT_CHECK", 55950);
+        map.Register("S_SIMPLE_TIP_REPEAT_CHECK", 55461);
+        map.Register("C_VISIT_NEW_SECTION", 39472);
+        map.Register("S_VISIT_NEW_SECTION", 41127);
         map.Register("C_RETURN_TO_LOBBY", 61481);
         map.Register("S_PREPARE_RETURN_TO_LOBBY", 38599);
         map.Register("S_RETURN_TO_LOBBY", 56186);

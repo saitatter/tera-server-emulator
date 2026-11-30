@@ -20,6 +20,7 @@ OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exi
     : OpcodeMap.CreateDefault();
 
 ICharacterStore characterStore = new SqliteCharacterStore(config.DatabasePath);
+var world = new WorldManager();
 
 Console.WriteLine("=== tera-server-emulator (AGPL-3.0) ===");
 Console.WriteLine($"Server Name : {config.ServerName}");
@@ -49,7 +50,7 @@ try
         tcp.NoDelay = true;
 
         long id = Interlocked.Increment(ref nextSessionId);
-        var session = new ClientSession(id, tcp, opcodes, config, characterStore);
+        var session = new ClientSession(id, tcp, opcodes, config, characterStore, world);
         activeTasks.Add(Task.Run(() => session.RunAsync(cts.Token), cts.Token));
     }
 }

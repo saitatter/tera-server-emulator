@@ -50,6 +50,11 @@ public sealed class SqliteCharacterStore : ICharacterStore
                 world_id INTEGER NOT NULL DEFAULT 1,
                 guard_id INTEGER NOT NULL DEFAULT 2,
                 section_id INTEGER NOT NULL DEFAULT 8,
+                zone_id INTEGER NOT NULL DEFAULT 5,
+                x REAL NOT NULL DEFAULT 16260.0,
+                y REAL NOT NULL DEFAULT 1253.0,
+                z REAL NOT NULL DEFAULT -4410.0,
+                heading INTEGER NOT NULL DEFAULT 0,
                 lobby_slot INTEGER NOT NULL DEFAULT 1,
                 last_logout_time INTEGER NOT NULL DEFAULT 0,
                 created_at_unix INTEGER NOT NULL
@@ -57,6 +62,28 @@ public sealed class SqliteCharacterStore : ICharacterStore
             CREATE INDEX IF NOT EXISTS idx_characters_account ON characters(account_name);
             """;
         cmd.ExecuteNonQuery();
+
+        // Add position columns if an existing local dev DB was created before Phase 3
+        foreach (string alter in new[]
+        {
+            "ALTER TABLE characters ADD COLUMN zone_id INTEGER NOT NULL DEFAULT 5;",
+            "ALTER TABLE characters ADD COLUMN x REAL NOT NULL DEFAULT 16260.0;",
+            "ALTER TABLE characters ADD COLUMN y REAL NOT NULL DEFAULT 1253.0;",
+            "ALTER TABLE characters ADD COLUMN z REAL NOT NULL DEFAULT -4410.0;",
+            "ALTER TABLE characters ADD COLUMN heading INTEGER NOT NULL DEFAULT 0;"
+        })
+        {
+            try
+            {
+                using var alterCmd = conn.CreateCommand();
+                alterCmd.CommandText = alter;
+                alterCmd.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                // Column already exists
+            }
+        }
     }
 
     public IReadOnlyList<CharacterRecord> GetByAccount(string accountName)
@@ -67,8 +94,8 @@ public sealed class SqliteCharacterStore : ICharacterStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, account_name, name, gender, race, class, appearance, details, shape,
-                   appearance2, level, hp, mp, world_id, guard_id, section_id, lobby_slot,
-                   last_logout_time, created_at_unix
+                   appearance2, level, hp, mp, world_id, guard_id, section_id,
+                   zone_id, x, y, z, heading, lobby_slot, last_logout_time, created_at_unix
             FROM characters
             WHERE account_name = $account
             ORDER BY lobby_slot ASC, id ASC;
@@ -92,8 +119,8 @@ public sealed class SqliteCharacterStore : ICharacterStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, account_name, name, gender, race, class, appearance, details, shape,
-                   appearance2, level, hp, mp, world_id, guard_id, section_id, lobby_slot,
-                   last_logout_time, created_at_unix
+                   appearance2, level, hp, mp, world_id, guard_id, section_id,
+                   zone_id, x, y, z, heading, lobby_slot, last_logout_time, created_at_unix
             FROM characters
             WHERE id = $id;
             """;
@@ -130,12 +157,12 @@ public sealed class SqliteCharacterStore : ICharacterStore
         cmd.CommandText = """
             INSERT INTO characters (
                 account_name, name, gender, race, class, appearance, details, shape,
-                appearance2, level, hp, mp, world_id, guard_id, section_id, lobby_slot,
-                last_logout_time, created_at_unix
+                appearance2, level, hp, mp, world_id, guard_id, section_id,
+                zone_id, x, y, z, heading, lobby_slot, last_logout_time, created_at_unix
             ) VALUES (
                 $account, $name, $gender, $race, $class, $appearance, $details, $shape,
-                $appearance2, $level, $hp, $mp, $worldId, $guardId, $sectionId, $lobbySlot,
-                $lastLogout, $createdAt
+                $appearance2, $level, $hp, $mp, $worldId, $guardId, $sectionId,
+                $zoneId, $x, $y, $z, $heading, $lobbySlot, $lastLogout, $createdAt
             );
             SELECT last_insert_rowid();
             """;
@@ -154,6 +181,11 @@ public sealed class SqliteCharacterStore : ICharacterStore
         cmd.Parameters.AddWithValue("$worldId", character.WorldId);
         cmd.Parameters.AddWithValue("$guardId", character.GuardId);
         cmd.Parameters.AddWithValue("$sectionId", character.SectionId);
+        cmd.Parameters.AddWithValue("$zoneId", character.ZoneId);
+        cmd.Parameters.AddWithValue("$x", character.X);
+        cmd.Parameters.AddWithValue("$y", character.Y);
+        cmd.Parameters.AddWithValue("$z", character.Z);
+        cmd.Parameters.AddWithValue("$heading", character.Heading);
         cmd.Parameters.AddWithValue("$lobbySlot", nextSlot);
         cmd.Parameters.AddWithValue("$lastLogout", now);
         cmd.Parameters.AddWithValue("$createdAt", now);
@@ -193,6 +225,27 @@ public sealed class SqliteCharacterStore : ICharacterStore
         tx.Commit();
     }
 
+    public void UpdateLocation(int id, int zoneId, float x, float y, float z, short heading)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE characters
+            SET zone_id = $zoneId, x = $x, y = $y, z = $z, heading = $heading, last_logout_time = $now
+            WHERE id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$zoneId", zoneId);
+        cmd.Parameters.AddWithValue("$x", x);
+        cmd.Parameters.AddWithValue("$y", y);
+        cmd.Parameters.AddWithValue("$z", z);
+        cmd.Parameters.AddWithValue("$heading", heading);
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
     private static CharacterRecord ReadRecord(SqliteDataReader r) => new()
     {
         Id = r.GetInt32(0),
@@ -211,8 +264,13 @@ public sealed class SqliteCharacterStore : ICharacterStore
         WorldId = r.GetInt32(13),
         GuardId = r.GetInt32(14),
         SectionId = r.GetInt32(15),
-        LobbySlot = r.GetInt32(16),
-        LastLogoutTime = r.GetInt64(17),
-        CreatedAtUnix = r.GetInt64(18)
+        ZoneId = r.GetInt32(16),
+        X = r.GetFloat(17),
+        Y = r.GetFloat(18),
+        Z = r.GetFloat(19),
+        Heading = r.GetInt16(20),
+        LobbySlot = r.GetInt32(21),
+        LastLogoutTime = r.GetInt64(22),
+        CreatedAtUnix = r.GetInt64(23)
     };
 }

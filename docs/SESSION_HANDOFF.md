@@ -16,11 +16,13 @@
 3. **Pike stream cipher verified & live Character Lobby reached**:
    - Fixed `expanded_key[0] = 128` in `TeraCryptor` SHA-0 key expansion and XORed each generator's `Sum`.
    - Live client decrypted `C_CHECK_VERSION` (`[0]=387463, [1]=387410`), `C_LOGIN_ARBITER` (`account='dev', patch=9901, lang=6`), `C_GET_USER_LIST`, `C_HARDWARE_INFO`, and `C_CAN_CREATE_USER`.
-4. **SQLite persistence & Character Creation implemented**:
-   - Added `Tera.Database` (`SqliteCharacterStore` backed by `data/tera.db`).
-   - Implemented `S_CAN_CREATE_USER`, `C/S_STR_EVALUATE_LIST`, `C/S_CHECK_USERNAME`, `C/S_CREATE_USER`, `C/S_DELETE_USER`, `C_CHANGE_USER_LOBBY_SLOT_ID`, `C/S_SELECT_USER`, and full `S_GET_USER_LIST` with appearance/details/shape serialization.
-   - 13/13 unit tests passing (`Tera.Crypto.Tests`: 7, `Tera.Protocol.Tests`: 6).
+4. **SQLite persistence & Character Creation verified live**:
+   - Created character `Ceva` (id=1, Castanic Male Sorcerer) in `data/tera.db`, rendered in `S_GET_USER_LIST` (580 bytes), and persisted lobby slot order via `C_CHANGE_USER_LOBBY_SLOT_ID`.
+5. **World entry, movement, and chat implemented**:
+   - Added `WorldPackets.cs` (`S_LOGIN`, `S_LOAD_TOPO`, `S_SPAWN_ME`, `S_CURRENT_CHANNEL`, `C_PLAYER_LOCATION`, `S_USER_LOCATION`, `C_CHAT`, `S_CHAT`, `S_RESPONSE_GAMESTAT_PONG`, `S_SIMPLE_TIP_REPEAT_CHECK`, `S_RETURN_TO_LOBBY`) and `WorldManager.cs`.
+   - Added persistent coordinates (`zone_id`, `x`, `y`, `z`, `heading`) to `SqliteCharacterStore` and chat commands (`/pos`, `/velika`, `/tp <zone> <x> <y> <z>`).
+   - 14/14 unit tests passing (`Tera.Crypto.Tests`: 7, `Tera.Protocol.Tests`: 7).
 
 ## Next Investigation Target
-1. User reconnects to `TeraEmu-115.02`, creates a character in-game, verifies it renders properly in `S_GET_USER_LIST`, and clicks Play (`C_SELECT_USER`).
-2. Implement Phase 3 world entry (`S_LOGIN`, `S_LOAD_TOPO`, `C_LOAD_TOPO_FIN`, `S_SPAWN_ME`) so the created character spawns in the world.
+1. User clicks **Play** on `Ceva` to verify live world loading (`S_LOGIN` → `S_LOAD_TOPO` → `C_LOAD_TOPO_FIN` → `S_SPAWN_ME`), movement, and chat/teleport commands.
+2. Add `S_PLAYER_STAT_UPDATE`, `S_SPAWN_USER` / `S_DESPAWN_USER` for multi-client visibility, and begin `DataCenter_Final_EUR.dat` reader for NPCs/skills/items.

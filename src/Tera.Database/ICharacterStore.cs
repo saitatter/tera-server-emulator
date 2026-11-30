@@ -10,4 +10,5 @@ public interface ICharacterStore
     int Create(CharacterRecord character);
     bool Delete(int id, string accountName);
     void UpdateLobbySlots(string accountName, IReadOnlyList<(int CharacterId, int Slot)> slots);
+    void UpdateLocation(int id, int zoneId, float x, float y, float z, short heading);
 }

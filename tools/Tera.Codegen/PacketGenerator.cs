@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Tera.Codegen;
 
 /// <summary>
-/// Compiles declarative .tdef packet schema files into strongly-typed C# packet records
+/// Compiles declarative .prot packet schema files into strongly-typed C# packet records
 /// with PacketReader/PacketWriter Encode and Decode methods.
 /// </summary>
 public static partial class PacketGenerator
@@ -19,7 +19,7 @@ public static partial class PacketGenerator
         Directory.CreateDirectory(outputDir);
         int totalPackets = 0;
 
-        foreach (string file in Directory.GetFiles(schemasDir, "*.tdef").OrderBy(x => x, StringComparer.Ordinal))
+        foreach (string file in Directory.GetFiles(schemasDir, "*.prot").OrderBy(x => x, StringComparer.Ordinal))
         {
             string domain = Path.GetFileNameWithoutExtension(file);
             string pascalDomain = char.ToUpperInvariant(domain[0]) + domain[1..];
@@ -40,7 +40,7 @@ public static partial class PacketGenerator
         var names = new HashSet<string>(StringComparer.Ordinal);
         if (!Directory.Exists(schemasDir)) return names;
 
-        foreach (string file in Directory.GetFiles(schemasDir, "*.tdef"))
+        foreach (string file in Directory.GetFiles(schemasDir, "*.prot"))
         {
             foreach (var def in ParseSchema(file))
             {

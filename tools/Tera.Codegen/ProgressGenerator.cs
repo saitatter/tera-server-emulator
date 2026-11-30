@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Tera.Codegen;
 
 /// <summary>
-/// Scans opcodes.115.02.tsv, schemas/*.tdef, and Tera.Server handlers to generate
+/// Scans opcodes.115.02.tsv, schemas/*.prot, and Tera.Server handlers to generate
 /// docs/OPCODE_REGISTRY.md and update the <!-- PROGRESS:START --> block in README.md.
 /// </summary>
 public static partial class ProgressGenerator

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
 using Tera.Server.Dispatching;
@@ -10,14 +11,16 @@ public sealed class CombatHandlers
 {
     private readonly WorldManager _world;
     private readonly WorldHandlers _worldHandlers;
+    private readonly GameDataCatalog _catalog;
     private readonly List<Func<ClientSession, SpawnedNpc, CancellationToken, Task>> _onMonsterKilled = [];
     private uint _nextActionId = 1;
     private uint _nextHitId = 1;
 
-    public CombatHandlers(WorldManager world, WorldHandlers worldHandlers)
+    public CombatHandlers(WorldManager world, WorldHandlers worldHandlers, GameDataCatalog catalog)
     {
         _world = world;
         _worldHandlers = worldHandlers;
+        _catalog = catalog;
     }
 
     public void RegisterMonsterKilledHook(Func<ClientSession, SpawnedNpc, CancellationToken, Task> hook) =>
@@ -115,6 +118,11 @@ public sealed class CombatHandlers
         if (session.ActiveCharacter is null || !session.Alive)
             return;
 
+        uint playerSkillId = (uint)(skillId & 0x0FFFFFFF);
+        if (_catalog.FindSkillCooldown(session.TemplateId, playerSkillId) is { } cooldown
+            && !await TryStartCooldownAsync(session, cooldown, ct))
+            return;
+
         // Guard against any malformed/out-of-range coordinates so skills never teleport the player
         float dx = x - session.X;
         float dy = y - session.Y;
@@ -176,6 +184,41 @@ public sealed class CombatHandlers
         }
 
         _ = EndActionAfterDelayAsync(session, session.ZoneVisit, actionId, ct);
+    }
+
+    private static async Task<bool> TryStartCooldownAsync(ClientSession session, SkillCooldown cooldown, CancellationToken ct)
+    {
+        if (!session.SkillCooldowns.TryGetValue(cooldown.SkillId, out var recharges))
+        {
+            recharges = new Queue<long>();
+            session.SkillCooldowns.Add(cooldown.SkillId, recharges);
+        }
+
+        long now = Environment.TickCount64;
+        while (recharges.TryPeek(out long ready) && ready <= now)
+            recharges.Dequeue();
+
+        bool canCast = recharges.Count < cooldown.MaxStacks;
+        if (canCast)
+        {
+            long start = recharges.Count == 0 ? now : recharges.Last();
+            recharges.Enqueue(start + cooldown.Milliseconds);
+        }
+        else
+        {
+            await session.SendPacketAsync(new SCannotStartSkillPacket { SkillId = cooldown.SkillId }.Encode(), ct);
+        }
+
+        int remaining = (int)(recharges.Peek() - now);
+        bool usesStacks = cooldown.MaxStacks > 1;
+        await session.SendPacketAsync(new SStartCooltimeSkillPacket
+        {
+            SkillId = cooldown.SkillId,
+            Milliseconds = usesStacks ? cooldown.Milliseconds : remaining,
+            UsedStacks = usesStacks ? (uint)recharges.Count : 0,
+            NextStackMilliseconds = usesStacks ? remaining : 0
+        }.Encode(), ct);
+        return canCast;
     }
 
     private async Task EndActionAfterDelayAsync(ClientSession session, int zoneVisit, uint actionId, CancellationToken ct)

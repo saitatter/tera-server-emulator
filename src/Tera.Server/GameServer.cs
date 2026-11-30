@@ -44,7 +44,7 @@ internal sealed class GameServer
         Gm.AttachInventoryHandlers(inventory);
         Gm.AttachSocialHandlers(_social);
 
-        var combat = _combat = new CombatHandlers(World, world);
+        var combat = _combat = new CombatHandlers(World, world, catalog);
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);
         _dispatcher.RegisterModule(new SystemHandlers());

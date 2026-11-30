@@ -31,8 +31,9 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed class GameDataCatalog
 {
-    private const string CacheSchema = "schema=4";
+    private const string CacheSchema = "schema=5";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
+    private readonly Dictionary<(uint TemplateId, uint SkillId), SkillCooldown> _skillCooldowns = new();
     private readonly Dictionary<int, List<ClassSkillGrant>> _classSkills = new();
     private readonly Dictionary<int, ItemUseInfo> _itemUseInfo = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
@@ -69,6 +70,7 @@ public sealed class GameDataCatalog
     {
         string metaPath = Path.Combine(cacheDir, "meta.txt");
         string skillsPath = Path.Combine(cacheDir, "skills.tsv");
+        string cooldownsPath = Path.Combine(cacheDir, "skill_cooldowns.json");
         string npcsPath = Path.Combine(cacheDir, "npcs.tsv");
         string spawnsPath = Path.Combine(cacheDir, "spawns.tsv");
         string questsPath = Path.Combine(cacheDir, "quests.json");
@@ -78,7 +80,7 @@ public sealed class GameDataCatalog
         string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
         string itemUsePath = Path.Combine(cacheDir, "item_use.json");
 
-        if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(npcsPath)
+        if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(cooldownsPath) && File.Exists(npcsPath)
             && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath)
             && File.Exists(achievementsPath) && File.Exists(shopItemsPath)
             && File.Exists(classSkillsPath) && File.Exists(itemUsePath)
@@ -137,6 +139,7 @@ public sealed class GameDataCatalog
         WriteJson("achievements.json", _achievements);
         WriteJson("shop_items.json", _shopItems);
         WriteJson("class_skills.json", _classSkills);
+        WriteJson("skill_cooldowns.json", _skillCooldowns.Values.OrderBy(skill => skill.TemplateId).ThenBy(skill => skill.SkillId));
         WriteJson("item_use.json", _itemUseInfo.Values.OrderBy(i => i.TemplateId));
         File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n{CacheSchema}\n");
 
@@ -244,6 +247,14 @@ public sealed class GameDataCatalog
             using var file = File.OpenRead(shopItemsPath);
             catalog.SetShopItems(JsonSerializer.Deserialize<ShopCatalogItem[]>(file) ?? []);
         }
+        string cooldownsPath = Path.Combine(cacheDir, "skill_cooldowns.json");
+        if (File.Exists(cooldownsPath))
+        {
+            using var file = File.OpenRead(cooldownsPath);
+            foreach (var cooldown in JsonSerializer.Deserialize<SkillCooldown[]>(file) ?? [])
+                catalog.SetSkillCooldown(cooldown);
+        }
+
         string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
         if (File.Exists(classSkillsPath))
         {
@@ -330,7 +341,21 @@ public sealed class GameDataCatalog
             {
                 uint templateId = (uint)GetIntAttr(doc, skill, "templateId");
                 uint skillId = (uint)GetIntAttr(doc, skill, "id");
-                if (templateId < 10000 || templateId > 20000 || skillId == 0 || skillId % 100 != 0)
+                if (templateId < 10000 || templateId > 20000 || skillId == 0)
+                    continue;
+
+                foreach (var child in doc.GetChildren(skill))
+                {
+                    if (doc.GetName(child.NameIndex) != "Precondition")
+                        continue;
+                    int milliseconds = GetIntAttr(doc, child, "coolTime");
+                    if (milliseconds > 0)
+                        catalog.SetSkillCooldown(new SkillCooldown(templateId, skillId, milliseconds,
+                            Math.Max(1, GetIntAttr(doc, child, "maxStack", 1))));
+                    break;
+                }
+
+                if (skillId % 100 != 0)
                     continue;
 
                 if (!seenPerTemplate.TryGetValue(templateId, out var set))
@@ -415,6 +440,15 @@ public sealed class GameDataCatalog
 
     public ItemUseInfo? FindItemUseInfo(int templateId) =>
         _itemUseInfo.GetValueOrDefault(templateId);
+
+    public SkillCooldown? FindSkillCooldown(uint templateId, uint skillId) =>
+        _skillCooldowns.GetValueOrDefault((templateId, skillId));
+
+    public void SetSkillCooldown(SkillCooldown cooldown)
+    {
+        if (cooldown.Milliseconds > 0 && cooldown.MaxStacks > 0)
+            _skillCooldowns[(cooldown.TemplateId, cooldown.SkillId)] = cooldown;
+    }
 
     public void SetItemUseInfo(IEnumerable<ItemUseInfo> items)
     {

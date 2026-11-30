@@ -43,7 +43,10 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Verify player death and local revive, plus persisted equip/unequip and inventory refresh, through encrypted loopback
 - [ ] Confirm death, revive, and applied equipment in the official client. Exercise a persistent solo and LAN gameplay loop
 - [x] Separate routed packets, ignored requests, schema-only entries, and mapped-only entries. Record the first gaps in progression, item, and social flows in [Protocol](docs/PROTOCOL.md#7-progression-item-and-social-evidence)
-- [ ] Resolve skill learning, item eligibility and applied stats, and native party invitation transitions
+- [x] Enforce individual skill cooldowns and charges from GF DataCenter and verify cast rejection and recharge through encrypted loopback
+- [x] Send per-NPC quest markers on spawn and refresh them when quest progress changes
+- [ ] Confirm cooldown overlays and overhead markers in the GF desktop client
+- [ ] Resolve shared cooldown categories, skill learning, targeting, projectiles, class resources and effects, item eligibility and applied stats, and native party invitation transitions
 - [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [x] Verify the empty native store category and product streams through encrypted loopback
 - [x] Verify the native store and Dressing Room contract responses and cancellation through encrypted loopback

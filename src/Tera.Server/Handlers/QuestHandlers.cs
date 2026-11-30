@@ -24,26 +24,31 @@ public sealed partial class QuestHandlers
 
     internal void ClearDialog(ClientSession session) => _activeDialogs.TryRemove(session.SessionId, out _);
 
-    internal HashSet<QuestNpc> GetNpcQuestMarkers(ClientSession session, IReadOnlyList<SpawnedNpc> nearby)
+    private const short AvailableQuestMarker = 21;
+    private const short ActiveQuestMarker = 19;
+    private const short TurnInQuestMarker = 4;
+
+    internal Dictionary<QuestNpc, short> GetNpcQuestMarkers(ClientSession session, IReadOnlyList<SpawnedNpc> nearby)
     {
         if (session.ActiveCharacter is not { } character)
             return [];
 
         var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(quest => quest.QuestId);
-        var markers = new HashSet<QuestNpc>();
+        var markers = new Dictionary<QuestNpc, short>();
         foreach (var state in known.Values.Where(quest => !quest.Completed))
         {
             var template = _catalog.FindQuest(state.QuestId);
             if (state.ReadyToTurnIn && template?.TurnInNpc is { } turnIn)
-                markers.Add(turnIn);
+                markers[turnIn] = TurnInQuestMarker;
             else if (template?.FindTask(state.Step) is { Kind: QuestTaskKind.VisitNpc or QuestTaskKind.DeliverWorkSample } task)
-                markers.UnionWith(task.Objectives.SelectMany(objective => objective.Targets));
+                foreach (var target in task.Objectives.SelectMany(objective => objective.Targets))
+                    markers.TryAdd(target, ActiveQuestMarker);
         }
         foreach (var npc in nearby)
         {
             var key = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
             if (_catalog.GetQuestsForNpc(key.HuntingZoneId, key.TemplateId).Any(questId => CanOffer(questId, known)))
-                markers.Add(key);
+                markers.TryAdd(key, AvailableQuestMarker);
         }
         return markers;
     }
@@ -99,7 +104,13 @@ public sealed partial class QuestHandlers
         var active = _quests.GetByCharacter(character.Id, includeCompleted: false);
         if (active.Count > 0)
             await SendQuestInfoAsync(session, active, ct);
+        await SyncQuestTargetsAsync(session, active, ct);
+    }
+
+    private async Task SyncQuestTargetsAsync(ClientSession session, IReadOnlyList<CharacterQuestRecord> active, CancellationToken ct)
+    {
         await SyncWorkObjectsAsync(session, active, ct);
+        await _worldHandlers.RefreshQuestMarkersAsync(session, ct);
     }
 
     public Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct) =>
@@ -154,7 +165,7 @@ public sealed partial class QuestHandlers
         if (updated.Count > 0)
         {
             await SendQuestInfoAsync(session, updated, ct);
-            await SyncWorkObjectsAsync(session, _quests.GetByCharacter(charId), ct);
+            await SyncQuestTargetsAsync(session, _quests.GetByCharacter(charId), ct);
         }
     }
 
@@ -264,7 +275,7 @@ public sealed partial class QuestHandlers
                 if (rec is not null)
                 {
                     await SendQuestInfoAsync(session, [rec], ct);
-                    await SyncWorkObjectsAsync(session, _quests.GetByCharacter(charId), ct);
+                    await SyncQuestTargetsAsync(session, _quests.GetByCharacter(charId), ct);
                 }
             }
         }

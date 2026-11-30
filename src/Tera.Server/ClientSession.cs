@@ -41,6 +41,7 @@ public sealed class ClientSession
     public SessionPhase Phase { get; private set; } = SessionPhase.Connecting;
     internal int ZoneVisit { get; private set; }
     internal (uint ActionId, ulong SkillId)? ActiveSkill { get; set; }
+    internal Dictionary<uint, Queue<long>> SkillCooldowns { get; } = [];
     internal (int Type, int Id)? ShopContract { get; set; }
     public CharacterRecord? ActiveCharacter { get; private set; }
     public ulong GameId { get; private set; }
@@ -61,6 +62,7 @@ public sealed class ClientSession
     public bool Alive { get; private set; } = true;
     public uint MountId { get; set; }
     internal HashSet<ulong> VisibleNpcIds { get; } = [];
+    internal Dictionary<ulong, short> VisibleQuestMarkers { get; } = [];
     internal float LastAoiX { get; set; } = float.NaN;
     internal float LastAoiY { get; set; } = float.NaN;
 
@@ -312,6 +314,7 @@ public sealed class ClientSession
                 TemplateId = 0;
                 MountId = 0;
                 ActiveSkill = null;
+                SkillCooldowns.Clear();
                 Phase = SessionPhase.Lobby;
             }
         }

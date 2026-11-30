@@ -405,9 +405,9 @@ public sealed record CCompleteQuestPacket
 
 public sealed record SQuestVillagerInfoPacket
 {
-    public uint HuntingZoneId { get; init; }
-    public uint TemplateId { get; init; }
-    public uint Status { get; init; } = 2;
+    public ulong GameId { get; init; }
+    public int Marker { get; init; }
+    public bool Update { get; init; } = true;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_QUEST_VILLAGER_INFO;
 
@@ -416,23 +416,23 @@ public sealed record SQuestVillagerInfoPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt32(HuntingZoneId);
-        writer.WriteUInt32(TemplateId);
-        writer.WriteUInt32(Status);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Marker);
+        writer.WriteBool(Update);
         return writer.ToArray();
     }
 
     public static SQuestVillagerInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        uint v_HuntingZoneId = reader.ReadUInt32();
-        uint v_TemplateId = reader.ReadUInt32();
-        uint v_Status = reader.ReadUInt32();
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Marker = reader.ReadInt32();
+        bool v_Update = reader.ReadBool();
         return new SQuestVillagerInfoPacket
         {
-            HuntingZoneId = v_HuntingZoneId,
-            TemplateId = v_TemplateId,
-            Status = v_Status,
+            GameId = v_GameId,
+            Marker = v_Marker,
+            Update = v_Update,
         };
     }
 }

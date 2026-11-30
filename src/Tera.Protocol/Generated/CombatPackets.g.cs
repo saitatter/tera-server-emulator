@@ -78,6 +78,70 @@ public sealed record SSkillLearnListPacket
     }
 }
 
+public sealed record SStartCooltimeSkillPacket
+{
+    public ulong SkillId { get; init; }
+    public int Milliseconds { get; init; }
+    public uint UsedStacks { get; init; } = 0;
+    public int NextStackMilliseconds { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_START_COOLTIME_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SkillId);
+        writer.WriteInt32(Milliseconds);
+        writer.WriteUInt32(UsedStacks);
+        writer.WriteInt32(NextStackMilliseconds);
+        return writer.ToArray();
+    }
+
+    public static SStartCooltimeSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SkillId = reader.ReadUInt64();
+        int v_Milliseconds = reader.ReadInt32();
+        uint v_UsedStacks = reader.ReadUInt32();
+        int v_NextStackMilliseconds = reader.ReadInt32();
+        return new SStartCooltimeSkillPacket
+        {
+            SkillId = v_SkillId,
+            Milliseconds = v_Milliseconds,
+            UsedStacks = v_UsedStacks,
+            NextStackMilliseconds = v_NextStackMilliseconds,
+        };
+    }
+}
+
+public sealed record SCannotStartSkillPacket
+{
+    public ulong SkillId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CANNOT_START_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SkillId);
+        return writer.ToArray();
+    }
+
+    public static SCannotStartSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SkillId = reader.ReadUInt64();
+        return new SCannotStartSkillPacket
+        {
+            SkillId = v_SkillId,
+        };
+    }
+}
+
 public sealed record CStartSkillPacket
 {
     public ulong SkillId { get; init; }

@@ -20,6 +20,18 @@ packet S_SKILL_LEARN_LIST {
     array<SkillLearnEntry> Skills;
 }
 
+# GF 115.02 uses the skill cooldown layout introduced in patch 114.
+packet S_START_COOLTIME_SKILL {
+    uint64 SkillId;
+    int32 Milliseconds;
+    uint32 UsedStacks = 0;
+    int32 NextStackMilliseconds = 0;
+}
+
+packet S_CANNOT_START_SKILL {
+    uint64 SkillId;
+}
+
 # C_START_SKILL (GF 115.02 x64: 58 bytes = 4 header + 8 prefix + 46 body)
 packet C_START_SKILL {
     pad<8> Prefix;

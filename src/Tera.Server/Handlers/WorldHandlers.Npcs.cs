@@ -192,7 +192,10 @@ public sealed partial class WorldHandlers
         var viewers = _world.GetZone(npc.ZoneId).Where(p => p.Session.VisibleNpcIds.Contains(npc.GameId)).ToArray();
         if (despawn)
             foreach (var viewer in viewers)
+            {
                 viewer.Session.VisibleNpcIds.Remove(npc.GameId);
+                viewer.Session.VisibleQuestMarkers.Remove(npc.GameId);
+            }
 
         await Task.WhenAll(viewers.Select(async viewer =>
         {
@@ -207,10 +210,34 @@ public sealed partial class WorldHandlers
         try
         {
             session.VisibleNpcIds.Clear();
+            session.VisibleQuestMarkers.Clear();
             int spawned = await SyncNearbyNpcsAsync(session, session.CurrentZoneId,
                 packet => session.SendPacketAsync(packet, ct, quiet: true));
             await _world.PublishAsync(session, BuildSpawnUserPacket, ct);
             return spawned;
+        }
+        finally
+        {
+            _npcUpdates.Release();
+        }
+    }
+
+    internal async Task RefreshQuestMarkersAsync(ClientSession session, CancellationToken ct)
+    {
+        await _npcUpdates.WaitAsync(ct);
+        try
+        {
+            if (_questHandlers is null || _world.FindPresence(session.GameId) is not { } presence)
+                return;
+
+            var npcs = session.VisibleNpcIds.Select(_spatial.FindNpc).OfType<SpawnedNpc>().ToArray();
+            var markers = _questHandlers.GetNpcQuestMarkers(session, npcs);
+            foreach (var npc in npcs)
+            {
+                short marker = markers.GetValueOrDefault(new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId));
+                await UpdateQuestMarkerAsync(session, npc.GameId, marker,
+                    packet => _world.SendToPresenceAsync(presence, packet, ct, quiet: true));
+            }
         }
         finally
         {
@@ -262,6 +289,7 @@ public sealed partial class WorldHandlers
         foreach (ulong gameId in session.VisibleNpcIds.Where(id => !desired.Contains(id)).ToArray())
         {
             session.VisibleNpcIds.Remove(gameId);
+            session.VisibleQuestMarkers.Remove(gameId);
             await send(new SDespawnNpcPacket { GameId = gameId }.Encode());
         }
 
@@ -274,15 +302,18 @@ public sealed partial class WorldHandlers
             if (!session.VisibleNpcIds.Add(npc.GameId))
                 continue;
 
-            bool hasQuest = markers?.Contains(new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId)) == true;
-            await send(BuildSpawnNpcPacket(npc, hasQuest));
+            short marker = markers?.GetValueOrDefault(new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId)) ?? 0;
+            await send(BuildSpawnNpcPacket(npc, marker));
             added++;
-            if (hasQuest)
+            if (marker != 0)
+            {
+                await UpdateQuestMarkerAsync(session, npc.GameId, marker, send);
                 questVillagers.Add(new WorldQuestVillagerEntry
                 {
                     Template = npc.Template.TemplateId, HuntingZone = npc.Template.HuntingZoneId,
                     X = npc.X, Y = npc.Y, Z = npc.Z, Zone = zoneId
                 });
+            }
         }
 
         if (questVillagers.Count > 0)
@@ -290,12 +321,25 @@ public sealed partial class WorldHandlers
         return added;
     }
 
-    private static byte[] BuildSpawnNpcPacket(SpawnedNpc npc, bool hasQuest) => new SSpawnNpcPacket
+    private static Task UpdateQuestMarkerAsync(ClientSession session, ulong gameId, short marker, Func<byte[], Task> send)
+    {
+        if (session.VisibleQuestMarkers.GetValueOrDefault(gameId) == marker)
+            return Task.CompletedTask;
+
+        if (marker == 0)
+            session.VisibleQuestMarkers.Remove(gameId);
+        else
+            session.VisibleQuestMarkers[gameId] = marker;
+
+        return send(new SQuestVillagerInfoPacket { GameId = gameId, Marker = marker }.Encode());
+    }
+
+    private static byte[] BuildSpawnNpcPacket(SpawnedNpc npc, short marker) => new SSpawnNpcPacket
     {
         GameId = npc.GameId, Level = npc.Template.Level, MaxHp = npc.MaxHp,
         X = npc.X, Y = npc.Y, Z = npc.Z, Heading = npc.Heading,
         TemplateId = (uint)npc.Template.TemplateId, HuntingZoneId = (ushort)npc.Template.HuntingZoneId,
-        ShapeId = npc.Template.ShapeId, HpLevel = npc.ComputeHpLevel(), QuestInfo = hasQuest ? (short)2 : (short)0,
+        ShapeId = npc.Template.ShapeId, HpLevel = npc.ComputeHpLevel(), QuestInfo = marker,
         Relation = npc.Template.IsVillager ? 12 : 10, Villager = npc.Template.IsVillager,
         Aggressive = npc.IsHostile, Target = npc.AggroTargetGameId, RunSpeed = NpcRunSpeed
     }.Encode();

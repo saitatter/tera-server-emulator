@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TERA Online — GF 115.02 Launcher</title>
+<style>
+  :root {
+    --bg: #0c0f16;
+    --panel: rgba(16, 21, 32, 0.82);
+    --panel-solid: #111723;
+    --border: rgba(120, 160, 220, 0.18);
+    --text: #e8eef8;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --gold: #f5b942;
+    --green: #34d399;
+    --red: #f87171;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  #hero-bg {
+    position: fixed; inset: 0; z-index: 0;
+    background: radial-gradient(circle at 70% 25%, #1d3254 0%, #0d1320 55%, #070a10 100%);
+    background-size: cover; background-position: center;
+    filter: brightness(0.45) saturate(1.15);
+    transition: background-image 0.4s ease;
+  }
+  #hero-vignette {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(90deg, rgba(8,11,18,0.96) 0%, rgba(8,11,18,0.72) 45%, rgba(8,11,18,0.45) 100%),
+                linear-gradient(0deg, rgba(8,11,18,0.98) 0%, rgba(8,11,18,0.15) 45%, rgba(8,11,18,0.75) 100%);
+  }
+  .app {
+    position: relative; z-index: 2;
+    display: grid; grid-template-rows: 42px 1fr; height: 100vh;
+    border: 1px solid rgba(148, 184, 240, 0.2);
+  }
+  /* Titlebar */
+  .titlebar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px 0 18px;
+    background: rgba(9, 12, 19, 0.85);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+  }
+  .titlebar-drag {
+    flex: 1; height: 100%; display: flex; align-items: center; gap: 10px;
+    cursor: default;
+  }
+  .brand-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--gold); box-shadow: 0 0 10px var(--gold);
+  }
+  .brand-title {
+    font-size: 12px; font-weight: 700; letter-spacing: 1.8px; color: #dbe7fa;
+  }
+  .brand-sub {
+    font-size: 11px; color: var(--muted); letter-spacing: 0.6px;
+  }
+  .win-btns { display: flex; gap: 4px; }
+  .win-btn {
+    width: 34px; height: 28px; border: none; border-radius: 6px;
+    background: transparent; color: var(--muted); font-size: 14px;
+    cursor: pointer; transition: 0.15s;
+  }
+  .win-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+  .win-btn.close:hover { background: #dc2626; color: #fff; }
+
+  /* Body Layout */
+  .body { display: grid; grid-template-columns: 205px 1fr; overflow: hidden; }
+  .sidebar {
+    background: rgba(10, 14, 22, 0.84);
+    border-right: 1px solid var(--border);
+    backdrop-filter: blur(16px);
+    display: flex; flex-direction: column; padding: 18px 12px; gap: 6px;
+  }
+  .logo-block { padding: 4px 10px 18px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+  .logo-main {
+    font-size: 26px; font-weight: 800; letter-spacing: 4px;
+    background: linear-gradient(180deg, #fff 0%, #9ec5fe 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .logo-tag { font-size: 10px; letter-spacing: 1.8px; color: var(--gold); margin-top: 2px; font-weight: 600; }
+
+  .nav-btn {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; padding: 11px 14px; border: 1px solid transparent; border-radius: 8px;
+    background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
+    cursor: pointer; text-align: left; transition: 0.16s;
+  }
+  .nav-btn:hover { background: rgba(255,255,255,0.05); color: var(--text); }
+  .nav-btn.active {
+    background: linear-gradient(90deg, rgba(56,189,248,0.18), rgba(56,189,248,0.04));
+    border-color: rgba(56,189,248,0.35); color: #fff;
+  }
+  .sidebar-footer {
+    margin-top: auto; padding: 12px 10px 4px; border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted); line-height: 1.5;
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--border); margin-bottom: 8px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.offline { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+  /* Main Content */
+  .content { padding: 26px 30px; overflow-y: auto; display: flex; flex-direction: column; }
+  .tab { display: none; flex-direction: column; height: 100%; }
+  .tab.active { display: flex; }
+
+  /* PLAY TAB */
+  .hero-header { margin-top: 10px; max-width: 620px; }
+  .badge {
+    display: inline-block; padding: 4px 10px; border-radius: 6px;
+    background: rgba(245,185,66,0.14); border: 1px solid rgba(245,185,66,0.35);
+    color: var(--gold); font-size: 11px; font-weight: 700; letter-spacing: 1px;
+    margin-bottom: 12px;
+  }
+  .hero-title { font-size: 34px; font-weight: 800; line-height: 1.15; margin-bottom: 10px; }
+  .hero-desc { font-size: 13.5px; color: #b8c7de; line-height: 1.55; margin-bottom: 22px; }
+
+  .cards-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 22px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; backdrop-filter: blur(12px);
+  }
+  .card-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 6px; }
+  .card-val { font-size: 18px; font-weight: 700; color: #fff; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+
+  .play-bar {
+    margin-top: auto; display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px; border-radius: 12px;
+    background: rgba(12, 16, 26, 0.9); border: 1px solid rgba(120, 160, 220, 0.25);
+    backdrop-filter: blur(16px);
+  }
+  .play-meta { display: flex; gap: 16px; align-items: center; }
+  .mini-field { display: flex; flex-direction: column; gap: 4px; }
+  .mini-field label { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+  .mini-field input, .mini-field select {
+    background: rgba(255,255,255,0.06); border: 1px solid var(--border); border-radius: 6px;
+    color: #fff; padding: 6px 10px; font-size: 13px; outline: none;
+  }
+  .mini-field select option { background: #111723; color: #fff; }
+  .btn-play {
+    padding: 14px 44px; border: none; border-radius: 10px; cursor: pointer;
+    font-size: 16px; font-weight: 800; letter-spacing: 2px; color: #08101c;
+    background: linear-gradient(135deg, #f7c95c 0%, #f59e0b 100%);
+    box-shadow: 0 0 24px rgba(245, 185, 66, 0.4);
+    transition: transform 0.12s, box-shadow 0.15s;
+  }
+  .btn-play:hover { transform: translateY(-1px); box-shadow: 0 0 32px rgba(245, 185, 66, 0.65); }
+  .btn-play:disabled { opacity: 0.6; cursor: default; transform: none; }
+
+  /* GM TAB & FORM CONTROLS */
+  .section-title { font-size: 18px; font-weight: 700; margin-bottom: 14px; }
+  .gm-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .input, select.input {
+    background: rgba(16, 22, 34, 0.9); border: 1px solid var(--border); border-radius: 8px;
+    color: #fff; padding: 8px 12px; font-size: 13px; outline: none;
+  }
+  .input:focus { border-color: var(--accent); }
+  .btn {
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+    background: rgba(36, 48, 68, 0.85); color: #e8eef8; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: 0.15s;
+  }
+  .btn:hover { background: rgba(56, 189, 248, 0.22); border-color: rgba(56, 189, 248, 0.5); color: #fff; }
+  .btn-accent { background: rgba(56, 189, 248, 0.22); border-color: rgba(56, 189, 248, 0.5); }
+  .tp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .action-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .terminal {
+    flex: 1; min-height: 170px; padding: 12px 14px; border-radius: 10px;
+    background: rgba(7, 10, 16, 0.92); border: 1px solid var(--border);
+    font-family: 'Cascadia Code', Consolas, monospace; font-size: 12px; line-height: 1.5;
+    color: #9ae6b4; overflow-y: auto; white-space: pre-wrap; user-select: text;
+  }
+  .terminal.ipc { color: #cbd5e1; }
+  .form-grid { display: grid; grid-template-columns: 140px 1fr auto; gap: 12px; align-items: center; max-width: 680px; }
+  .form-grid label { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="hero-bg"></div>
+<div id="hero-vignette"></div>
+
+<div class="app">
+  <div class="titlebar">
+    <div class="titlebar-drag" onmousedown="send('drag')">
+      <span class="brand-dot"></span>
+      <span class="brand-title">TERA SERVER EMULATOR</span>
+      <span class="brand-sub">GF 115.02 x64 • AGPL-3.0</span>
+    </div>
+    <div class="win-btns">
+      <button class="win-btn" onclick="send('minimize')" title="Minimize">&#8211;</button>
+      <button class="win-btn close" onclick="send('close')" title="Close">&#10005;</button>
+    </div>
+  </div>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="logo-block">
+        <div class="logo-main">TERA</div>
+        <div class="logo-tag">PRIVATE EMULATOR</div>
+      </div>
+      <button class="nav-btn active" data-tab="play" onclick="switchTab('play', this)">&#9654; Play</button>
+      <button class="nav-btn" data-tab="gm" onclick="switchTab('gm', this)">&#9889; GM Console</button>
+      <button class="nav-btn" data-tab="settings" onclick="switchTab('settings', this)">&#9881; Settings</button>
+      <button class="nav-btn" data-tab="logs" onclick="switchTab('logs', this)">&#128220; IPC Logs</button>
+
+      <div class="sidebar-footer">
+        <div class="status-pill"><span id="srv-dot" class="dot"></span><span id="srv-text">Checking...</span></div>
+        <div id="srv-players">Online: 0</div>
+        <div>Bridge: 127.0.0.1:7802</div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- PLAY TAB -->
+      <section id="tab-play" class="tab active">
+        <div class="hero-header">
+          <div class="badge">FINAL PC BUILD • GF 115.02 (r387463)</div>
+          <h1 class="hero-title">Welcome back to Arborea.</h1>
+          <p class="hero-desc">
+            Clean-room C# (.NET 9) server emulator with native Pike cryptography, DataCenter v387463
+            (42,002 official world spawns &amp; 2,591 quests), SQLite persistence, and live GM Bridge.
+          </p>
+        </div>
+
+        <div class="cards-row">
+          <div class="card">
+            <div class="card-label">Game Server</div>
+            <div class="card-val" id="card-host">127.0.0.1:7801</div>
+            <div class="card-sub">TeraEmu-115.02 (PvE)</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Players In-World</div>
+            <div class="card-val" id="card-online">0</div>
+            <div class="card-sub" id="card-bridge">GM Bridge syncing...</div>
+          </div>
+          <div class="card">
+            <div class="card-label">World Data</div>
+            <div class="card-val">42,002</div>
+            <div class="card-sub">Official NPC spawns • 2,591 quests</div>
+          </div>
+        </div>
+
+        <div class="play-bar">
+          <div class="play-meta">
+            <div class="mini-field">
+              <label>Account</label>
+              <input id="play-account" type="text" value="dev" style="width:140px" oninput="syncAccount(this.value)" />
+            </div>
+            <div class="mini-field">
+              <label>Language</label>
+              <select id="play-lang" onchange="syncLang(this.value)">
+                <option value="EUR">EUR (English)</option>
+                <option value="USA">USA</option>
+                <option value="GER">GER</option>
+                <option value="FRA">FRA</option>
+              </select>
+            </div>
+          </div>
+          <button id="btn-play" class="btn-play" onclick="launchGame()">PLAY</button>
+        </div>
+      </section>
+
+      <!-- GM CONSOLE TAB -->
+      <section id="tab-gm" class="tab">
+        <div class="section-title">GM Console (Live Bridge)</div>
+        <div class="gm-toolbar">
+          <select id="gm-player" class="input" style="width:210px"></select>
+          <button class="btn" onclick="send('pollStatus')">Refresh Players</button>
+          <button class="btn btn-accent" onclick="runGm('heal')">Full Heal (HP/MP/RE)</button>
+          <input id="gm-level" type="number" class="input" min="1" max="70" value="65" style="width:72px" />
+          <button class="btn" onclick="runGm('level ' + document.getElementById('gm-level').value)">Set Level</button>
+        </div>
+
+        <div class="tp-grid">
+          <button class="btn" onclick="runGm('velika')">Velika Plaza (7005)</button>
+          <button class="btn" onclick="runGm('stepstone')">Stepstone Camp (5)</button>
+          <button class="btn" onclick="runGm('highwatch')">Highwatch (7031)</button>
+          <button class="btn" onclick="runGm('lumbertown')">Lumbertown (7001)</button>
+          <button class="btn" onclick="runGm('unstuck')">Unstuck</button>
+          <button class="btn" onclick="runGm('pos')">Get Position</button>
+        </div>
+
+        <div class="action-row">
+          <input id="gm-hz" class="input" placeholder="HZ" value="63" style="width:70px" />
+          <input id="gm-tid" class="input" placeholder="TID" value="1007" style="width:85px" />
+          <button class="btn" onclick="runGm('spawn ' + val('gm-hz') + ' ' + val('gm-tid'))">Spawn NPC</button>
+          <button class="btn" onclick="runGm('npcs ' + val('gm-hz'))">List Zone NPCs</button>
+          <input id="gm-cmd" class="input" placeholder="Custom command (e.g. broadcast Hello!)" style="flex:1" onkeydown="if(event.key==='Enter') runGm(this.value)" />
+          <button class="btn btn-accent" onclick="runGm(val('gm-cmd'))">Run</button>
+        </div>
+
+        <div id="gm-output" class="terminal">GM Console ready. Select a command or teleport above.&#10;</div>
+      </section>
+
+      <!-- SETTINGS TAB -->
+      <section id="tab-settings" class="tab">
+        <div class="section-title">Client &amp; Server Settings</div>
+        <div class="card">
+          <div class="form-grid">
+            <label>TERA.exe Path</label>
+            <input id="set-client" class="input" type="text" />
+            <button class="btn" onclick="send('browseClient')">Browse...</button>
+
+            <label>Account Name</label>
+            <input id="set-account" class="input" type="text" oninput="syncAccount(this.value)" />
+            <span></span>
+
+            <label>Server Host</label>
+            <input id="set-host" class="input" type="text" value="127.0.0.1" oninput="updateHostCard()" />
+            <span></span>
+
+            <label>Server Port</label>
+            <input id="set-port" class="input" type="text" value="7801" oninput="updateHostCard()" />
+            <span></span>
+
+            <label>Language</label>
+            <select id="set-lang" class="input" onchange="syncLang(this.value)">
+              <option value="EUR">EUR</option>
+              <option value="USA">USA</option>
+              <option value="GER">GER</option>
+              <option value="FRA">FRA</option>
+            </select>
+            <span></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- IPC LOGS TAB -->
+      <section id="tab-logs" class="tab">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <div class="section-title" style="margin:0">WM_COPYDATA IPC &amp; Launcher Logs</div>
+          <button class="btn" onclick="document.getElementById('ipc-output').textContent=''">Clear</button>
+        </div>
+        <div id="ipc-output" class="terminal ipc">Waiting for TERA.exe launch...&#10;</div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+  const send = (action, data = {}) => window.chrome.webview.postMessage(JSON.stringify({ action, ...data }));
+  const val = (id) => document.getElementById(id).value.trim();
+
+  function switchTab(id, btn) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + id).classList.add('active');
+    btn.classList.add('active');
+  }
+
+  function syncAccount(v) {
+    document.getElementById('play-account').value = v;
+    document.getElementById('set-account').value = v;
+  }
+
+  function syncLang(v) {
+    document.getElementById('play-lang').value = v;
+    document.getElementById('set-lang').value = v;
+  }
+
+  function updateHostCard() {
+    document.getElementById('card-host').textContent = val('set-host') + ':' + val('set-port');
+  }
+
+  function launchGame() {
+    send('launch', {
+      client: val('set-client'),
+      account: val('set-account') || 'dev',
+      host: val('set-host') || '127.0.0.1',
+      port: parseInt(val('set-port') || '7801', 10),
+      lang: val('set-lang') || 'EUR'
+    });
+  }
+
+  function runGm(cmd) {
+    if (!cmd || !cmd.trim()) return;
+    send('gmCommand', { player: document.getElementById('gm-player').value, command: cmd.trim() });
+  }
+
+  window.chrome.webview.addEventListener('message', (ev) => {
+    const msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+    if (msg.type === 'init') {
+      document.getElementById('set-client').value = msg.client || '';
+      syncAccount(msg.account || 'dev');
+      document.getElementById('set-host').value = msg.host || '127.0.0.1';
+      document.getElementById('set-port').value = String(msg.port || 7801);
+      syncLang(msg.lang || 'EUR');
+      updateHostCard();
+      if (msg.heroImage) {
+        document.getElementById('hero-bg').style.backgroundImage = `url('${msg.heroImage}')`;
+      }
+    } else if (msg.type === 'clientSelected') {
+      document.getElementById('set-client').value = msg.path;
+      if (msg.heroImage) {
+        document.getElementById('hero-bg').style.backgroundImage = `url('${msg.heroImage}')`;
+      }
+    } else if (msg.type === 'status') {
+      const dot = document.getElementById('srv-dot');
+      const txt = document.getElementById('srv-text');
+      dot.className = 'dot ' + (msg.online ? 'online' : 'offline');
+      txt.textContent = msg.online ? 'Server Online' : 'Server Offline';
+      document.getElementById('srv-players').textContent = 'Online: ' + (msg.playerCount || 0);
+      document.getElementById('card-online').textContent = String(msg.playerCount || 0);
+      document.getElementById('card-bridge').textContent = msg.online ? 'GM Bridge connected' : 'Start Tera.Server';
+
+      const sel = document.getElementById('gm-player');
+      const prev = sel.value;
+      sel.innerHTML = '';
+      (msg.players || []).forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p; opt.textContent = p;
+        sel.appendChild(opt);
+      });
+      if (prev && (msg.players || []).includes(prev)) sel.value = prev;
+    } else if (msg.type === 'gmResult') {
+      const out = document.getElementById('gm-output');
+      out.textContent += `> !${msg.command}\n${msg.output}\n\n`;
+      out.scrollTop = out.scrollHeight;
+    } else if (msg.type === 'ipcLog') {
+      const out = document.getElementById('ipc-output');
+      out.textContent += msg.line + '\n';
+      out.scrollTop = out.scrollHeight;
+    } else if (msg.type === 'gameState') {
+      const btn = document.getElementById('btn-play');
+      btn.disabled = !!msg.running;
+      btn.textContent = msg.running ? 'RUNNING...' : 'PLAY';
+    }
+  });
+
+  send('ready');
+</script>
+</body>
+</html>

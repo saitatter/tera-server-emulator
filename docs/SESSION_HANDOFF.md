@@ -3,11 +3,17 @@
 ## Current Local Setup
 - **Repository:** `C:\Users\saita\Desktop\repos\tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0).
 - **Extracted Client:** `C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe` (GF EU `115.02` x64, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`).
-- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` (game protocol) and `http://127.0.0.1:7802/` (localhost GM Bridge). The source registers 2,156 mapped opcodes, with 130 routes/send sites. The cache in `data/game_data/` is rebuilt from DataCenter v387463 when the new work-object and achievement catalogs are missing.
-- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261130-151212/` and logs to `data/tera-server-20261130-151854.stdout.log`. The previous server logged a graceful session close before the restart.
+- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` (game protocol) and `http://127.0.0.1:7802/` (localhost GM Bridge). The source registers 2,156 mapped opcodes, with 136 routes/send sites. Cache schema 2 adds quest titles, single prerequisites, sample labels, and work-object motion IDs from DataCenter v387463.
+- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261130-154527/` and logs to `data/tera-server-20261130-154800.stdout.log` (PID 6784 at startup). The desktop client returned to the lobby before the old process was stopped. The new process loaded the existing SQLite database and answered the status and web shop endpoints with HTTP 200.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
 
 ## Latest Work on 2026-11-30
+
+- The desktop client interacted with Tiaran's Root and reached the delivery step. The tracker showed zero samples, and Glennock's dialog showed unresolved shortcut labels. The installed GF movie confirmed that `#` introduces a keyboard shortcut. The installed DataCenter confirms that the bark is a quest flag and that root template `81809` uses motion `78`.
+- The Downloads archive supplied a TW `100.02` `WorldServer.exe` for static comparison. Its dialog handler established the corrected 28-byte offsets. Its quest update sender established the linked objective count array. Its contract switch linked type `77` to Dressing Room and `91` to accessory transformation. The archive, extracted artifacts, and decompiled output remain local. See [Protocol evidence](PROTOCOL.md#tw-10002-server-archive-comparison).
+- Implemented corrected dialog selection, catalog titles, a single-quest prerequisite check, objective counters, collection motion, and the empty native store product stream. The real-catalog smoke confirmed one bark sample in the tracker packet, delivery to Glennock, and persistent quest completion. All 28 solution tests passed, and the build had zero warnings or errors.
+
+## Earlier Client Panel Work on 2026-11-30
 
 - The official desktop trace verified login, world entry, skill starts, and NPC contact. It also showed a dialog event followed by the old server's automatic close, container requests from an inventory showing `0/0`, and unhandled coupon and claimable-item requests.
 - Implemented `S_DIALOG.5`, retained dialog state across the client event, and based NPC spawn marks on active and available quests. The inventory route now initializes `S_INVEN_USERDATA`, returns the requested container, and includes equipped SQLite records in the local login appearance.
@@ -60,6 +66,6 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Resolve the observed 28-byte `C_DIALOG` layout and retest button selection in the official client.
-2. Retest with the character already on the bark objective. Confirm overhead marks, the root interaction and delivery, and actual inventory capacity. Exercise each optional panel to identify its requests.
+1. Retest Glennock's button text, selection, and the sample count in the updated desktop client session. Use a fresh character for the collection motion. Confirm overhead marks and actual inventory capacity.
+2. Capture the native Tikat Shop and Dressing Room menu actions independently in GF `115.02`. Correlate them with the native product request and the older build's style contract as described in [First Login and Client Panels](CLIENT_UI.md).
 3. Use two desktop clients to check nearby and distant NPC visibility and respawn, `S_SPAWN_USER`, zone changes, and parties. Track remaining quest, equipment, progression, and social flows in [Roadmap](../ROADMAP.md).

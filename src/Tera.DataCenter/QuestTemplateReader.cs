@@ -6,6 +6,21 @@ namespace Tera.DataCenter;
 
 internal sealed class QuestTemplateReader(DataCenterDocument document)
 {
+    private readonly Dictionary<int, string> _strings = ReadStrings(document);
+
+    private static Dictionary<int, string> ReadStrings(DataCenterDocument doc)
+    {
+        var strings = new Dictionary<int, string>();
+        foreach (var row in doc.GetSheets("StrSheet_Quest").SelectMany(doc.GetChildren))
+        {
+            var attributes = doc.GetAttributes(row).ToArray();
+            if (int.TryParse(attributes.FirstOrDefault(attr => attr.Name == "id").Value?.ToString(), out int id)
+                && attributes.FirstOrDefault(attr => attr.Name == "string").Value is string text)
+                strings.TryAdd(id, text);
+        }
+        return strings;
+    }
+
     public IEnumerable<QuestTemplateInfo> ReadQuests()
     {
         foreach (var sheet in document.GetSheets("Quest"))
@@ -14,7 +29,8 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
             if (questId is null or <= 0)
                 continue;
 
-            var startConditions = Child(Child(sheet, "Header"), "발생조건");
+            var header = Child(sheet, "Header");
+            var startConditions = Child(header, "발생조건");
             var startNpc = ReadNpc(Child(startConditions, "NPC대화"));
             var tasks = document.GetChildren(Child(sheet, "Tasks"))
                 .Where(node => Name(node) == "Task")
@@ -29,7 +45,11 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
                     task.Kind == QuestTaskKind.WorkObject && task.TargetCount == 1 && task.NextId == delivery.Id))
                     tasks[i] = delivery with { Kind = QuestTaskKind.Unsupported, Objectives = [] };
             }
-            yield return new QuestTemplateInfo(questId.Value, startNpc, tasks);
+            yield return new QuestTemplateInfo(questId.Value, startNpc, tasks)
+            {
+                Title = ReadQuestString(Child(header, "Quest제목")),
+                RequiredQuestId = ReadPrerequisite(Child(header, "수행조건"))
+            };
         }
     }
 
@@ -63,7 +83,29 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
             "찔러준아이템전달Task" => QuestTaskKind.DeliverWorkSample,
             _ => QuestTaskKind.Kill
         };
-        return new QuestTaskInfo(taskId, nextId, kind, objectives, location);
+        return new QuestTaskInfo(taskId, nextId, kind, objectives, location)
+        {
+            SampleName = kind == QuestTaskKind.DeliverWorkSample ? ReadQuestString(Child(body, "Flag아이템이름")) : null
+        };
+    }
+
+    private string? ReadQuestString(DcElement node)
+    {
+        const string prefix = "@quest:";
+        string reference = Value(node);
+        return reference.StartsWith(prefix, StringComparison.Ordinal)
+            && int.TryParse(reference.AsSpan(prefix.Length), out int id) ? _strings.GetValueOrDefault(id) : null;
+    }
+
+    private int ReadPrerequisite(DcElement conditions)
+    {
+        var entries = document.GetChildren(Child(conditions, "선행퀘스트")).ToArray();
+        if (entries.Length != 1)
+            return 0;
+
+        string[] pair = Value(Child(entries[0], "퀘스트Id")).Split(',');
+        return pair.Length == 2 && int.TryParse(pair[0], out int group) && group is > 0 and <= 9_999
+            && int.TryParse(pair[1], out int index) && index is > 0 and <= 99 ? group * 100 + index : 0;
     }
 
     private bool HasProgressConditions(DcElement body) =>

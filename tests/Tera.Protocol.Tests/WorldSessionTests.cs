@@ -282,14 +282,24 @@ public sealed class WorldSessionTests
 
         await client.SendLocationAsync(16950f);
         await client.SendAsync(new CPrepareWorkobjectPacket { GameId = spawned.GameId }.Encode());
-        await client.ReadThroughAsync(GameOpcode.S_DESPAWN_WORKOBJECT);
+        var gathering = await client.ReadThroughAsync(GameOpcode.S_DESPAWN_WORKOBJECT);
+        var questInfo = new PacketReader(gathering.Single(packet => OpcodeOf(packet) == GameOpcode.S_QUEST_INFO))
+        {
+            Position = 6
+        };
+        questInfo.Position = questInfo.ReadUInt16() + 8;
+        Assert.Equal(1, questInfo.ReadUInt16());
+        questInfo.Position = questInfo.ReadUInt16() + 4;
+        Assert.Equal(1, questInfo.ReadInt32());
         Assert.Equal(3, host.Quests.Get(character, 9102)!.Step);
 
         await client.SendLocationAsync(16350f);
         await client.SendAsync(GameOpcode.C_NPC_CONTACT, writer => writer.WriteUInt64(guide.GameId));
         await client.ReadThroughAsync(GameOpcode.S_DIALOG);
         Assert.True(host.Quests.Get(character, 9102)!.ReadyToTurnIn);
-        await client.SendAsync(new CDialogPacket { Id = 1, Index = 1 }.Encode());
+        var selection = new CDialogPacket { Context = guide.GameId, Id = 1, Index = 1 }.Encode();
+        Assert.Equal(28, selection.Length);
+        await client.SendAsync(selection);
         var turnIn = await client.ReadThroughAsync(GameOpcode.S_DIALOG_CLOSE);
         Assert.True(host.Quests.Get(character, 9102)!.Completed);
         var achievement = new PacketReader(turnIn.Single(packet => OpcodeOf(packet) == GameOpcode.S_LOAD_ACHIEVEMENT_LIST));
@@ -331,6 +341,12 @@ public sealed class WorldSessionTests
         await client.SendAsync(GameOpcode.C_SHOW_AWESOMIUMWEB_SHOP);
         var shop = SShowAwesomiumwebShopPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SHOW_AWESOMIUMWEB_SHOP))[^1]);
         Assert.Equal("http://127.0.0.1:7802/shop", shop.Link);
+        await client.SendAsync(GameOpcode.C_REQUEST_INGAMESTORE_PRODUCT_LIST);
+        var products = await client.ReadThroughAsync(GameOpcode.S_INGAMESHOP_PRODUCT_END);
+        Assert.Equal(
+            [GameOpcode.S_INGAMESHOP_CATEGORY_BEGIN, GameOpcode.S_INGAMESHOP_CATEGORY_END,
+             GameOpcode.S_INGAMESHOP_PRODUCT_BEGIN, GameOpcode.S_INGAMESHOP_PRODUCT_END],
+            products.Select(OpcodeOf));
     }
 
     private static GameOpcode OpcodeOf(byte[] packet) => (GameOpcode)new PacketReader(packet).Opcode;

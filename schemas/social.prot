@@ -9,7 +9,11 @@ packet S_SOCIAL {
     uint64 Target;
     uint32 Animation;
     uint32 Unk1 = 0;
-    uint32 Unk2 = 0;
+    byte Unk2 = 0;
+}
+
+packet S_SOCIAL_CANCEL {
+    uint64 Target;
 }
 
 # Whisper chat packets (GF 115.02)

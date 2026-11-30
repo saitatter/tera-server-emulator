@@ -5,6 +5,7 @@ packet C_NPC_CONTACT {
 }
 
 packet C_DIALOG {
+    uint64 Context;
     uint32 Id;
     uint32 Index;
     int32 QuestReward;
@@ -67,9 +68,13 @@ struct QuestDialogEntry {
     int32 Zone;
 }
 
+struct QuestGoalEntry {
+    int32 Count;
+}
+
 struct QuestInfoEntry {
     array<QuestDialogEntry> Dialogs;
-    pad<4> Tasks;
+    array<QuestGoalEntry> Goals;
     int32 Id;
     int32 DbId;
     int32 Step = 1;

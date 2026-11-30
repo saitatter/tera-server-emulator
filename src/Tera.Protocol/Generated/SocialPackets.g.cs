@@ -41,7 +41,7 @@ public sealed record SSocialPacket
     public ulong Target { get; init; }
     public uint Animation { get; init; }
     public uint Unk1 { get; init; } = 0;
-    public uint Unk2 { get; init; } = 0;
+    public byte Unk2 { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_SOCIAL;
 
@@ -53,7 +53,7 @@ public sealed record SSocialPacket
         writer.WriteUInt64(Target);
         writer.WriteUInt32(Animation);
         writer.WriteUInt32(Unk1);
-        writer.WriteUInt32(Unk2);
+        writer.WriteByte(Unk2);
         return writer.ToArray();
     }
 
@@ -63,13 +63,39 @@ public sealed record SSocialPacket
         ulong v_Target = reader.ReadUInt64();
         uint v_Animation = reader.ReadUInt32();
         uint v_Unk1 = reader.ReadUInt32();
-        uint v_Unk2 = reader.ReadUInt32();
+        byte v_Unk2 = reader.ReadByte();
         return new SSocialPacket
         {
             Target = v_Target,
             Animation = v_Animation,
             Unk1 = v_Unk1,
             Unk2 = v_Unk2,
+        };
+    }
+}
+
+public sealed record SSocialCancelPacket
+{
+    public ulong Target { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SOCIAL_CANCEL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Target);
+        return writer.ToArray();
+    }
+
+    public static SSocialCancelPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_Target = reader.ReadUInt64();
+        return new SSocialCancelPacket
+        {
+            Target = v_Target,
         };
     }
 }

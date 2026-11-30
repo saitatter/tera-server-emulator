@@ -52,3 +52,19 @@ packet S_RIGHT_ITEM_LIST {
 packet S_SHOW_AWESOMIUMWEB_SHOP {
     string Link;
 }
+
+packet S_INGAMESHOP_CATEGORY_BEGIN {
+    byte Unknown = 0;
+}
+
+packet S_INGAMESHOP_CATEGORY_END {
+    byte Unknown = 0;
+}
+
+packet S_INGAMESHOP_PRODUCT_BEGIN {
+    byte Unknown = 0;
+}
+
+packet S_INGAMESHOP_PRODUCT_END {
+    byte Unknown = 0;
+}

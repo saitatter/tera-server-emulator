@@ -31,6 +31,7 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed class GameDataCatalog
 {
+    private const string CacheSchema = "schema=2";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
     private readonly Dictionary<int, List<NpcSpawnPoint>> _spawnsByContinent = new();
@@ -69,7 +70,8 @@ public sealed class GameDataCatalog
         string achievementsPath = Path.Combine(cacheDir, "achievements.json");
 
         if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(npcsPath)
-            && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath) && File.Exists(achievementsPath))
+            && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath) && File.Exists(achievementsPath)
+            && File.ReadLines(metaPath).Contains(CacheSchema))
         {
             return LoadFromDirectory(cacheDir);
         }
@@ -85,8 +87,6 @@ public sealed class GameDataCatalog
     public void ExportToDirectory(string cacheDir)
     {
         Directory.CreateDirectory(cacheDir);
-
-        File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n");
 
         using (var sw = new StreamWriter(Path.Combine(cacheDir, "skills.tsv"), false, Encoding.UTF8))
         {
@@ -124,6 +124,7 @@ public sealed class GameDataCatalog
         WriteJson("quests.json", _questsById.Values.OrderBy(quest => quest.QuestId));
         WriteJson("work_objects.json", _workObjects.Values.OrderBy(obj => obj.TemplateId));
         WriteJson("achievements.json", _achievements);
+        File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n{CacheSchema}\n");
 
         void WriteJson<T>(string name, T value)
         {
@@ -430,7 +431,10 @@ public sealed class GameDataCatalog
             if (quest <= 0 || !positions.TryGetValue(id, out var locations) || locations.Count == 0)
                 continue;
             _workObjects[id] = new QuestWorkObject(id, quest, GetIntAttr(doc, item, "firstTaskId"),
-                GetIntAttr(doc, item, "lastTaskId"), GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray());
+                GetIntAttr(doc, item, "lastTaskId"), GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray())
+            {
+                SocialMotionId = GetIntAttr(doc, item, "socialMotionId")
+            };
         }
     }
 

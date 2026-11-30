@@ -110,6 +110,26 @@ public sealed class SqliteQuestStore : IQuestStore
         return results;
     }
 
+    public IReadOnlyDictionary<int, int> GetObjectiveProgress(int characterId, int questId, int taskId)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT objective_index, progress FROM quest_objective_progress
+            WHERE character_id = $charId AND quest_id = $questId AND task_id = $taskId;
+            """;
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        cmd.Parameters.AddWithValue("$questId", questId);
+        cmd.Parameters.AddWithValue("$taskId", taskId);
+
+        var result = new Dictionary<int, int>();
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+            result.Add(reader.GetInt32(0), reader.GetInt32(1));
+        return result;
+    }
+
     public bool Accept(int characterId, int questId, int step, int targetCount)
     {
         using var conn = new SqliteConnection(_connectionString);

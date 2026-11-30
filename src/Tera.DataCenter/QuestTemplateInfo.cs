@@ -19,15 +19,23 @@ public enum QuestTaskKind
 
 public sealed record QuestObjective(QuestNpc[] Targets, int RequiredCount, int WorkObjectId = 0);
 
-public sealed record QuestWorkObject(int TemplateId, int QuestId, int FirstTask, int LastTask, int PrepareMs, QuestPosition[] Locations);
+public sealed record QuestWorkObject(int TemplateId, int QuestId, int FirstTask, int LastTask, int PrepareMs, QuestPosition[] Locations)
+{
+    public int SocialMotionId { get; init; }
+}
 
 public sealed record QuestTaskInfo(int Id, int? NextId, QuestTaskKind Kind, QuestObjective[] Objectives, QuestPosition? Position)
 {
+    public string? SampleName { get; init; }
+
     [JsonIgnore] public int TargetCount => Objectives.Sum(objective => objective.RequiredCount);
 }
 
 public sealed record QuestTemplateInfo(int QuestId, QuestNpc? StartNpc, QuestTaskInfo[] Tasks)
 {
+    public string? Title { get; init; }
+    public int RequiredQuestId { get; init; }
+
     public QuestTaskInfo? FindTask(int taskId) => Array.Find(Tasks, task => task.Id == taskId);
 
     [JsonIgnore]

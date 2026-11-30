@@ -71,6 +71,8 @@ public sealed partial class QuestHandlers
 
         work.InUse = true;
         await session.SendPacketAsync(new SSetWorkobjectPacket { GameId = work.GameId, State = 1 }.Encode(), ct);
+        if (work.Template.SocialMotionId > 0)
+            await session.SendPacketAsync(new SSocialPacket { Target = session.GameId, Animation = (uint)work.Template.SocialMotionId }.Encode(), ct);
         _ = FinishWorkAsync(session, session.ZoneVisit, work, ct);
     }
 
@@ -83,6 +85,9 @@ public sealed partial class QuestHandlers
             {
                 if (FindVisibleWorkObject(session, work.GameId) != work)
                     return false;
+
+                if (work.Template.SocialMotionId > 0)
+                    await session.SendPacketAsync(new SSocialCancelPacket { Target = session.GameId }.Encode(), ct);
 
                 if (CanUseWorkObject(session, work))
                     await CreditObjectivesAsync(session, QuestTaskKind.WorkObject,

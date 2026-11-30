@@ -35,7 +35,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 
 - [x] Track catalog-defined kill targets, kill groups, and single-NPC visits, with per-objective counters, forward task links, and catalog-driven markers
 - [x] Exercise an NPC visit, work-object interaction, and quest-sample delivery through encrypted loopback with the local DataCenter
-- [ ] Resolve other object interactions, collection and item delivery, quest prerequisites, branches, and scripted rewards
+- [x] Send per-objective counters, use DataCenter titles in dialog buttons, and enforce the single prerequisite in the opening quest chain
+- [ ] Resolve other object interactions, inventory item collection and delivery, compound prerequisites, branches, and scripted rewards
 - [x] Verify straight-line NPC chase, retaliation, death, respawn, and area-of-interest visibility with two encrypted loopback clients
 - [ ] Verify NPC movement packets in the official client and establish navigation, collision, and scripted encounter behavior
 - [x] Verify player death and local revive, plus persisted equip/unequip and inventory refresh, through encrypted loopback
@@ -43,3 +44,5 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Separate routed packets, ignored requests, schema-only entries, and mapped-only entries. Record the first gaps in progression, item, and social flows in [Protocol](docs/PROTOCOL.md#7-progression-item-and-social-evidence)
 - [ ] Resolve skill learning, item eligibility and applied stats, and native party invitation transitions
 - [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).
+- [x] Verify the empty native store category and product streams through encrypted loopback
+- [ ] Capture Tikat Shop and Dressing Room activation independently, then implement their local catalogs and preview flow

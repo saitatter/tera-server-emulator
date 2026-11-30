@@ -226,3 +226,107 @@ public sealed record SShowAwesomiumwebShopPacket
         };
     }
 }
+
+public sealed record SIngameshopCategoryBeginPacket
+{
+    public byte Unknown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_INGAMESHOP_CATEGORY_BEGIN;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteByte(Unknown);
+        return writer.ToArray();
+    }
+
+    public static SIngameshopCategoryBeginPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        byte v_Unknown = reader.ReadByte();
+        return new SIngameshopCategoryBeginPacket
+        {
+            Unknown = v_Unknown,
+        };
+    }
+}
+
+public sealed record SIngameshopCategoryEndPacket
+{
+    public byte Unknown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_INGAMESHOP_CATEGORY_END;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteByte(Unknown);
+        return writer.ToArray();
+    }
+
+    public static SIngameshopCategoryEndPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        byte v_Unknown = reader.ReadByte();
+        return new SIngameshopCategoryEndPacket
+        {
+            Unknown = v_Unknown,
+        };
+    }
+}
+
+public sealed record SIngameshopProductBeginPacket
+{
+    public byte Unknown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_INGAMESHOP_PRODUCT_BEGIN;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteByte(Unknown);
+        return writer.ToArray();
+    }
+
+    public static SIngameshopProductBeginPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        byte v_Unknown = reader.ReadByte();
+        return new SIngameshopProductBeginPacket
+        {
+            Unknown = v_Unknown,
+        };
+    }
+}
+
+public sealed record SIngameshopProductEndPacket
+{
+    public byte Unknown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_INGAMESHOP_PRODUCT_END;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteByte(Unknown);
+        return writer.ToArray();
+    }
+
+    public static SIngameshopProductEndPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        byte v_Unknown = reader.ReadByte();
+        return new SIngameshopProductEndPacket
+        {
+            Unknown = v_Unknown,
+        };
+    }
+}

@@ -69,4 +69,13 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         session.IsLoopback
             ? session.SendPacketAsync(new SShowAwesomiumwebShopPacket { Link = GmBridgeServer.Prefix + "shop" }.Encode(), ct)
             : session.SendSystemChatAsync("The offline shop page is available on the server host.", ct);
+
+    [PacketHandler(GameOpcode.C_REQUEST_INGAMESTORE_PRODUCT_LIST)]
+    public async Task OnRequestShopProducts(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        await session.SendPacketAsync(new SIngameshopCategoryBeginPacket().Encode(), ct);
+        await session.SendPacketAsync(new SIngameshopCategoryEndPacket().Encode(), ct);
+        await session.SendPacketAsync(new SIngameshopProductBeginPacket().Encode(), ct);
+        await session.SendPacketAsync(new SIngameshopProductEndPacket().Encode(), ct);
+    }
 }

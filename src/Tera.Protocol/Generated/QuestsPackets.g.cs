@@ -34,6 +34,7 @@ public sealed record CNpcContactPacket
 
 public sealed record CDialogPacket
 {
+    public ulong Context { get; init; }
     public uint Id { get; init; }
     public uint Index { get; init; }
     public int QuestReward { get; init; }
@@ -46,6 +47,7 @@ public sealed record CDialogPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Context);
         writer.WriteUInt32(Id);
         writer.WriteUInt32(Index);
         writer.WriteInt32(QuestReward);
@@ -56,12 +58,14 @@ public sealed record CDialogPacket
     public static CDialogPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        ulong v_Context = reader.ReadUInt64();
         uint v_Id = reader.ReadUInt32();
         uint v_Index = reader.ReadUInt32();
         int v_QuestReward = reader.ReadInt32();
         int v_Unk = reader.ReadInt32();
         return new CDialogPacket
         {
+            Context = v_Context,
             Id = v_Id,
             Index = v_Index,
             QuestReward = v_QuestReward,
@@ -229,9 +233,15 @@ public sealed record QuestDialogEntry
     public int Zone { get; init; }
 }
 
+public sealed record QuestGoalEntry
+{
+    public int Count { get; init; }
+}
+
 public sealed record QuestInfoEntry
 {
     public IReadOnlyList<QuestDialogEntry> Dialogs { get; init; } = [];
+    public IReadOnlyList<QuestGoalEntry> Goals { get; init; } = [];
     public int Id { get; init; }
     public int DbId { get; init; }
     public int Step { get; init; } = 1;
@@ -272,7 +282,8 @@ public sealed record SQuestInfoPacket
             prev_Quests = writer.ReserveOffset();
             writer.WriteUInt16((ushort)item_Quests.Dialogs.Count);
             int off_Dialogs = writer.ReserveOffset();
-            writer.WriteBytes(new byte[4]);
+            writer.WriteUInt16((ushort)item_Quests.Goals.Count);
+            int off_Goals = writer.ReserveOffset();
             writer.WriteInt32(item_Quests.Id);
             writer.WriteInt32(item_Quests.DbId);
             writer.WriteInt32(item_Quests.Step);
@@ -302,6 +313,16 @@ public sealed record SQuestInfoPacket
                 writer.WriteInt32(item_Dialogs.HuntingZoneId);
                 writer.WriteInt32(item_Dialogs.TemplateId);
                 writer.WriteInt32(item_Dialogs.Zone);
+            }
+            int prev_Goals = -1;
+            for (int idx_Goals = 0; idx_Goals < item_Quests.Goals.Count; idx_Goals++)
+            {
+                var item_Goals = item_Quests.Goals[idx_Goals];
+                if (idx_Goals == 0) writer.PatchOffsetHere(off_Goals); else writer.PatchOffsetHere(prev_Goals);
+                int here_Goals = writer.Position;
+                writer.WriteUInt16((ushort)here_Goals);
+                prev_Goals = writer.ReserveOffset();
+                writer.WriteInt32(item_Goals.Count);
             }
         }
         return writer.ToArray();

@@ -42,12 +42,17 @@ public sealed partial class QuestHandlers
         foreach (var npc in nearby)
         {
             var key = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
-            if (_catalog.GetQuestsForNpc(key.HuntingZoneId, key.TemplateId).Any(questId =>
-                !known.ContainsKey(questId) && _catalog.FindQuest(questId)?.Tasks.FirstOrDefault() is { Kind: not QuestTaskKind.Unsupported }))
+            if (_catalog.GetQuestsForNpc(key.HuntingZoneId, key.TemplateId).Any(questId => CanOffer(questId, known)))
                 markers.Add(key);
         }
         return markers;
     }
+
+    private bool CanOffer(int questId, IReadOnlyDictionary<int, CharacterQuestRecord> known) =>
+        !known.ContainsKey(questId)
+        && _catalog.FindQuest(questId) is { } quest
+        && quest.Tasks.FirstOrDefault() is { Kind: not QuestTaskKind.Unsupported }
+        && (quest.RequiredQuestId == 0 || known.GetValueOrDefault(quest.RequiredQuestId) is { Completed: true });
 
     internal QuestHandlers(
         WorldHandlers worldHandlers,
@@ -137,8 +142,13 @@ public sealed partial class QuestHandlers
 
             var next = _quests.RecordObjectives(charId, q.QuestId, task.Id, task.TargetCount, credits,
                 nextTask?.Id ?? 0, nextTask?.TargetCount ?? 0);
-            if (next is not null)
-                updated.Add(next);
+            if (next is null)
+                continue;
+
+            updated.Add(next);
+            if (kind == QuestTaskKind.WorkObject && nextTask is { Kind: QuestTaskKind.DeliverWorkSample, SampleName: { } sampleName }
+                && next.Step == nextTask.Id)
+                await session.SendSystemChatAsync($"Collected {sampleName}.", ct);
         }
 
         if (updated.Count > 0)
@@ -187,20 +197,22 @@ public sealed partial class QuestHandlers
         {
             if (choices.Count == 5)
                 break;
-            if (!existingById.ContainsKey(questId)
-                && _catalog.FindQuest(questId)?.Tasks.FirstOrDefault() is { Kind: not QuestTaskKind.Unsupported })
+            if (CanOffer(questId, existingById))
                 AddChoice(questId, turnIn: false);
         }
 
         void AddChoice(int questId, bool turnIn)
         {
+            string title = _catalog.FindQuest(questId)?.Title ?? $"Quest {questId}";
+            // The client treats '#' as the start of a keyboard shortcut suffix.
+            title = title.Replace('#', ' ').Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
             choices.Add(new DialogChoice(questId, turnIn));
             buttons.Add(new DialogButtonEntry
             {
                 Id = (uint)choices.Count,
                 Index = (uint)choices.Count,
                 Type = 2,
-                Text = $"{(turnIn ? "Complete" : "Accept")} Quest #{questId}"
+                Text = $"{(turnIn ? "Complete" : "Accept")} {title}"
             });
         }
 
@@ -221,14 +233,21 @@ public sealed partial class QuestHandlers
         if (session.ActiveCharacter is null)
             return;
 
-        var req = CDialogPacket.Decode(packet);
-        Console.WriteLine($"[Session {session.SessionId}] Dialog choice id={req.Id}, index={req.Index}");
+        if (!_activeDialogs.TryGetValue(session.SessionId, out var dialog)
+            || _worldHandlers.GetInteractableNpc(session, dialog.NpcId) is null)
+            return;
 
-        if (_activeDialogs.TryRemove(session.SessionId, out var dialog)
-            && _worldHandlers.GetInteractableNpc(session, dialog.NpcId) is not null
-            && req.Id == 1
-            && req.Index >= 1
-            && req.Index <= dialog.Choices.Count)
+        if (packet.Length != 28)
+            return;
+
+        var req = CDialogPacket.Decode(packet);
+        Console.WriteLine($"[Session {session.SessionId}] Dialog choice id={req.Id}, index={req.Index}.");
+
+        if (req.Id != 1 || req.Index == 0 || req.Index > dialog.Choices.Count + 1)
+            return;
+
+        ClearDialog(session);
+        if (req.Index <= dialog.Choices.Count)
         {
             var choice = dialog.Choices[(int)req.Index - 1];
             int charId = session.ActiveCharacter.Id;
@@ -237,7 +256,8 @@ public sealed partial class QuestHandlers
             {
                 await CompleteQuestAndRewardAsync(session, choice.QuestId, ct);
             }
-            else if (_catalog.FindQuest(choice.QuestId)?.Tasks.FirstOrDefault() is { Kind: not QuestTaskKind.Unsupported } first
+            else if (CanOffer(choice.QuestId, _quests.GetByCharacter(charId, includeCompleted: true).ToDictionary(q => q.QuestId))
+                && _catalog.FindQuest(choice.QuestId)?.Tasks.FirstOrDefault() is { } first
                 && _quests.Accept(charId, choice.QuestId, first.Id, first.TargetCount))
             {
                 var rec = _quests.Get(charId, choice.QuestId);
@@ -350,7 +370,19 @@ public sealed partial class QuestHandlers
                 }
             }
 
-            entries.Add(new QuestInfoEntry { Dialogs = markers, Id = q.QuestId, DbId = q.QuestId, Step = task.Id });
+            var goals = new List<QuestGoalEntry>(task.Objectives.Length);
+            if (task.Objectives.Length == 1)
+            {
+                int count = task.Kind == QuestTaskKind.DeliverWorkSample ? 1 : q.Progress;
+                goals.Add(new QuestGoalEntry { Count = count });
+            }
+            else if (task.Objectives.Length > 1)
+            {
+                var counts = _quests.GetObjectiveProgress(q.CharacterId, q.QuestId, task.Id);
+                for (int i = 0; i < task.Objectives.Length; i++)
+                    goals.Add(new QuestGoalEntry { Count = counts.GetValueOrDefault(i) });
+            }
+            entries.Add(new QuestInfoEntry { Dialogs = markers, Goals = goals, Id = q.QuestId, DbId = q.QuestId, Step = task.Id });
         }
 
         return session.SendPacketAsync(new SQuestInfoPacket

@@ -81,7 +81,7 @@ Variable-length fields use absolute `uint16` offsets from byte 0 of the packet:
 
 | Flow | Current evidence and unresolved scope |
 | :--- | :--- |
-| Quest progression | DataCenter `387463` has task IDs and links under `Quest/Tasks`. It provides per-target counts for `사냥Task`, shared counts for `그룹사냥Task`, and NPC pairs for simple `방문Task`. The quest `59901` probe shows a visit followed by an object action and an item delivery. `S_QUEST_INFO.2` documents a task array whose live values still need confirmation. [Quest packet](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_QUEST_INFO.2.def) |
+| Quest progression | DataCenter `387463` has task IDs and links under `Quest/Tasks`. It provides per-target counts for `사냥Task`, shared counts for `그룹사냥Task`, and NPC pairs for simple `방문Task`. Quest `59901` links work-object collection to a flag item delivery. The task array in `S_QUEST_INFO.2` carries current counts in objective order. [Quest packet](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_QUEST_INFO.2.def) |
 | Skill progression | `C_SKILL_LEARN_LIST` currently returns an empty list. The documented response includes per-skill prerequisites, required items, level, and cost. `C_SKILL_LEARN_REQUEST` and `S_SKILL_LEARN_RESULT` are mapped. Catalog links and learn-result behavior still need evidence. [Skill list definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_SKILL_LEARN_LIST.2.def) |
 | Items and equipment | Local `ItemData` exposes item category, requirements, stack limits, and `linkEquipmentId`. The existing local equipment route uses slot 1. Category-to-slot rules, linked stats, persistent shop transactions, and peer appearance updates require additional data and client evidence. |
 | Social contracts | `C_REQUEST_CONTRACT.1` includes a type, target name, and opaque data, and `S_REQUEST_CONTRACT.2` adds participants, a contract ID, and timing fields. Party membership currently has a local GM entry point. Native invitations still need confirmation of the party type, acceptance/cancellation packets, and expiry rules. [Request](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/C_REQUEST_CONTRACT.1.def) · [Server contract](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_REQUEST_CONTRACT.2.def) |
@@ -89,5 +89,16 @@ Variable-length fields use absolute `uint16` offsets from byte 0 of the packet:
 ## 8. Live First-Login Findings
 
 The original GF `115.02` client completed version check, login, topology loading, movement, and NPC contact. The trace shows `C_DIALOG_EVENT` immediately after the dialog response and the old server's corresponding `S_DIALOG_CLOSE`. It also confirms 21-byte `C_SHOW_ITEMLIST` requests and separate requests for coupon and claimable-item lists. The updated schemas, local behavior, and retest checklist are in [First Login and Client Panels](CLIENT_UI.md).
+
+### TW `100.02` server archive comparison
+
+The user supplied a local server archive containing a TW `100.02` `WorldServer.exe` with SHA-256 `b977bf0055be2f968fcca7555f8f554b29856ffe8f371e4a10ff97a0c216d17a`. The observations below came from static disassembly. The implementation uses the GF `115.02` opcode map, and the older binary was never started.
+
+| Anchor (image base `0x140000000`) | Observation |
+| :--- | :--- |
+| `0x14030f560` | The dialog handler checks a minimum size of 28 bytes. It compares the dialog ID at full-packet byte 12, dispatches the index at byte 16, and reads two more 32-bit fields at bytes 20 and 24. The leading 64-bit field is treated as opaque by the emulator. The GF request length was also observed live. |
+| `0x140a2a898` and `0x140b54a10` | The quest update serializes an ordered array of 32-bit objective counts. Each element includes the ordinary four-byte linked-array header. |
+| `0x1403292f0` and `0x140cfaf20` | The native store request delegates to the product list sender, which begins and ends category and product streams. |
+| `0x140395b29` | The contract dispatch table routes type `77` to style shop and `91` to accessory transformation. This distinguishes the earlier GF type-`91` trace from a style shop open request. |
 
 Work-object template `81809` is linked to quest `59901`, task 2, by the client DataCenter's `WorkObjectData`. Achievement `5991` has a single active check condition pointing to that quest. An isolated TCP test using the real catalog completed the visit, work-object interaction, delivery, and turn-in. The server reported the corresponding achievement and timestamp. The work-object interaction and updated panel rendering remain to be observed in the desktop client.

@@ -34,10 +34,12 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 ## Phase 5 — Progression, NPC Simulation, and Client Compatibility
 
 - [x] Track catalog-defined kill targets, kill groups, and single-NPC visits, with per-objective counters, forward task links, and catalog-driven markers
-- [ ] Resolve object interactions, collection, delivery, quest prerequisites, branches, and scripted rewards in the remaining task types
+- [x] Exercise an NPC visit, work-object interaction, and quest-sample delivery through encrypted loopback with the local DataCenter
+- [ ] Resolve other object interactions, collection and item delivery, quest prerequisites, branches, and scripted rewards
 - [x] Verify straight-line NPC chase, retaliation, death, respawn, and area-of-interest visibility with two encrypted loopback clients
 - [ ] Verify NPC movement packets in the official client and establish navigation, collision, and scripted encounter behavior
 - [x] Verify player death and local revive, plus persisted equip/unequip and inventory refresh, through encrypted loopback
 - [ ] Confirm death, revive, and applied equipment in the official client. Exercise a persistent solo and LAN gameplay loop
 - [x] Separate routed packets, ignored requests, schema-only entries, and mapped-only entries. Record the first gaps in progression, item, and social flows in [Protocol](docs/PROTOCOL.md#7-progression-item-and-social-evidence)
 - [ ] Resolve skill learning, item eligibility and applied stats, and native party invitation transitions
+- [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).

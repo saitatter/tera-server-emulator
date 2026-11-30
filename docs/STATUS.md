@@ -22,7 +22,7 @@
 | `Tera.Server` (Transport & Lobby) | Verified (Live) | Encrypted handshake, `C_CHECK_VERSION`, `C_LOGIN_ARBITER`, character creation/selection/deletion, and world entry (`S_LOGIN`, `S_LOAD_TOPO`, `S_SPAWN_ME`). |
 | `Tera.DataCenter` | Verified (Local Artifact) | Decrypts `DataCenter_Final_EUR.dat` v387463 and caches 102 skill sets, 25,979 NPCs, 42,002 spawns, and 2,591 quests. The task reader recognized 3,082 single-NPC visit tasks and 980 kill tasks without unsupported conditions. |
 | `Tera.Database` | Verified (Unit + Headless) | Tests cover account slot limits, logout snapshots, inventory capacity, persisted equipment, per-objective quest counters, and atomic quest turn-in rewards. Existing local SQLite data loaded at startup. |
-| `Tera.Protocol` | Verified (Unit + Live Lobby) | 2,156 GF `115.02` opcodes registered, 115 with routes/send sites, 17 ignored, and 3 schema-only. The headless server registers 65 incoming handlers. An encrypted loopback test exercises opcode overrides in both directions. |
+| `Tera.Protocol` | Verified (Unit + Live Lobby) | 2,156 GF `115.02` opcodes registered and 130 with routes/send sites. A live trace confirms NPC contact, dialog events, inventory requests, and coupon and claimable-item requests. Updated responses have headless coverage. |
 | World Session Lifecycle | Verified (Headless) | Single character reservation, visibility after topology acknowledgement, same-zone reload, position validation, lobby return, party cleanup, and disconnect persistence. |
 | Gameplay Systems (Combat, Loot, Quests, Social) | Verified (Partial Headless) | Encrypted loopback tests cover damage, NPC chase, viewer-scoped death/respawn, player death and revive, equipment persistence, contested loot, objective-specific quest progression, and quest marker coordinates. Official-client gameplay verification is pending. |
 | `Tera.Portal` | Scaffolded | Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`. |
@@ -30,6 +30,7 @@
 ## Verification on 2026-11-30
 
 - Executable and DataCenter SHA-256 values matched this page. The headless server loaded DataCenter v387463 and answered the localhost GM status endpoint using the existing development database.
-- The solution builds with zero warnings and errors, and all 26 tests pass. Six exercise encrypted TCP sessions through the production handler composition.
+- The solution builds with zero warnings and errors, and all 28 tests pass. Eight exercise encrypted TCP sessions through the production handler composition.
+- A separate encrypted smoke test with the real catalog completed quest `59901` and received achievement `5991`. The compiled catalog contains 2,743 achievements and 122 single-quest completion rules.
 - An additional encrypted smoke test used the real local catalog and a disposable SQLite database. World entry sent six nearby NPC spawns, contact with the declared quest NPC advanced only task 1 of quest 59901, and the server returned the client to the lobby.
 - Client analysis and the remaining packet questions are recorded in [Protocol](PROTOCOL.md#5-client-evidence-and-headless-coverage).

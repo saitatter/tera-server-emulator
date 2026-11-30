@@ -9,7 +9,7 @@ using Tera.Server.Dispatching;
 
 namespace Tera.Server.Handlers;
 
-public sealed class QuestHandlers
+public sealed partial class QuestHandlers
 {
     private sealed record DialogChoice(int QuestId, bool IsTurnIn);
     private sealed record NpcDialog(ulong NpcId, List<DialogChoice> Choices);
@@ -19,22 +19,50 @@ public sealed class QuestHandlers
     private readonly GameDataCatalog _catalog;
     private readonly IQuestStore _quests;
     private readonly InventoryHandlers _inventoryHandlers;
+    private readonly ClientServiceHandlers _services;
     private readonly ConcurrentDictionary<long, NpcDialog> _activeDialogs = new();
 
     internal void ClearDialog(ClientSession session) => _activeDialogs.TryRemove(session.SessionId, out _);
 
-    public QuestHandlers(
+    internal HashSet<QuestNpc> GetNpcQuestMarkers(ClientSession session, IReadOnlyList<SpawnedNpc> nearby)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return [];
+
+        var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(quest => quest.QuestId);
+        var markers = new HashSet<QuestNpc>();
+        foreach (var state in known.Values.Where(quest => !quest.Completed))
+        {
+            var template = _catalog.FindQuest(state.QuestId);
+            if (state.ReadyToTurnIn && template?.TurnInNpc is { } turnIn)
+                markers.Add(turnIn);
+            else if (template?.FindTask(state.Step) is { Kind: QuestTaskKind.VisitNpc or QuestTaskKind.DeliverWorkSample } task)
+                markers.UnionWith(task.Objectives.SelectMany(objective => objective.Targets));
+        }
+        foreach (var npc in nearby)
+        {
+            var key = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
+            if (_catalog.GetQuestsForNpc(key.HuntingZoneId, key.TemplateId).Any(questId =>
+                !known.ContainsKey(questId) && _catalog.FindQuest(questId)?.Tasks.FirstOrDefault() is { Kind: not QuestTaskKind.Unsupported }))
+                markers.Add(key);
+        }
+        return markers;
+    }
+
+    internal QuestHandlers(
         WorldHandlers worldHandlers,
         WorldManager world,
         GameDataCatalog catalog,
         IQuestStore quests,
-        InventoryHandlers inventoryHandlers)
+        InventoryHandlers inventoryHandlers,
+        ClientServiceHandlers services)
     {
         _worldHandlers = worldHandlers;
         _world = world;
         _catalog = catalog;
         _quests = quests;
         _inventoryHandlers = inventoryHandlers;
+        _services = services;
     }
 
     public async Task SendWorldQuestsAsync(ClientSession session, CancellationToken ct)
@@ -64,16 +92,21 @@ public sealed class QuestHandlers
 
         await session.SendPacketAsync(new SClearQuestInfoPacket().Encode(), ct, quiet: true);
         var active = _quests.GetByCharacter(character.Id, includeCompleted: false);
-        if (active.Count == 0)
-            return;
-
-        await SendQuestInfoAsync(session, active, ct);
+        if (active.Count > 0)
+            await SendQuestInfoAsync(session, active, ct);
+        await SyncWorkObjectsAsync(session, active, ct);
     }
 
     public Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct) =>
-        CreditObjectivesAsync(killer, npc, QuestTaskKind.Kill, ct);
+        CreditNpcObjectivesAsync(killer, npc, QuestTaskKind.Kill, ct);
 
-    private async Task CreditObjectivesAsync(ClientSession session, SpawnedNpc npc, QuestTaskKind kind, CancellationToken ct)
+    private Task CreditNpcObjectivesAsync(ClientSession session, SpawnedNpc npc, QuestTaskKind kind, CancellationToken ct)
+    {
+        var target = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
+        return CreditObjectivesAsync(session, kind, objective => objective.Targets.Contains(target), ct);
+    }
+
+    private async Task CreditObjectivesAsync(ClientSession session, QuestTaskKind kind, Func<QuestObjective, bool> matches, CancellationToken ct)
     {
         if (session.ActiveCharacter is not { } character)
             return;
@@ -84,7 +117,6 @@ public sealed class QuestHandlers
             return;
 
         var updated = new List<CharacterQuestRecord>();
-        var target = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
         foreach (var q in active)
         {
             if (_catalog.FindQuest(q.QuestId) is not { } template
@@ -99,7 +131,7 @@ public sealed class QuestHandlers
             for (int i = 0; i < task.Objectives.Length; i++)
             {
                 var objective = task.Objectives[i];
-                if (objective.Targets.Contains(target))
+                if (matches(objective))
                     credits.Add(new QuestObjectiveCredit(i, objective.RequiredCount));
             }
 
@@ -110,7 +142,10 @@ public sealed class QuestHandlers
         }
 
         if (updated.Count > 0)
+        {
             await SendQuestInfoAsync(session, updated, ct);
+            await SyncWorkObjectsAsync(session, _quests.GetByCharacter(charId), ct);
+        }
     }
 
     [PacketHandler(GameOpcode.C_NPC_CONTACT)]
@@ -128,7 +163,8 @@ public sealed class QuestHandlers
         }
 
         var npc = instance.Template;
-        await CreditObjectivesAsync(session, instance, QuestTaskKind.VisitNpc, ct);
+        await CreditNpcObjectivesAsync(session, instance, QuestTaskKind.VisitNpc, ct);
+        await CreditNpcObjectivesAsync(session, instance, QuestTaskKind.DeliverWorkSample, ct);
 
         int charId = session.ActiveCharacter.Id;
         var npcQuests = _catalog.GetQuestsForNpc(npc.HuntingZoneId, npc.TemplateId);
@@ -162,23 +198,20 @@ public sealed class QuestHandlers
             buttons.Add(new DialogButtonEntry
             {
                 Id = (uint)choices.Count,
-                Icon = turnIn ? 3u : 2u,
+                Index = (uint)choices.Count,
                 Type = 2,
                 Text = $"{(turnIn ? "Complete" : "Accept")} Quest #{questId}"
             });
         }
 
-        buttons.Add(new DialogButtonEntry { Id = (uint)choices.Count + 1, Icon = 1, Type = 1, Text = "Goodbye" });
+        buttons.Add(new DialogButtonEntry { Id = (uint)choices.Count + 1, Index = (uint)choices.Count + 1, Type = 1, Text = "Goodbye" });
         _activeDialogs[session.SessionId] = new NpcDialog(req.GameId, choices);
 
         await session.SendPacketAsync(new SDialogPacket
         {
             Buttons = buttons,
-            Npc = req.GameId,
-            Id = 1,
-            DialogType = 1,
-            QuestId = choices.Count > 0 ? (uint)choices[0].QuestId : 0u,
-            CanClose = true
+            GameId = req.GameId,
+            Id = 1
         }.Encode(), ct);
     }
 
@@ -193,6 +226,7 @@ public sealed class QuestHandlers
 
         if (_activeDialogs.TryRemove(session.SessionId, out var dialog)
             && _worldHandlers.GetInteractableNpc(session, dialog.NpcId) is not null
+            && req.Id == 1
             && req.Index >= 1
             && req.Index <= dialog.Choices.Count)
         {
@@ -208,7 +242,10 @@ public sealed class QuestHandlers
             {
                 var rec = _quests.Get(charId, choice.QuestId);
                 if (rec is not null)
+                {
                     await SendQuestInfoAsync(session, [rec], ct);
+                    await SyncWorkObjectsAsync(session, _quests.GetByCharacter(charId), ct);
+                }
             }
         }
 
@@ -218,8 +255,9 @@ public sealed class QuestHandlers
     [PacketHandler(GameOpcode.C_DIALOG_EVENT)]
     public Task OnDialogEvent(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        ClearDialog(session);
-        return session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
+        var request = CDialogEventPacket.Decode(packet);
+        Console.WriteLine($"[Session {session.SessionId}] Dialog event ({request.Page}, {request.DialogId}, {request.Unk}).");
+        return Task.CompletedTask;
     }
 
     [PacketHandler(GameOpcode.C_CANCEL_QUEST)]
@@ -278,6 +316,7 @@ public sealed class QuestHandlers
         }
 
         await _inventoryHandlers.SendInventoryAsync(session, ct);
+        await _services.SendAchievementsAsync(session, ct);
         await SendActiveQuestsAsync(session, ct);
         await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {xpReward} XP and {goldReward} gold.", ct);
     }

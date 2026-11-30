@@ -50,6 +50,12 @@ public sealed class SqliteQuestStore : IQuestStore
                 progress INTEGER NOT NULL,
                 PRIMARY KEY (character_id, quest_id, task_id, objective_index)
             );
+            CREATE TABLE IF NOT EXISTS quest_completion_times (
+                character_id INTEGER NOT NULL,
+                quest_id INTEGER NOT NULL,
+                completion_time INTEGER NOT NULL,
+                PRIMARY KEY (character_id, quest_id)
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -88,6 +94,20 @@ public sealed class SqliteQuestStore : IQuestStore
 
         using var r = cmd.ExecuteReader();
         return r.Read() ? ReadRecord(r) : null;
+    }
+
+    public IReadOnlyDictionary<int, long> GetCompletionTimes(int characterId)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT quest_id, completion_time FROM quest_completion_times WHERE character_id = $charId;";
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        using var reader = cmd.ExecuteReader();
+        var results = new Dictionary<int, long>();
+        while (reader.Read())
+            results.Add(reader.GetInt32(0), reader.GetInt64(1));
+        return results;
     }
 
     public bool Accept(int characterId, int questId, int step, int targetCount)
@@ -189,6 +209,11 @@ public sealed class SqliteQuestStore : IQuestStore
         if (reward is { } progression && !SqliteCharacterStore.WriteProgression(conn, tx, characterId, progression))
             return false;
 
+        cmd.CommandText = """
+            INSERT INTO quest_completion_times (character_id, quest_id, completion_time)
+            VALUES ($charId, $questId, unixepoch());
+            """;
+        cmd.ExecuteNonQuery();
         tx.Commit();
         return true;
     }

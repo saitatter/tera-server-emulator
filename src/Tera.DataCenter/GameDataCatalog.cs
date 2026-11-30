@@ -37,6 +37,8 @@ public sealed class GameDataCatalog
     private readonly Dictionary<QuestNpc, List<NpcSpawnPoint>> _spawnsByNpc = new();
     private readonly Dictionary<int, QuestTemplateInfo> _questsById = new();
     private readonly Dictionary<QuestNpc, List<int>> _questsByNpc = new();
+    private readonly Dictionary<int, QuestWorkObject> _workObjects = new();
+    private AchievementTemplate[] _achievements = [];
 
     public uint DataCenterVersion { get; private set; }
     public int SkillTemplateCount => _skillsByTemplate.Count;
@@ -63,9 +65,11 @@ public sealed class GameDataCatalog
         string npcsPath = Path.Combine(cacheDir, "npcs.tsv");
         string spawnsPath = Path.Combine(cacheDir, "spawns.tsv");
         string questsPath = Path.Combine(cacheDir, "quests.json");
+        string workObjectsPath = Path.Combine(cacheDir, "work_objects.json");
+        string achievementsPath = Path.Combine(cacheDir, "achievements.json");
 
         if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(npcsPath)
-            && File.Exists(spawnsPath) && File.Exists(questsPath))
+            && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath) && File.Exists(achievementsPath))
         {
             return LoadFromDirectory(cacheDir);
         }
@@ -117,11 +121,18 @@ public sealed class GameDataCatalog
             }
         }
 
-        string questPath = Path.Combine(cacheDir, "quests.json");
-        string tempQuestPath = $"{questPath}.{Guid.NewGuid():N}.tmp";
-        using (var file = File.Create(tempQuestPath))
-            JsonSerializer.Serialize(file, _questsById.Values.OrderBy(quest => quest.QuestId));
-        File.Move(tempQuestPath, questPath, overwrite: true);
+        WriteJson("quests.json", _questsById.Values.OrderBy(quest => quest.QuestId));
+        WriteJson("work_objects.json", _workObjects.Values.OrderBy(obj => obj.TemplateId));
+        WriteJson("achievements.json", _achievements);
+
+        void WriteJson<T>(string name, T value)
+        {
+            string path = Path.Combine(cacheDir, name);
+            string temp = $"{path}.{Guid.NewGuid():N}.tmp";
+            using (var file = File.Create(temp))
+                JsonSerializer.Serialize(file, value);
+            File.Move(temp, path, overwrite: true);
+        }
     }
 
     public static GameDataCatalog LoadFromDirectory(string cacheDir)
@@ -199,6 +210,19 @@ public sealed class GameDataCatalog
                 catalog.AddQuest(quest);
         }
 
+        string workObjectsPath = Path.Combine(cacheDir, "work_objects.json");
+        if (File.Exists(workObjectsPath))
+        {
+            using var file = File.OpenRead(workObjectsPath);
+            foreach (var item in JsonSerializer.Deserialize<QuestWorkObject[]>(file) ?? [])
+                catalog._workObjects[item.TemplateId] = item;
+        }
+        string achievementsPath = Path.Combine(cacheDir, "achievements.json");
+        if (File.Exists(achievementsPath))
+        {
+            using var file = File.OpenRead(achievementsPath);
+            catalog._achievements = JsonSerializer.Deserialize<AchievementTemplate[]>(file) ?? [];
+        }
         return catalog;
     }
 
@@ -318,6 +342,8 @@ public sealed class GameDataCatalog
 
         foreach (var quest in new QuestTemplateReader(doc).ReadQuests())
             catalog.AddQuest(quest);
+        catalog.ReadWorkObjects(doc);
+        catalog._achievements = ReadAchievements(doc);
 
         return catalog;
     }
@@ -342,6 +368,71 @@ public sealed class GameDataCatalog
         _questsByNpc.TryGetValue(new QuestNpc(huntingZoneId, templateId), out var list) ? list : [];
 
     public QuestTemplateInfo? FindQuest(int questId) => _questsById.GetValueOrDefault(questId);
+
+    public QuestWorkObject? FindWorkObject(int templateId) => _workObjects.GetValueOrDefault(templateId);
+
+    public IEnumerable<AchievementTemplate> GetAchievements(int characterClass) =>
+        _achievements.Where(achievement => achievement.EligibleForClass(characterClass));
+
+    private static AchievementTemplate[] ReadAchievements(DataCenterDocument doc)
+    {
+        return doc.GetSheets("AchievementList").SelectMany(FindAchievements).DistinctBy(achievement => achievement.Id).ToArray();
+
+        IEnumerable<AchievementTemplate> FindAchievements(DcElement node)
+        {
+            foreach (var child in doc.GetChildren(node))
+            {
+                if (doc.GetName(child.NameIndex) != "Achievement")
+                {
+                    foreach (var nested in FindAchievements(child))
+                        yield return nested;
+                    continue;
+                }
+
+                int id = GetIntAttr(doc, child, "id");
+                if (id <= 0)
+                    continue;
+                var conditions = doc.GetChildren(child).Where(e => doc.GetName(e.NameIndex) == "Condition").ToArray();
+                int questId = 0;
+                if (GetBoolAttr(doc, child, "active") && conditions.Length == 1
+                    && GetStringAttr(doc, conditions[0], "type") == "check"
+                    && GetIntAttr(doc, conditions[0], "templateId") == 4012)
+                    questId = GetIntAttr(doc, conditions[0], "value1");
+                yield return new AchievementTemplate(id, GetStringAttr(doc, child, "classes"), questId);
+            }
+        }
+    }
+
+    private void ReadWorkObjects(DataCenterDocument doc)
+    {
+        var positions = new Dictionary<int, List<QuestPosition>>();
+        foreach (var entry in doc.GetSheets("StrSheet_WorkObjectLoc").SelectMany(doc.GetChildren))
+        {
+            int id = GetIntAttr(doc, entry, "templateId");
+            if (!positions.TryGetValue(id, out var locations))
+                positions.Add(id, locations = []);
+            foreach (string location in GetStringAttr(doc, entry, "string").Split('|', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] fields = location.Split('#', ',');
+                if (fields.Length != 4 || !int.TryParse(fields[0], out int zone)
+                    || !float.TryParse(fields[1], CultureInfo.InvariantCulture, out float x)
+                    || !float.TryParse(fields[2], CultureInfo.InvariantCulture, out float y)
+                    || !float.TryParse(fields[3], CultureInfo.InvariantCulture, out float z)
+                    || !float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+                    continue;
+                locations.Add(new QuestPosition(zone, x, y, z));
+            }
+        }
+        foreach (var item in doc.GetSheets("WorkObjectData").SelectMany(doc.GetChildren))
+        {
+            int id = GetIntAttr(doc, item, "templateId");
+            int quest = GetIntAttr(doc, item, "isForQuestId");
+            if (quest <= 0 || !positions.TryGetValue(id, out var locations) || locations.Count == 0)
+                continue;
+            _workObjects[id] = new QuestWorkObject(id, quest, GetIntAttr(doc, item, "firstTaskId"),
+                GetIntAttr(doc, item, "lastTaskId"), GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray());
+        }
+    }
 
     public IReadOnlyList<NpcSpawnPoint> GetSpawnsForNpc(QuestNpc npc) =>
         _spawnsByNpc.TryGetValue(npc, out var points) ? points : [];

@@ -246,11 +246,91 @@ public sealed class WorldSessionTests
         var unequipped = SUnequipItemPacket.Decode((await returning.ReadThroughAsync(GameOpcode.S_UNEQUIP_ITEM))[^1]);
         Assert.Equal(itemDbId, unequipped.ItemDbId);
         var inventory = await returning.ReadThroughAsync(GameOpcode.S_ITEMLIST);
-        Assert.Single(inventory);
+        Assert.Contains(inventory, packet => OpcodeOf(packet) == GameOpcode.S_INVEN_USERDATA);
         var emptyEquipment = new PacketReader((await returning.ReadThroughAsync(GameOpcode.S_ITEMLIST))[^1]);
         Assert.Equal(0, emptyEquipment.ReadUInt16());
         Assert.Empty(host.Inventory.GetByCharacter(character, SqliteInventoryStore.ContainerEquipment));
         Assert.Equal((long)itemDbId, host.Inventory.GetBySlot(character, SqliteInventoryStore.ContainerInventory, 3)!.DbId);
+    }
+
+    [Fact]
+    public async Task WorkObjectQuestRequiresNearbyUseThenDelivery()
+    {
+        await using var host = new LoopbackGame(withMonster: true, withWork: true);
+        var client = await host.ConnectAsync();
+        int character = host.CreateCharacter("First");
+        host.Quests.Accept(character, 9102, step: 1, targetCount: 1);
+        var entry = await client.EnterWorldAsync(character);
+        var guide = entry.Where(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_NPC)
+            .Select(packet => SSpawnNpcPacket.Decode(packet)).Single(npc => npc.TemplateId == 3);
+        Assert.True(guide.QuestInfo > 0);
+        Assert.DoesNotContain(entry, packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_WORKOBJECT);
+
+        await client.SendAsync(GameOpcode.C_NPC_CONTACT, writer => writer.WriteUInt64(guide.GameId));
+        var contact = await client.ReadThroughAsync(GameOpcode.S_DIALOG);
+        var spawned = SSpawnWorkobjectPacket.Decode(contact.Single(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_WORKOBJECT));
+        Assert.Equal(81234, spawned.TemplateId);
+        Assert.Equal(17000f, spawned.X);
+        var dialog = new PacketReader(contact[^1]) { Position = 12 };
+        Assert.Equal(guide.GameId, dialog.ReadUInt64());
+        await client.SendAsync(new CDialogEventPacket().Encode());
+        Assert.DoesNotContain(GameOpcode.S_DIALOG_CLOSE, await client.BarrierAsync());
+
+        await client.SendAsync(new CPrepareWorkobjectPacket { GameId = spawned.GameId }.Encode());
+        Assert.DoesNotContain(GameOpcode.S_SET_WORKOBJECT, await client.BarrierAsync());
+        Assert.Equal(2, host.Quests.Get(character, 9102)!.Step);
+
+        await client.SendLocationAsync(16950f);
+        await client.SendAsync(new CPrepareWorkobjectPacket { GameId = spawned.GameId }.Encode());
+        await client.ReadThroughAsync(GameOpcode.S_DESPAWN_WORKOBJECT);
+        Assert.Equal(3, host.Quests.Get(character, 9102)!.Step);
+
+        await client.SendLocationAsync(16350f);
+        await client.SendAsync(GameOpcode.C_NPC_CONTACT, writer => writer.WriteUInt64(guide.GameId));
+        await client.ReadThroughAsync(GameOpcode.S_DIALOG);
+        Assert.True(host.Quests.Get(character, 9102)!.ReadyToTurnIn);
+        await client.SendAsync(new CDialogPacket { Id = 1, Index = 1 }.Encode());
+        var turnIn = await client.ReadThroughAsync(GameOpcode.S_DIALOG_CLOSE);
+        Assert.True(host.Quests.Get(character, 9102)!.Completed);
+        var achievement = new PacketReader(turnIn.Single(packet => OpcodeOf(packet) == GameOpcode.S_LOAD_ACHIEVEMENT_LIST));
+        Assert.Equal(1, achievement.ReadUInt16());
+        achievement.Position = achievement.ReadUInt16() + 4;
+        Assert.Equal(101u, achievement.ReadUInt32());
+        Assert.True(achievement.ReadUInt64() > 0);
+    }
+
+    [Fact]
+    public async Task InventoryRequestAndOptionalPanelsReturnLocalState()
+    {
+        await using var host = new LoopbackGame();
+        var client = await host.ConnectAsync();
+        var entry = await client.EnterWorldAsync(host.CreateCharacter("First"));
+        Assert.Contains(entry, packet => OpcodeOf(packet) == GameOpcode.S_LOAD_ACHIEVEMENT_LIST);
+        await client.SendAsync(new CShowItemlistPacket { Container = 0, Pocket = 0, Requested = true }.Encode());
+        var inventory = await client.ReadThroughAsync(GameOpcode.S_ITEMLIST);
+        Assert.Contains(inventory, packet => OpcodeOf(packet) == GameOpcode.S_INVEN_USERDATA);
+        var reader = new PacketReader(inventory[^1]) { Position = 16 };
+        Assert.Equal(0, reader.ReadInt32());
+        reader.Skip(8);
+        Assert.Equal((int)SqliteInventoryStore.MaxInventorySlots, reader.ReadInt32());
+        reader.Skip(12);
+        Assert.True(reader.ReadBool());
+        Assert.True(reader.ReadBool());
+        Assert.True(reader.ReadBool());
+        Assert.False(reader.ReadBool());
+        Assert.True(reader.ReadBool());
+        Assert.DoesNotContain(GameOpcode.S_ITEMLIST, await client.BarrierAsync());
+
+        await client.SendAsync(GameOpcode.C_EVENT_GUIDE);
+        var calendar = new PacketReader((await client.ReadThroughAsync(GameOpcode.S_EVENT_GUIDE))[^1]);
+        Assert.InRange(calendar.ReadUInt16(), 4, 6);
+        await client.SendAsync(new CRequestCouponListPacket().Encode());
+        await client.ReadThroughAsync(GameOpcode.S_COUPON_LIST);
+        await client.SendAsync(GameOpcode.C_REQUEST_RIGHT_ITEM_LIST);
+        await client.ReadThroughAsync(GameOpcode.S_RIGHT_ITEM_LIST);
+        await client.SendAsync(GameOpcode.C_SHOW_AWESOMIUMWEB_SHOP);
+        var shop = SShowAwesomiumwebShopPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SHOW_AWESOMIUMWEB_SHOP))[^1]);
+        Assert.Equal("http://127.0.0.1:7802/shop", shop.Link);
     }
 
     private static GameOpcode OpcodeOf(byte[] packet) => (GameOpcode)new PacketReader(packet).Opcode;
@@ -287,7 +367,8 @@ public sealed class WorldSessionTests
         public SqliteQuestStore Quests { get; }
         public SqliteInventoryStore Inventory { get; }
 
-        public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100, int respawnDelayMs = 15_000)
+        public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100,
+            int respawnDelayMs = 15_000, bool withWork = false)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
@@ -298,7 +379,7 @@ public sealed class WorldSessionTests
                 File.WriteAllText(Path.Combine(_data.FullName, "spawns.tsv"),
                     "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9000\t1\t16300\t1253\t-4410\n5\t9000\t3\t16350\t1253\t-4410\n");
                 QuestNpc guide = new(9000, 3);
-                QuestTemplateInfo[] quests =
+                List<QuestTemplateInfo> quests =
                 [
                     new(9100, null,
                     [
@@ -307,6 +388,19 @@ public sealed class WorldSessionTests
                     ]),
                     new(9101, null, [new(1, null, QuestTaskKind.Kill, [new([new QuestNpc(9000, 2)], 1)], null)])
                 ];
+                if (withWork)
+                {
+                    quests.Add(new(9102, guide,
+                    [
+                        new(1, 2, QuestTaskKind.VisitNpc, [new([guide], 1)], null),
+                        new(2, 3, QuestTaskKind.WorkObject, [new([], 1, 81234)], null),
+                        new(3, null, QuestTaskKind.DeliverWorkSample, [new([guide], 1)], null)
+                    ]));
+                    QuestWorkObject[] work = [new(81234, 9102, 2, 2, 10, [new QuestPosition(5, 17000f, 1253f, -4410f)])];
+                    File.WriteAllText(Path.Combine(_data.FullName, "work_objects.json"), JsonSerializer.Serialize(work));
+                    AchievementTemplate[] achievements = [new(101, "common", 9102), new(102, "Lancer", 9102)];
+                    File.WriteAllText(Path.Combine(_data.FullName, "achievements.json"), JsonSerializer.Serialize(achievements));
+                }
                 File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);
             }

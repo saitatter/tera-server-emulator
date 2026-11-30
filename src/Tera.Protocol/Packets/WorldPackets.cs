@@ -27,6 +27,7 @@ public sealed record SLoginPacket
     public required byte[] Shape { get; init; }      // 64 bytes
     public int Appearance2 { get; init; } = 100;
     public short Level { get; init; } = 1;
+    public IReadOnlyDictionary<uint, uint> EquippedItems { get; init; } = new Dictionary<uint, uint>();
 
     public byte[] Encode(ushort opcode)
     {
@@ -84,7 +85,9 @@ public sealed record SLoginPacket
         writer.WriteSingle(1.0f); // drop_bonus_percent
 
         // Equipped items (7 ints: weapon, body, hand, feet, underwear, head, face)
-        for (int i = 0; i < 7; i++) writer.WriteInt32(0);
+        ReadOnlySpan<uint> appearanceSlots = [1, 3, 4, 5, 11, 12, 13];
+        foreach (uint slot in appearanceSlots)
+            writer.WriteUInt32(EquippedItems.GetValueOrDefault(slot));
 
         writer.WriteUInt64((ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds()); // server_time
         writer.WriteBool(false); // is_pvp_server

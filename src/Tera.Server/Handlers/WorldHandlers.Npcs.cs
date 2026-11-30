@@ -267,12 +267,14 @@ public sealed partial class WorldHandlers
 
         int added = 0;
         var questVillagers = new List<WorldQuestVillagerEntry>();
-        foreach (var npc in nearby)
+        var changed = nearby.Where(npc => !session.VisibleNpcIds.Contains(npc.GameId)).ToArray();
+        var markers = changed.Length == 0 ? null : _questHandlers?.GetNpcQuestMarkers(session, changed);
+        foreach (var npc in changed)
         {
             if (!session.VisibleNpcIds.Add(npc.GameId))
                 continue;
 
-            bool hasQuest = _catalog.GetQuestsForNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId).Count > 0;
+            bool hasQuest = markers?.Contains(new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId)) == true;
             await send(BuildSpawnNpcPacket(npc, hasQuest));
             added++;
             if (hasQuest)

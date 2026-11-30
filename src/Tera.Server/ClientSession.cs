@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Buffers.Binary;
+using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using Tera.Crypto;
@@ -35,6 +36,7 @@ public sealed class ClientSession
 
     public long SessionId { get; }
     public ServerConfig Config { get; }
+    internal bool IsLoopback => _tcp.Client.RemoteEndPoint is IPEndPoint endpoint && IPAddress.IsLoopback(endpoint.Address);
     public string AccountName { get; private set; } = "dev";
     public SessionPhase Phase { get; private set; } = SessionPhase.Connecting;
     internal int ZoneVisit { get; private set; }

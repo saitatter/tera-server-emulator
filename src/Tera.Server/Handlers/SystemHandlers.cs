@@ -62,7 +62,6 @@ public sealed class SystemHandlers
     [PacketHandler(GameOpcode.C_REQUEST_SERVANT_ADVENTURE_LIST, quiet: true)]
     [PacketHandler(GameOpcode.C_REQUEST_GUILD_PERK_LIST, quiet: true)]
     [PacketHandler(GameOpcode.C_REQUEST_INGAMESTORE_PRODUCT_LIST, quiet: true)]
-    [PacketHandler(GameOpcode.C_EVENT_GUIDE, quiet: true)]
     [PacketHandler(GameOpcode.C_TRADE_BROKER_HIGHEST_ITEM_LEVEL, quiet: true)]
     [PacketHandler(GameOpcode.C_RQ_SKILL_POLISHING_EXP_INFO, quiet: true)]
     [PacketHandler(GameOpcode.C_RQ_SKILL_POLISHING_LIST, quiet: true)]

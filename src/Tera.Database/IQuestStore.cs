@@ -6,6 +6,7 @@ public interface IQuestStore
 {
     IReadOnlyList<CharacterQuestRecord> GetByCharacter(int characterId, bool includeCompleted = false);
     CharacterQuestRecord? Get(int characterId, int questId);
+    IReadOnlyDictionary<int, long> GetCompletionTimes(int characterId);
     bool Accept(int characterId, int questId, int step, int targetCount);
     CharacterQuestRecord? RecordObjectives(int characterId, int questId, int step, int targetCount,
         IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount);

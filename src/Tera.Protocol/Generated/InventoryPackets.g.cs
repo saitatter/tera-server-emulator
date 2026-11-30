@@ -132,6 +132,94 @@ public sealed record SItemlistPacket
     }
 }
 
+public sealed record CShowItemlistPacket
+{
+    public ulong GameId { get; init; }
+    public int Container { get; init; }
+    public int Pocket { get; init; }
+    public bool Requested { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_SHOW_ITEMLIST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Container);
+        writer.WriteInt32(Pocket);
+        writer.WriteBool(Requested);
+        return writer.ToArray();
+    }
+
+    public static CShowItemlistPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Container = reader.ReadInt32();
+        int v_Pocket = reader.ReadInt32();
+        bool v_Requested = reader.ReadBool();
+        return new CShowItemlistPacket
+        {
+            GameId = v_GameId,
+            Container = v_Container,
+            Pocket = v_Pocket,
+            Requested = v_Requested,
+        };
+    }
+}
+
+public sealed record SInvenUserdataPacket
+{
+    public ulong GameId { get; init; }
+    public float InventoryItemLevel { get; init; } = 0;
+    public float ItemLevel { get; init; } = 0;
+    public long Tcat { get; init; } = 0;
+    public int BrokerUseTcat { get; init; } = 0;
+    public long VipToken { get; init; } = 0;
+    public int BoughtInventoryExpansions { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_INVEN_USERDATA;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteSingle(InventoryItemLevel);
+        writer.WriteSingle(ItemLevel);
+        writer.WriteInt64(Tcat);
+        writer.WriteInt32(BrokerUseTcat);
+        writer.WriteInt64(VipToken);
+        writer.WriteInt32(BoughtInventoryExpansions);
+        return writer.ToArray();
+    }
+
+    public static SInvenUserdataPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        float v_InventoryItemLevel = reader.ReadSingle();
+        float v_ItemLevel = reader.ReadSingle();
+        long v_Tcat = reader.ReadInt64();
+        int v_BrokerUseTcat = reader.ReadInt32();
+        long v_VipToken = reader.ReadInt64();
+        int v_BoughtInventoryExpansions = reader.ReadInt32();
+        return new SInvenUserdataPacket
+        {
+            GameId = v_GameId,
+            InventoryItemLevel = v_InventoryItemLevel,
+            ItemLevel = v_ItemLevel,
+            Tcat = v_Tcat,
+            BrokerUseTcat = v_BrokerUseTcat,
+            VipToken = v_VipToken,
+            BoughtInventoryExpansions = v_BoughtInventoryExpansions,
+        };
+    }
+}
+
 public sealed record CUseItemPacket
 {
     public ulong OwnerId { get; init; }
@@ -503,4 +591,3 @@ public sealed record CTryLootDropitemPacket
         };
     }
 }
-

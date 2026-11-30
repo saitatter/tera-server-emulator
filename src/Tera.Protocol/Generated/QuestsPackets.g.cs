@@ -36,7 +36,7 @@ public sealed record CDialogPacket
 {
     public uint Id { get; init; }
     public uint Index { get; init; }
-    public uint QuestReward { get; init; }
+    public int QuestReward { get; init; }
     public int Unk { get; init; }
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_DIALOG;
@@ -48,7 +48,7 @@ public sealed record CDialogPacket
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt32(Id);
         writer.WriteUInt32(Index);
-        writer.WriteUInt32(QuestReward);
+        writer.WriteInt32(QuestReward);
         writer.WriteInt32(Unk);
         return writer.ToArray();
     }
@@ -58,7 +58,7 @@ public sealed record CDialogPacket
         var reader = new PacketReader(fullPacket);
         uint v_Id = reader.ReadUInt32();
         uint v_Index = reader.ReadUInt32();
-        uint v_QuestReward = reader.ReadUInt32();
+        int v_QuestReward = reader.ReadInt32();
         int v_Unk = reader.ReadInt32();
         return new CDialogPacket
         {
@@ -72,9 +72,9 @@ public sealed record CDialogPacket
 
 public sealed record CDialogEventPacket
 {
-    public uint Page { get; init; }
-    public uint DialogId { get; init; }
-    public uint Unk { get; init; }
+    public int Page { get; init; }
+    public int DialogId { get; init; }
+    public int Unk { get; init; }
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_DIALOG_EVENT;
 
@@ -83,18 +83,18 @@ public sealed record CDialogEventPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt32(Page);
-        writer.WriteUInt32(DialogId);
-        writer.WriteUInt32(Unk);
+        writer.WriteInt32(Page);
+        writer.WriteInt32(DialogId);
+        writer.WriteInt32(Unk);
         return writer.ToArray();
     }
 
     public static CDialogEventPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        uint v_Page = reader.ReadUInt32();
-        uint v_DialogId = reader.ReadUInt32();
-        uint v_Unk = reader.ReadUInt32();
+        int v_Page = reader.ReadInt32();
+        int v_DialogId = reader.ReadInt32();
+        int v_Unk = reader.ReadInt32();
         return new CDialogEventPacket
         {
             Page = v_Page,
@@ -136,29 +136,37 @@ public sealed record SDialogClosePacket
 
 public sealed record DialogButtonEntry
 {
-    public uint Id { get; init; }
-    public uint Icon { get; init; } = 1;
-    public uint Type { get; init; } = 1;
     public string Text { get; init; } = "Close";
+    public uint Id { get; init; }
+    public uint Index { get; init; }
+    public uint Type { get; init; }
+    public int RemainingDailyEntries { get; init; } = 0;
+    public int MaxDailyEntries { get; init; } = 0;
+    public int RemainingWeeklyEntries { get; init; } = 0;
+    public int MaxWeeklyEntries { get; init; } = 0;
+    public int Unknown { get; init; } = 0;
 }
 
 public sealed record SDialogPacket
 {
     public IReadOnlyList<DialogButtonEntry> Buttons { get; init; } = [];
-    public ulong Npc { get; init; }
+    public ulong GameId { get; init; }
+    public uint Type { get; init; } = 1;
+    public uint Key1 { get; init; } = 0;
+    public uint Key2 { get; init; } = 0;
+    public uint QuestTaskId { get; init; } = 0;
+    public uint TextId { get; init; } = 0;
     public uint Id { get; init; } = 1;
-    public uint DialogType { get; init; } = 1;
-    public uint ScriptId { get; init; } = 0;
-    public uint QuestId { get; init; } = 0;
-    public uint Unk1 { get; init; } = 0;
-    public uint Unk2 { get; init; } = 0;
-    public uint Unk3 { get; init; } = 0;
-    public uint Unk4 { get; init; } = 0;
-    public uint Unk5 { get; init; } = 0;
-    public uint Unk6 { get; init; } = 0;
-    public uint Unk7 { get; init; } = 0;
-    public uint Unk8 { get; init; } = 0;
-    public bool CanClose { get; init; } = true;
+    public bool SpecialActionEnabled { get; init; } = false;
+    public uint SpecialActionType { get; init; } = 0;
+    public bool AutoClose { get; init; } = false;
+    public bool UnspecifiedReward { get; init; } = false;
+    public bool AdditionalReward { get; init; } = false;
+    public uint RepeatExtraMoney { get; init; } = 0;
+    public bool RepeatableQuestTask { get; init; } = false;
+    public int RepeatCount { get; init; } = 0;
+    public int MaxRepeatCount { get; init; } = 0;
+    public bool AdditionalRewardEvent { get; init; } = false;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_DIALOG;
 
@@ -170,20 +178,23 @@ public sealed record SDialogPacket
         writer.WriteUInt16((ushort)Buttons.Count);
         int off_Buttons = writer.ReserveOffset();
         writer.WriteBytes(new byte[4]);
-        writer.WriteUInt64(Npc);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Type);
+        writer.WriteUInt32(Key1);
+        writer.WriteUInt32(Key2);
+        writer.WriteUInt32(QuestTaskId);
+        writer.WriteUInt32(TextId);
         writer.WriteUInt32(Id);
-        writer.WriteUInt32(DialogType);
-        writer.WriteUInt32(ScriptId);
-        writer.WriteUInt32(QuestId);
-        writer.WriteUInt32(Unk1);
-        writer.WriteUInt32(Unk2);
-        writer.WriteUInt32(Unk3);
-        writer.WriteUInt32(Unk4);
-        writer.WriteUInt32(Unk5);
-        writer.WriteUInt32(Unk6);
-        writer.WriteUInt32(Unk7);
-        writer.WriteUInt32(Unk8);
-        writer.WriteBool(CanClose);
+        writer.WriteBool(SpecialActionEnabled);
+        writer.WriteUInt32(SpecialActionType);
+        writer.WriteBool(AutoClose);
+        writer.WriteBool(UnspecifiedReward);
+        writer.WriteBool(AdditionalReward);
+        writer.WriteUInt32(RepeatExtraMoney);
+        writer.WriteBool(RepeatableQuestTask);
+        writer.WriteInt32(RepeatCount);
+        writer.WriteInt32(MaxRepeatCount);
+        writer.WriteBool(AdditionalRewardEvent);
         int prev_Buttons = -1;
         for (int idx_Buttons = 0; idx_Buttons < Buttons.Count; idx_Buttons++)
         {
@@ -192,10 +203,15 @@ public sealed record SDialogPacket
             int here_Buttons = writer.Position;
             writer.WriteUInt16((ushort)here_Buttons);
             prev_Buttons = writer.ReserveOffset();
-            writer.WriteUInt32(item_Buttons.Id);
-            writer.WriteUInt32(item_Buttons.Icon);
-            writer.WriteUInt32(item_Buttons.Type);
             int off_Text = writer.ReserveOffset();
+            writer.WriteUInt32(item_Buttons.Id);
+            writer.WriteUInt32(item_Buttons.Index);
+            writer.WriteUInt32(item_Buttons.Type);
+            writer.WriteInt32(item_Buttons.RemainingDailyEntries);
+            writer.WriteInt32(item_Buttons.MaxDailyEntries);
+            writer.WriteInt32(item_Buttons.RemainingWeeklyEntries);
+            writer.WriteInt32(item_Buttons.MaxWeeklyEntries);
+            writer.WriteInt32(item_Buttons.Unknown);
             writer.PatchOffsetHere(off_Text);
             writer.WriteUtf16String(item_Buttons.Text);
         }
@@ -444,3 +460,142 @@ public sealed record SWorldQuestVillagerInfoPacket
     }
 }
 
+public sealed record SSpawnWorkobjectPacket
+{
+    public ulong GameId { get; init; }
+    public int TemplateId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; } = 0;
+    public int Status { get; init; } = 2;
+    public int SpawnType { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SPAWN_WORKOBJECT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(TemplateId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        writer.WriteInt32(Status);
+        writer.WriteInt32(SpawnType);
+        return writer.ToArray();
+    }
+
+    public static SSpawnWorkobjectPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_TemplateId = reader.ReadInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        int v_Status = reader.ReadInt32();
+        int v_SpawnType = reader.ReadInt32();
+        return new SSpawnWorkobjectPacket
+        {
+            GameId = v_GameId,
+            TemplateId = v_TemplateId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+            Status = v_Status,
+            SpawnType = v_SpawnType,
+        };
+    }
+}
+
+public sealed record SSetWorkobjectPacket
+{
+    public ulong GameId { get; init; }
+    public uint State { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SET_WORKOBJECT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(State);
+        return writer.ToArray();
+    }
+
+    public static SSetWorkobjectPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_State = reader.ReadUInt32();
+        return new SSetWorkobjectPacket
+        {
+            GameId = v_GameId,
+            State = v_State,
+        };
+    }
+}
+
+public sealed record CPrepareWorkobjectPacket
+{
+    public ulong GameId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_PREPARE_WORKOBJECT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        return writer.ToArray();
+    }
+
+    public static CPrepareWorkobjectPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        return new CPrepareWorkobjectPacket
+        {
+            GameId = v_GameId,
+        };
+    }
+}
+
+public sealed record SDespawnWorkobjectPacket
+{
+    public ulong GameId { get; init; }
+    public byte Unknown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DESPAWN_WORKOBJECT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteByte(Unknown);
+        return writer.ToArray();
+    }
+
+    public static SDespawnWorkobjectPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        byte v_Unknown = reader.ReadByte();
+        return new SDespawnWorkobjectPacket
+        {
+            GameId = v_GameId,
+            Unknown = v_Unknown,
+        };
+    }
+}

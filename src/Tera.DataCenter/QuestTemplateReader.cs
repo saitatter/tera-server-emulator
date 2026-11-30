@@ -22,6 +22,13 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
                 .Where(task => task.Id > 0)
                 .OrderBy(task => task.Id)
                 .ToArray();
+            for (int i = 0; i < tasks.Length; i++)
+            {
+                var delivery = tasks[i];
+                if (delivery.Kind == QuestTaskKind.DeliverWorkSample && !tasks.Any(task =>
+                    task.Kind == QuestTaskKind.WorkObject && task.TargetCount == 1 && task.NextId == delivery.Id))
+                    tasks[i] = delivery with { Kind = QuestTaskKind.Unsupported, Objectives = [] };
+            }
             yield return new QuestTemplateInfo(questId.Value, startNpc, tasks);
         }
     }
@@ -41,10 +48,21 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
             "사냥Task" => ReadKillObjectives(body),
             "그룹사냥Task" => ReadGroupKillObjectives(body),
             "방문Task" => ReadVisitObjective(body),
+            "오브젝트동작Task" => ReadObjectives(Child(body, "오브젝트지정"), node =>
+                ReadInt(Child(node, "오브젝트Id")) is > 0 and var objectId
+                && ReadInt(Child(node, "동작횟수")) is > 0 and var count
+                    ? new QuestObjective([], count, objectId) : null),
+            "찔러준아이템전달Task" => ReadNpc(Child(body, "대상NPC지정")) is { } target
+                && ReadInt(Child(body, "전달수량")) == 1 ? [new QuestObjective([target], 1)] : [],
             _ => []
         };
-        QuestTaskKind kind = objectives.Length == 0 ? QuestTaskKind.Unsupported
-            : taskName == "방문Task" ? QuestTaskKind.VisitNpc : QuestTaskKind.Kill;
+        QuestTaskKind kind = objectives.Length == 0 ? QuestTaskKind.Unsupported : taskName switch
+        {
+            "방문Task" => QuestTaskKind.VisitNpc,
+            "오브젝트동작Task" => QuestTaskKind.WorkObject,
+            "찔러준아이템전달Task" => QuestTaskKind.DeliverWorkSample,
+            _ => QuestTaskKind.Kill
+        };
         return new QuestTaskInfo(taskId, nextId, kind, objectives, location);
     }
 

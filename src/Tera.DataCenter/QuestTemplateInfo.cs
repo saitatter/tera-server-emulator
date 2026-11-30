@@ -12,10 +12,14 @@ public enum QuestTaskKind
 {
     Unsupported,
     VisitNpc,
-    Kill
+    Kill,
+    WorkObject,
+    DeliverWorkSample
 }
 
-public sealed record QuestObjective(QuestNpc[] Targets, int RequiredCount);
+public sealed record QuestObjective(QuestNpc[] Targets, int RequiredCount, int WorkObjectId = 0);
+
+public sealed record QuestWorkObject(int TemplateId, int QuestId, int FirstTask, int LastTask, int PrepareMs, QuestPosition[] Locations);
 
 public sealed record QuestTaskInfo(int Id, int? NextId, QuestTaskKind Kind, QuestObjective[] Objectives, QuestPosition? Position)
 {
@@ -40,5 +44,6 @@ public sealed record QuestTemplateInfo(int QuestId, QuestNpc? StartNpc, QuestTas
 
     [JsonIgnore]
     public QuestNpc? TurnInNpc =>
-        FinalTask is { Kind: QuestTaskKind.VisitNpc } last ? last.Objectives[0].Targets[0] : StartNpc;
+        FinalTask is { Kind: QuestTaskKind.VisitNpc or QuestTaskKind.DeliverWorkSample } last
+            ? last.Objectives[0].Targets[0] : StartNpc;
 }

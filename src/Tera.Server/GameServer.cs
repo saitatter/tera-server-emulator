@@ -30,9 +30,12 @@ internal sealed class GameServer
         _opcodes = opcodes;
         _dispatcher = new PacketDispatcher(opcodes);
         _characters = new SqliteCharacterStore(config.DatabasePath);
-        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog);
-        var inventory = new InventoryHandlers(new SqliteInventoryStore(config.DatabasePath), World, world);
-        _quests = new QuestHandlers(world, World, catalog, new SqliteQuestStore(config.DatabasePath), inventory);
+        var questStore = new SqliteQuestStore(config.DatabasePath);
+        var services = new ClientServiceHandlers(catalog, questStore);
+        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services);
+        var inventoryStore = new SqliteInventoryStore(config.DatabasePath);
+        var inventory = new InventoryHandlers(inventoryStore, World, world);
+        _quests = new QuestHandlers(world, World, catalog, questStore, inventory, services);
         _social = new SocialHandlers(World, new PartyManager(World), new SqliteFriendStore(config.DatabasePath));
         Gm = new GmCommandService(World, world, catalog);
         world.AttachGmService(Gm);
@@ -45,7 +48,8 @@ internal sealed class GameServer
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);
         _dispatcher.RegisterModule(new SystemHandlers());
-        _dispatcher.RegisterModule(new LobbyHandlers(_characters, World), SessionPhase.Lobby);
+        _dispatcher.RegisterModule(services, SessionPhase.InWorld);
+        _dispatcher.RegisterModule(new LobbyHandlers(_characters, World, inventoryStore), SessionPhase.Lobby);
         _dispatcher.RegisterModule(world, SessionPhase.InWorld);
         _dispatcher.RegisterModule(inventory, SessionPhase.InWorld);
         _dispatcher.RegisterModule(combat, SessionPhase.InWorld);
@@ -62,6 +66,7 @@ internal sealed class GameServer
     private Task OnCharacterLeavingAsync(ClientSession session, CancellationToken ct)
     {
         _quests.ClearDialog(session);
+        _quests.ClearWorkObjects(session);
         return _social.RemoveDepartingMemberAsync(session, ct);
     }
 }

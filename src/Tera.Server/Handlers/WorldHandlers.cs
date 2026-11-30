@@ -16,16 +16,18 @@ public sealed partial class WorldHandlers
     private readonly WorldManager _world;
     private readonly GameDataCatalog _catalog;
     private readonly ZoneSpatialIndex _spatial;
+    private readonly ClientServiceHandlers _services;
     private long _nextBonfireGameId = 0x0000B000_00000001L;
     private GmCommandService? _gm;
     private InventoryHandlers? _inventoryHandlers;
     private QuestHandlers? _questHandlers;
 
-    public WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog)
+    internal WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog, ClientServiceHandlers services)
     {
         _characters = characters;
         _world = world;
         _catalog = catalog;
+        _services = services;
         _spatial = new ZoneSpatialIndex(catalog);
     }
 
@@ -55,6 +57,7 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(new SSkillListPacket { Skills = starterSkills }.Encode(), ct);
         if (_inventoryHandlers is not null)
             await _inventoryHandlers.SendInventoryAsync(session, ct);
+        await _services.SendAchievementsAsync(session, ct);
         if (_questHandlers is not null)
             await _questHandlers.SendWorldQuestsAsync(session, ct);
 
@@ -230,6 +233,7 @@ public sealed partial class WorldHandlers
         await _world.HideAsync(session, ct);
         session.BeginWorldLoad(zone, x, y, z);
         _questHandlers?.ClearDialog(session);
+        _questHandlers?.ClearWorkObjects(session);
         await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
         return true;
     }

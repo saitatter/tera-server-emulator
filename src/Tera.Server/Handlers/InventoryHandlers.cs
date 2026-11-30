@@ -39,72 +39,45 @@ public sealed class InventoryHandlers
         _worldHandlers = worldHandlers;
     }
 
-    public async Task SendInventoryAsync(ClientSession session, CancellationToken ct, bool open = false, bool requested = false)
+    public async Task SendInventoryAsync(ClientSession session, CancellationToken ct, bool open = false,
+        bool requested = false, uint? requestedContainer = null)
     {
         if (session.ActiveCharacter is null)
             return;
 
         int charId = session.ActiveCharacter.Id;
         _inventory.EnsureStarterItems(charId);
+        await session.SendPacketAsync(new SInvenUserdataPacket { GameId = session.GameId }.Encode(), ct);
 
-        var invenRecords = _inventory.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory);
-        var equipRecords = _inventory.GetByCharacter(charId, SqliteInventoryStore.ContainerEquipment);
-
-        var invenEntries = invenRecords.Select(r => new InventoryItemEntry
+        uint[] containers = requestedContainer is { } selected
+            ? [selected] : [SqliteInventoryStore.ContainerInventory, SqliteInventoryStore.ContainerEquipment];
+        for (int index = 0; index < containers.Length; index++)
         {
-            Id = (int)r.ItemId,
-            DbId = (ulong)r.DbId,
-            OwnerId = session.GameId,
-            Slot = r.Slot,
-            Amount = (int)r.Amount,
-            Enchant = (int)r.Enchant,
-            SoulboundStatus = r.Soulbound ? 1 : 0
-        }).ToList();
+            uint container = containers[index];
+            var entries = _inventory.GetByCharacter(charId, container).Select(item => new InventoryItemEntry
+            {
+                Id = (int)item.ItemId,
+                DbId = (ulong)item.DbId,
+                OwnerId = (ulong)charId,
+                Slot = item.Slot,
+                Amount = (int)item.Amount,
+                Enchant = (int)item.Enchant,
+                SoulboundStatus = item.Soulbound ? 1 : 0
+            }).ToArray();
 
-        var equipEntries = equipRecords.Select(r => new InventoryItemEntry
-        {
-            Id = (int)r.ItemId,
-            DbId = (ulong)r.DbId,
-            OwnerId = session.GameId,
-            Slot = r.Slot,
-            Amount = (int)r.Amount,
-            Enchant = (int)r.Enchant,
-            SoulboundStatus = r.Soulbound ? 1 : 0
-        }).ToList();
-
-        await session.SendPacketAsync(new SItemlistPacket
-        {
-            Items = invenEntries,
-            GameId = session.GameId,
-            Container = (int)SqliteInventoryStore.ContainerInventory,
-            Pocket = 0,
-            NumPockets = 1,
-            Size = (int)SqliteInventoryStore.MaxInventorySlots,
-            Money = Math.Max(0, session.Money),
-            LootPriority = 0,
-            Open = open,
-            Requested = requested,
-            First = true,
-            More = true,
-            LastInBatch = false
-        }.Encode(), ct);
-
-        await session.SendPacketAsync(new SItemlistPacket
-        {
-            Items = equipEntries,
-            GameId = session.GameId,
-            Container = (int)SqliteInventoryStore.ContainerEquipment,
-            Pocket = 0,
-            NumPockets = 1,
-            Size = (int)SqliteInventoryStore.MaxEquipmentSlots,
-            Money = Math.Max(0, session.Money),
-            LootPriority = 0,
-            Open = open,
-            Requested = requested,
-            First = false,
-            More = false,
-            LastInBatch = true
-        }.Encode(), ct);
+            await session.SendPacketAsync(new SItemlistPacket
+            {
+                Items = entries,
+                GameId = session.GameId,
+                Container = (int)container,
+                Size = (int)(container == SqliteInventoryStore.ContainerInventory
+                    ? SqliteInventoryStore.MaxInventorySlots : SqliteInventoryStore.MaxEquipmentSlots),
+                Money = session.Money,
+                Open = open,
+                Requested = requested,
+                LastInBatch = index == containers.Length - 1
+            }.Encode(), ct);
+        }
     }
 
     public async Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct)
@@ -183,8 +156,17 @@ public sealed class InventoryHandlers
     }
 
     [PacketHandler(GameOpcode.C_SHOW_ITEMLIST)]
-    public Task OnShowItemList(ClientSession session, byte[] packet, CancellationToken ct) =>
-        SendInventoryAsync(session, ct, open: true, requested: true);
+    public Task OnShowItemList(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var request = CShowItemlistPacket.Decode(packet);
+        if (request.Pocket != 0 || (uint)request.Container is not (SqliteInventoryStore.ContainerInventory or SqliteInventoryStore.ContainerEquipment))
+        {
+            Console.WriteLine($"[Session {session.SessionId}] Unsupported inventory request ({request.Container}, {request.Pocket}).");
+            return Task.CompletedTask;
+        }
+
+        return SendInventoryAsync(session, ct, open: true, requested: request.Requested, requestedContainer: (uint)request.Container);
+    }
 
     [PacketHandler(GameOpcode.C_TRY_LOOT_DROPITEM)]
     public async Task OnTryLootDropItem(ClientSession session, byte[] packet, CancellationToken ct)

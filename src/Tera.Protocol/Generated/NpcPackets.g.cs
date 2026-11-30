@@ -402,4 +402,3 @@ public sealed record SBossGageInfoPacket
         };
     }
 }
-

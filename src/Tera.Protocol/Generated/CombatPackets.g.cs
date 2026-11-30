@@ -679,4 +679,3 @@ public sealed record SEachSkillResultPacket
         };
     }
 }
-

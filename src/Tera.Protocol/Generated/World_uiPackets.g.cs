@@ -510,4 +510,3 @@ public sealed record SDespawnBonfirePacket
         };
     }
 }
-

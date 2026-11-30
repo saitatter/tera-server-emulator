@@ -26,7 +26,7 @@ public static partial class PacketGenerator
             var defs = ParseSchema(file);
             string code = EmitCSharp(pascalDomain, Path.GetFileName(file), defs);
             string outPath = Path.Combine(outputDir, $"{pascalDomain}Packets.g.cs");
-            File.WriteAllText(outPath, code, new UTF8Encoding(false));
+            File.WriteAllText(outPath, code.TrimEnd() + Environment.NewLine, new UTF8Encoding(false));
             int pktCount = defs.Count(d => d.Kind == "packet");
             totalPackets += pktCount;
             Console.WriteLine($"[gen-packets] {Path.GetFileName(file)} -> {Path.GetFileName(outPath)} ({pktCount} packets, {defs.Count - pktCount} structs)");

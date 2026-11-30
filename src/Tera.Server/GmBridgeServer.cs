@@ -11,6 +11,7 @@ namespace Tera.Server;
 /// </summary>
 public sealed class GmBridgeServer
 {
+    internal const string Prefix = "http://127.0.0.1:7802/";
     private readonly string _prefix;
     private readonly ServerConfig _config;
     private readonly WorldManager _world;
@@ -62,6 +63,14 @@ public sealed class GmBridgeServer
         try
         {
             string path = ctx.Request.Url?.AbsolutePath ?? "/";
+            if (ctx.Request.HttpMethod == "GET" && path == "/shop")
+            {
+                byte[] page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Local item shop</title><h1>Local item shop</h1><p>No products are available on this server.</p></html>"u8.ToArray();
+                ctx.Response.ContentType = "text/html; charset=utf-8";
+                ctx.Response.ContentLength64 = page.Length;
+                await ctx.Response.OutputStream.WriteAsync(page, ct);
+                return;
+            }
             if (ctx.Request.HttpMethod == "GET" && path == "/api/status")
             {
                 var players = _world.GetOnlineSessions()

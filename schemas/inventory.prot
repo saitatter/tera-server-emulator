@@ -56,6 +56,23 @@ packet S_ITEMLIST {
     bool LastInBatch = true;
 }
 
+packet C_SHOW_ITEMLIST {
+    uint64 GameId;
+    int32 Container;
+    int32 Pocket;
+    bool Requested;
+}
+
+packet S_INVEN_USERDATA {
+    uint64 GameId;
+    float InventoryItemLevel = 0;
+    float ItemLevel = 0;
+    int64 Tcat = 0;
+    int32 BrokerUseTcat = 0;
+    int64 VipToken = 0;
+    int32 BoughtInventoryExpansions = 0;
+}
+
 packet C_USE_ITEM {
     uint64 OwnerId;
     uint32 ItemId;

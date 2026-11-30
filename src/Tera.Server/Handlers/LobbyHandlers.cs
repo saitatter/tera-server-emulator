@@ -11,11 +11,13 @@ public sealed class LobbyHandlers
 {
     private readonly ICharacterStore _characters;
     private readonly WorldManager _world;
+    private readonly IInventoryStore _inventory;
 
-    public LobbyHandlers(ICharacterStore characters, WorldManager world)
+    public LobbyHandlers(ICharacterStore characters, WorldManager world, IInventoryStore inventory)
     {
         _characters = characters;
         _world = world;
+        _inventory = inventory;
     }
 
     [PacketHandler(GameOpcode.C_GET_USER_LIST)]
@@ -151,6 +153,8 @@ public sealed class LobbyHandlers
             Details = character.Details,
             Shape = character.Shape,
             Appearance2 = character.Appearance2,
+            EquippedItems = _inventory.GetByCharacter(character.Id, SqliteInventoryStore.ContainerEquipment)
+                .GroupBy(item => item.Slot).ToDictionary(slot => slot.Key, slot => slot.First().ItemId),
             Level = (short)character.Level
         }.Encode((ushort)GameOpcode.S_LOGIN), ct);
 

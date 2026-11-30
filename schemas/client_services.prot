@@ -1,0 +1,54 @@
+# Requests and responses for optional client panels.
+
+struct AttendanceDay {
+    bool Available = false;
+    bool Claimed = false;
+    int32 Item = 0;
+    int32 Amount = 0;
+}
+
+struct AttendanceWeek {
+    array<AttendanceDay> Days;
+    int64 Time;
+}
+
+packet S_EVENT_GUIDE {
+    array<AttendanceWeek> Weeks;
+    pad<4> Events;
+    uint32 Online = 0;
+}
+
+struct AchievementCompletion {
+    uint32 Id;
+    uint64 CompletionTime;
+}
+
+packet S_LOAD_ACHIEVEMENT_LIST {
+    array<AchievementCompletion> Achievements;
+    pad<4> History;
+    uint64 GameId;
+    uint32 ServerId = 2800;
+    uint32 Possible;
+    uint32 Accomplished = 0;
+    uint32 LaurelPoints = 0;
+    uint32 Title = 0;
+}
+
+packet C_REQUEST_COUPON_LIST {
+    int32 Page;
+}
+
+packet S_COUPON_LIST {
+    pad<4> Coupons;
+    int32 Page = 0;
+    int32 LastPage = 0;
+    bool Error = false;
+}
+
+packet S_RIGHT_ITEM_LIST {
+    pad<4> Items;
+}
+
+packet S_SHOW_AWESOMIUMWEB_SHOP {
+    string Link;
+}

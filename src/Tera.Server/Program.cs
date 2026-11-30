@@ -53,7 +53,7 @@ Console.CancelKeyPress += (_, e) =>
 
 var listener = new TcpListener(IPAddress.Parse(config.BindAddress), config.Port);
 listener.Start();
-var gmBridge = new GmBridgeServer("http://127.0.0.1:7802/", config, game.World, game.Gm);
+var gmBridge = new GmBridgeServer(GmBridgeServer.Prefix, config, game.World, game.Gm);
 Task gmTask = gmBridge.RunAsync(cts.Token);
 Task simulationTask = game.RunSimulationAsync(cts.Token);
 

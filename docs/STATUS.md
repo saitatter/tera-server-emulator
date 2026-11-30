@@ -32,5 +32,6 @@
 - Executable and DataCenter SHA-256 values matched this page. The headless server loaded DataCenter v387463 and answered the localhost GM status endpoint using the existing development database.
 - The solution builds with zero warnings and errors, and all 28 tests pass. Eight exercise encrypted TCP sessions through the production handler composition.
 - A separate encrypted smoke test with the real catalog completed quest `59901` and received achievement `5991`. The compiled catalog contains 2,743 achievements and 122 single-quest completion rules.
+- The deployed build loaded the new catalogs and the shop endpoint returned HTTP 200. The desktop client re-entered the world at the saved position and sent a 28-byte dialog selection that needs further protocol analysis.
 - An additional encrypted smoke test used the real local catalog and a disposable SQLite database. World entry sent six nearby NPC spawns, contact with the declared quest NPC advanced only task 1 of quest 59901, and the server returned the client to the lobby.
 - Client analysis and the remaining packet questions are recorded in [Protocol](PROTOCOL.md#5-client-evidence-and-headless-coverage).

@@ -4,7 +4,7 @@
 - **Repository:** `C:\Users\saita\Desktop\repos\tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0).
 - **Extracted Client:** `C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe` (GF EU `115.02` x64, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`).
 - **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` (game protocol) and `http://127.0.0.1:7802/` (localhost GM Bridge). The source registers 2,156 mapped opcodes, with 130 routes/send sites. The cache in `data/game_data/` is rebuilt from DataCenter v387463 when the new work-object and achievement catalogs are missing.
-- **Deployed Build:** The prior headless server on port 7801 runs from `data/server-builds/20261130-142232/` and logs to `data/tera-server-20261130-142232.stdout.log`. The updated, verified snapshot is staged in the ignored `data/server-builds/20261130-151212/` directory.
+- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261130-151212/` and logs to `data/tera-server-20261130-151854.stdout.log`. The previous server logged a graceful session close before the restart.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
 
 ## Latest Work on 2026-11-30
@@ -12,7 +12,8 @@
 - The official desktop trace verified login, world entry, skill starts, and NPC contact. It also showed a dialog event followed by the old server's automatic close, container requests from an inventory showing `0/0`, and unhandled coupon and claimable-item requests.
 - Implemented `S_DIALOG.5`, retained dialog state across the client event, and based NPC spawn marks on active and available quests. The inventory route now initializes `S_INVEN_USERDATA`, returns the requested container, and includes equipped SQLite records in the local login appearance.
 - Added DataCenter-driven work objects and linked quest-sample delivery. An encrypted smoke test with the real DataCenter and a disposable database completed quest `59901` and reported achievement `5991` with its timestamp. Added calendar replies and a read-only local shop entry point. Product purchases and full event services remain open.
-- Build and all 28 tests passed. The desktop client remained connected to the prior build while the new snapshot was prepared. Let the existing session close and persist before switching port 7801. See [First Login and Client Panels](CLIENT_UI.md) for the retest and community references.
+- Build and all 28 tests passed. After the restart the desktop client reconnected and completed world entry at its saved position. The server sent inventory metadata, the achievement list, and three work-object spawns for the active bark step. The loopback shop endpoint returned HTTP 200.
+- The desktop client sent a 28-byte `C_DIALOG` packet during the retest. The current decoder expects a 20-byte packet and read an out-of-range button index. See [First Login and Client Panels](CLIENT_UI.md) for the remaining checks.
 
 ## Earlier NPC and Quest Work on 2026-11-30
 
@@ -59,6 +60,6 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Switch port 7801 to the prepared snapshot once the current client disconnects and the previous session logs its close.
-2. Retest with the character already on the bark objective. Confirm visible dialog, overhead marks, the root interaction and delivery, and actual inventory capacity. Exercise each optional panel to identify its requests.
+1. Resolve the observed 28-byte `C_DIALOG` layout and retest button selection in the official client.
+2. Retest with the character already on the bark objective. Confirm overhead marks, the root interaction and delivery, and actual inventory capacity. Exercise each optional panel to identify its requests.
 3. Use two desktop clients to check nearby and distant NPC visibility and respawn, `S_SPAWN_USER`, zone changes, and parties. Track remaining quest, equipment, progression, and social flows in [Roadmap](../ROADMAP.md).

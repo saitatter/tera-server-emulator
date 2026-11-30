@@ -36,6 +36,17 @@ switch (command)
         Console.WriteLine($"[extract-dc-key] IV  = {ivHex}");
         break;
     }
+    case "export-data":
+    {
+        string dcPath = args.Length > 1 ? args[1] : @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+        string outDir = Path.Combine(repoRoot, "data", "game_data");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var catalog = GameDataCatalog.LoadFromEncryptedFile(dcPath);
+        catalog.ExportToDirectory(outDir);
+        sw.Stop();
+        Console.WriteLine($"[export-data] Exported {catalog.SkillTemplateCount} skill sets and {catalog.NpcTemplateCount} NPC templates to {outDir} in {sw.ElapsedMilliseconds} ms.");
+        break;
+    }
     case "probe-dc":
     {
         string dcPath = args.Length > 1 ? args[1] : @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";

@@ -264,3 +264,91 @@ public sealed record SPlayerStatUpdatePacket
     }
 }
 
+public sealed record SPlayerChangeStaminaPacket
+{
+    public int Current { get; init; } = 1000;
+    public int Max { get; init; } = 1000;
+    public int Diff { get; init; } = 0;
+    public int Type { get; init; } = 0;
+    public int Unk { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PLAYER_CHANGE_STAMINA;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Current);
+        writer.WriteInt32(Max);
+        writer.WriteInt32(Diff);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Unk);
+        return writer.ToArray();
+    }
+
+    public static SPlayerChangeStaminaPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Current = reader.ReadInt32();
+        int v_Max = reader.ReadInt32();
+        int v_Diff = reader.ReadInt32();
+        int v_Type = reader.ReadInt32();
+        int v_Unk = reader.ReadInt32();
+        return new SPlayerChangeStaminaPacket
+        {
+            Current = v_Current,
+            Max = v_Max,
+            Diff = v_Diff,
+            Type = v_Type,
+            Unk = v_Unk,
+        };
+    }
+}
+
+public sealed record SPlayerChangeMpPacket
+{
+    public int Current { get; init; } = 2000;
+    public int Max { get; init; } = 2000;
+    public int Diff { get; init; } = 0;
+    public int Type { get; init; } = 0;
+    public ulong Target { get; init; } = 0;
+    public ulong Source { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PLAYER_CHANGE_MP;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Current);
+        writer.WriteInt32(Max);
+        writer.WriteInt32(Diff);
+        writer.WriteInt32(Type);
+        writer.WriteUInt64(Target);
+        writer.WriteUInt64(Source);
+        return writer.ToArray();
+    }
+
+    public static SPlayerChangeMpPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Current = reader.ReadInt32();
+        int v_Max = reader.ReadInt32();
+        int v_Diff = reader.ReadInt32();
+        int v_Type = reader.ReadInt32();
+        ulong v_Target = reader.ReadUInt64();
+        ulong v_Source = reader.ReadUInt64();
+        return new SPlayerChangeMpPacket
+        {
+            Current = v_Current,
+            Max = v_Max,
+            Diff = v_Diff,
+            Type = v_Type,
+            Target = v_Target,
+            Source = v_Source,
+        };
+    }
+}
+

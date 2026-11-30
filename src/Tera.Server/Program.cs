@@ -28,11 +28,13 @@ ICharacterStore characterStore = new SqliteCharacterStore(config.DatabasePath);
 var world = new WorldManager();
 
 GameDataCatalog catalog = GameDataCatalog.Empty;
-if (File.Exists(config.DataCenterPath))
+string gameDataCacheDir = Path.Combine("data", "game_data");
+if (Directory.Exists(gameDataCacheDir) || File.Exists(config.DataCenterPath))
 {
-    Console.WriteLine($"Loading DataCenter: {config.DataCenterPath} ...");
-    catalog = GameDataCatalog.LoadFromEncryptedFile(config.DataCenterPath);
-    Console.WriteLine($"DataCenter  : v{catalog.DataCenterVersion} ({catalog.SkillTemplateCount} class skill sets, {catalog.NpcTemplateCount} NPC templates)");
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    catalog = GameDataCatalog.LoadOrBuildCache(config.DataCenterPath, gameDataCacheDir);
+    sw.Stop();
+    Console.WriteLine($"DataCenter  : v{catalog.DataCenterVersion} ({catalog.SkillTemplateCount} class skill sets, {catalog.NpcTemplateCount} NPC templates) loaded in {sw.ElapsedMilliseconds} ms");
 }
 else
 {

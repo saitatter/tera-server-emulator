@@ -33,6 +33,108 @@ public sealed class GameDataCatalog
         return BuildFromDocument(doc);
     }
 
+    /// <summary>
+    /// Fast startup loader: loads normalized TSV cache from <paramref name="cacheDir"/> (~50 ms)
+    /// or extracts from <paramref name="dataCenterPath"/> once and writes the cache.
+    /// </summary>
+    public static GameDataCatalog LoadOrBuildCache(string dataCenterPath, string cacheDir)
+    {
+        string metaPath = Path.Combine(cacheDir, "meta.txt");
+        string skillsPath = Path.Combine(cacheDir, "skills.tsv");
+        string npcsPath = Path.Combine(cacheDir, "npcs.tsv");
+
+        if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(npcsPath))
+        {
+            return LoadFromDirectory(cacheDir);
+        }
+
+        if (!File.Exists(dataCenterPath))
+            return Empty;
+
+        var catalog = LoadFromEncryptedFile(dataCenterPath);
+        catalog.ExportToDirectory(cacheDir);
+        return catalog;
+    }
+
+    public void ExportToDirectory(string cacheDir)
+    {
+        Directory.CreateDirectory(cacheDir);
+
+        File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n");
+
+        using (var sw = new StreamWriter(Path.Combine(cacheDir, "skills.tsv"), false, System.Text.Encoding.UTF8))
+        {
+            sw.WriteLine("template_id\tskill_ids");
+            foreach (var (tid, skills) in _skillsByTemplate.OrderBy(kv => kv.Key))
+            {
+                sw.WriteLine($"{tid}\t{string.Join(',', skills)}");
+            }
+        }
+
+        using (var sw = new StreamWriter(Path.Combine(cacheDir, "npcs.tsv"), false, System.Text.Encoding.UTF8))
+        {
+            sw.WriteLine("hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname");
+            foreach (var n in _npcs.Values.OrderBy(x => x.HuntingZoneId).ThenBy(x => x.TemplateId))
+            {
+                string safeName = n.Name.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+                sw.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{n.HuntingZoneId}\t{n.TemplateId}\t{n.ShapeId}\t{n.Level}\t{n.MaxHp}\t{n.Scale:F3}\t{(n.IsVillager ? 1 : 0)}\t{safeName}"));
+            }
+        }
+    }
+
+    public static GameDataCatalog LoadFromDirectory(string cacheDir)
+    {
+        var catalog = new GameDataCatalog();
+
+        string metaPath = Path.Combine(cacheDir, "meta.txt");
+        if (File.Exists(metaPath))
+        {
+            foreach (string line in File.ReadLines(metaPath))
+            {
+                if (line.StartsWith("version=", StringComparison.Ordinal) && uint.TryParse(line[8..], out uint ver))
+                    catalog.DataCenterVersion = ver;
+            }
+        }
+
+        string skillsPath = Path.Combine(cacheDir, "skills.tsv");
+        if (File.Exists(skillsPath))
+        {
+            foreach (string line in File.ReadLines(skillsPath).Skip(1))
+            {
+                string[] parts = line.Split('\t');
+                if (parts.Length < 2 || !uint.TryParse(parts[0], out uint tid)) continue;
+                var list = new List<uint>();
+                foreach (string tok in parts[1].Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (uint.TryParse(tok, out uint sid)) list.Add(sid);
+                }
+                if (list.Count > 0) catalog._skillsByTemplate[tid] = list;
+            }
+        }
+
+        string npcsPath = Path.Combine(cacheDir, "npcs.tsv");
+        if (File.Exists(npcsPath))
+        {
+            foreach (string line in File.ReadLines(npcsPath).Skip(1))
+            {
+                string[] parts = line.Split('\t');
+                if (parts.Length < 8) continue;
+                if (!int.TryParse(parts[0], out int hz)
+                    || !int.TryParse(parts[1], out int tid)
+                    || !int.TryParse(parts[2], out int shape)
+                    || !int.TryParse(parts[3], out int lv)
+                    || !long.TryParse(parts[4], out long hp)
+                    || !float.TryParse(parts[5], System.Globalization.CultureInfo.InvariantCulture, out float scale))
+                    continue;
+                bool villager = parts[6] == "1";
+                catalog._npcs[(hz, tid)] = new NpcTemplateInfo(hz, tid, shape, parts[7], lv, hp, scale, villager);
+            }
+        }
+
+        return catalog;
+    }
+
     public static GameDataCatalog BuildFromDocument(DataCenterDocument doc)
     {
         var catalog = new GameDataCatalog { DataCenterVersion = doc.Version };

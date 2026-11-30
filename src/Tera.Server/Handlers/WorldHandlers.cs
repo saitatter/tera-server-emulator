@@ -44,8 +44,14 @@ public sealed partial class WorldHandlers
             Hp = 5000,
             MaxHp = 5000,
             Mp = 2000,
-            MaxMp = 2000
+            MaxMp = 2000,
+            Stamina = 120,
+            MaxStamina = 120,
+            Resolve = 1000,
+            MaxResolve = 1000
         }.Encode(), ct);
+        await session.SendPacketAsync(new SPlayerChangeStaminaPacket { Current = 1000, Max = 1000 }.Encode(), ct);
+        await session.SendPacketAsync(new SPlayerChangeMpPacket { Current = 2000, Max = 2000, Target = session.GameId, Source = session.GameId }.Encode(), ct);
 
         var starterSkills = _catalog.GetStarterSkills(session.TemplateId, maxCount: 24)
             .Select(id => new SkillListEntry { Id = id, Active = true })

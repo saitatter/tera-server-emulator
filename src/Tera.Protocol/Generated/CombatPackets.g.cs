@@ -398,6 +398,7 @@ public sealed record SActionEndPacket
 
 public sealed record CCancelSkillPacket
 {
+    public ulong Context { get; init; } = 0;
     public ulong SkillId { get; init; }
     public uint Type { get; init; }
 
@@ -408,6 +409,7 @@ public sealed record CCancelSkillPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Context);
         writer.WriteUInt64(SkillId);
         writer.WriteUInt32(Type);
         return writer.ToArray();
@@ -416,10 +418,12 @@ public sealed record CCancelSkillPacket
     public static CCancelSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        ulong v_Context = reader.ReadUInt64();
         ulong v_SkillId = reader.ReadUInt64();
         uint v_Type = reader.ReadUInt32();
         return new CCancelSkillPacket
         {
+            Context = v_Context,
             SkillId = v_SkillId,
             Type = v_Type,
         };

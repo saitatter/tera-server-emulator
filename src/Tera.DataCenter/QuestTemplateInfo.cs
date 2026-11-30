@@ -35,6 +35,7 @@ public sealed record QuestTemplateInfo(int QuestId, QuestNpc? StartNpc, QuestTas
 {
     public string? Title { get; init; }
     public int RequiredQuestId { get; init; }
+    public bool IsMission { get; init; }
 
     public QuestTaskInfo? FindTask(int taskId) => Array.Find(Tasks, task => task.Id == taskId);
 

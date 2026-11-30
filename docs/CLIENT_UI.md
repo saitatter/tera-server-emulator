@@ -28,4 +28,4 @@ Fresh emulator characters receive consumables. Equipment already in SQLite is se
 
 ## Retesting
 
-Re-enter an existing character on the bark quest and check the sample counter before turning it in to Glennock. A fresh character can also verify the root animation. Click the Tikat Shop and Dressing Room menu entries separately so the server log can associate each interaction with its request. Run `!tikat` to check the server-initiated type-63 contract and close it before testing `!dress`.
+Re-enter an existing character on the bark quest and check the sample counter before turning it in to Glennock. Quest `59902` gives a follow-up check at Anya, hunting zone `599`, template `122`. The first Tikat Shop trace confirmed the type-63 request and a 20-byte cancellation. Check panel rendering and record the Dressing Room activation separately.

@@ -45,7 +45,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Separate routed packets, ignored requests, schema-only entries, and mapped-only entries. Record the first gaps in progression, item, and social flows in [Protocol](docs/PROTOCOL.md#7-progression-item-and-social-evidence)
 - [x] Enforce individual skill cooldowns and charges from GF DataCenter and verify cast rejection and recharge through encrypted loopback
 - [x] Send per-NPC quest markers on spawn and refresh them when quest progress changes
-- [ ] Confirm cooldown overlays and overhead markers in the GF desktop client
+- [x] Handle DataCenter skill redirects and MP consumption, apply immediate dodge invulnerability, and use the mission marker values
+- [ ] Retest Glaiver cooldown overlays and MP costs and Anya's overhead mission marker in the GF desktop client
 - [ ] Resolve shared cooldown categories, skill learning, targeting, projectiles, class resources and effects, item eligibility and applied stats, and native party invitation transitions
 - [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [x] Verify the empty native store category and product streams through encrypted loopback
@@ -53,5 +54,6 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Populate the local **TERA Shop** (`/shop`) from GF `115.02` DataCenter (`VIPShop` + `StyleShopItemList`, 1,337 items) with category filtering, search, and live inventory delivery (`POST /api/shop/buy`)
 - [x] Resolve TW `100.02` wire layouts for native categories, products, tags, item IDs, and subproducts
 - [x] Exercise the server-initiated native store contract and empty stream through encrypted loopback with `!tikat`
-- [ ] Observe GF Tikat Shop and Dressing Room activation independently. Validate category and product field meanings with a small local catalog before streaming all 1,337 items
+- [x] Observe the GF Tikat Shop type-63 activation and cancellation requests
+- [ ] Observe GF Dressing Room activation and validate Tikat category and product field meanings with a small local catalog before streaming all 1,337 items
 - [ ] Confirm native item details, currency and purchase behavior, and Dressing Room preview with the GF desktop client

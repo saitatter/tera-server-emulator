@@ -149,7 +149,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     [PacketHandler(GameOpcode.C_CANCEL_CONTRACT)]
     public Task OnCancelContract(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (packet.Length != 12)
+        if (packet.Length != 20)
             return Task.CompletedTask;
         var request = CCancelContractPacket.Decode(packet);
         return session.ShopContract == (request.Type, request.Id)

@@ -83,6 +83,7 @@ packet S_REQUEST_CONTRACT {
 }
 
 packet C_CANCEL_CONTRACT {
+    uint64 Context = 0;
     int32 Type;
     int32 Id;
 }

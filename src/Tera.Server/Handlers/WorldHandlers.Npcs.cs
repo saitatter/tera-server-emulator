@@ -235,7 +235,7 @@ public sealed partial class WorldHandlers
             foreach (var npc in npcs)
             {
                 short marker = markers.GetValueOrDefault(new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId));
-                await UpdateQuestMarkerAsync(session, npc.GameId, marker,
+                await UpdateQuestMarkerAsync(session, npc, marker,
                     packet => _world.SendToPresenceAsync(presence, packet, ct, quiet: true));
             }
         }
@@ -307,7 +307,7 @@ public sealed partial class WorldHandlers
             added++;
             if (marker != 0)
             {
-                await UpdateQuestMarkerAsync(session, npc.GameId, marker, send);
+                await UpdateQuestMarkerAsync(session, npc, marker, send);
                 questVillagers.Add(new WorldQuestVillagerEntry
                 {
                     Template = npc.Template.TemplateId, HuntingZone = npc.Template.HuntingZoneId,
@@ -321,8 +321,9 @@ public sealed partial class WorldHandlers
         return added;
     }
 
-    private static Task UpdateQuestMarkerAsync(ClientSession session, ulong gameId, short marker, Func<byte[], Task> send)
+    private static Task UpdateQuestMarkerAsync(ClientSession session, SpawnedNpc npc, short marker, Func<byte[], Task> send)
     {
+        ulong gameId = npc.GameId;
         if (session.VisibleQuestMarkers.GetValueOrDefault(gameId) == marker)
             return Task.CompletedTask;
 
@@ -331,6 +332,7 @@ public sealed partial class WorldHandlers
         else
             session.VisibleQuestMarkers[gameId] = marker;
 
+        Console.WriteLine($"[Session {session.SessionId}] Quest marker {marker} for NPC {npc.Template.HuntingZoneId}:{npc.Template.TemplateId}.");
         return send(new SQuestVillagerInfoPacket { GameId = gameId, Marker = marker }.Encode());
     }
 

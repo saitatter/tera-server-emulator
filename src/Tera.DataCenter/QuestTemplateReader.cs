@@ -48,7 +48,8 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
             yield return new QuestTemplateInfo(questId.Value, startNpc, tasks)
             {
                 Title = ReadQuestString(Child(header, "Quest제목")),
-                RequiredQuestId = ReadPrerequisite(Child(header, "수행조건"))
+                RequiredQuestId = ReadPrerequisite(Child(header, "수행조건")),
+                IsMission = Value(Child(header, "퀘스트종류")) == "미션"
             };
         }
     }

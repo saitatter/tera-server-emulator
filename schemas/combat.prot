@@ -101,6 +101,7 @@ packet S_ACTION_END {
 }
 
 packet C_CANCEL_SKILL {
+    uint64 Context = 0;
     uint64 SkillId;
     uint32 Type;
 }

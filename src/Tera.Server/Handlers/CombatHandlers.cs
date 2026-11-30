@@ -78,6 +78,8 @@ public sealed class CombatHandlers
     [PacketHandler(GameOpcode.C_CANCEL_SKILL)]
     public Task OnCancelSkill(ClientSession session, byte[] packet, CancellationToken ct)
     {
+        if (packet.Length != 24)
+            return Task.CompletedTask;
         var req = CCancelSkillPacket.Decode(packet);
         return CancelActionAsync(session, req.SkillId, req.Type, ct);
     }
@@ -90,6 +92,7 @@ public sealed class CombatHandlers
     private Task EndActionAsync(ClientSession session, (uint ActionId, ulong SkillId) action, uint type, CancellationToken ct)
     {
         session.ActiveSkill = null;
+        session.SkillInvincibleUntil = 0;
         byte[] end = new SActionEndPacket
         {
             GameId = session.GameId,
@@ -119,9 +122,27 @@ public sealed class CombatHandlers
             return;
 
         uint playerSkillId = (uint)(skillId & 0x0FFFFFFF);
-        if (_catalog.FindSkillCooldown(session.TemplateId, playerSkillId) is { } cooldown
-            && !await TryStartCooldownAsync(session, cooldown, ct))
+        var cast = _catalog.FindPlayerSkill(session.TemplateId, playerSkillId);
+        int mpCost = cast?.MpCost ?? 0;
+        if (mpCost > session.CurrentMp)
+        {
+            await RejectSkillAsync(session, playerSkillId, ct);
             return;
+        }
+
+        if (_catalog.FindSkillCooldown(session.TemplateId, playerSkillId) is { CooldownMs: > 0 } cooldown
+            && !await TryStartCooldownAsync(session, playerSkillId, cooldown, ct))
+            return;
+
+        if (mpCost > 0)
+        {
+            session.ConsumeMp(mpCost);
+            await session.SendPacketAsync(new SPlayerChangeMpPacket
+            {
+                Current = session.CurrentMp, Max = session.MaxMp, Diff = -mpCost,
+                Target = session.GameId, Source = session.GameId
+            }.Encode(), ct);
+        }
 
         // Guard against any malformed/out-of-range coordinates so skills never teleport the player
         float dx = x - session.X;
@@ -151,6 +172,8 @@ public sealed class CombatHandlers
 
         uint actionId = Interlocked.Increment(ref _nextActionId);
         session.ActiveSkill = (actionId, skillId);
+        int invincibleMs = cast?.InvincibleMs ?? 0;
+        session.SkillInvincibleUntil = Environment.TickCount64 + invincibleMs;
         session.UpdatePosition(x, y, z, heading);
 
         byte[] stage = new SActionStagePacket
@@ -176,17 +199,20 @@ public sealed class CombatHandlers
 
         await _world.BroadcastInZoneAsync(session.CurrentZoneId, stage, excludeGameId: null, ct);
 
-        // Apply combat hit resolution against nearby/targeted hostile monsters
-        var hitTargets = _worldHandlers.FindCombatTargets(session, x, y, z, target);
-        if (hitTargets.Count > 0)
+        if (cast?.IsNonDamaging != true)
         {
-            await ResolveSkillHitsAsync(session, skillId, hitTargets, ct);
+            var hitTargets = _worldHandlers.FindCombatTargets(session, x, y, z, target);
+            if (hitTargets.Count > 0)
+                await ResolveSkillHitsAsync(session, skillId, hitTargets, ct);
         }
 
-        _ = EndActionAfterDelayAsync(session, session.ZoneVisit, actionId, ct);
+        _ = EndActionAfterDelayAsync(session, session.ZoneVisit, actionId, Math.Max(400, invincibleMs), ct);
     }
 
-    private static async Task<bool> TryStartCooldownAsync(ClientSession session, SkillCooldown cooldown, CancellationToken ct)
+    private static Task RejectSkillAsync(ClientSession session, uint skillId, CancellationToken ct) =>
+        session.SendPacketAsync(new SCannotStartSkillPacket { SkillId = skillId }.Encode(), ct);
+
+    private static async Task<bool> TryStartCooldownAsync(ClientSession session, uint castSkillId, PlayerSkillInfo cooldown, CancellationToken ct)
     {
         if (!session.SkillCooldowns.TryGetValue(cooldown.SkillId, out var recharges))
         {
@@ -198,34 +224,35 @@ public sealed class CombatHandlers
         while (recharges.TryPeek(out long ready) && ready <= now)
             recharges.Dequeue();
 
-        bool canCast = recharges.Count < cooldown.MaxStacks;
+        int maxStacks = Math.Max(1, cooldown.MaxStacks);
+        bool canCast = recharges.Count < maxStacks;
         if (canCast)
         {
             long start = recharges.Count == 0 ? now : recharges.Last();
-            recharges.Enqueue(start + cooldown.Milliseconds);
+            recharges.Enqueue(start + cooldown.CooldownMs);
         }
         else
         {
-            await session.SendPacketAsync(new SCannotStartSkillPacket { SkillId = cooldown.SkillId }.Encode(), ct);
+            await RejectSkillAsync(session, castSkillId, ct);
         }
 
         int remaining = (int)(recharges.Peek() - now);
-        bool usesStacks = cooldown.MaxStacks > 1;
+        bool usesStacks = maxStacks > 1;
         await session.SendPacketAsync(new SStartCooltimeSkillPacket
         {
             SkillId = cooldown.SkillId,
-            Milliseconds = usesStacks ? cooldown.Milliseconds : remaining,
+            Milliseconds = usesStacks ? cooldown.CooldownMs : remaining,
             UsedStacks = usesStacks ? (uint)recharges.Count : 0,
             NextStackMilliseconds = usesStacks ? remaining : 0
         }.Encode(), ct);
         return canCast;
     }
 
-    private async Task EndActionAfterDelayAsync(ClientSession session, int zoneVisit, uint actionId, CancellationToken ct)
+    private async Task EndActionAfterDelayAsync(ClientSession session, int zoneVisit, uint actionId, int delayMs, CancellationToken ct)
     {
         try
         {
-            await Task.Delay(400, ct);
+            await Task.Delay(delayMs, ct);
             await session.RunInWorldAsync(zoneVisit, async () =>
             {
                 if (session.ActiveSkill is { } action && action.ActionId == actionId)
@@ -339,6 +366,8 @@ public sealed class CombatHandlers
         long mobDamage = Math.Max(25L, npc.Template.Level * 30L + Random.Shared.Next(10, 40));
         long oldHp = session.CurrentHp;
         var (newHp, died) = session.ApplyDamage(mobDamage);
+        if (newHp == oldHp)
+            return;
         if (died)
             session.PersistProgression();
 

@@ -262,27 +262,50 @@ public sealed class WorldSessionTests
     {
         const uint skillId = 12345;
         const int cooldownMs = 3000;
-        var cooldown = new SkillCooldown(TeraTemplateId.Compute(3, 0, 4), skillId, cooldownMs, maxStacks);
-        await using var host = new LoopbackGame(skillCooldown: cooldown);
+        const int mpCost = 42;
+        uint template = TeraTemplateId.Compute(3, 0, 4);
+        uint cooldownId = maxStacks == 1 ? 12399u : skillId;
+        PlayerSkillInfo[] skills = maxStacks == 1
+            ? [new(template, skillId, MpCost: mpCost, InvincibleMs: 1000, IsNonDamaging: true),
+                new(template, cooldownId, cooldownMs, maxStacks, RedirectSkillId: skillId)]
+            : [new(template, skillId, cooldownMs, maxStacks, mpCost, IsNonDamaging: true)];
+        await using var host = new LoopbackGame(withMonster: true, playerSkills: skills);
         var client = await host.ConnectAsync();
-        await client.EnterWorldAsync(host.CreateCharacter("Caster"));
+        var entry = await client.EnterWorldAsync(host.CreateCharacter("Caster"));
+        int initialMp = SPlayerChangeMpPacket.Decode(entry.Single(packet => OpcodeOf(packet) == GameOpcode.S_PLAYER_CHANGE_MP)).Current;
 
         for (uint used = 1; used <= maxStacks; used++)
         {
             await CastAsync();
             var cast = await client.ReadThroughAsync(GameOpcode.S_ACTION_STAGE);
             var timer = SStartCooltimeSkillPacket.Decode(cast.Single(packet => OpcodeOf(packet) == GameOpcode.S_START_COOLTIME_SKILL));
-            Assert.Equal(skillId, timer.SkillId);
+            Assert.Equal(cooldownId, timer.SkillId);
             Assert.Equal(cooldownMs, timer.Milliseconds);
             Assert.Equal(maxStacks > 1 ? used : 0u, timer.UsedStacks);
             Assert.InRange(timer.NextStackMilliseconds, maxStacks > 1 ? 1 : 0,
                 maxStacks > 1 ? cooldownMs : 0);
+            var mp = SPlayerChangeMpPacket.Decode(cast.Single(packet => OpcodeOf(packet) == GameOpcode.S_PLAYER_CHANGE_MP));
+            Assert.Equal(-mpCost, mp.Diff);
+            Assert.Equal(initialMp - (int)used * mpCost, mp.Current);
+            Assert.DoesNotContain(cast, packet => OpcodeOf(packet) == GameOpcode.S_EACH_SKILL_RESULT);
+        }
+
+        if (maxStacks == 1)
+        {
+            var session = Assert.Single(host.Game.World.GetOnlineSessions());
+            long hp = session.CurrentHp;
+            var blocked = await session.RunInWorldAsync(session.ZoneVisit,
+                () => Task.FromResult(session.ApplyDamage(1)), default, CancellationToken.None);
+            Assert.Equal(hp, blocked.NewHp);
         }
 
         await CastAsync();
         var rejection = await client.ReadThroughAsync(GameOpcode.S_CANNOT_START_SKILL);
         Assert.Equal(skillId, SCannotStartSkillPacket.Decode(rejection[^1]).SkillId);
-        Assert.DoesNotContain(GameOpcode.S_ACTION_STAGE, await client.BarrierAsync());
+        var afterRejection = await client.BarrierAsync();
+        Assert.DoesNotContain(GameOpcode.S_ACTION_STAGE, afterRejection);
+        Assert.DoesNotContain(GameOpcode.S_PLAYER_CHANGE_MP, afterRejection);
+        Assert.DoesNotContain(GameOpcode.S_EACH_SKILL_RESULT, afterRejection);
 
         await Task.Delay(cooldownMs);
         await CastAsync();
@@ -301,8 +324,8 @@ public sealed class WorldSessionTests
         var entry = await client.EnterWorldAsync(character);
         var guide = entry.Where(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_NPC)
             .Select(packet => SSpawnNpcPacket.Decode(packet)).Single(npc => npc.TemplateId == 3);
-        Assert.Equal(19, guide.QuestInfo);
-        AssertQuestVillager(entry, 19);
+        Assert.Equal(11, guide.QuestInfo);
+        AssertQuestVillager(entry, 11);
         Assert.DoesNotContain(entry, packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_WORKOBJECT);
 
         await client.SendAsync(GameOpcode.C_NPC_CONTACT, writer => writer.WriteUInt64(guide.GameId));
@@ -336,7 +359,7 @@ public sealed class WorldSessionTests
         await client.SendLocationAsync(16350f);
         await client.SendAsync(GameOpcode.C_NPC_CONTACT, writer => writer.WriteUInt64(guide.GameId));
         var delivery = await client.ReadThroughAsync(GameOpcode.S_DIALOG);
-        AssertQuestVillager(delivery, 4);
+        AssertQuestVillager(delivery, 2);
         Assert.True(host.Quests.Get(character, 9102)!.ReadyToTurnIn);
         var selection = new CDialogPacket { Context = guide.GameId, Id = 1, Index = 1 }.Encode();
         Assert.Equal(28, selection.Length);
@@ -546,7 +569,7 @@ public sealed class WorldSessionTests
         public SqliteInventoryStore Inventory { get; }
 
         public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100,
-            int respawnDelayMs = 15_000, bool withWork = false, SkillCooldown? skillCooldown = null)
+            int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
@@ -573,7 +596,7 @@ public sealed class WorldSessionTests
                         new(1, 2, QuestTaskKind.VisitNpc, [new([guide], 1)], null),
                         new(2, 3, QuestTaskKind.WorkObject, [new([], 1, 81234)], null),
                         new(3, null, QuestTaskKind.DeliverWorkSample, [new([guide], 1)], null)
-                    ]));
+                    ]) { IsMission = true });
                     QuestWorkObject[] work = [new(81234, 9102, 2, 2, 10, [new QuestPosition(5, 17000f, 1253f, -4410f)])];
                     File.WriteAllText(Path.Combine(_data.FullName, "work_objects.json"), JsonSerializer.Serialize(work));
                     AchievementTemplate[] achievements = [new(101, "common", 9102), new(102, "Lancer", 9102)];
@@ -586,11 +609,11 @@ public sealed class WorldSessionTests
                 File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);
             }
-            if (skillCooldown is not null)
+            if (playerSkills is not null)
             {
                 if (!withMonster)
                     catalog = new GameDataCatalog();
-                catalog.SetSkillCooldown(skillCooldown);
+                catalog.SetPlayerSkills(playerSkills);
             }
 
             string mapPath = Path.Combine(_data.FullName, "opcodes.map");

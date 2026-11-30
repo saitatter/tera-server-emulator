@@ -31,9 +31,10 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed class GameDataCatalog
 {
-    private const string CacheSchema = "schema=5";
+    private const string CacheSchema = "schema=6";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
-    private readonly Dictionary<(uint TemplateId, uint SkillId), SkillCooldown> _skillCooldowns = new();
+    private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
+    private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
     private readonly Dictionary<int, List<ClassSkillGrant>> _classSkills = new();
     private readonly Dictionary<int, ItemUseInfo> _itemUseInfo = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
@@ -70,7 +71,7 @@ public sealed class GameDataCatalog
     {
         string metaPath = Path.Combine(cacheDir, "meta.txt");
         string skillsPath = Path.Combine(cacheDir, "skills.tsv");
-        string cooldownsPath = Path.Combine(cacheDir, "skill_cooldowns.json");
+        string playerSkillsPath = Path.Combine(cacheDir, "player_skills.json");
         string npcsPath = Path.Combine(cacheDir, "npcs.tsv");
         string spawnsPath = Path.Combine(cacheDir, "spawns.tsv");
         string questsPath = Path.Combine(cacheDir, "quests.json");
@@ -80,7 +81,7 @@ public sealed class GameDataCatalog
         string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
         string itemUsePath = Path.Combine(cacheDir, "item_use.json");
 
-        if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(cooldownsPath) && File.Exists(npcsPath)
+        if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(playerSkillsPath) && File.Exists(npcsPath)
             && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath)
             && File.Exists(achievementsPath) && File.Exists(shopItemsPath)
             && File.Exists(classSkillsPath) && File.Exists(itemUsePath)
@@ -139,7 +140,7 @@ public sealed class GameDataCatalog
         WriteJson("achievements.json", _achievements);
         WriteJson("shop_items.json", _shopItems);
         WriteJson("class_skills.json", _classSkills);
-        WriteJson("skill_cooldowns.json", _skillCooldowns.Values.OrderBy(skill => skill.TemplateId).ThenBy(skill => skill.SkillId));
+        WriteJson("player_skills.json", _playerSkills.Values.OrderBy(skill => skill.TemplateId).ThenBy(skill => skill.SkillId));
         WriteJson("item_use.json", _itemUseInfo.Values.OrderBy(i => i.TemplateId));
         File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n{CacheSchema}\n");
 
@@ -247,12 +248,11 @@ public sealed class GameDataCatalog
             using var file = File.OpenRead(shopItemsPath);
             catalog.SetShopItems(JsonSerializer.Deserialize<ShopCatalogItem[]>(file) ?? []);
         }
-        string cooldownsPath = Path.Combine(cacheDir, "skill_cooldowns.json");
-        if (File.Exists(cooldownsPath))
+        string playerSkillsPath = Path.Combine(cacheDir, "player_skills.json");
+        if (File.Exists(playerSkillsPath))
         {
-            using var file = File.OpenRead(cooldownsPath);
-            foreach (var cooldown in JsonSerializer.Deserialize<SkillCooldown[]>(file) ?? [])
-                catalog.SetSkillCooldown(cooldown);
+            using var file = File.OpenRead(playerSkillsPath);
+            catalog.SetPlayerSkills(JsonSerializer.Deserialize<PlayerSkillInfo[]>(file) ?? []);
         }
 
         string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
@@ -335,6 +335,7 @@ public sealed class GameDataCatalog
 
         // 3. Index SkillData by player templateId (base rank skills: id % 100 == 0)
         var seenPerTemplate = new Dictionary<uint, HashSet<uint>>();
+        var playerSkills = new List<PlayerSkillInfo>();
         foreach (var sheet in doc.GetSheets("SkillData"))
         {
             foreach (var skill in doc.GetChildren(sheet))
@@ -344,16 +345,7 @@ public sealed class GameDataCatalog
                 if (templateId < 10000 || templateId > 20000 || skillId == 0)
                     continue;
 
-                foreach (var child in doc.GetChildren(skill))
-                {
-                    if (doc.GetName(child.NameIndex) != "Precondition")
-                        continue;
-                    int milliseconds = GetIntAttr(doc, child, "coolTime");
-                    if (milliseconds > 0)
-                        catalog.SetSkillCooldown(new SkillCooldown(templateId, skillId, milliseconds,
-                            Math.Max(1, GetIntAttr(doc, child, "maxStack", 1))));
-                    break;
-                }
+                playerSkills.Add(ReadPlayerSkill(doc, skill, templateId, skillId));
 
                 if (skillId % 100 != 0)
                     continue;
@@ -372,6 +364,7 @@ public sealed class GameDataCatalog
 
         foreach (var list in catalog._skillsByTemplate.Values)
             list.Sort();
+        catalog.SetPlayerSkills(playerSkills);
 
         // 4. Index official world NPC & monster spawn points from StrSheet_NpcLoc + StrSheet_NpcLocManual
         foreach (string locSheetName in new[] { "StrSheet_NpcLoc", "StrSheet_NpcLocManual" })
@@ -441,13 +434,46 @@ public sealed class GameDataCatalog
     public ItemUseInfo? FindItemUseInfo(int templateId) =>
         _itemUseInfo.GetValueOrDefault(templateId);
 
-    public SkillCooldown? FindSkillCooldown(uint templateId, uint skillId) =>
-        _skillCooldowns.GetValueOrDefault((templateId, skillId));
+    public PlayerSkillInfo? FindPlayerSkill(uint templateId, uint skillId) =>
+        _playerSkills.GetValueOrDefault((templateId, skillId));
 
-    public void SetSkillCooldown(SkillCooldown cooldown)
+    public PlayerSkillInfo? FindSkillCooldown(uint templateId, uint skillId) =>
+        _cooldownRedirects.GetValueOrDefault((templateId, skillId)) ?? FindPlayerSkill(templateId, skillId);
+
+    public void SetPlayerSkills(IEnumerable<PlayerSkillInfo> skills)
     {
-        if (cooldown.Milliseconds > 0 && cooldown.MaxStacks > 0)
-            _skillCooldowns[(cooldown.TemplateId, cooldown.SkillId)] = cooldown;
+        _playerSkills.Clear();
+        foreach (var skill in skills)
+            _playerSkills[(skill.TemplateId, skill.SkillId)] = skill;
+
+        _cooldownRedirects.Clear();
+        foreach (var group in _playerSkills.Values.Where(skill => skill.CooldownMs > 0 && skill.RedirectSkillId != 0)
+            .GroupBy(skill => (skill.TemplateId, skill.RedirectSkillId)))
+        {
+            if (group.Count() == 1)
+                _cooldownRedirects[group.Key] = group.First();
+        }
+    }
+
+    private static PlayerSkillInfo ReadPlayerSkill(DataCenterDocument doc, DcElement skill, uint templateId, uint skillId)
+    {
+        DcElement Child(DcElement parent, string name) =>
+            doc.GetChildren(parent).FirstOrDefault(element => doc.GetName(element.NameIndex) == name);
+
+        var condition = Child(skill, "Precondition");
+        var invincibility = Child(Child(skill, "Action"), "MoveInvincible");
+        int invincibleMs = GetIntAttr(doc, invincibility, "startTime") == 0
+            ? Math.Clamp(GetIntAttr(doc, invincibility, "endTime"), 0, 30_000) : 0;
+        string type = GetStringAttr(doc, skill, "type");
+        uint redirect = type == "change" ? (uint)Math.Max(0, GetIntAttr(doc, Child(skill, "ConnectSkill"), "redirectSkill")) : 0;
+        bool isNonDamaging = type == "counter"
+            && float.TryParse(GetStringAttr(doc, skill, "totalAtk"), CultureInfo.InvariantCulture, out float attack)
+            && attack == 0f;
+        return new PlayerSkillInfo(templateId, skillId,
+            Math.Max(0, GetIntAttr(doc, condition, "coolTime")),
+            Math.Max(1, GetIntAttr(doc, condition, "maxStack", 1)),
+            Math.Max(0, GetIntAttr(doc, Child(condition, "Cost"), "mp")),
+            redirect, invincibleMs, isNonDamaging);
     }
 
     public void SetItemUseInfo(IEnumerable<ItemUseInfo> items)

@@ -405,6 +405,7 @@ public sealed record SRequestContractPacket
 
 public sealed record CCancelContractPacket
 {
+    public ulong Context { get; init; } = 0;
     public int Type { get; init; }
     public int Id { get; init; }
 
@@ -415,6 +416,7 @@ public sealed record CCancelContractPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Context);
         writer.WriteInt32(Type);
         writer.WriteInt32(Id);
         return writer.ToArray();
@@ -423,10 +425,12 @@ public sealed record CCancelContractPacket
     public static CCancelContractPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        ulong v_Context = reader.ReadUInt64();
         int v_Type = reader.ReadInt32();
         int v_Id = reader.ReadInt32();
         return new CCancelContractPacket
         {
+            Context = v_Context,
             Type = v_Type,
             Id = v_Id,
         };

@@ -42,6 +42,7 @@ public sealed class ClientSession
     internal int ZoneVisit { get; private set; }
     internal (uint ActionId, ulong SkillId)? ActiveSkill { get; set; }
     internal Dictionary<uint, Queue<long>> SkillCooldowns { get; } = [];
+    internal long SkillInvincibleUntil { get; set; }
     internal (int Type, int Id)? ShopContract { get; set; }
     public CharacterRecord? ActiveCharacter { get; private set; }
     public ulong GameId { get; private set; }
@@ -141,6 +142,7 @@ public sealed class ClientSession
         Phase = SessionPhase.LoadingWorld;
         ZoneVisit++;
         ActiveSkill = null;
+        SkillInvincibleUntil = 0;
         ShopContract = null;
         CurrentZoneId = zoneId;
         X = x;
@@ -152,7 +154,7 @@ public sealed class ClientSession
 
     public (long NewHp, bool Died) ApplyDamage(long amount)
     {
-        if (!Alive || amount <= 0)
+        if (!Alive || amount <= 0 || Environment.TickCount64 < SkillInvincibleUntil)
             return (CurrentHp, false);
 
         CurrentHp = Math.Max(0, CurrentHp - amount);
@@ -315,6 +317,7 @@ public sealed class ClientSession
                 MountId = 0;
                 ActiveSkill = null;
                 SkillCooldowns.Clear();
+                SkillInvincibleUntil = 0;
                 Phase = SessionPhase.Lobby;
             }
         }

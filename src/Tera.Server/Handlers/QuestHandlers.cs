@@ -27,6 +27,9 @@ public sealed partial class QuestHandlers
     private const short AvailableQuestMarker = 21;
     private const short ActiveQuestMarker = 19;
     private const short TurnInQuestMarker = 4;
+    private const short AvailableMissionMarker = 13;
+    private const short ActiveMissionMarker = 11;
+    private const short TurnInMissionMarker = 2;
 
     internal Dictionary<QuestNpc, short> GetNpcQuestMarkers(ClientSession session, IReadOnlyList<SpawnedNpc> nearby)
     {
@@ -38,19 +41,30 @@ public sealed partial class QuestHandlers
         foreach (var state in known.Values.Where(quest => !quest.Completed))
         {
             var template = _catalog.FindQuest(state.QuestId);
-            if (state.ReadyToTurnIn && template?.TurnInNpc is { } turnIn)
-                markers[turnIn] = TurnInQuestMarker;
-            else if (template?.FindTask(state.Step) is { Kind: QuestTaskKind.VisitNpc or QuestTaskKind.DeliverWorkSample } task)
+            if (template is null)
+                continue;
+            if (state.ReadyToTurnIn && template.TurnInNpc is { } turnIn)
+                AddMarker(turnIn, template.IsMission ? TurnInMissionMarker : TurnInQuestMarker);
+            else if (template.FindTask(state.Step) is { Kind: QuestTaskKind.VisitNpc or QuestTaskKind.DeliverWorkSample } task)
                 foreach (var target in task.Objectives.SelectMany(objective => objective.Targets))
-                    markers.TryAdd(target, ActiveQuestMarker);
+                    AddMarker(target, template.IsMission ? ActiveMissionMarker : ActiveQuestMarker);
         }
         foreach (var npc in nearby)
         {
             var key = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
-            if (_catalog.GetQuestsForNpc(key.HuntingZoneId, key.TemplateId).Any(questId => CanOffer(questId, known)))
-                markers.TryAdd(key, AvailableQuestMarker);
+            foreach (int questId in _catalog.GetQuestsForNpc(key.HuntingZoneId, key.TemplateId))
+            {
+                if (CanOffer(questId, known))
+                    AddMarker(key, _catalog.FindQuest(questId)?.IsMission == true ? AvailableMissionMarker : AvailableQuestMarker);
+            }
         }
         return markers;
+
+        void AddMarker(QuestNpc npc, short marker)
+        {
+            if (!markers.TryGetValue(npc, out short previous) || marker < previous)
+                markers[npc] = marker;
+        }
     }
 
     private bool CanOffer(int questId, IReadOnlyDictionary<int, CharacterQuestRecord> known) =>

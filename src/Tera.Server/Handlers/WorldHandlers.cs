@@ -72,7 +72,7 @@ public sealed partial class WorldHandlers
         }
 
         Console.WriteLine($"[Session {session.SessionId}] Populated {nearby.Count} official NPC/monster spawn(s) near ({session.X:F0}, {session.Y:F0}) in zone {session.CurrentZoneId}.");
-        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} skills & {nearby.Count} nearby NPCs. Try /velika, /pos, /unstuck, /spawn <hz> <tid>", ct);
+        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} skills & {nearby.Count} nearby NPCs. Commands: !velika, !pos, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>", ct);
     }
 
     [PacketHandler(GameOpcode.C_SHOW_ITEMLIST)]
@@ -106,9 +106,9 @@ public sealed partial class WorldHandlers
         string plain = HtmlTagRegex().Replace(chat.Message, string.Empty).Trim();
         Console.WriteLine($"[Session {session.SessionId}] Chat ({session.ActiveCharacter.Name}, ch={chat.Channel}): {plain}");
 
-        if (plain.StartsWith('/'))
+        if (plain.StartsWith('!') || plain.StartsWith('/'))
         {
-            await HandleSlashCommandAsync(session, plain, ct);
+            await HandleSlashCommandAsync(session, plain[1..], ct);
             return;
         }
 
@@ -124,19 +124,19 @@ public sealed partial class WorldHandlers
 
         switch (cmd)
         {
-            case "/pos":
+            case "pos":
                 await session.SendSystemChatAsync($"Zone={session.CurrentZoneId} X={session.X:F1} Y={session.Y:F1} Z={session.Z:F1} Heading={session.Heading}", ct);
                 break;
 
-            case "/unstuck":
+            case "unstuck":
                 await TeleportAsync(session, 5, 16260f, 1253f, -4410f, ct);
                 break;
 
-            case "/velika":
+            case "velika":
                 await TeleportAsync(session, 7005, 2684f, 9494f, 1720f, ct);
                 break;
 
-            case "/tp" when parts.Length >= 5
+            case "tp" when parts.Length >= 5
                 && int.TryParse(parts[1], out int zone)
                 && float.TryParse(parts[2], CultureInfo.InvariantCulture, out float x)
                 && float.TryParse(parts[3], CultureInfo.InvariantCulture, out float y)
@@ -144,7 +144,7 @@ public sealed partial class WorldHandlers
                 await TeleportAsync(session, zone, x, y, z, ct);
                 break;
 
-            case "/spawn" when parts.Length >= 3
+            case "spawn" when parts.Length >= 3
                 && int.TryParse(parts[1], out int hzId)
                 && int.TryParse(parts[2], out int npcTid):
             {
@@ -155,12 +155,12 @@ public sealed partial class WorldHandlers
                 }
                 else
                 {
-                    await session.SendSystemChatAsync($"NPC not found (hz={hzId}, tid={npcTid}). Try /npcs {hzId}", ct);
+                    await session.SendSystemChatAsync($"NPC not found (hz={hzId}, tid={npcTid}). Try !npcs {hzId}", ct);
                 }
                 break;
             }
 
-            case "/npcs" when parts.Length >= 2 && int.TryParse(parts[1], out int listHz):
+            case "npcs" when parts.Length >= 2 && int.TryParse(parts[1], out int listHz):
             {
                 var found = _catalog.FindNpcsByZone(listHz, limit: 5).ToList();
                 string msg = found.Count == 0
@@ -171,7 +171,7 @@ public sealed partial class WorldHandlers
             }
 
             default:
-                await session.SendSystemChatAsync("Commands: /pos, /velika, /tp <zone> <x> <y> <z>, /spawn <hz> <tid>, /npcs <hz>", ct);
+                await session.SendSystemChatAsync("Commands: !pos, !velika, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>, !npcs <hz>", ct);
                 break;
         }
     }

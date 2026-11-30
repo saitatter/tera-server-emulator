@@ -1,0 +1,65 @@
+# Skills & basic action combat packets (GF 115.02)
+
+struct SkillListEntry {
+    uint32 Id;
+    bool Active = true;
+}
+
+packet S_SKILL_LIST {
+    array<SkillListEntry> Skills;
+}
+
+packet C_START_SKILL {
+    uint32 SkillId;
+    int16 Heading;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    bool Unk;
+    bool Moving;
+    bool Continue;
+    uint64 Target;
+}
+
+struct ActionStageAnimSeq {
+    uint32 Duration;
+    float XyRate;
+    float ZRate;
+    float Distance;
+}
+
+packet S_ACTION_STAGE {
+    array<ActionStageAnimSeq> AnimSeq;
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    uint32 TemplateId;
+    uint32 SkillId;
+    uint32 Stage = 0;
+    float Speed = 1.0f;
+    float ProjectileSpeed = 1.0f;
+    uint32 ActionId = 1;
+    float EffectScale = 1.0f;
+    bool Moving = false;
+    float DestX;
+    float DestY;
+    float DestZ;
+    uint64 Target = 0;
+}
+
+packet S_ACTION_END {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    uint32 TemplateId;
+    uint32 SkillId;
+    uint32 Type = 0;
+    uint32 ActionId = 1;
+}

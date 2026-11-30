@@ -1,0 +1,14 @@
+# World & UI utility packets (GF 115.02)
+
+packet S_SERVER_TIME {
+    int64 Time;
+}
+
+packet S_GUARD_PK_POLICY {
+    bool CanCombat = false;
+}
+
+packet S_DESPAWN_USER {
+    uint64 GameId;
+    uint32 Type = 1;
+}

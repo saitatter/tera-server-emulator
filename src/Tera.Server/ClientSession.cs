@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using Tera.Crypto;
 using Tera.Database;
 using Tera.Protocol;
+using Tera.Protocol.Generated;
 using Tera.Protocol.Packets;
 
 namespace Tera.Server;
@@ -33,6 +34,8 @@ public sealed partial class ClientSession
     private string _accountName = "dev";
     private CharacterRecord? _activeCharacter;
     private ulong _gameId;
+    private uint _templateId;
+    private uint _nextActionId = 1;
     private float _x;
     private float _y;
     private float _z;
@@ -96,6 +99,8 @@ public sealed partial class ClientSession
         {
             _characters.UpdateLocation(_activeCharacter.Id, CurrentZoneId, _x, _y, _z, _heading);
             _world.Leave(_gameId);
+            byte[] despawn = new SDespawnUserPacket { GameId = _gameId, Type = 1 }.Encode();
+            _ = _world.BroadcastInZoneAsync(CurrentZoneId, despawn, excludeGameId: _gameId, CancellationToken.None);
             _activeCharacter = null;
         }
     }
@@ -167,6 +172,35 @@ public sealed partial class ClientSession
             case "C_HARDWARE_INFO":
             case "C_LOAD_TOPO_PROGRESS":
             case "C_VISIT_NEW_SECTION":
+            case "C_CLIENT_LOG":
+            case "C_UPDATE_CONTENTS_PLAYTIME":
+            case "C_LOAD_BATTLE_PASS_INFO":
+            case "C_AVAILABLE_EVENT_MATCHING_LIST":
+            case "C_REQUEST_SERVANT_INFO_LIST":
+            case "C_REQUEST_SERVANT_ADVENTURE_LIST":
+            case "C_REQUEST_GUILD_PERK_LIST":
+            case "C_REQUEST_INGAMESTORE_PRODUCT_LIST":
+            case "C_EVENT_GUIDE":
+            case "C_TRADE_BROKER_HIGHEST_ITEM_LEVEL":
+            case "C_RQ_SKILL_POLISHING_EXP_INFO":
+            case "C_RQ_SKILL_POLISHING_LIST":
+            case "C_CLASS_ENHANCE_SKILL_LIST":
+                return;
+
+            case "C_SERVER_TIME":
+                await SendPacketAsync(new SServerTimePacket { Time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }.Encode(), ct);
+                return;
+
+            case "C_GUARD_PK_POLICY":
+                await SendPacketAsync(new SGuardPkPolicyPacket { CanCombat = false }.Encode(), ct);
+                return;
+
+            case "C_SHOW_ITEMLIST":
+                await SendInventoryAsync(ct);
+                return;
+
+            case "C_START_SKILL":
+                await HandleStartSkillAsync(packet, ct);
                 return;
 
             case "C_GET_USER_LIST":
@@ -368,8 +402,8 @@ public sealed partial class ClientSession
         _z = character.Z;
         _heading = character.Heading;
 
-        uint templateId = TeraTemplateId.Compute(character.Race, character.Gender, character.Class);
-        Console.WriteLine($"[Session {_sessionId}] Entering world as '{character.Name}' (id={character.Id}, template={templateId}, zone={CurrentZoneId}, pos=({_x:F1},{_y:F1},{_z:F1}))");
+        _templateId = TeraTemplateId.Compute(character.Race, character.Gender, character.Class);
+        Console.WriteLine($"[Session {_sessionId}] Entering world as '{character.Name}' (id={character.Id}, template={_templateId}, zone={CurrentZoneId}, pos=({_x:F1},{_y:F1},{_z:F1}))");
 
         await SendByNameAsync("S_SELECT_USER", code => new SSelectUserPacket().Encode(code), ct);
         await SendByNameAsync("S_LOGIN", code => new SLoginPacket
@@ -378,7 +412,7 @@ public sealed partial class ClientSession
             ServerId = 2800,
             DbId = character.Id,
             Name = character.Name,
-            TemplateId = templateId,
+            TemplateId = _templateId,
             Appearance = character.Appearance,
             Details = character.Details,
             Shape = character.Shape,
@@ -399,7 +433,110 @@ public sealed partial class ClientSession
 
         await SendByNameAsync("S_SPAWN_ME", code => new SSpawnMePacket(_gameId, _x, _y, _z, _heading).Encode(code), ct);
         await SendByNameAsync("S_CURRENT_CHANNEL", code => new SCurrentChannelPacket(CurrentZoneId).Encode(code), ct);
+        await SendPacketAsync(new SServerTimePacket { Time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }.Encode(), ct);
+        await SendPacketAsync(new SGuardPkPolicyPacket { CanCombat = false }.Encode(), ct);
+        await SendPacketAsync(new SPlayerStatUpdatePacket
+        {
+            Level = (short)_activeCharacter.Level,
+            Hp = 5000,
+            MaxHp = 5000,
+            Mp = 2000,
+            MaxMp = 2000
+        }.Encode(), ct);
+        await SendPacketAsync(new SSkillListPacket
+        {
+            Skills =
+            [
+                new SkillListEntry { Id = 10100, Active = true },
+                new SkillListEntry { Id = 20100, Active = true },
+                new SkillListEntry { Id = 30100, Active = true },
+                new SkillListEntry { Id = 40100, Active = true }
+            ]
+        }.Encode(), ct);
+        await SendInventoryAsync(ct);
         await SendSystemChatAsync($"Welcome to {_config.ServerName}! Commands: /pos, /velika, /tp <zone> <x> <y> <z>", ct);
+    }
+
+    private async Task SendInventoryAsync(CancellationToken ct)
+    {
+        if (_activeCharacter is null)
+            return;
+
+        await SendPacketAsync(new SItemlistPacket
+        {
+            GameId = _gameId,
+            Container = 0,
+            Pocket = 0,
+            NumPockets = 1,
+            Size = 72,
+            Money = 100000,
+            First = true,
+            More = false,
+            LastInBatch = true,
+            Open = true,
+            Requested = true
+        }.Encode(), ct);
+    }
+
+    private async Task HandleStartSkillAsync(byte[] packet, CancellationToken ct)
+    {
+        if (_activeCharacter is null)
+            return;
+
+        var req = CStartSkillPacket.Decode(packet);
+        uint actionId = Interlocked.Increment(ref _nextActionId);
+        _x = req.X;
+        _y = req.Y;
+        _z = req.Z;
+        _heading = req.Heading;
+
+        byte[] stage = new SActionStagePacket
+        {
+            GameId = _gameId,
+            X = req.X,
+            Y = req.Y,
+            Z = req.Z,
+            Heading = req.Heading,
+            TemplateId = _templateId,
+            SkillId = req.SkillId,
+            Stage = 0,
+            Speed = 1.0f,
+            ProjectileSpeed = 1.0f,
+            ActionId = actionId,
+            EffectScale = 1.0f,
+            Moving = req.Moving,
+            DestX = req.DestX,
+            DestY = req.DestY,
+            DestZ = req.DestZ,
+            Target = req.Target
+        }.Encode();
+
+        await _world.BroadcastInZoneAsync(CurrentZoneId, stage, excludeGameId: null, ct);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(400, ct);
+                byte[] end = new SActionEndPacket
+                {
+                    GameId = _gameId,
+                    X = _x,
+                    Y = _y,
+                    Z = _z,
+                    Heading = _heading,
+                    TemplateId = _templateId,
+                    SkillId = req.SkillId,
+                    Type = 0,
+                    ActionId = actionId
+                }.Encode();
+                await _world.BroadcastInZoneAsync(CurrentZoneId, end, excludeGameId: null, ct);
+            }
+            catch
+            {
+                // Session closed during skill animation
+            }
+        }, ct);
     }
 
     private async Task HandlePlayerLocationAsync(byte[] packet, CancellationToken ct)

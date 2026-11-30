@@ -1,0 +1,26 @@
+# Inventory packets (GF 115.02)
+
+struct InventoryItemEntry {
+    uint32 Id;
+    uint64 DbId;
+    uint64 OwnerId;
+    uint32 Slot;
+    uint32 Amount;
+    uint32 Enchant;
+    bool Soulbound;
+}
+
+packet S_ITEMLIST {
+    array<InventoryItemEntry> Items;
+    uint64 GameId;
+    uint32 Container = 0;
+    uint32 Pocket = 0;
+    uint32 NumPockets = 1;
+    uint32 Size = 72;
+    uint64 Money = 100000;
+    bool First = true;
+    bool More = false;
+    bool LastInBatch = true;
+    bool Open = true;
+    bool Requested = true;
+}

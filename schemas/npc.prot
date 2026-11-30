@@ -1,4 +1,4 @@
-# NPC & Monster spawning packets (GF 115.02 / S_SPAWN_NPC.11)
+# NPC & Monster spawning packets (GF 115.02 / S_SPAWN_NPC.12, majorPatchVersion >= 101)
 
 packet S_SPAWN_NPC {
     pad<4> Seats;
@@ -6,11 +6,14 @@ packet S_SPAWN_NPC {
     string NpcName = "";
     uint64 GameId;
     uint64 Target = 0;
+    int32 Level = 1;
+    int64 MaxHp = 1000;
+    int64 EnrageThreshold = 0;
     float X;
     float Y;
     float Z;
     int16 Heading = 0;
-    int32 Relation = 1;
+    int32 Relation = 12;
     uint32 TemplateId;
     uint16 HuntingZoneId;
     int32 ShapeId = 0;
@@ -36,8 +39,8 @@ packet S_SPAWN_NPC {
     uint16 BgTeam = 0;
     uint32 ActiveCylinder = 0;
     bool Repairable = true;
-    uint32 FlightInteractionType = 0;
     bool Unkn1 = false;
+    uint32 FlightInteractionType = 0;
 }
 
 packet S_DESPAWN_NPC {

@@ -148,15 +148,18 @@ public sealed partial class WorldHandlers
         byte[] pkt = new SSpawnNpcPacket
         {
             GameId = npcGameId,
+            Level = npc.Level,
+            MaxHp = npc.MaxHp,
             X = x,
             Y = y,
             Z = z,
             Heading = session.Heading,
-            Relation = npc.IsVillager ? 1 : 12,
+            Relation = npc.IsVillager ? 12 : 10,
             TemplateId = (uint)npc.TemplateId,
             HuntingZoneId = (ushort)npc.HuntingZoneId,
             ShapeId = npc.ShapeId,
             QuestInfo = hasQuest ? (short)2 : (short)0,
+            Visible = true,
             Villager = npc.IsVillager,
             Aggressive = !npc.IsVillager
         }.Encode();

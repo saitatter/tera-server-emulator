@@ -11,11 +11,14 @@ public sealed record SSpawnNpcPacket
     public string NpcName { get; init; } = "";
     public ulong GameId { get; init; }
     public ulong Target { get; init; } = 0;
+    public int Level { get; init; } = 1;
+    public long MaxHp { get; init; } = 1000;
+    public long EnrageThreshold { get; init; } = 0;
     public float X { get; init; }
     public float Y { get; init; }
     public float Z { get; init; }
     public short Heading { get; init; } = 0;
-    public int Relation { get; init; } = 1;
+    public int Relation { get; init; } = 12;
     public uint TemplateId { get; init; }
     public ushort HuntingZoneId { get; init; }
     public int ShapeId { get; init; } = 0;
@@ -41,8 +44,8 @@ public sealed record SSpawnNpcPacket
     public ushort BgTeam { get; init; } = 0;
     public uint ActiveCylinder { get; init; } = 0;
     public bool Repairable { get; init; } = true;
-    public uint FlightInteractionType { get; init; } = 0;
     public bool Unkn1 { get; init; } = false;
+    public uint FlightInteractionType { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_SPAWN_NPC;
 
@@ -56,6 +59,9 @@ public sealed record SSpawnNpcPacket
         int off_NpcName = writer.ReserveOffset();
         writer.WriteUInt64(GameId);
         writer.WriteUInt64(Target);
+        writer.WriteInt32(Level);
+        writer.WriteInt64(MaxHp);
+        writer.WriteInt64(EnrageThreshold);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
         writer.WriteSingle(Z);
@@ -86,8 +92,8 @@ public sealed record SSpawnNpcPacket
         writer.WriteUInt16(BgTeam);
         writer.WriteUInt32(ActiveCylinder);
         writer.WriteBool(Repairable);
-        writer.WriteUInt32(FlightInteractionType);
         writer.WriteBool(Unkn1);
+        writer.WriteUInt32(FlightInteractionType);
         writer.PatchOffsetHere(off_NpcName);
         writer.WriteUtf16String(NpcName);
         return writer.ToArray();
@@ -101,6 +107,9 @@ public sealed record SSpawnNpcPacket
         ushort off_NpcName = reader.ReadUInt16();
         ulong v_GameId = reader.ReadUInt64();
         ulong v_Target = reader.ReadUInt64();
+        int v_Level = reader.ReadInt32();
+        long v_MaxHp = reader.ReadInt64();
+        long v_EnrageThreshold = reader.ReadInt64();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
         float v_Z = reader.ReadSingle();
@@ -131,14 +140,17 @@ public sealed record SSpawnNpcPacket
         ushort v_BgTeam = reader.ReadUInt16();
         uint v_ActiveCylinder = reader.ReadUInt32();
         bool v_Repairable = reader.ReadBool();
-        uint v_FlightInteractionType = reader.ReadUInt32();
         bool v_Unkn1 = reader.ReadBool();
+        uint v_FlightInteractionType = reader.ReadUInt32();
         string v_NpcName = reader.ReadUtf16StringAt(off_NpcName);
         return new SSpawnNpcPacket
         {
             NpcName = v_NpcName,
             GameId = v_GameId,
             Target = v_Target,
+            Level = v_Level,
+            MaxHp = v_MaxHp,
+            EnrageThreshold = v_EnrageThreshold,
             X = v_X,
             Y = v_Y,
             Z = v_Z,
@@ -169,8 +181,8 @@ public sealed record SSpawnNpcPacket
             BgTeam = v_BgTeam,
             ActiveCylinder = v_ActiveCylinder,
             Repairable = v_Repairable,
-            FlightInteractionType = v_FlightInteractionType,
             Unkn1 = v_Unkn1,
+            FlightInteractionType = v_FlightInteractionType,
         };
     }
 }

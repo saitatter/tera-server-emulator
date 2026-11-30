@@ -35,6 +35,17 @@ packet C_START_SKILL {
     uint64 Target;
 }
 
+packet C_START_INSTANCE_SKILL {
+    pad<4> Targets;
+    pad<4> Endpoints;
+    uint32 SkillId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    bool Continue;
+}
+
 struct ActionStageAnimSeq {
     uint32 Duration;
     float XyRate;

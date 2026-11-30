@@ -21,34 +21,54 @@ public sealed class CombatHandlers
         session.SendPacketAsync(new SSkillLearnListPacket().Encode(), ct);
 
     [PacketHandler(GameOpcode.C_START_SKILL)]
-    public async Task OnStartSkill(ClientSession session, byte[] packet, CancellationToken ct)
+    public Task OnStartSkill(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CStartSkillPacket.Decode(packet);
+        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, req.Moving, req.DestX, req.DestY, req.DestZ, req.Target, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_START_INSTANCE_SKILL)]
+    public Task OnStartInstanceSkill(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CStartInstanceSkillPacket.Decode(packet);
+        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
+    }
+
+    private async Task PlaySkillActionAsync(
+        ClientSession session,
+        uint skillId,
+        float x, float y, float z,
+        short heading,
+        bool moving,
+        float destX, float destY, float destZ,
+        ulong target,
+        CancellationToken ct)
     {
         if (session.ActiveCharacter is null)
             return;
 
-        var req = CStartSkillPacket.Decode(packet);
         uint actionId = Interlocked.Increment(ref _nextActionId);
-        session.UpdatePosition(req.X, req.Y, req.Z, req.Heading);
+        session.UpdatePosition(x, y, z, heading);
 
         byte[] stage = new SActionStagePacket
         {
             GameId = session.GameId,
-            X = req.X,
-            Y = req.Y,
-            Z = req.Z,
-            Heading = req.Heading,
+            X = x,
+            Y = y,
+            Z = z,
+            Heading = heading,
             TemplateId = session.TemplateId,
-            SkillId = req.SkillId,
+            SkillId = skillId,
             Stage = 0,
             Speed = 1.0f,
             ProjectileSpeed = 1.0f,
             ActionId = actionId,
             EffectScale = 1.0f,
-            Moving = req.Moving,
-            DestX = req.DestX,
-            DestY = req.DestY,
-            DestZ = req.DestZ,
-            Target = req.Target
+            Moving = moving,
+            DestX = destX,
+            DestY = destY,
+            DestZ = destZ,
+            Target = target
         }.Encode();
 
         await _world.BroadcastInZoneAsync(session.CurrentZoneId, stage, excludeGameId: null, ct);
@@ -66,7 +86,7 @@ public sealed class CombatHandlers
                     Z = session.Z,
                     Heading = session.Heading,
                     TemplateId = session.TemplateId,
-                    SkillId = req.SkillId,
+                    SkillId = skillId,
                     Type = 0,
                     ActionId = actionId
                 }.Encode();

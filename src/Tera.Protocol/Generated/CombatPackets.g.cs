@@ -148,6 +148,56 @@ public sealed record CStartSkillPacket
     }
 }
 
+public sealed record CStartInstanceSkillPacket
+{
+    public uint SkillId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; }
+    public bool Continue { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_START_INSTANCE_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt32(SkillId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        writer.WriteBool(Continue);
+        return writer.ToArray();
+    }
+
+    public static CStartInstanceSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(4);
+        reader.Skip(4);
+        uint v_SkillId = reader.ReadUInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        bool v_Continue = reader.ReadBool();
+        return new CStartInstanceSkillPacket
+        {
+            SkillId = v_SkillId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+            Continue = v_Continue,
+        };
+    }
+}
+
 public sealed record ActionStageAnimSeq
 {
     public uint Duration { get; init; }

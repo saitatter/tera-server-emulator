@@ -3,7 +3,6 @@
 packet S_SPAWN_NPC {
     pad<4> Seats;
     pad<4> Parts;
-    string NpcName = "";
     uint64 GameId;
     uint64 Target = 0;
     float X;

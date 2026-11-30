@@ -8,7 +8,6 @@ namespace Tera.Protocol.Generated;
 
 public sealed record SSpawnNpcPacket
 {
-    public string NpcName { get; init; } = "";
     public ulong GameId { get; init; }
     public ulong Target { get; init; } = 0;
     public float X { get; init; }
@@ -52,7 +51,6 @@ public sealed record SSpawnNpcPacket
         var writer = new PacketWriter(opcode, 128);
         writer.WriteBytes(new byte[4]);
         writer.WriteBytes(new byte[4]);
-        int off_NpcName = writer.ReserveOffset();
         writer.WriteUInt64(GameId);
         writer.WriteUInt64(Target);
         writer.WriteSingle(X);
@@ -86,8 +84,6 @@ public sealed record SSpawnNpcPacket
         writer.WriteUInt32(ActiveCylinder);
         writer.WriteBool(Repairable);
         writer.WriteUInt32(FlightInteractionType);
-        writer.PatchOffsetHere(off_NpcName);
-        writer.WriteUtf16String(NpcName);
         return writer.ToArray();
     }
 
@@ -96,7 +92,6 @@ public sealed record SSpawnNpcPacket
         var reader = new PacketReader(fullPacket);
         reader.Skip(4);
         reader.Skip(4);
-        ushort off_NpcName = reader.ReadUInt16();
         ulong v_GameId = reader.ReadUInt64();
         ulong v_Target = reader.ReadUInt64();
         float v_X = reader.ReadSingle();
@@ -130,10 +125,8 @@ public sealed record SSpawnNpcPacket
         uint v_ActiveCylinder = reader.ReadUInt32();
         bool v_Repairable = reader.ReadBool();
         uint v_FlightInteractionType = reader.ReadUInt32();
-        string v_NpcName = reader.ReadUtf16StringAt(off_NpcName);
         return new SSpawnNpcPacket
         {
-            NpcName = v_NpcName,
             GameId = v_GameId,
             Target = v_Target,
             X = v_X,

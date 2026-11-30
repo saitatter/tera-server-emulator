@@ -343,3 +343,37 @@ public sealed record CCompleteQuestPacket
     }
 }
 
+public sealed record SQuestVillagerInfoPacket
+{
+    public uint HuntingZoneId { get; init; }
+    public uint TemplateId { get; init; }
+    public uint Status { get; init; } = 2;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_QUEST_VILLAGER_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(HuntingZoneId);
+        writer.WriteUInt32(TemplateId);
+        writer.WriteUInt32(Status);
+        return writer.ToArray();
+    }
+
+    public static SQuestVillagerInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_HuntingZoneId = reader.ReadUInt32();
+        uint v_TemplateId = reader.ReadUInt32();
+        uint v_Status = reader.ReadUInt32();
+        return new SQuestVillagerInfoPacket
+        {
+            HuntingZoneId = v_HuntingZoneId,
+            TemplateId = v_TemplateId,
+            Status = v_Status,
+        };
+    }
+}
+

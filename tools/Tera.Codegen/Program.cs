@@ -80,6 +80,58 @@ switch (command)
         }
         break;
     }
+    case "probe-quest":
+    {
+        int targetQid = args.Length > 1 && int.TryParse(args[1], out int pq) ? pq : 59901;
+        string dcPath = @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+        var doc = DataCenterReader.LoadEncryptedFile(dcPath, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
+        foreach (var sheet in doc.GetSheets("Quest"))
+        {
+            var attrs = doc.GetAttributes(sheet).ToList();
+            if (!attrs.Any(a => a.Name == "id" && a.Value is uint u && (int)u == targetQid))
+                continue;
+            Console.WriteLine($"<Quest {string.Join(" ", attrs.Select(a => $"{a.Name}={a.Value}"))}>");
+            void Dump(DcElement el, int depth)
+            {
+                if (depth > 4) return;
+                string pad = new(' ', depth * 2);
+                var ea = doc.GetAttributes(el).Select(a => $"{a.Name}={a.Value}");
+                Console.WriteLine($"{pad}<{doc.GetName(el.NameIndex)} {string.Join(" ", ea)}>");
+                foreach (var ch in doc.GetChildren(el).Take(12))
+                    Dump(ch, depth + 1);
+            }
+            foreach (var ch in doc.GetChildren(sheet))
+                Dump(ch, 1);
+            break;
+        }
+        break;
+    }
+    case "probe-movies":
+    {
+        string dcPath = @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+        var doc = DataCenterReader.LoadEncryptedFile(dcPath, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
+        var movieSheets = doc.GetSheetNames().Where(s => s.Contains("Movie", StringComparison.OrdinalIgnoreCase)).ToList();
+        Console.WriteLine($"Movie sheets: {string.Join(", ", movieSheets)}");
+        foreach (var sheet in doc.GetSheets("MovieData"))
+        {
+            foreach (var mg in doc.GetChildren(sheet))
+            {
+                var mgAttrs = string.Join(" ", doc.GetAttributes(mg).Select(a => $"{a.Name}={a.Value}"));
+                foreach (var mv in doc.GetChildren(mg).Take(3))
+                {
+                    var mvAttrs = string.Join(" ", doc.GetAttributes(mv).Select(a => $"{a.Name}={a.Value}"));
+                    if (mvAttrs.Contains("Island", StringComparison.OrdinalIgnoreCase)
+                        || mvAttrs.Contains("Stepstone", StringComparison.OrdinalIgnoreCase)
+                        || mvAttrs.Contains("SC01", StringComparison.OrdinalIgnoreCase)
+                        || mgAttrs.Contains("id=1 ") || mgAttrs == "id=1" || mgAttrs == "id=1000")
+                    {
+                        Console.WriteLine($"  <MovieGroup {mgAttrs}> -> <{doc.GetName(mv.NameIndex)} {mvAttrs}>");
+                    }
+                }
+            }
+        }
+        break;
+    }
     case "all":
         OpcodeGenerator.Generate(tsvPath, opcodeOut);
         PacketGenerator.GenerateAll(schemasDir, packetsOut);

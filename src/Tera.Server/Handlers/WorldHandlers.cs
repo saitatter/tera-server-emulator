@@ -113,6 +113,15 @@ public sealed partial class WorldHandlers
         foreach (var (sp, tmpl) in nearby)
         {
             await SpawnNpcAtAsync(session, tmpl, sp.X, sp.Y, sp.Z, ct, broadcast: false);
+            if (_catalog.GetQuestsForNpc(tmpl.HuntingZoneId, tmpl.TemplateId).Count > 0)
+            {
+                await session.SendPacketAsync(new SQuestVillagerInfoPacket
+                {
+                    HuntingZoneId = (uint)tmpl.HuntingZoneId,
+                    TemplateId = (uint)tmpl.TemplateId,
+                    Status = 2
+                }.Encode(), ct, quiet: true);
+            }
         }
 
         Console.WriteLine($"[Session {session.SessionId}] Populated {nearby.Count} official NPC/monster spawn(s) near ({session.X:F0}, {session.Y:F0}) in zone {session.CurrentZoneId}.");
@@ -131,6 +140,14 @@ public sealed partial class WorldHandlers
         }
 
         await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} skills & {nearby.Count} nearby NPCs. Commands: !velika, !pos, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>", ct);
+    }
+
+    [PacketHandler(GameOpcode.C_END_MOVIE)]
+    public Task OnEndMovie(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CEndMoviePacket.Decode(packet);
+        Console.WriteLine($"[Session {session.SessionId}] Finished/skipped cinematic movie #{req.Movie}.");
+        return Task.CompletedTask;
     }
 
     [PacketHandler(GameOpcode.C_PLAYER_LOCATION, quiet: true)]

@@ -39,8 +39,20 @@ public sealed class QuestHandlers
         if (session.ActiveCharacter is null)
             return;
 
+        int charId = session.ActiveCharacter.Id;
         await session.SendPacketAsync(new SClearQuestInfoPacket().Encode(), ct, quiet: true);
-        var active = _quests.GetByCharacter(session.ActiveCharacter.Id, includeCompleted: false);
+
+        // Auto-start Stepstone Isle opening storyline quest (#59901) & intro cinematic (3001 = A_Island_SC01)
+        // for a fresh character entering Tangle Point (zone 5)
+        var allQuests = _quests.GetByCharacter(charId, includeCompleted: true);
+        if (allQuests.Count == 0 && session.CurrentZoneId == 5)
+        {
+            _quests.Accept(charId, questId: 59901, targetCount: 3);
+            await session.SendPacketAsync(new SPlayMoviePacket { Movie = 3001 }.Encode(), ct);
+            Console.WriteLine($"[Session {session.SessionId}] Started Stepstone Isle intro cinematic (3001) and storyline quest #59901.");
+        }
+
+        var active = _quests.GetByCharacter(charId, includeCompleted: false);
         if (active.Count == 0)
             return;
 

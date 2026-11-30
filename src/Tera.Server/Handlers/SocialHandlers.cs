@@ -140,6 +140,10 @@ public sealed class SocialHandlers
             await BroadcastPartyStateAsync(remaining, ct);
     }
 
+    [PacketHandler(GameOpcode.C_UPDATE_FRIEND_INFO)]
+    public Task OnUpdateFriendInfo(ClientSession session, byte[] packet, CancellationToken ct) =>
+        SendFriendListAsync(session, ct);
+
     [PacketHandler(GameOpcode.C_ADD_FRIEND)]
     public async Task OnAddFriend(ClientSession session, byte[] packet, CancellationToken ct)
     {

@@ -55,3 +55,12 @@ packet S_SPAWN_USER {
     bool GmInvisible = false;
     float Scale = 1.0f;
 }
+
+packet S_PLAY_MOVIE {
+    uint32 Movie;
+}
+
+packet C_END_MOVIE {
+    uint32 Movie;
+    bool Unk = false;
+}

@@ -289,3 +289,59 @@ public sealed record SSpawnUserPacket
     }
 }
 
+public sealed record SPlayMoviePacket
+{
+    public uint Movie { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PLAY_MOVIE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Movie);
+        return writer.ToArray();
+    }
+
+    public static SPlayMoviePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Movie = reader.ReadUInt32();
+        return new SPlayMoviePacket
+        {
+            Movie = v_Movie,
+        };
+    }
+}
+
+public sealed record CEndMoviePacket
+{
+    public uint Movie { get; init; }
+    public bool Unk { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_END_MOVIE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Movie);
+        writer.WriteBool(Unk);
+        return writer.ToArray();
+    }
+
+    public static CEndMoviePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Movie = reader.ReadUInt32();
+        bool v_Unk = reader.ReadBool();
+        return new CEndMoviePacket
+        {
+            Movie = v_Movie,
+            Unk = v_Unk,
+        };
+    }
+}
+

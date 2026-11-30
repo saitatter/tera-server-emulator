@@ -79,3 +79,9 @@ packet C_CANCEL_QUEST {
 packet C_COMPLETE_QUEST {
     uint32 QuestId;
 }
+
+packet S_QUEST_VILLAGER_INFO {
+    uint32 HuntingZoneId;
+    uint32 TemplateId;
+    uint32 Status = 2;
+}

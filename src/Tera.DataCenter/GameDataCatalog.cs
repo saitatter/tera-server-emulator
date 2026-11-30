@@ -343,27 +343,44 @@ public sealed class GameDataCatalog
                 foreach (var hChild in doc.GetChildren(child))
                 {
                     string hName = doc.GetName(hChild.NameIndex);
-                    if (hName is "StartNpc" or "JournalScript" or "Pos")
+                    if (hName == "발생조건")
                     {
-                        string npcStr = GetStringAttr(doc, hChild, "npc");
-                        if (!string.IsNullOrEmpty(npcStr))
+                        foreach (var cond in doc.GetChildren(hChild))
                         {
-                            string[] np = npcStr.Split(',');
-                            if (np.Length >= 2 && int.TryParse(np[0], out int hz) && int.TryParse(np[1], out int tid))
+                            if (doc.GetName(cond.NameIndex) == "NPC대화")
                             {
-                                startHz = hz;
-                                startTid = tid;
-                                break;
+                                string npcStr = GetStringAttr(doc, cond, "__value__");
+                                if (TryParseNpcPair(npcStr, out startHz, out startTid))
+                                    break;
                             }
                         }
                     }
+                    else if (startHz == 0 && hName is "StartNpc" or "JournalScript" or "Pos")
+                    {
+                        string npcStr = GetStringAttr(doc, hChild, "npc");
+                        if (TryParseNpcPair(npcStr, out startHz, out startTid))
+                            break;
+                    }
                 }
+
+                if (startHz != 0)
+                    break;
             }
 
             catalog.AddQuest(new QuestTemplateInfo(qid, startHz, startTid));
         }
 
         return catalog;
+    }
+
+    private static bool TryParseNpcPair(string value, out int hz, out int tid)
+    {
+        hz = 0;
+        tid = 0;
+        if (string.IsNullOrEmpty(value))
+            return false;
+        string[] np = value.Split(',');
+        return np.Length >= 2 && int.TryParse(np[0].Trim(), out hz) && int.TryParse(np[1].Trim(), out tid);
     }
 
     public IReadOnlyList<uint> GetStarterSkills(uint templateId, int maxCount = 24)

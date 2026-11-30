@@ -156,8 +156,12 @@ public sealed class GmCommandService
                 return await _socialHandlers.InviteToPartyAsync(target, parts[1], ct);
             }
 
+            case "movie" when parts.Length >= 2 && uint.TryParse(parts[1], out uint movieId):
+                await target.SendPacketAsync(new SPlayMoviePacket { Movie = movieId }.Encode(), ct);
+                return $"Playing cinematic movie #{movieId}.";
+
             default:
-                return "Commands: !pos, !velika, !highwatch, !lumbertown, !stepstone, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>, !npcs <hz>, !heal, !level <1-70>, !give <itemId> [qty], !gold <delta>, !party <player>, !players, !broadcast <msg>";
+                return "Commands: !pos, !velika, !highwatch, !lumbertown, !stepstone, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>, !npcs <hz>, !heal, !level <1-70>, !give <itemId> [qty], !gold <delta>, !party <player>, !movie <id>, !players, !broadcast <msg>";
         }
     }
 }

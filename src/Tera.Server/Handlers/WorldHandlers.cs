@@ -51,10 +51,7 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(new SPlayerChangeStaminaPacket { Current = 1000, Max = 1000 }.Encode(), ct);
         await session.SendPacketAsync(new SPlayerChangeMpPacket { Current = session.CurrentMp, Max = session.MaxMp, Target = session.GameId, Source = session.GameId }.Encode(), ct);
 
-        var starterSkills = _catalog.GetStarterSkills(session.TemplateId, maxCount: 24)
-            .Select(id => new SkillListEntry { Id = id, Active = true })
-            .ToList();
-        await session.SendPacketAsync(new SSkillListPacket { Skills = starterSkills }.Encode(), ct);
+        await SendSkillListAsync(session, ct);
         if (_inventoryHandlers is not null)
             await _inventoryHandlers.SendInventoryAsync(session, ct);
         await _services.SendAchievementsAsync(session, ct);
@@ -65,8 +62,22 @@ public sealed partial class WorldHandlers
 
         Console.WriteLine($"[Session {session.SessionId}] Populated {spawnedCount} official NPC/monster spawn(s) near ({session.X:F0}, {session.Y:F0}) in zone {session.CurrentZoneId}.");
 
-        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} skills & {spawnedCount} nearby NPCs. Commands: !velika, !mount, !campfire, !pos, !unstuck, !tp, !spawn", ct);
+        await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {session.ActiveCharacter.Name}'s class skills & {spawnedCount} nearby NPCs. Commands: !velika, !mount, !dress, !campfire, !pos, !unstuck, !tp, !spawn", ct);
     }
+
+    public Task SendSkillListAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+
+        var skills = _catalog.GetSkillsForClass(character.Class, session.Level, session.TemplateId)
+            .Select(s => new SkillListEntry { Id = s.SkillId, Active = s.IsActive })
+            .ToList();
+        return session.SendPacketAsync(new SSkillListPacket { Skills = skills }.Encode(), ct);
+    }
+
+    public Task OpenDressingRoomAsync(ClientSession session, CancellationToken ct) =>
+        _services.OpenStyleShopAsync(session, ct);
 
     [PacketHandler(GameOpcode.C_END_MOVIE)]
     public Task OnEndMovie(ClientSession session, byte[] packet, CancellationToken ct)

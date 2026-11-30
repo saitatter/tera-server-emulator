@@ -46,6 +46,16 @@ public sealed class DataCenterTests
                 new ShopCatalogItem(60261, "Riding Skill: Night Mare", "Mounts", "skillbook", "StyleShop", 1, 0, 3, "Icon.Test", "Summons Night Mare."),
                 new ShopCatalogItem(166604, "Strongbox Key", "Consumables", "service", "VIPShop", 5, 450, 2, "Icon.Key", "Opens strongboxes.")
             ]);
+            catalog.SetClassSkills(12,
+            [
+                new ClassSkillGrant(1, 10199, true),
+                new ClassSkillGrant(1, 94001, false),
+                new ClassSkillGrant(2, 150199, true)
+            ]);
+            catalog.SetItemUseInfo(
+            [
+                new ItemUseInfo(183867, "Riding Skill: Arctos", "skillbook", "SKILLBOOK", 14100062, 161)
+            ]);
             catalog.ExportToDirectory(tempDir.FullName);
 
             var reloaded = GameDataCatalog.LoadFromDirectory(tempDir.FullName);
@@ -56,6 +66,16 @@ public sealed class DataCenterTests
             Assert.Equal(5, key.Amount);
             Assert.Equal(450, key.Price);
             Assert.Equal("Consumables", key.ShopCategory);
+
+            var lvl1Skills = reloaded.GetSkillsForClass(12, 1, 11013);
+            Assert.Equal(2, lvl1Skills.Count);
+            Assert.Contains(lvl1Skills, s => s.SkillId == 10199 && s.IsActive);
+            Assert.Contains(lvl1Skills, s => s.SkillId == 94001 && !s.IsActive);
+            Assert.Equal(3, reloaded.GetSkillsForClass(12, 2, 11013).Count);
+
+            var mountInfo = reloaded.FindItemUseInfo(183867);
+            Assert.NotNull(mountInfo);
+            Assert.Equal(161u, mountInfo!.VehicleId);
         }
         finally
         {

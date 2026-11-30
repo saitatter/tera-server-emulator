@@ -138,7 +138,8 @@ public sealed class GmCommandService
                     new SUserLevelupPacket { GameId = target.GameId, Level = target.Level }.Encode(),
                     excludeGameId: null, ct);
                 await target.SendPacketAsync(target.BuildStatUpdatePacket().Encode(), ct);
-                return $"Set level to {target.Level}.";
+                await _worldHandlers.SendSkillListAsync(target, ct);
+                return $"Set level to {target.Level} and refreshed class skills.";
             }
 
             case "give" when parts.Length >= 2 && uint.TryParse(parts[1], out uint giveItemId):
@@ -176,6 +177,10 @@ public sealed class GmCommandService
                 await _worldHandlers.MountAsync(target, mountId, ct);
                 return mountId == 0 ? "Unmounted." : $"Mounted vehicle #{mountId} (+130 Run Speed).";
             }
+
+            case "dress":
+                await _worldHandlers.OpenDressingRoomAsync(target, ct);
+                return "Opened native Dressing Room (3D preview).";
 
             case "campfire":
                 await _worldHandlers.SpawnCampfireAsync(target, ct);

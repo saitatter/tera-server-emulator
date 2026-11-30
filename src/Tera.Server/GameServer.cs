@@ -34,7 +34,7 @@ internal sealed class GameServer
         var services = new ClientServiceHandlers(catalog, questStore);
         var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services);
         var inventoryStore = new SqliteInventoryStore(config.DatabasePath);
-        var inventory = new InventoryHandlers(inventoryStore, World, world);
+        var inventory = new InventoryHandlers(inventoryStore, World, world, catalog);
         _quests = new QuestHandlers(world, World, catalog, questStore, inventory, services);
         _social = new SocialHandlers(World, new PartyManager(World), new SqliteFriendStore(config.DatabasePath));
         Gm = new GmCommandService(World, world, catalog);

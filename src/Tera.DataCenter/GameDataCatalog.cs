@@ -31,8 +31,10 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed class GameDataCatalog
 {
-    private const string CacheSchema = "schema=3";
+    private const string CacheSchema = "schema=4";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
+    private readonly Dictionary<int, List<ClassSkillGrant>> _classSkills = new();
+    private readonly Dictionary<int, ItemUseInfo> _itemUseInfo = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
     private readonly Dictionary<int, List<NpcSpawnPoint>> _spawnsByContinent = new();
     private readonly Dictionary<QuestNpc, List<NpcSpawnPoint>> _spawnsByNpc = new();
@@ -73,10 +75,13 @@ public sealed class GameDataCatalog
         string workObjectsPath = Path.Combine(cacheDir, "work_objects.json");
         string achievementsPath = Path.Combine(cacheDir, "achievements.json");
         string shopItemsPath = Path.Combine(cacheDir, "shop_items.json");
+        string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
+        string itemUsePath = Path.Combine(cacheDir, "item_use.json");
 
         if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(npcsPath)
             && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath)
             && File.Exists(achievementsPath) && File.Exists(shopItemsPath)
+            && File.Exists(classSkillsPath) && File.Exists(itemUsePath)
             && File.ReadLines(metaPath).Contains(CacheSchema))
         {
             return LoadFromDirectory(cacheDir);
@@ -131,6 +136,8 @@ public sealed class GameDataCatalog
         WriteJson("work_objects.json", _workObjects.Values.OrderBy(obj => obj.TemplateId));
         WriteJson("achievements.json", _achievements);
         WriteJson("shop_items.json", _shopItems);
+        WriteJson("class_skills.json", _classSkills);
+        WriteJson("item_use.json", _itemUseInfo.Values.OrderBy(i => i.TemplateId));
         File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n{CacheSchema}\n");
 
         void WriteJson<T>(string name, T value)
@@ -236,6 +243,24 @@ public sealed class GameDataCatalog
         {
             using var file = File.OpenRead(shopItemsPath);
             catalog.SetShopItems(JsonSerializer.Deserialize<ShopCatalogItem[]>(file) ?? []);
+        }
+        string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
+        if (File.Exists(classSkillsPath))
+        {
+            using var file = File.OpenRead(classSkillsPath);
+            var loaded = JsonSerializer.Deserialize<Dictionary<int, List<ClassSkillGrant>>>(file);
+            if (loaded is not null)
+            {
+                foreach (var (cls, list) in loaded)
+                    catalog._classSkills[cls] = list;
+            }
+        }
+        string itemUsePath = Path.Combine(cacheDir, "item_use.json");
+        if (File.Exists(itemUsePath))
+        {
+            using var file = File.OpenRead(itemUsePath);
+            foreach (var info in JsonSerializer.Deserialize<ItemUseInfo[]>(file) ?? [])
+                catalog._itemUseInfo[info.TemplateId] = info;
         }
         return catalog;
     }
@@ -359,6 +384,8 @@ public sealed class GameDataCatalog
         catalog.ReadWorkObjects(doc);
         catalog._achievements = ReadAchievements(doc);
         catalog.SetShopItems(ReadShopItems(doc));
+        catalog.ReadClassSkills(doc);
+        catalog.ReadItemUseInfo(doc);
 
         return catalog;
     }
@@ -370,6 +397,37 @@ public sealed class GameDataCatalog
 
         return [10100u, 20100u, 30100u, 40100u];
     }
+
+    public IReadOnlyList<ClassSkillGrant> GetSkillsForClass(int characterClass, int level, uint fallbackTemplateId)
+    {
+        if (_classSkills.TryGetValue(characterClass, out var list) && list.Count > 0)
+        {
+            int effectiveLevel = Math.Max(1, level);
+            var unlocked = list.Where(s => s.RequiredLevel <= effectiveLevel).ToList();
+            if (unlocked.Count > 0)
+                return unlocked;
+        }
+
+        return GetStarterSkills(fallbackTemplateId, maxCount: 24)
+            .Select(id => new ClassSkillGrant(1, id, true))
+            .ToArray();
+    }
+
+    public ItemUseInfo? FindItemUseInfo(int templateId) =>
+        _itemUseInfo.GetValueOrDefault(templateId);
+
+    public void SetItemUseInfo(IEnumerable<ItemUseInfo> items)
+    {
+        _itemUseInfo.Clear();
+        foreach (var item in items)
+        {
+            if (item.TemplateId > 0)
+                _itemUseInfo[item.TemplateId] = item;
+        }
+    }
+
+    public void SetClassSkills(int characterClass, IEnumerable<ClassSkillGrant> grants) =>
+        _classSkills[characterClass] = grants.ToList();
 
     public bool TryGetNpc(int huntingZoneId, int templateId, out NpcTemplateInfo? npc) =>
         _npcs.TryGetValue((huntingZoneId, templateId), out npc);
@@ -391,6 +449,143 @@ public sealed class GameDataCatalog
 
     public ShopCatalogItem? FindShopItem(int templateId) =>
         _shopItemsById.GetValueOrDefault(templateId);
+
+    private static bool TryParseClassId(string className, out int classId)
+    {
+        classId = className.Trim().ToLowerInvariant() switch
+        {
+            "warrior" => 0,
+            "lancer" => 1,
+            "slayer" => 2,
+            "berserker" => 3,
+            "sorcerer" => 4,
+            "archer" => 5,
+            "priest" => 6,
+            "elementalist" => 7,
+            "soulless" => 8,
+            "engineer" => 9,
+            "fighter" => 10,
+            "assassin" => 11,
+            "glaiver" => 12,
+            _ => -1
+        };
+        return classId >= 0;
+    }
+
+    private void ReadClassSkills(DataCenterDocument doc)
+    {
+        var byClass = new Dictionary<int, Dictionary<uint, ClassSkillGrant>>();
+
+        void Record(int classId, int requiredLevel, uint skillId, bool isActive)
+        {
+            if (skillId == 0)
+                return;
+            if (!byClass.TryGetValue(classId, out var map))
+                byClass[classId] = map = new Dictionary<uint, ClassSkillGrant>();
+            int lvl = Math.Max(1, requiredLevel);
+            if (!map.TryGetValue(skillId, out var existing) || lvl < existing.RequiredLevel)
+                map[skillId] = new ClassSkillGrant(lvl, skillId, isActive);
+        }
+
+        foreach (var sheet in doc.GetSheets("DefaultSkillSet"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                if (!TryParseClassId(GetStringAttr(doc, elem, "class"), out int classId))
+                    continue;
+                string raw = GetStringAttr(doc, elem, "activeSkillIdList");
+                foreach (string token in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (uint.TryParse(token.Trim(), out uint sid))
+                        Record(classId, 1, sid, true);
+                }
+            }
+        }
+
+        foreach (var sheet in doc.GetSheets("SkillGetConList"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                if (!TryParseClassId(GetStringAttr(doc, elem, "class"), out int classId))
+                    continue;
+                int reqLevel = GetIntAttr(doc, elem, "level", 1);
+                uint skillId = (uint)GetIntAttr(doc, elem, "skillId");
+                bool isActive = GetBoolAttr(doc, elem, "isActive");
+                Record(classId, reqLevel, skillId, isActive);
+            }
+        }
+
+        foreach (var (classId, map) in byClass)
+        {
+            _classSkills[classId] = map.Values
+                .OrderBy(s => s.RequiredLevel)
+                .ThenBy(s => s.SkillId)
+                .ToList();
+        }
+    }
+
+    private void ReadItemUseInfo(DataCenterDocument doc)
+    {
+        var mountVehiclesBySkill = new Dictionary<int, uint>();
+        foreach (var sheet in doc.GetSheets("SkillData"))
+        {
+            foreach (var skill in doc.GetChildren(sheet))
+            {
+                int sid = GetIntAttr(doc, skill, "id");
+                if (sid <= 0)
+                    continue;
+                foreach (var child in doc.GetChildren(skill))
+                {
+                    if (doc.GetName(child.NameIndex) != "Mount")
+                        continue;
+                    uint vehicleId = (uint)GetIntAttr(doc, child, "vehicleId");
+                    if (vehicleId > 0)
+                    {
+                        mountVehiclesBySkill[sid] = vehicleId;
+                        break;
+                    }
+                }
+            }
+        }
+
+        var names = new Dictionary<int, string>();
+        foreach (var sheet in doc.GetSheets("StrSheet_Item"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                string name = GetStringAttr(doc, elem, "string").Trim();
+                if (id > 0 && name.Length > 0)
+                    names[id] = name;
+            }
+        }
+
+        foreach (var sheet in doc.GetSheets("ItemData"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                if (id <= 0)
+                    continue;
+                string category = GetStringAttr(doc, elem, "category");
+                string combatType = GetStringAttr(doc, elem, "combatItemType");
+                int linkSkillId = GetIntAttr(doc, elem, "linkSkillId");
+                uint vehicleId = linkSkillId > 0 ? mountVehiclesBySkill.GetValueOrDefault(linkSkillId) : 0u;
+
+                bool keep = vehicleId > 0
+                    || _shopItemsById.ContainsKey(id)
+                    || category.StartsWith("style_", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(category, "underwear", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(combatType, "GET_SERVANT", StringComparison.OrdinalIgnoreCase)
+                    || id is 600 or 6550 or 6552;
+                if (!keep)
+                    continue;
+
+                string name = names.GetValueOrDefault(id) ?? $"Item #{id}";
+                _itemUseInfo[id] = new ItemUseInfo(id, name, category, combatType, linkSkillId, vehicleId);
+            }
+        }
+    }
 
     public void SetShopItems(IEnumerable<ShopCatalogItem> items)
     {

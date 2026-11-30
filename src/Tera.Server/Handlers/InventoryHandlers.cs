@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using Tera.Database;
+using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
 using Tera.Server.Dispatching;
@@ -29,14 +31,16 @@ public sealed class InventoryHandlers
     private readonly IInventoryStore _inventory;
     private readonly WorldManager _world;
     private readonly WorldHandlers _worldHandlers;
+    private readonly GameDataCatalog _catalog;
     private readonly ConcurrentDictionary<ulong, DroppedLoot> _drops = new();
     private long _nextDropGameId = 0x0000C000_00000001L;
 
-    public InventoryHandlers(IInventoryStore inventory, WorldManager world, WorldHandlers worldHandlers)
+    public InventoryHandlers(IInventoryStore inventory, WorldManager world, WorldHandlers worldHandlers, GameDataCatalog? catalog = null)
     {
         _inventory = inventory;
         _world = world;
         _worldHandlers = worldHandlers;
+        _catalog = catalog ?? GameDataCatalog.Empty;
     }
 
     public async Task SendInventoryAsync(ClientSession session, CancellationToken ct, bool open = false,
@@ -211,15 +215,34 @@ public sealed class InventoryHandlers
         if (session.ActiveCharacter is null || !session.Alive)
             return;
 
-        var req = CUseItemPacket.Decode(packet);
+        uint itemId;
+        ulong dbId;
+        if (packet.Length >= 83)
+        {
+            // GF 115.02 / TW 100.02 83-byte C_USE_ITEM: ItemId at +20 (0x14), DbId at +24 (0x18)
+            itemId = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(20, 4));
+            dbId = BinaryPrimitives.ReadUInt64LittleEndian(packet.AsSpan(24, 8));
+        }
+        else
+        {
+            var req = CUseItemPacket.Decode(packet);
+            itemId = req.ItemId;
+            dbId = req.DbId;
+        }
+
         int charId = session.ActiveCharacter.Id;
 
-        var item = req.DbId > 0
-            ? _inventory.GetByDbId(charId, (long)req.DbId)
-            : _inventory.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory).FirstOrDefault(i => i.ItemId == req.ItemId);
+        var item = dbId > 0
+            ? _inventory.GetByDbId(charId, (long)dbId)
+            : null;
+        item ??= _inventory.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory)
+            .FirstOrDefault(i => i.ItemId == itemId);
 
         if (item is null || item.Container != SqliteInventoryStore.ContainerInventory)
+        {
+            Console.WriteLine($"[Session {session.SessionId}] C_USE_ITEM unresolved (len={packet.Length}, itemId={itemId}, dbId={dbId}).");
             return;
+        }
 
         if (item.ItemId == CampfireItemId)
         {
@@ -230,15 +253,38 @@ public sealed class InventoryHandlers
             return;
         }
 
-        if (item.ItemId == HealthPotionId || item.ItemId == ManaPotionId)
+        var useInfo = _catalog.FindItemUseInfo((int)item.ItemId);
+
+        if (useInfo is { VehicleId: > 0 })
+        {
+            uint nextMount = session.MountId == useInfo.VehicleId ? 0u : useInfo.VehicleId;
+            await _worldHandlers.MountAsync(session, nextMount, ct);
+            await session.SendSystemChatAsync(nextMount == 0
+                ? $"Dismounted {useInfo.Name}."
+                : $"Mounted {useInfo.Name} (vehicle #{useInfo.VehicleId}).", ct);
+            return;
+        }
+
+        if (useInfo is not null && (string.Equals(useInfo.CombatItemType, "GET_SERVANT", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(useInfo.Category, "servant", StringComparison.OrdinalIgnoreCase)))
+        {
+            await session.SendSystemChatAsync($"[Inventory] {useInfo.Name}: pet/partner summoning is not implemented yet.", ct);
+            return;
+        }
+
+        bool isConsumable = item.ItemId is HealthPotionId or ManaPotionId
+            || (useInfo is not null && useInfo.Category is "combat" or "cooking");
+        if (isConsumable)
         {
             if (!_inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1))
                 return;
 
-            if (item.ItemId == HealthPotionId)
+            if (item.ItemId == ManaPotionId)
+                session.Heal(hpAmount: 0, mpAmount: Math.Max(500, session.MaxMp / 2));
+            else if (item.ItemId == HealthPotionId)
                 session.Heal(hpAmount: Math.Max(1000, session.MaxHp / 2), mpAmount: 0);
             else
-                session.Heal(hpAmount: 0, mpAmount: Math.Max(500, session.MaxMp / 2));
+                session.Heal(hpAmount: Math.Max(1000, session.MaxHp / 2), mpAmount: Math.Max(500, session.MaxMp / 2));
 
             session.PersistProgression();
 
@@ -254,8 +300,8 @@ public sealed class InventoryHandlers
             return;
         }
 
-        const uint weaponSlot = 1;
-        if (item.Amount == 1 && _inventory.MoveOrSwap(charId, item.Container, item.Slot, SqliteInventoryStore.ContainerEquipment, weaponSlot))
+        uint targetSlot = ResolveEquipmentSlot(useInfo?.Category);
+        if (item.Amount == 1 && _inventory.MoveOrSwap(charId, item.Container, item.Slot, SqliteInventoryStore.ContainerEquipment, targetSlot))
         {
             await session.SendPacketAsync(new SEquipItemPacket
             {
@@ -264,7 +310,28 @@ public sealed class InventoryHandlers
             }.Encode(), ct);
             await SendInventoryAsync(session, ct);
         }
+        else
+        {
+            string label = useInfo?.Name ?? $"Item #{item.ItemId}";
+            await session.SendSystemChatAsync($"[Inventory] Using {label} is not supported yet.", ct);
+        }
     }
+
+    private static uint ResolveEquipmentSlot(string? category) =>
+        (category ?? string.Empty).ToLowerInvariant() switch
+        {
+            "bodycloth" or "bodyleather" or "bodymail" or "bodyrobe" => 3,
+            "handcloth" or "handleather" or "handmail" or "handrobe" => 4,
+            "feetcloth" or "feetleather" or "feetmail" or "feetrobe" => 5,
+            "underwear" => 12,
+            "style_hair" => 14,
+            "style_face" => 15,
+            "style_body" => 17,
+            "style_back" => 18,
+            "style_foot_print" => 20,
+            var s when s.StartsWith("style_", StringComparison.Ordinal) => 16,
+            _ => 1
+        };
 
     [PacketHandler(GameOpcode.C_UNEQUIP_ITEM)]
     public async Task OnUnequipItem(ClientSession session, byte[] packet, CancellationToken ct)

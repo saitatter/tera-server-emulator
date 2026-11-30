@@ -131,6 +131,27 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             await session.SendPacketAsync(new SRequestStyleShopMarkProductlistPacket().Encode(), ct);
     }
 
+    public async Task OpenStyleShopAsync(ClientSession session, CancellationToken ct)
+    {
+        if (!session.Alive || session.ActiveCharacter is not { } character)
+            return;
+
+        if (session.ShopContract is { } previous)
+            await CloseShopContractAsync(session, previous.Type, previous.Id, ct);
+
+        int id = Interlocked.Increment(ref _nextShopContract);
+        session.ShopContract = (StyleShopType, id);
+        await session.SendPacketAsync(new SRequestContractPacket
+        {
+            SenderId = session.GameId,
+            SenderName = character.Name,
+            Type = StyleShopType,
+            Id = id,
+            Data = new byte[4]
+        }.Encode(), ct);
+        await session.SendPacketAsync(new SRequestStyleShopMarkProductlistPacket().Encode(), ct);
+    }
+
     [PacketHandler(GameOpcode.C_CANCEL_CONTRACT)]
     public Task OnCancelContract(ClientSession session, byte[] packet, CancellationToken ct)
     {

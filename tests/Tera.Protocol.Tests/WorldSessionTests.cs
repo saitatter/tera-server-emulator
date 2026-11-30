@@ -434,8 +434,18 @@ public sealed class WorldSessionTests
 
             var deliveredPackets = await client.ReadThroughAsync(GameOpcode.S_CHAT);
             Assert.Contains(deliveredPackets, packet => OpcodeOf(packet) == GameOpcode.S_ITEMLIST);
-            Assert.Contains(game.Inventory.GetByCharacter(firstId, SqliteInventoryStore.ContainerInventory),
+            var deliveredItem = Assert.Single(game.Inventory.GetByCharacter(firstId, SqliteInventoryStore.ContainerInventory),
                 item => item.ItemId == 60261 && item.Amount == 1);
+
+            // Exercise GF 115.02 83-byte C_USE_ITEM (ItemId at +20, DbId at +24) on the mount item
+            byte[] useMount83 = new byte[83];
+            BinaryPrimitives.WriteUInt16LittleEndian(useMount83.AsSpan(0, 2), 83);
+            BinaryPrimitives.WriteUInt16LittleEndian(useMount83.AsSpan(2, 2), (ushort)GameOpcode.C_USE_ITEM);
+            BinaryPrimitives.WriteUInt32LittleEndian(useMount83.AsSpan(20, 4), 60261u);
+            BinaryPrimitives.WriteUInt64LittleEndian(useMount83.AsSpan(24, 8), (ulong)deliveredItem.DbId);
+            await client.SendAsync(useMount83);
+            var mountPackets = await client.ReadThroughAsync(GameOpcode.S_CHAT);
+            Assert.Contains(mountPackets, packet => OpcodeOf(packet) == GameOpcode.S_MOUNT_VEHICLE);
         }
         finally
         {
@@ -513,6 +523,8 @@ public sealed class WorldSessionTests
                     File.WriteAllText(Path.Combine(_data.FullName, "achievements.json"), JsonSerializer.Serialize(achievements));
                     ShopCatalogItem[] shopItems = [new(60261, "Riding Skill: Night Mare", "Mounts", "skillbook", "StyleShop", 1, 0, 3, "Icon.Mount", "Summons Night Mare.")];
                     File.WriteAllText(Path.Combine(_data.FullName, "shop_items.json"), JsonSerializer.Serialize(shopItems));
+                    ItemUseInfo[] itemUse = [new(60261, "Riding Skill: Night Mare", "skillbook", "SKILLBOOK", 14100062, 161)];
+                    File.WriteAllText(Path.Combine(_data.FullName, "item_use.json"), JsonSerializer.Serialize(itemUse));
                 }
                 File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);

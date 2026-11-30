@@ -9,6 +9,17 @@ packet S_SKILL_LIST {
     array<SkillListEntry> Skills;
 }
 
+struct SkillLearnEntry {
+    uint32 Id;
+    bool Active = true;
+    uint32 Cost = 0;
+    uint32 RequiredLevel = 1;
+}
+
+packet S_SKILL_LEARN_LIST {
+    array<SkillLearnEntry> Skills;
+}
+
 packet C_START_SKILL {
     uint32 SkillId;
     int16 Heading;

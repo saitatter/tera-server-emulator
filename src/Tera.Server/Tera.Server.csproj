@@ -4,6 +4,7 @@
     <ProjectReference Include="..\Tera.Crypto\Tera.Crypto.csproj" />
     <ProjectReference Include="..\Tera.Protocol\Tera.Protocol.csproj" />
     <ProjectReference Include="..\Tera.Database\Tera.Database.csproj" />
+    <ProjectReference Include="..\Tera.DataCenter\Tera.DataCenter.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

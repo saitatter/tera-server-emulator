@@ -40,6 +40,44 @@ public sealed record SSkillListPacket
     }
 }
 
+public sealed record SkillLearnEntry
+{
+    public uint Id { get; init; }
+    public bool Active { get; init; } = true;
+    public uint Cost { get; init; } = 0;
+    public uint RequiredLevel { get; init; } = 1;
+}
+
+public sealed record SSkillLearnListPacket
+{
+    public IReadOnlyList<SkillLearnEntry> Skills { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SKILL_LEARN_LIST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Skills.Count);
+        int off_Skills = writer.ReserveOffset();
+        int prev_Skills = -1;
+        for (int idx_Skills = 0; idx_Skills < Skills.Count; idx_Skills++)
+        {
+            var item_Skills = Skills[idx_Skills];
+            if (idx_Skills == 0) writer.PatchOffsetHere(off_Skills); else writer.PatchOffsetHere(prev_Skills);
+            int here_Skills = writer.Position;
+            writer.WriteUInt16((ushort)here_Skills);
+            prev_Skills = writer.ReserveOffset();
+            writer.WriteUInt32(item_Skills.Id);
+            writer.WriteBool(item_Skills.Active);
+            writer.WriteUInt32(item_Skills.Cost);
+            writer.WriteUInt32(item_Skills.RequiredLevel);
+        }
+        return writer.ToArray();
+    }
+}
+
 public sealed record CStartSkillPacket
 {
     public uint SkillId { get; init; }

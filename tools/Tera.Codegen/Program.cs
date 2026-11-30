@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: AGPL-3.0-only
 
 using Tera.Codegen;
+using Tera.DataCenter;
 
 string repoRoot = FindRepoRoot(Environment.CurrentDirectory);
 string command = args.Length > 0 ? args[0].ToLowerInvariant() : "all";
@@ -21,6 +22,22 @@ switch (command)
     case "gen-progress":
         ProgressGenerator.Generate(repoRoot);
         break;
+    case "probe-dc":
+    {
+        string dcPath = args.Length > 1 ? args[1] : @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+        byte[] key = args.Length > 2 ? Convert.FromHexString(args[2]) : DataCenterCrypto.Gf115Key;
+        byte[] iv = args.Length > 3 ? Convert.FromHexString(args[3]) : DataCenterCrypto.Gf115Iv;
+        if (!File.Exists(dcPath))
+        {
+            Console.Error.WriteLine($"DataCenter file not found: {dcPath}");
+            return 1;
+        }
+        var doc = DataCenterReader.LoadEncryptedFile(dcPath, key, iv);
+        var sheets = doc.GetSheetNames();
+        Console.WriteLine($"[probe-dc] Parsed DataCenter v{doc.Version}: {sheets.Count} sheet types, {doc.ElementSegments.Length} element segments, {doc.AttributeSegments.Length} attribute segments.");
+        Console.WriteLine($"[probe-dc] Sample sheets: {string.Join(", ", sheets.Take(15))}");
+        break;
+    }
     case "all":
         OpcodeGenerator.Generate(tsvPath, opcodeOut);
         PacketGenerator.GenerateAll(schemasDir, packetsOut);

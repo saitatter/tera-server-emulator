@@ -203,6 +203,10 @@ public sealed partial class ClientSession
                 await HandleStartSkillAsync(packet, ct);
                 return;
 
+            case "C_SKILL_LEARN_LIST":
+                await SendPacketAsync(new SSkillLearnListPacket().Encode(), ct);
+                return;
+
             case "C_GET_USER_LIST":
                 await HandleGetUserListAsync(ct);
                 return;

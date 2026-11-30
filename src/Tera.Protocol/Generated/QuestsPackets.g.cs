@@ -70,28 +70,36 @@ public sealed record CDialogPacket
     }
 }
 
-public sealed record CDialogClosePacket
+public sealed record CDialogEventPacket
 {
-    public uint Id { get; init; }
+    public uint Page { get; init; }
+    public uint DialogId { get; init; }
+    public uint Unk { get; init; }
 
-    public const GameOpcode DefaultOpcode = GameOpcode.C_DIALOG_CLOSE;
+    public const GameOpcode DefaultOpcode = GameOpcode.C_DIALOG_EVENT;
 
     public byte[] Encode() => Encode((ushort)DefaultOpcode);
 
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt32(Id);
+        writer.WriteUInt32(Page);
+        writer.WriteUInt32(DialogId);
+        writer.WriteUInt32(Unk);
         return writer.ToArray();
     }
 
-    public static CDialogClosePacket Decode(ReadOnlySpan<byte> fullPacket)
+    public static CDialogEventPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        uint v_Id = reader.ReadUInt32();
-        return new CDialogClosePacket
+        uint v_Page = reader.ReadUInt32();
+        uint v_DialogId = reader.ReadUInt32();
+        uint v_Unk = reader.ReadUInt32();
+        return new CDialogEventPacket
         {
-            Id = v_Id,
+            Page = v_Page,
+            DialogId = v_DialogId,
+            Unk = v_Unk,
         };
     }
 }

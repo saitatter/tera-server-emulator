@@ -58,7 +58,7 @@ public sealed class QuestHandlers
         return session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
     }
 
-    [PacketHandler(GameOpcode.C_DIALOG_CLOSE)]
-    public Task OnDialogClose(ClientSession session, byte[] packet, CancellationToken ct) =>
+    [PacketHandler(GameOpcode.C_DIALOG_EVENT)]
+    public Task OnDialogEvent(ClientSession session, byte[] packet, CancellationToken ct) =>
         session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
 }

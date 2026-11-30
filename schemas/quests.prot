@@ -11,8 +11,10 @@ packet C_DIALOG {
     int32 Unk;
 }
 
-packet C_DIALOG_CLOSE {
-    uint32 Id;
+packet C_DIALOG_EVENT {
+    uint32 Page;
+    uint32 DialogId;
+    uint32 Unk;
 }
 
 packet S_DIALOG_CLOSE {

@@ -36,6 +36,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Track catalog-defined kill targets, kill groups, and single-NPC visits, with per-objective counters, forward task links, and catalog-driven markers
 - [x] Exercise an NPC visit, work-object interaction, and quest-sample delivery through encrypted loopback with the local DataCenter
 - [x] Send per-objective counters, use DataCenter titles in dialog buttons, and enforce the single prerequisite in the opening quest chain
+- [x] Complete the bark delivery and accept the follow-up in the GF `115.02` desktop client
 - [ ] Resolve other object interactions, inventory item collection and delivery, compound prerequisites, branches, and scripted rewards
 - [x] Verify straight-line NPC chase, retaliation, death, respawn, and area-of-interest visibility with two encrypted loopback clients
 - [ ] Verify NPC movement packets in the official client and establish navigation, collision, and scripted encounter behavior

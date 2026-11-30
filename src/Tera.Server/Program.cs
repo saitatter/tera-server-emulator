@@ -42,12 +42,16 @@ else
 }
 
 var worldHandlers = new WorldHandlers(characterStore, world, catalog);
+var gmService = new GmCommandService(world, worldHandlers, catalog);
+worldHandlers.AttachGmService(gmService);
+
 var dispatcher = new PacketDispatcher();
 dispatcher.RegisterModule(new SystemHandlers());
 dispatcher.RegisterModule(new LobbyHandlers(characterStore));
 dispatcher.RegisterModule(worldHandlers);
 dispatcher.RegisterModule(new CombatHandlers(world));
 dispatcher.RegisterModule(new QuestHandlers(worldHandlers, catalog));
+dispatcher.RegisterModule(new SocialHandlers(world));
 
 Console.WriteLine("=== tera-server-emulator (AGPL-3.0) ===");
 Console.WriteLine($"Server Name : {config.ServerName}");
@@ -62,6 +66,9 @@ Console.CancelKeyPress += (_, e) =>
     Console.WriteLine("Shutting down...");
     cts.Cancel();
 };
+
+var gmBridge = new GmBridgeServer("http://127.0.0.1:7802/", config, world, gmService);
+_ = Task.Run(() => gmBridge.RunAsync(cts.Token), cts.Token);
 
 var listener = new TcpListener(IPAddress.Parse(config.BindAddress), config.Port);
 listener.Start();

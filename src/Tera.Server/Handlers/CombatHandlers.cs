@@ -34,6 +34,28 @@ public sealed class CombatHandlers
         return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
     }
 
+    [PacketHandler(GameOpcode.C_CANCEL_SKILL)]
+    public Task OnCancelSkill(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return Task.CompletedTask;
+
+        var req = CCancelSkillPacket.Decode(packet);
+        byte[] end = new SActionEndPacket
+        {
+            GameId = session.GameId,
+            X = session.X,
+            Y = session.Y,
+            Z = session.Z,
+            Heading = session.Heading,
+            TemplateId = session.TemplateId,
+            SkillId = req.SkillId,
+            Type = req.Type,
+            ActionId = _nextActionId
+        }.Encode();
+        return _world.BroadcastInZoneAsync(session.CurrentZoneId, end, excludeGameId: null, ct);
+    }
+
     private async Task PlaySkillActionAsync(
         ClientSession session,
         ulong skillId,

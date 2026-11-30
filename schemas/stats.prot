@@ -78,3 +78,32 @@ packet S_PLAYER_CHANGE_MP {
     uint64 Target = 0;
     uint64 Source = 0;
 }
+
+packet S_CREATURE_LIFE {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    bool Alive = true;
+    bool Res = false;
+}
+
+packet C_REVIVE_NOW {
+    uint32 Type;
+    int32 Id;
+}
+
+packet S_USER_LEVELUP {
+    uint64 GameId;
+    int32 Level;
+}
+
+packet S_CREATURE_CHANGE_HP {
+    int64 CurHp;
+    int64 MaxHp;
+    int64 Diff;
+    uint32 Type = 0;
+    uint64 Target;
+    uint64 Source;
+    bool Crit = false;
+}

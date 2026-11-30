@@ -326,3 +326,33 @@ public sealed record SActionEndPacket
     }
 }
 
+public sealed record CCancelSkillPacket
+{
+    public ulong SkillId { get; init; }
+    public uint Type { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_CANCEL_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SkillId);
+        writer.WriteUInt32(Type);
+        return writer.ToArray();
+    }
+
+    public static CCancelSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SkillId = reader.ReadUInt64();
+        uint v_Type = reader.ReadUInt32();
+        return new CCancelSkillPacket
+        {
+            SkillId = v_SkillId,
+            Type = v_Type,
+        };
+    }
+}
+

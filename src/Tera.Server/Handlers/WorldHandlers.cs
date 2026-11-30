@@ -19,6 +19,7 @@ public sealed partial class WorldHandlers
     private readonly GameDataCatalog _catalog;
     private readonly ConcurrentDictionary<ulong, NpcTemplateInfo> _spawnedNpcs = new();
     private long _nextNpcGameId = 0x0000A000_00000001L;
+    private GmCommandService? _gm;
 
     public WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog)
     {
@@ -26,6 +27,8 @@ public sealed partial class WorldHandlers
         _world = world;
         _catalog = catalog;
     }
+
+    public void AttachGmService(GmCommandService gm) => _gm = gm;
 
     public bool TryGetSpawnedNpc(ulong gameId, out NpcTemplateInfo? npc) =>
         _spawnedNpcs.TryGetValue(gameId, out npc);
@@ -108,7 +111,11 @@ public sealed partial class WorldHandlers
 
         if (plain.StartsWith('!') || plain.StartsWith('/'))
         {
-            await HandleSlashCommandAsync(session, plain[1..], ct);
+            if (_gm is not null)
+            {
+                string result = await _gm.ExecuteAsync(session, plain, ct);
+                await session.SendSystemChatAsync(result, ct);
+            }
             return;
         }
 
@@ -117,66 +124,7 @@ public sealed partial class WorldHandlers
         await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: null, ct);
     }
 
-    private async Task HandleSlashCommandAsync(ClientSession session, string command, CancellationToken ct)
-    {
-        string[] parts = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        string cmd = parts[0].ToLowerInvariant();
-
-        switch (cmd)
-        {
-            case "pos":
-                await session.SendSystemChatAsync($"Zone={session.CurrentZoneId} X={session.X:F1} Y={session.Y:F1} Z={session.Z:F1} Heading={session.Heading}", ct);
-                break;
-
-            case "unstuck":
-                await TeleportAsync(session, 5, 16260f, 1253f, -4410f, ct);
-                break;
-
-            case "velika":
-                await TeleportAsync(session, 7005, 2684f, 9494f, 1720f, ct);
-                break;
-
-            case "tp" when parts.Length >= 5
-                && int.TryParse(parts[1], out int zone)
-                && float.TryParse(parts[2], CultureInfo.InvariantCulture, out float x)
-                && float.TryParse(parts[3], CultureInfo.InvariantCulture, out float y)
-                && float.TryParse(parts[4], CultureInfo.InvariantCulture, out float z):
-                await TeleportAsync(session, zone, x, y, z, ct);
-                break;
-
-            case "spawn" when parts.Length >= 3
-                && int.TryParse(parts[1], out int hzId)
-                && int.TryParse(parts[2], out int npcTid):
-            {
-                if (_catalog.TryGetNpc(hzId, npcTid, out var npc) && npc is not null)
-                {
-                    await SpawnNpcNearPlayerAsync(session, npc, 120f, 0f, ct);
-                    await session.SendSystemChatAsync($"Spawned '{npc.Name}' (hz={npc.HuntingZoneId}, tid={npc.TemplateId}, shape={npc.ShapeId}, lv={npc.Level})", ct);
-                }
-                else
-                {
-                    await session.SendSystemChatAsync($"NPC not found (hz={hzId}, tid={npcTid}). Try !npcs {hzId}", ct);
-                }
-                break;
-            }
-
-            case "npcs" when parts.Length >= 2 && int.TryParse(parts[1], out int listHz):
-            {
-                var found = _catalog.FindNpcsByZone(listHz, limit: 5).ToList();
-                string msg = found.Count == 0
-                    ? $"No visible NPCs found for huntingZoneId={listHz}."
-                    : $"Zone {listHz} NPCs: {string.Join(" | ", found.Select(n => $"{n.TemplateId}:{n.Name}"))}";
-                await session.SendSystemChatAsync(msg, ct);
-                break;
-            }
-
-            default:
-                await session.SendSystemChatAsync("Commands: !pos, !velika, !unstuck, !tp <zone> <x> <y> <z>, !spawn <hz> <tid>, !npcs <hz>", ct);
-                break;
-        }
-    }
-
-    private async Task TeleportAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)
+    public async Task TeleportAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)
     {
         session.CurrentZoneId = zone;
         session.UpdatePosition(x, y, z, session.Heading);
@@ -187,7 +135,7 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
     }
 
-    private Task SpawnNpcNearPlayerAsync(ClientSession session, NpcTemplateInfo npc, float offsetX, float offsetY, CancellationToken ct) =>
+    public Task SpawnNpcNearPlayerAsync(ClientSession session, NpcTemplateInfo npc, float offsetX, float offsetY, CancellationToken ct) =>
         SpawnNpcAtAsync(session, npc, session.X + offsetX, session.Y + offsetY, session.Z, ct, broadcast: true);
 
     private async Task SpawnNpcAtAsync(ClientSession session, NpcTemplateInfo npc, float x, float y, float z, CancellationToken ct, bool broadcast)

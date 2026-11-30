@@ -352,3 +352,159 @@ public sealed record SPlayerChangeMpPacket
     }
 }
 
+public sealed record SCreatureLifePacket
+{
+    public ulong GameId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public bool Alive { get; init; } = true;
+    public bool Res { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CREATURE_LIFE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteBool(Alive);
+        writer.WriteBool(Res);
+        return writer.ToArray();
+    }
+
+    public static SCreatureLifePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        bool v_Alive = reader.ReadBool();
+        bool v_Res = reader.ReadBool();
+        return new SCreatureLifePacket
+        {
+            GameId = v_GameId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Alive = v_Alive,
+            Res = v_Res,
+        };
+    }
+}
+
+public sealed record CReviveNowPacket
+{
+    public uint Type { get; init; }
+    public int Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REVIVE_NOW;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Type);
+        writer.WriteInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static CReviveNowPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Type = reader.ReadUInt32();
+        int v_Id = reader.ReadInt32();
+        return new CReviveNowPacket
+        {
+            Type = v_Type,
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record SUserLevelupPacket
+{
+    public ulong GameId { get; init; }
+    public int Level { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_USER_LEVELUP;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Level);
+        return writer.ToArray();
+    }
+
+    public static SUserLevelupPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Level = reader.ReadInt32();
+        return new SUserLevelupPacket
+        {
+            GameId = v_GameId,
+            Level = v_Level,
+        };
+    }
+}
+
+public sealed record SCreatureChangeHpPacket
+{
+    public long CurHp { get; init; }
+    public long MaxHp { get; init; }
+    public long Diff { get; init; }
+    public uint Type { get; init; } = 0;
+    public ulong Target { get; init; }
+    public ulong Source { get; init; }
+    public bool Crit { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CREATURE_CHANGE_HP;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt64(CurHp);
+        writer.WriteInt64(MaxHp);
+        writer.WriteInt64(Diff);
+        writer.WriteUInt32(Type);
+        writer.WriteUInt64(Target);
+        writer.WriteUInt64(Source);
+        writer.WriteBool(Crit);
+        return writer.ToArray();
+    }
+
+    public static SCreatureChangeHpPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        long v_CurHp = reader.ReadInt64();
+        long v_MaxHp = reader.ReadInt64();
+        long v_Diff = reader.ReadInt64();
+        uint v_Type = reader.ReadUInt32();
+        ulong v_Target = reader.ReadUInt64();
+        ulong v_Source = reader.ReadUInt64();
+        bool v_Crit = reader.ReadBool();
+        return new SCreatureChangeHpPacket
+        {
+            CurHp = v_CurHp,
+            MaxHp = v_MaxHp,
+            Diff = v_Diff,
+            Type = v_Type,
+            Target = v_Target,
+            Source = v_Source,
+            Crit = v_Crit,
+        };
+    }
+}
+

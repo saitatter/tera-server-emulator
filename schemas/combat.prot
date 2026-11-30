@@ -84,3 +84,8 @@ packet S_ACTION_END {
     uint32 Type = 0;
     uint32 ActionId = 1;
 }
+
+packet C_CANCEL_SKILL {
+    uint64 SkillId;
+    uint32 Type;
+}

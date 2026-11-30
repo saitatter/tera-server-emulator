@@ -15,6 +15,26 @@ public sealed class WorldManager
 
     public void Leave(ulong gameId) => _sessions.TryRemove(gameId, out _);
 
+    public IReadOnlyList<ClientSession> GetOnlineSessions() => _sessions.Values.ToList();
+
+    public ClientSession? FindByCharacterName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return _sessions.Values.FirstOrDefault();
+
+        return _sessions.Values.FirstOrDefault(s =>
+            s.ActiveCharacter is not null &&
+            string.Equals(s.ActiveCharacter.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public async Task BroadcastAllAsync(byte[] packet, CancellationToken ct)
+    {
+        foreach (var session in _sessions.Values)
+        {
+            try { await session.SendPacketAsync(packet, ct); } catch { }
+        }
+    }
+
     public async Task BroadcastInZoneAsync(
         int zoneId,
         byte[] packet,

@@ -21,16 +21,18 @@ public sealed class LauncherWindow
     private readonly string _accountName;
     private readonly string _sessionTicket;
     private readonly byte[] _serverListPayload;
+    private readonly Action<string> _log;
     private readonly WndProcDelegate _wndProc;
 
     private IntPtr _hwnd;
     private uint _threadId;
 
-    public LauncherWindow(string accountName, string sessionTicket, byte[] serverListPayload)
+    public LauncherWindow(string accountName, string sessionTicket, byte[] serverListPayload, Action<string>? log = null)
     {
         _accountName = accountName;
         _sessionTicket = sessionTicket;
         _serverListPayload = serverListPayload;
+        _log = log ?? Console.WriteLine;
         _wndProc = WndProc; // Keep delegate alive for unmanaged callback
     }
 
@@ -106,31 +108,31 @@ public sealed class LauncherWindow
         {
             var cds = Marshal.PtrToStructure<COPYDATASTRUCT>(lParam);
             long eventId = cds.dwData.ToInt64();
-            Console.WriteLine($"[Launcher IPC] Received WM_COPYDATA event={eventId}, size={cds.cbData}, from=0x{wParam:X}");
+            _log($"[IPC] WM_COPYDATA event={eventId}, size={cds.cbData}, from=0x{wParam:X}");
 
             switch (eventId)
             {
-                case 1: // Account name request -> reply event 2 (raw UTF-16LE, NO null terminator)
+                case 1:
                 {
                     byte[] payload = Encoding.Unicode.GetBytes(_accountName);
                     SendCopyData(wParam, hwnd, 2, payload);
-                    Console.WriteLine($"[Launcher IPC] Sent account name '{_accountName}' ({payload.Length} bytes)");
+                    _log($"[IPC] Sent account name '{_accountName}'");
                     break;
                 }
-                case 3: // Session ticket request -> reply event 4 (raw UTF-8, NO null terminator)
+                case 3:
                 {
                     byte[] payload = Encoding.UTF8.GetBytes(_sessionTicket);
                     SendCopyData(wParam, hwnd, 4, payload);
-                    Console.WriteLine($"[Launcher IPC] Sent session ticket ({payload.Length} bytes)");
+                    _log($"[IPC] Sent session ticket ({payload.Length} bytes)");
                     break;
                 }
-                case 5: // Server list request -> reply event 6 (Protobuf ServerList)
+                case 5:
                 {
                     SendCopyData(wParam, hwnd, 6, _serverListPayload);
-                    Console.WriteLine($"[Launcher IPC] Sent server list ({_serverListPayload.Length} bytes)");
+                    _log($"[IPC] Sent server list ({_serverListPayload.Length} bytes)");
                     break;
                 }
-                case 7: // Enter lobby/world -> echo payload back with event 8
+                case 7:
                 {
                     byte[] echo = [];
                     if (cds.cbData > 0 && cds.lpData != IntPtr.Zero)
@@ -139,12 +141,12 @@ public sealed class LauncherWindow
                         Marshal.Copy(cds.lpData, echo, 0, cds.cbData);
                     }
                     SendCopyData(wParam, hwnd, 8, echo);
-                    Console.WriteLine($"[Launcher IPC] Acknowledged lobby/world entry (echoed {echo.Length} bytes).");
+                    _log($"[IPC] Acknowledged lobby/world entry ({echo.Length} bytes)");
                     break;
                 }
                 case 1000:
                 {
-                    Console.WriteLine("[Launcher IPC] Client announced startup (event 1000).");
+                    _log("[IPC] Client announced startup (event 1000).");
                     break;
                 }
             }

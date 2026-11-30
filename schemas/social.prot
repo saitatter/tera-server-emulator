@@ -1,0 +1,13 @@
+# Social & Emote packets (GF 115.02)
+
+packet C_SOCIAL {
+    uint32 Emote;
+    uint32 Unk = 0;
+}
+
+packet S_SOCIAL {
+    uint64 Target;
+    uint32 Animation;
+    uint32 Unk1 = 0;
+    uint32 Unk2 = 0;
+}

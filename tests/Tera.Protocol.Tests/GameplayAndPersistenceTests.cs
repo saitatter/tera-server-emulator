@@ -186,6 +186,8 @@ public sealed class GameplayAndPersistenceTests
             chars.UpdateProgression(charId, level: 5, exp: 320, hp: 6500, mp: 2300, money: 123456);
             var loaded = chars.GetById(charId);
             Assert.NotNull(loaded);
+            Assert.Null(chars.TryCreate(loaded with { Name = "Other" }, maxCharacters: 1));
+            Assert.Null(chars.TryCreate(loaded with { Name = "testhero" }, maxCharacters: 2));
             Assert.Equal(5, loaded!.Level);
             Assert.Equal(320L, loaded.Exp);
             Assert.Equal(123456L, loaded.Money);
@@ -206,12 +208,16 @@ public sealed class GameplayAndPersistenceTests
 
             var quests = new SqliteQuestStore(tempDb);
             quests.Accept(charId, 5001, targetCount: 2);
+            var reward = new CharacterProgression(6, 100, 7000, 2500, 124056);
+            Assert.False(quests.Complete(charId, 5001, reward));
             var q1 = quests.IncrementProgress(charId, 5001);
             Assert.Equal(1, q1!.Progress);
             var q2 = quests.IncrementProgress(charId, 5001);
             Assert.Equal(2, q2!.Progress);
             Assert.Equal(2, q2.Step);
-            Assert.True(quests.Complete(charId, 5001));
+            Assert.True(quests.Complete(charId, 5001, reward));
+            Assert.False(quests.Complete(charId, 5001, reward with { Money = 1 }));
+            Assert.Equal(124056L, chars.GetById(charId)!.Money);
             Assert.Empty(quests.GetByCharacter(charId, includeCompleted: false));
 
             var friends = new SqliteFriendStore(tempDb);
@@ -219,6 +225,19 @@ public sealed class GameplayAndPersistenceTests
             Assert.Single(friends.GetFriends(charId));
             Assert.True(friends.RemoveFriend(charId, fid));
             Assert.Empty(friends.GetFriends(charId));
+
+            foreach (var item in inv.GetByCharacter(charId))
+                Assert.True(inv.ConsumeOrDelete(charId, item.Container, item.Slot, item.Amount));
+            inv.EnsureStarterItems(charId);
+            Assert.Empty(inv.GetByCharacter(charId));
+
+            for (uint slot = 0; slot < SqliteInventoryStore.MaxInventorySlots; slot++)
+                Assert.NotEqual(0, inv.AddItem(charId, 8000 + slot, 1, preferredSlot: slot));
+            Assert.Equal(0, inv.AddItem(charId, 9900, 1));
+            Assert.Equal(0, inv.AddItem(charId, 9900, 1, preferredSlot: 0));
+            Assert.False(inv.MoveOrSwap(charId, 0, 0, 0, SqliteInventoryStore.MaxInventorySlots));
+            Assert.NotEqual(0, inv.AddItem(charId, 8000, 1));
+            Assert.Equal(2u, inv.GetBySlot(charId, 0, 0)!.Amount);
         }
         finally
         {

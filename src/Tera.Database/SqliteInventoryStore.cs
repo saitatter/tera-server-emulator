@@ -12,6 +12,7 @@ public sealed class SqliteInventoryStore : IInventoryStore
     public const uint ContainerInventory = 0;
     public const uint ContainerEquipment = 14;
     public const uint MaxInventorySlots = 72;
+    public const uint MaxEquipmentSlots = 24;
 
     private readonly string _connectionString;
 
@@ -48,6 +49,7 @@ public sealed class SqliteInventoryStore : IInventoryStore
                 soulbound INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
+            CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
             """;
         cmd.ExecuteNonQuery();
     }
@@ -127,23 +129,29 @@ public sealed class SqliteInventoryStore : IInventoryStore
 
     public long AddItem(int characterId, uint itemId, uint amount, uint container = 0, uint? preferredSlot = null, uint enchant = 0, bool soulbound = false)
     {
-        if (amount == 0)
+        uint capacity = GetCapacity(container);
+        if (amount is 0 or > int.MaxValue || capacity == 0 || preferredSlot >= capacity)
             return 0;
 
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
+        using var tx = conn.BeginTransaction();
 
         // Stack into existing slot in inventory if no explicit slot is requested
         if (container == ContainerInventory && !preferredSlot.HasValue && enchant == 0)
         {
             using var findCmd = conn.CreateCommand();
+            findCmd.Transaction = tx;
             findCmd.CommandText = """
                 SELECT db_id, amount FROM inventory_items
                 WHERE character_id = $charId AND container = 0 AND item_id = $itemId AND enchant = 0
+                    AND soulbound = $soulbound AND amount <= $room
                 ORDER BY slot ASC LIMIT 1;
                 """;
             findCmd.Parameters.AddWithValue("$charId", characterId);
             findCmd.Parameters.AddWithValue("$itemId", (long)itemId);
+            findCmd.Parameters.AddWithValue("$soulbound", soulbound ? 1 : 0);
+            findCmd.Parameters.AddWithValue("$room", int.MaxValue - (long)amount);
             using var r = findCmd.ExecuteReader();
             if (r.Read())
             {
@@ -152,17 +160,22 @@ public sealed class SqliteInventoryStore : IInventoryStore
                 r.Close();
 
                 using var upd = conn.CreateCommand();
+                upd.Transaction = tx;
                 upd.CommandText = "UPDATE inventory_items SET amount = $amount WHERE db_id = $dbId;";
                 upd.Parameters.AddWithValue("$amount", newAmount);
                 upd.Parameters.AddWithValue("$dbId", existingDbId);
                 upd.ExecuteNonQuery();
+                tx.Commit();
                 return existingDbId;
             }
         }
 
-        uint targetSlot = preferredSlot ?? FindFirstFreeSlot(conn, characterId, container);
+        uint? targetSlot = preferredSlot ?? FindFirstFreeSlot(conn, tx, characterId, container, capacity);
+        if (targetSlot is null || (preferredSlot.HasValue && GetBySlotInternal(conn, tx, characterId, container, targetSlot.Value) is not null))
+            return 0;
 
         using var insert = conn.CreateCommand();
+        insert.Transaction = tx;
         insert.CommandText = """
             INSERT INTO inventory_items (character_id, item_id, container, slot, amount, enchant, soulbound)
             VALUES ($charId, $itemId, $container, $slot, $amount, $enchant, $soulbound);
@@ -171,18 +184,20 @@ public sealed class SqliteInventoryStore : IInventoryStore
         insert.Parameters.AddWithValue("$charId", characterId);
         insert.Parameters.AddWithValue("$itemId", (long)itemId);
         insert.Parameters.AddWithValue("$container", (int)container);
-        insert.Parameters.AddWithValue("$slot", (int)targetSlot);
+        insert.Parameters.AddWithValue("$slot", (int)targetSlot.Value);
         insert.Parameters.AddWithValue("$amount", (long)amount);
         insert.Parameters.AddWithValue("$enchant", (int)enchant);
         insert.Parameters.AddWithValue("$soulbound", soulbound ? 1 : 0);
 
-        return Convert.ToInt64(insert.ExecuteScalar());
+        long dbId = Convert.ToInt64(insert.ExecuteScalar());
+        tx.Commit();
+        return dbId;
     }
 
     public bool MoveOrSwap(int characterId, uint fromContainer, uint fromSlot, uint toContainer, uint toSlot)
     {
-        if (fromContainer == toContainer && fromSlot == toSlot)
-            return true;
+        if (fromSlot >= GetCapacity(fromContainer) || toSlot >= GetCapacity(toContainer))
+            return false;
 
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
@@ -191,6 +206,8 @@ public sealed class SqliteInventoryStore : IInventoryStore
         var src = GetBySlotInternal(conn, tx, characterId, fromContainer, fromSlot);
         if (src is null)
             return false;
+        if (fromContainer == toContainer && fromSlot == toSlot)
+            return true;
 
         var dst = GetBySlotInternal(conn, tx, characterId, toContainer, toSlot);
 
@@ -226,12 +243,14 @@ public sealed class SqliteInventoryStore : IInventoryStore
 
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
+        using var tx = conn.BeginTransaction();
 
-        var existing = GetBySlotInternal(conn, null, characterId, container, slot);
+        var existing = GetBySlotInternal(conn, tx, characterId, container, slot);
         if (existing is null)
             return false;
 
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         if (amount >= existing.Amount)
         {
             cmd.CommandText = "DELETE FROM inventory_items WHERE db_id = $id;";
@@ -244,24 +263,43 @@ public sealed class SqliteInventoryStore : IInventoryStore
             cmd.Parameters.AddWithValue("$id", existing.DbId);
         }
 
-        return cmd.ExecuteNonQuery() > 0;
+        bool changed = cmd.ExecuteNonQuery() > 0;
+        tx.Commit();
+        return changed;
     }
 
     public void EnsureStarterItems(int characterId)
     {
-        if (GetByCharacter(characterId).Count > 0)
-            return;
-
-        // Starter consumables: Health Potion (6550), Mana Potion (6552), Campfire (600)
-        AddItem(characterId, itemId: 6550, amount: 10, container: ContainerInventory, preferredSlot: 0);
-        AddItem(characterId, itemId: 6552, amount: 10, container: ContainerInventory, preferredSlot: 1);
-        AddItem(characterId, itemId: 600, amount: 5, container: ContainerInventory, preferredSlot: 2);
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var tx = conn.BeginTransaction();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            WITH starter(item_id, slot, amount) AS (VALUES (6550, 0, 10), (6552, 1, 10), (600, 2, 5))
+            INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
+            SELECT $charId, item_id, 0, slot, amount FROM starter
+            WHERE NOT EXISTS (SELECT 1 FROM inventory_seeded WHERE character_id = $charId)
+              AND NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = $charId);
+            INSERT OR IGNORE INTO inventory_seeded (character_id) VALUES ($charId);
+            """;
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        cmd.ExecuteNonQuery();
+        tx.Commit();
     }
 
-    private static uint FindFirstFreeSlot(SqliteConnection conn, int characterId, uint container)
+    private static uint GetCapacity(uint container) => container switch
+    {
+        ContainerInventory => MaxInventorySlots,
+        ContainerEquipment => MaxEquipmentSlots,
+        _ => 0
+    };
+
+    private static uint? FindFirstFreeSlot(SqliteConnection conn, SqliteTransaction tx, int characterId, uint container, uint capacity)
     {
         var used = new HashSet<uint>();
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = "SELECT slot FROM inventory_items WHERE character_id = $charId AND container = $container;";
         cmd.Parameters.AddWithValue("$charId", characterId);
         cmd.Parameters.AddWithValue("$container", (int)container);
@@ -269,13 +307,13 @@ public sealed class SqliteInventoryStore : IInventoryStore
         while (r.Read())
             used.Add((uint)r.GetInt32(0));
 
-        for (uint slot = 0; slot < MaxInventorySlots; slot++)
+        for (uint slot = 0; slot < capacity; slot++)
         {
             if (!used.Contains(slot))
                 return slot;
         }
 
-        return MaxInventorySlots;
+        return null;
     }
 
     private static InventoryItemRecord? GetBySlotInternal(

@@ -43,8 +43,9 @@ public sealed class GmCommandService
         if (cmd == "players")
         {
             var online = _world.GetOnlineSessions()
-                .Where(s => s.ActiveCharacter is not null)
-                .Select(s => $"{s.ActiveCharacter!.Name} (zone={s.CurrentZoneId}, {s.X:F0},{s.Y:F0},{s.Z:F0})")
+                .Select(s => s.ActiveCharacter is { } character
+                    ? $"{character.Name} (zone={s.CurrentZoneId}, {s.X:F0},{s.Y:F0},{s.Z:F0})" : null)
+                .Where(s => s is not null)
                 .ToList();
             return online.Count == 0 ? "No players online." : $"Online ({online.Count}): {string.Join(" | ", online)}";
         }
@@ -99,8 +100,9 @@ public sealed class GmCommandService
                 && float.TryParse(parts[2], CultureInfo.InvariantCulture, out float x)
                 && float.TryParse(parts[3], CultureInfo.InvariantCulture, out float y)
                 && float.TryParse(parts[4], CultureInfo.InvariantCulture, out float z):
-                await _worldHandlers.TeleportAsync(target, zone, x, y, z, ct);
-                return $"Teleported to zone {zone} ({x:F1}, {y:F1}, {z:F1}).";
+                return await _worldHandlers.TeleportAsync(target, zone, x, y, z, ct)
+                    ? $"Teleported to zone {zone} ({x:F1}, {y:F1}, {z:F1})."
+                    : "Invalid teleport destination.";
 
             case "spawn" when parts.Length >= 3
                 && int.TryParse(parts[1], out int hzId)
@@ -137,8 +139,9 @@ public sealed class GmCommandService
                 uint amount = parts.Length >= 3 && uint.TryParse(parts[2], out uint parsedAmt) ? Math.Clamp(parsedAmt, 1, 9999) : 1;
                 if (_inventoryHandlers is null)
                     return "Inventory system unavailable.";
-                await _inventoryHandlers.GiveItemAsync(target, giveItemId, amount, ct);
-                return $"Added item #{giveItemId} x{amount} to {target.ActiveCharacter.Name}'s inventory.";
+                return await _inventoryHandlers.GiveItemAsync(target, giveItemId, amount, ct)
+                    ? $"Added item #{giveItemId} x{amount} to {target.ActiveCharacter.Name}'s inventory."
+                    : "The item could not be added to the inventory.";
             }
 
             case "gold" when parts.Length >= 2 && long.TryParse(parts[1], out long goldDelta):

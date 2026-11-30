@@ -48,16 +48,24 @@ Variable-length fields use absolute `uint16` offsets from byte 0 of the packet:
 | :--- | ---: | :--- | :--- |
 | `C_CHECK_VERSION` | `19900` | C→S | Implemented |
 | `S_CHECK_VERSION` | `19901` | S→C | Implemented |
-| `C_LOGIN_ARBITER` | `40075` | C→S | Implemented (verifying live layout) |
+| `C_LOGIN_ARBITER` | `40075` | C→S | Observed with the official client in the local login flow |
 | `S_LOADING_SCREEN_CONTROL_INFO` | `44204` | S→C | Implemented |
 | `S_REMAIN_PLAY_TIME` | `50996` | S→C | Implemented |
 | `S_LOGIN_ARBITER` | `43140` | S→C | Implemented |
 | `S_LOGIN_ACCOUNT_INFO` | `56026` | S→C | Implemented |
 | `C_GET_USER_LIST` | `49866` | C→S | Implemented |
-| `S_GET_USER_LIST` | `39197` | S→C | Empty lobby stub |
+| `S_GET_USER_LIST` | `39197` | S→C | SQLite-backed character list, observed in the lobby |
 | `C_SET_VISIBLE_RANGE` | `38644` | C→S | Mapped |
 | `C_HARDWARE_INFO` | `43849` | C→S | Mapped |
-| `C_CAN_CREATE_USER` / `S_CAN_CREATE_USER` | `41834` / `51407` | C↔S | Mapped |
-| `C_CREATE_USER` / `S_CREATE_USER` | `61692` / `21098` | C↔S | Mapped |
-| `C_SELECT_USER` / `S_SELECT_USER` | `42040` / `58624` | C↔S | Mapped |
-| `S_LOGIN` / `S_LOAD_TOPO` / `S_SPAWN_ME` | `37454` / `47256` / `64411` | S→C | Mapped |
+| `C_CAN_CREATE_USER` / `S_CAN_CREATE_USER` | `41834` / `51407` | C↔S | Implemented |
+| `C_CREATE_USER` / `S_CREATE_USER` | `61692` / `21098` | C↔S | Observed creating a character |
+| `C_SELECT_USER` / `S_SELECT_USER` | `42040` / `58624` | C↔S | Observed selecting a character |
+| `S_LOGIN` / `S_LOAD_TOPO` / `S_SPAWN_ME` | `37454` / `47256` / `64411` | S→C | Observed on world entry |
+
+## 5. Client Evidence and Headless Coverage
+
+- The target identity is the executable SHA-256 in [Status](STATUS.md). On the packed file, REA with Ghidra 12.1.4 decompiled the PE entry at VA `0x143EAB058`. The decoded function is 391 bytes and contains bit-stream decoding and back-reference copying consistent with a decompression stub. Evidence `ev_874b6a83a5bd2b47d943c2e1dd758cca486ba74be53b87fa79e07790d7b4feb2`.
+- A search for `C_RETURN_TO_LOBBY`, `S_RETURN_TO_LOBBY`, `S_EACH_SKILL_RESULT`, and `S_SPAWN_USER` returned zero matches in Ghidra's defined-string inventory. The search covers defined strings in the packed file, and the corresponding gameplay handlers remain unresolved. Evidence `ev_ba888a0a441797286face83aed4fd5306489a71150a18c10c14c01ae34dc7199`.
+- The tera-arise serializer independently describes header-relative offsets and per-element links for arrays. It was consulted as protocol documentation. [tera-arise packet serialization](https://github.com/tera-arise/arise/blob/d7dce4ea3286b5415aa2ec5d25e893f3825e0237/src/shared/game/Net/Serialization/TeraGamePacketSerializer.cs)
+- The current server accepts `C_LOAD_TOPO_FIN` while awaiting a zone load and handles `C_RETURN_TO_LOBBY` with the existing header-only `S_RETURN_TO_LOBBY` schema. The loopback tests exercise these paths with a synthetic client. Live verification remains open for return-to-lobby, `S_EACH_SKILL_RESULT`, `S_SPAWN_USER`, `S_SPAWN_DROPITEM`, and `S_QUEST_INFO`.
+- `TERA_OPCODE_MAP` overlays the built-in GF `115.02` numbers by canonical name. Incoming dispatch and outgoing headers use the resulting map. Collisions fail at startup. Packet body layouts use the GF `115.02` schemas.

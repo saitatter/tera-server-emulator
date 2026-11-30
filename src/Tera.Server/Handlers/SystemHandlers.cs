@@ -18,11 +18,11 @@ public sealed class SystemHandlers
         await session.SendPacketAsync(new SCheckVersionPacket(true).Encode((ushort)GameOpcode.S_CHECK_VERSION), ct);
     }
 
-    [PacketHandler(GameOpcode.C_LOGIN_ARBITER)]
+    [PacketHandler(GameOpcode.C_LOGIN_ARBITER, Phase = SessionPhase.Connecting)]
     public async Task OnLoginArbiter(ClientSession session, byte[] packet, CancellationToken ct)
     {
         var login = CLoginArbiterPacket.Decode(packet);
-        session.AccountName = string.IsNullOrWhiteSpace(login.AccountName) ? "dev" : login.AccountName;
+        session.EnterLobby(string.IsNullOrWhiteSpace(login.AccountName) ? "dev" : login.AccountName);
         Console.WriteLine($"[Session {session.SessionId}] Login request: account='{session.AccountName}', patch={login.PatchVersion}, lang={login.Language}, ticketLen={login.Ticket.Length}");
 
         await session.SendPacketAsync(new SLoadingScreenControlInfoPacket(false).Encode((ushort)GameOpcode.S_LOADING_SCREEN_CONTROL_INFO), ct);

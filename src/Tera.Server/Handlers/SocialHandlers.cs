@@ -12,6 +12,7 @@ public sealed class SocialHandlers
     private readonly WorldManager _world;
     private readonly PartyManager _parties;
     private readonly IFriendStore _friends;
+    private readonly SemaphoreSlim _partyUpdates = new(1, 1);
 
     public SocialHandlers(WorldManager world, PartyManager parties, IFriendStore friends)
     {
@@ -35,7 +36,7 @@ public sealed class SocialHandlers
     [PacketHandler(GameOpcode.C_REVIVE_NOW)]
     public async Task OnReviveNow(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is null || session.Alive)
             return;
 
         session.RestoreFullVitals();
@@ -62,8 +63,8 @@ public sealed class SocialHandlers
             return;
 
         var req = CWhisperPacket.Decode(packet);
-        var target = _world.FindByCharacterName(req.Target);
-        if (target is null || target.ActiveCharacter is null)
+        var target = string.IsNullOrWhiteSpace(req.Target) ? null : _world.FindByCharacterName(req.Target);
+        if (target?.ActiveCharacter is not { } recipient)
         {
             await session.SendSystemChatAsync($"Player '{req.Target}' is not online.", ct);
             return;
@@ -72,14 +73,14 @@ public sealed class SocialHandlers
         byte[] wire = new SWhisperPacket
         {
             Name = session.ActiveCharacter.Name,
-            Recipient = target.ActiveCharacter.Name,
+            Recipient = recipient.Name,
             Message = req.Message,
             GameId = session.GameId
         }.Encode();
 
         await session.SendPacketAsync(wire, ct);
-        if (target.GameId != session.GameId)
-            await target.SendPacketAsync(wire, ct);
+        if (target != session)
+            await _world.SendToOnlineAsync(target, ClientSession.CharacterGameId(recipient.Id), wire, ct);
     }
 
     public async Task<string> InviteToPartyAsync(ClientSession leader, string targetName, CancellationToken ct)
@@ -88,56 +89,65 @@ public sealed class SocialHandlers
             return "Not in world.";
 
         var target = _world.FindByCharacterName(targetName);
-        if (target is null || target.ActiveCharacter is null)
+        if (target?.ActiveCharacter is not { } targetCharacter)
             return $"Player '{targetName}' is not online.";
         if (target.GameId == leader.GameId)
             return "Cannot invite yourself to a party.";
 
-        var party = _parties.AddOrCreateParty(leader, target);
-        await BroadcastPartyStateAsync(party, ct);
-        return $"Added {target.ActiveCharacter.Name} to party ({party.Members.Count} members).";
+        await _partyUpdates.WaitAsync(ct);
+        try
+        {
+            var party = _parties.TryAddMember(leader, target, ClientSession.CharacterGameId(targetCharacter.Id));
+            if (party is null)
+                return $"Could not add '{targetCharacter.Name}' to the party.";
+
+            await BroadcastPartyStateAsync(party, ct);
+            return $"Added {targetCharacter.Name} to party ({party.Members.Count} members).";
+        }
+        finally
+        {
+            _partyUpdates.Release();
+        }
     }
 
     [PacketHandler(GameOpcode.C_LEAVE_PARTY)]
-    public async Task OnLeaveParty(ClientSession session, byte[] packet, CancellationToken ct)
-    {
-        var (remaining, removed) = _parties.Leave(session.GameId);
-        byte[] leavePkt = new SLeavePartyPacket().Encode();
-        foreach (var m in removed)
-            await m.SendPacketAsync(leavePkt, ct);
+    public Task OnLeaveParty(ClientSession session, byte[] packet, CancellationToken ct) =>
+        UpdatePartyAsync(() => _parties.Leave(session), ct);
 
-        if (remaining is not null)
-            await BroadcastPartyStateAsync(remaining, ct);
-    }
+    internal Task RemoveDepartingMemberAsync(ClientSession session, CancellationToken ct) =>
+        UpdatePartyAsync(() => _parties.Leave(session), ct);
 
     [PacketHandler(GameOpcode.C_DISMISS_PARTY)]
-    public async Task OnDismissParty(ClientSession session, byte[] packet, CancellationToken ct)
-    {
-        var members = _parties.Dismiss(session.GameId);
-        byte[] leavePkt = new SLeavePartyPacket().Encode();
-        foreach (var m in members)
-            await m.SendPacketAsync(leavePkt, ct);
-    }
+    public Task OnDismissParty(ClientSession session, byte[] packet, CancellationToken ct) =>
+        UpdatePartyAsync(() => (null, _parties.Dismiss(session)), ct);
 
     [PacketHandler(GameOpcode.C_BAN_PARTY_MEMBER)]
-    public async Task OnBanPartyMember(ClientSession session, byte[] packet, CancellationToken ct)
+    public Task OnBanPartyMember(ClientSession session, byte[] packet, CancellationToken ct)
     {
         var req = CBanPartyMemberPacket.Decode(packet);
-        var party = _parties.GetParty(session.GameId);
-        if (party is null || party.LeaderGameId != session.GameId)
-            return;
+        return UpdatePartyAsync(() => _parties.Kick(session, req.PlayerId), ct);
+    }
 
-        var target = party.Members.FirstOrDefault(m => m.ActiveCharacter is not null && (uint)m.ActiveCharacter.Id == req.PlayerId);
-        if (target is null)
-            return;
+    private async Task UpdatePartyAsync(
+        Func<(PartyGroup? Remaining, IReadOnlyList<PartyMember> Removed)> update, CancellationToken ct)
+    {
+        await _partyUpdates.WaitAsync(ct);
+        try
+        {
+            var (remaining, removed) = update();
+            if (removed.Count > 0)
+            {
+                byte[] leavePkt = new SLeavePartyPacket().Encode();
+                await Task.WhenAll(removed.Select(m => _world.SendToOnlineAsync(m.Session, m.GameId, leavePkt, ct)));
+            }
 
-        var (remaining, removed) = _parties.Leave(target.GameId);
-        byte[] leavePkt = new SLeavePartyPacket().Encode();
-        foreach (var m in removed)
-            await m.SendPacketAsync(leavePkt, ct);
-
-        if (remaining is not null)
-            await BroadcastPartyStateAsync(remaining, ct);
+            if (remaining is not null)
+                await BroadcastPartyStateAsync(remaining, ct);
+        }
+        finally
+        {
+            _partyUpdates.Release();
+        }
     }
 
     [PacketHandler(GameOpcode.C_UPDATE_FRIEND_INFO)]
@@ -208,19 +218,18 @@ public sealed class SocialHandlers
         return session.SendPacketAsync(new SFriendListPacket { Friends = entries }.Encode(), ct, quiet: true);
     }
 
-    private static async Task BroadcastPartyStateAsync(PartyGroup party, CancellationToken ct)
+    private async Task BroadcastPartyStateAsync(PartyGroup party, CancellationToken ct)
     {
-        var leader = party.Members.FirstOrDefault(m => m.GameId == party.LeaderGameId) ?? party.Members[0];
+        var leader = party.Members.First(m => m.GameId == party.LeaderGameId);
         var entries = party.Members
-            .Where(m => m.ActiveCharacter is not null)
             .Select((m, idx) => new PartyMemberEntry
             {
-                Name = m.ActiveCharacter!.Name,
+                Name = m.Name,
                 ServerId = 1,
-                PlayerId = (uint)m.ActiveCharacter.Id,
-                Level = (uint)m.Level,
-                Class = (uint)m.ActiveCharacter.Class,
-                Online = true,
+                PlayerId = (uint)m.CharacterId,
+                Level = (uint)m.Session.Level,
+                Class = (uint)m.Class,
+                Online = _world.IsOnline(m.Session, m.GameId),
                 GameId = m.GameId,
                 Order = idx,
                 CanInvite = m.GameId == party.LeaderGameId
@@ -231,25 +240,24 @@ public sealed class SocialHandlers
         {
             Members = entries,
             LeaderServerId = 1,
-            LeaderPlayerId = (uint)(leader.ActiveCharacter?.Id ?? 0)
+            LeaderPlayerId = (uint)leader.CharacterId
         }.Encode();
 
         foreach (var m in party.Members)
         {
-            await m.SendPacketAsync(listPkt, ct);
+            await _world.SendToOnlineAsync(m.Session, m.GameId, listPkt, ct);
             foreach (var other in party.Members)
             {
-                if (other.ActiveCharacter is null) continue;
-                await m.SendPacketAsync(new SPartyMemberStatUpdatePacket
+                await _world.SendToOnlineAsync(m.Session, m.GameId, new SPartyMemberStatUpdatePacket
                 {
                     ServerId = 1,
-                    PlayerId = (uint)other.ActiveCharacter.Id,
-                    CurHp = other.CurrentHp,
-                    CurMp = other.CurrentMp,
-                    MaxHp = other.MaxHp,
-                    MaxMp = other.MaxMp,
-                    Level = (short)other.Level,
-                    Alive = other.Alive
+                    PlayerId = (uint)other.CharacterId,
+                    CurHp = other.Session.CurrentHp,
+                    CurMp = other.Session.CurrentMp,
+                    MaxHp = other.Session.MaxHp,
+                    MaxMp = other.Session.MaxMp,
+                    Level = (short)other.Session.Level,
+                    Alive = other.Session.Alive
                 }.Encode(), ct, quiet: true);
             }
         }

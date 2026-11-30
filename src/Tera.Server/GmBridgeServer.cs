@@ -65,16 +65,15 @@ public sealed class GmBridgeServer
             if (ctx.Request.HttpMethod == "GET" && path == "/api/status")
             {
                 var players = _world.GetOnlineSessions()
-                    .Where(s => s.ActiveCharacter is not null)
                     .Select(s => new
                     {
-                        name = s.ActiveCharacter!.Name,
+                        name = s.ActiveCharacter?.Name,
                         zone = s.CurrentZoneId,
                         x = MathF.Round(s.X, 1),
                         y = MathF.Round(s.Y, 1),
                         z = MathF.Round(s.Z, 1),
-                        level = s.ActiveCharacter.Level
-                    }).ToList();
+                        level = s.Level
+                    }).Where(p => p.name is not null).ToList();
 
                 await WriteJsonAsync(ctx.Response, new { server = _config.ServerName, online = players.Count, players });
                 return;
@@ -94,9 +93,14 @@ public sealed class GmBridgeServer
                 }
 
                 var target = _world.FindByCharacterName(req.Player);
-                string output = await _gm.ExecuteAsync(target, req.Command, ct);
-                if (target is not null)
-                    await target.SendSystemChatAsync($"[GM] {output}", ct);
+                string output = target is null
+                    ? await _gm.ExecuteAsync(null, req.Command, ct)
+                    : await target.RunInWorldAsync(target.ZoneVisit, async () =>
+                    {
+                        string result = await _gm.ExecuteAsync(target, req.Command, ct);
+                        await target.SendSystemChatAsync($"[GM] {result}", ct);
+                        return result;
+                    }, "No target player online.", ct);
 
                 await WriteJsonAsync(ctx.Response, new { ok = true, output });
                 return;

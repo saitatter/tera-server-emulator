@@ -69,6 +69,10 @@ public sealed class ProtocolTests
             Assert.True(map.TryGetOpcode("C_LOGIN_ARBITER", out ushort login));
             Assert.Equal(25001, login);
             Assert.Equal("S_LOGIN_ACCOUNT_INFO", map.GetNameOrHex(25002));
+            Assert.False(map.TryGetName((ushort)GameOpcode.C_LOGIN_ARBITER, out _));
+
+            File.AppendAllText(tempFile, "\nS_LOGIN_ARBITER = 25002\n");
+            Assert.Throws<InvalidDataException>(() => OpcodeMap.LoadFromFile(tempFile));
         }
         finally
         {

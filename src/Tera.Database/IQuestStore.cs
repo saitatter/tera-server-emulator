@@ -8,6 +8,6 @@ public interface IQuestStore
     CharacterQuestRecord? Get(int characterId, int questId);
     void Accept(int characterId, int questId, int targetCount = 3);
     CharacterQuestRecord? IncrementProgress(int characterId, int questId, int delta = 1);
-    bool Complete(int characterId, int questId);
+    bool Complete(int characterId, int questId, CharacterProgression? reward = null);
     bool Abandon(int characterId, int questId);
 }

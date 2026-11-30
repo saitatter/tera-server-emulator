@@ -12,13 +12,16 @@ namespace Tera.Server.Handlers;
 public sealed class QuestHandlers
 {
     private sealed record DialogChoice(int QuestId, bool IsTurnIn);
+    private sealed record NpcDialog(ulong NpcId, List<DialogChoice> Choices);
 
     private readonly WorldHandlers _worldHandlers;
     private readonly WorldManager _world;
     private readonly GameDataCatalog _catalog;
     private readonly IQuestStore _quests;
     private readonly InventoryHandlers _inventoryHandlers;
-    private readonly ConcurrentDictionary<long, List<DialogChoice>> _activeDialogs = new();
+    private readonly ConcurrentDictionary<long, NpcDialog> _activeDialogs = new();
+
+    internal void ClearDialog(ClientSession session) => _activeDialogs.TryRemove(session.SessionId, out _);
 
     public QuestHandlers(
         WorldHandlers worldHandlers,
@@ -101,12 +104,14 @@ public sealed class QuestHandlers
             return;
 
         var req = CNpcContactPacket.Decode(packet);
-        if (!_worldHandlers.TryGetSpawnedNpc(req.GameId, out var npc) || npc is null)
+        ClearDialog(session);
+        if (_worldHandlers.GetInteractableNpc(session, req.GameId) is not { } instance)
         {
-            Console.WriteLine($"[Session {session.SessionId}] NPC contact for unknown gameId=0x{req.GameId:X}");
+            Console.WriteLine($"[Session {session.SessionId}] NPC contact unavailable for gameId=0x{req.GameId:X}");
             return;
         }
 
+        var npc = instance.Template;
         int charId = session.ActiveCharacter.Id;
         var npcQuests = _catalog.GetQuestsForNpc(npc.HuntingZoneId, npc.TemplateId);
         var existingById = _quests.GetByCharacter(charId, includeCompleted: true)
@@ -138,7 +143,7 @@ public sealed class QuestHandlers
         }
 
         buttons.Add(new DialogButtonEntry { Id = idx, Icon = 1, Type = 1, Text = "Goodbye" });
-        _activeDialogs[session.SessionId] = choices;
+        _activeDialogs[session.SessionId] = new NpcDialog(req.GameId, choices);
 
         await session.SendPacketAsync(new SDialogPacket
         {
@@ -160,11 +165,12 @@ public sealed class QuestHandlers
         var req = CDialogPacket.Decode(packet);
         Console.WriteLine($"[Session {session.SessionId}] Dialog choice id={req.Id}, index={req.Index}");
 
-        if (_activeDialogs.TryRemove(session.SessionId, out var choices)
+        if (_activeDialogs.TryRemove(session.SessionId, out var dialog)
+            && _worldHandlers.GetInteractableNpc(session, dialog.NpcId) is not null
             && req.Index >= 1
-            && req.Index <= choices.Count)
+            && req.Index <= dialog.Choices.Count)
         {
-            var choice = choices[(int)req.Index - 1];
+            var choice = dialog.Choices[(int)req.Index - 1];
             int charId = session.ActiveCharacter.Id;
 
             if (choice.IsTurnIn)
@@ -187,7 +193,7 @@ public sealed class QuestHandlers
     [PacketHandler(GameOpcode.C_DIALOG_EVENT)]
     public Task OnDialogEvent(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        _activeDialogs.TryRemove(session.SessionId, out _);
+        ClearDialog(session);
         return session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
     }
 
@@ -217,21 +223,15 @@ public sealed class QuestHandlers
 
     private async Task CompleteQuestAndRewardAsync(ClientSession session, int questId, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
-            return;
-
-        int charId = session.ActiveCharacter.Id;
-        var rec = _quests.Get(charId, questId);
-        if (rec is null || rec.Completed)
-            return;
-
-        if (!_quests.Complete(charId, questId))
+        if (session.ActiveCharacter is not { } character || !session.Alive)
             return;
 
         long xpReward = 350L + session.Level * 150L;
         long goldReward = 500L + session.Level * 100L;
-        bool leveledUp = session.AddExp(xpReward, out _);
-        session.AddMoney(goldReward);
+        var progression = session.CalculateReward(xpReward, goldReward, out int levelsGained);
+        if (!_quests.Complete(character.Id, questId, progression))
+            return;
+        session.ApplyPersistedProgression(progression);
 
         await session.SendPacketAsync(new SPlayerChangeExpPacket
         {
@@ -241,7 +241,7 @@ public sealed class QuestHandlers
             NextLevelExp = ClientSession.ExpRequiredForLevel(session.Level)
         }.Encode(), ct);
 
-        if (leveledUp)
+        if (levelsGained > 0)
         {
             await _world.BroadcastInZoneAsync(session.CurrentZoneId,
                 new SUserLevelupPacket { GameId = session.GameId, Level = session.Level }.Encode(),

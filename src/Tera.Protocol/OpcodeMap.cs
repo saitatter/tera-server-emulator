@@ -31,7 +31,7 @@ public sealed class OpcodeMap
 
     public static OpcodeMap LoadFromFile(string path)
     {
-        var map = CreateDefault();
+        var overrides = CreateDefault()._nameToCode;
         foreach (string rawLine in File.ReadLines(path))
         {
             string line = rawLine.Trim();
@@ -48,14 +48,22 @@ public sealed class OpcodeMap
 
             if (ushort.TryParse(parts[1], out ushort code))
             {
-                map.Register(parts[0], code);
+                overrides[parts[0]] = code;
             }
         }
+        var map = new OpcodeMap();
+        foreach (var (name, opcode) in overrides)
+            map.Register(name, opcode);
         return map;
     }
 
     public void Register(string name, ushort opcode)
     {
+        if (_codeToName.TryGetValue(opcode, out string? existing) && existing != name)
+            throw new InvalidDataException($"Opcode {opcode} is assigned to both {existing} and {name}.");
+        if (_nameToCode.TryGetValue(name, out ushort previous))
+            _codeToName.Remove(previous);
+
         _nameToCode[name] = opcode;
         _codeToName[opcode] = name;
     }

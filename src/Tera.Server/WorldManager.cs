@@ -1,69 +1,106 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Concurrent;
+using System.Net.Sockets;
+using Tera.Protocol.Generated;
 
 namespace Tera.Server;
 
 /// <summary>
-/// Tracks active in-world player sessions and handles zone-scoped broadcasts.
+/// Tracks character reservations separately from players visible in a loaded zone.
 /// </summary>
 public sealed class WorldManager
 {
-    private readonly ConcurrentDictionary<ulong, ClientSession> _sessions = new();
+    private sealed record Presence(ClientSession Session, ulong GameId, string Name, int ZoneId);
 
-    public void Join(ulong gameId, ClientSession session) => _sessions[gameId] = session;
+    private readonly ConcurrentDictionary<ulong, ClientSession> _reserved = new();
+    private readonly ConcurrentDictionary<ulong, Presence> _visible = new();
+    private readonly SemaphoreSlim _visibility = new(1, 1);
 
-    public void Leave(ulong gameId) => _sessions.TryRemove(gameId, out _);
+    internal bool TryReserve(ulong gameId, ClientSession session) => _reserved.TryAdd(gameId, session);
 
-    public IReadOnlyList<ClientSession> GetOnlineSessions() => _sessions.Values.ToList();
+    internal void Release(ulong gameId, ClientSession session) =>
+        _reserved.TryRemove(new KeyValuePair<ulong, ClientSession>(gameId, session));
 
-    public IReadOnlyList<ClientSession> GetSessionsInZone(int zoneId, ulong? excludeGameId = null) =>
-        _sessions.Values
-            .Where(s => s.ActiveCharacter is not null
-                && s.CurrentZoneId == zoneId
-                && (!excludeGameId.HasValue || s.GameId != excludeGameId.Value))
-            .ToList();
+    internal async Task PublishAsync(ClientSession session, Func<ClientSession, byte[]> buildSpawn, CancellationToken ct)
+    {
+        await _visibility.WaitAsync(ct);
+        try
+        {
+            var character = session.ActiveCharacter ?? throw new InvalidOperationException("No selected character.");
+            var presence = new Presence(session, session.GameId, character.Name, session.CurrentZoneId);
+            var peers = GetZone(presence.ZoneId, presence.GameId);
+            foreach (var peer in peers)
+                await session.SendPacketAsync(buildSpawn(peer.Session), ct, quiet: true);
+
+            _visible.TryAdd(presence.GameId, presence);
+            session.CompleteWorldLoad();
+            byte[] spawn = buildSpawn(session);
+            await Task.WhenAll(peers.Select(peer => SendToPresenceAsync(peer, spawn, ct, quiet: true)));
+        }
+        finally
+        {
+            _visibility.Release();
+        }
+    }
+
+    internal async Task HideAsync(ClientSession session, CancellationToken ct)
+    {
+        await _visibility.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (!_visible.TryGetValue(session.GameId, out var presence) || presence.Session != session)
+                return;
+
+            _visible.TryRemove(presence.GameId, out _);
+            byte[] despawn = new SDespawnUserPacket { GameId = presence.GameId, Type = 1 }.Encode();
+            await BroadcastInZoneAsync(presence.ZoneId, despawn, presence.GameId, ct);
+        }
+        finally
+        {
+            _visibility.Release();
+        }
+    }
+
+    public IReadOnlyList<ClientSession> GetOnlineSessions() =>
+        _visible.Values.Select(p => p.Session).ToArray();
+
+    internal bool IsOnline(ClientSession session, ulong gameId) =>
+        _visible.TryGetValue(gameId, out var presence) && presence.Session == session;
 
     public ClientSession? FindByCharacterName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return _sessions.Values.FirstOrDefault();
+            return _visible.Values.FirstOrDefault()?.Session;
 
-        return _sessions.Values.FirstOrDefault(s =>
-            s.ActiveCharacter is not null &&
-            string.Equals(s.ActiveCharacter.Name, name, StringComparison.OrdinalIgnoreCase));
+        return _visible.Values.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.Session;
     }
 
-    public async Task BroadcastAllAsync(byte[] packet, CancellationToken ct)
+    public Task BroadcastAllAsync(byte[] packet, CancellationToken ct) =>
+        Task.WhenAll(_visible.Values.Select(p => SendToPresenceAsync(p, packet, ct)));
+
+    public Task BroadcastInZoneAsync(int zoneId, byte[] packet, ulong? excludeGameId, CancellationToken ct) =>
+        Task.WhenAll(GetZone(zoneId, excludeGameId).Select(p => SendToPresenceAsync(p, packet, ct)));
+
+    internal Task SendToOnlineAsync(ClientSession session, ulong gameId, byte[] packet, CancellationToken ct, bool quiet = false) =>
+        _visible.TryGetValue(gameId, out var presence) && presence.Session == session
+            ? SendToPresenceAsync(presence, packet, ct, quiet)
+            : Task.CompletedTask;
+
+    private Presence[] GetZone(int zoneId, ulong? excludeGameId) =>
+        _visible.Values.Where(p => p.ZoneId == zoneId && p.GameId != excludeGameId).ToArray();
+
+    private async Task SendToPresenceAsync(Presence presence, byte[] packet, CancellationToken ct, bool quiet = false)
     {
-        foreach (var session in _sessions.Values)
+        try
         {
-            try { await session.SendPacketAsync(packet, ct); } catch { }
+            await presence.Session.SendPacketAsync(packet, ct, quiet,
+                () => _visible.TryGetValue(presence.GameId, out var current) && ReferenceEquals(current, presence));
         }
-    }
-
-    public async Task BroadcastInZoneAsync(
-        int zoneId,
-        byte[] packet,
-        ulong? excludeGameId,
-        CancellationToken ct)
-    {
-        foreach (var (id, session) in _sessions)
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+            || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            if (excludeGameId.HasValue && id == excludeGameId.Value)
-                continue;
-
-            if (session.CurrentZoneId != zoneId)
-                continue;
-
-            try
-            {
-                await session.SendPacketAsync(packet, ct);
-            }
-            catch
-            {
-                // Ignore disconnected peer during broadcast
-            }
+            // The peer disconnected or timed out independently of the sender.
         }
     }
 }

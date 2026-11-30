@@ -27,4 +27,13 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Persistent inventory & equipment (`S_ITEMLIST`, `C_USE_ITEM`, `C_UNEQUIP_ITEM`, `C_MOVE_ITEM`, `C_DEL_ITEM`), consumables, and monster loot drops (`S_SPAWN_DROPITEM`, `S_DESPAWN_DROPITEM`, `C_TRY_LOOT_DROPITEM`)
 - [x] Quests (`C_NPC_CONTACT`, `S_DIALOG`, `C_DIALOG`, `S_QUEST_INFO`, `C_CANCEL_QUEST`, `C_COMPLETE_QUEST`), kill-objective tracking, and XP/gold rewards
 - [x] Social systems: emotes (`C_SOCIAL`/`S_SOCIAL`), whispers (`C_WHISPER`/`S_WHISPER`), party management (`S_PARTY_MEMBER_LIST`, `C_LEAVE_PARTY`, `C_DISMISS_PARTY`, `C_BAN_PARTY_MEMBER`, `!party`), and persistent friend lists (`C_ADD_FRIEND`, `C_DELETE_FRIEND`, `S_FRIEND_LIST`)
-- [ ] Live multi-client end-to-end verification of combat damage, loot drops, quest turn-ins, `S_SPAWN_USER`, and parties in unmodified `TERA.exe`
+- [x] Encrypted loopback verification of character reservation, topology reload, lobby return, party cleanup, combat damage, contested loot, and persisted quest rewards
+- [ ] Live multi-client verification of world reload and lobby return, combat damage, loot drops, quest turn-ins, `S_SPAWN_USER`, and parties in unmodified `TERA.exe`
+- [ ] Resolve the original client layouts and timings for the gameplay flows that differ from the headless tests
+
+## Phase 5 — Remaining Server Systems
+
+- [ ] Replace generic quest kill credit with objective-specific progress and catalog-driven NPC/dialog markers
+- [ ] Complete NPC behavior, movement, and spawn/despawn visibility through death and respawn
+- [ ] Confirm death, revive, and applied equipment in the official client, then exercise a representative persistent solo and LAN gameplay loop
+- [ ] Establish packet evidence and scope for missing progression, item, and social features in the opcode registry

@@ -11,15 +11,15 @@ public delegate Task PacketHandlerDelegate(ClientSession session, byte[] packet,
 /// Attribute-driven packet dispatcher inspired by MHServerEmu / darkblood-server-emulator.
 /// Discovers all [PacketHandler(GameOpcode.X)] methods across domain handler modules once at startup.
 /// </summary>
-public sealed class PacketDispatcher
+public sealed class PacketDispatcher(OpcodeMap opcodes)
 {
-    private readonly record struct RegisteredHandler(PacketHandlerDelegate Invoke, bool Quiet);
+    private readonly record struct RegisteredHandler(PacketHandlerDelegate Invoke, bool Quiet, SessionPhase Phase);
 
     private readonly Dictionary<ushort, RegisteredHandler> _handlers = new();
 
     public int HandlerCount => _handlers.Count;
 
-    public void RegisterModule(object handlerModule)
+    public void RegisterModule(object handlerModule, SessionPhase phase = SessionPhase.Any)
     {
         Type type = handlerModule.GetType();
         foreach (MethodInfo method in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
@@ -31,19 +31,23 @@ public sealed class PacketDispatcher
 
             foreach (var attr in attrs)
             {
-                ushort code = (ushort)attr.Opcode;
+                if (!opcodes.TryGetOpcode(attr.Opcode.ToString(), out ushort code))
+                    throw new InvalidOperationException($"No opcode assigned to {attr.Opcode}.");
                 if (_handlers.ContainsKey(code))
                     throw new InvalidOperationException($"Duplicate packet handler registered for {attr.Opcode} ({code}).");
 
-                _handlers[code] = new RegisteredHandler(del, attr.Quiet);
+                _handlers[code] = new RegisteredHandler(del, attr.Quiet, attr.Phase == 0 ? phase : attr.Phase);
             }
         }
     }
 
-    public async Task DispatchAsync(ClientSession session, OpcodeMap opcodes, ushort opcode, byte[] packet, CancellationToken ct)
+    public async Task DispatchAsync(ClientSession session, ushort opcode, byte[] packet, CancellationToken ct)
     {
         if (_handlers.TryGetValue(opcode, out var entry))
         {
+            if ((entry.Phase & session.Phase) == 0)
+                return;
+
             if (!entry.Quiet)
                 Console.WriteLine($"[Session {session.SessionId}] C->S {opcodes.GetNameOrHex(opcode)} ({packet.Length} bytes)");
 

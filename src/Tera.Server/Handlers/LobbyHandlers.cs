@@ -10,10 +10,12 @@ namespace Tera.Server.Handlers;
 public sealed class LobbyHandlers
 {
     private readonly ICharacterStore _characters;
+    private readonly WorldManager _world;
 
-    public LobbyHandlers(ICharacterStore characters)
+    public LobbyHandlers(ICharacterStore characters, WorldManager world)
     {
         _characters = characters;
+        _world = world;
     }
 
     [PacketHandler(GameOpcode.C_GET_USER_LIST)]
@@ -73,13 +75,13 @@ public sealed class LobbyHandlers
     public Task OnCreateUser(ClientSession session, byte[] packet, CancellationToken ct)
     {
         var req = CCreateUserPacket.Decode(packet);
-        if (string.IsNullOrWhiteSpace(req.Name) || _characters.IsNameTaken(req.Name))
+        if (string.IsNullOrWhiteSpace(req.Name) || req.Name.Length is < 2 or > 16)
         {
             Console.WriteLine($"[Session {session.SessionId}] Create character '{req.Name}' rejected.");
             return session.SendPacketAsync(new SCreateUserPacket(false).Encode((ushort)GameOpcode.S_CREATE_USER), ct);
         }
 
-        int newId = _characters.Create(new CharacterRecord
+        int? newId = _characters.TryCreate(new CharacterRecord
         {
             AccountName = session.AccountName,
             Name = req.Name,
@@ -90,7 +92,10 @@ public sealed class LobbyHandlers
             Details = req.Details,
             Shape = req.Shape,
             Appearance2 = req.Appearance2
-        });
+        }, session.Config.MaxCharactersPerAccount);
+
+        if (newId is null)
+            return session.SendPacketAsync(new SCreateUserPacket(false).Encode((ushort)GameOpcode.S_CREATE_USER), ct);
 
         Console.WriteLine($"[Session {session.SessionId}] Created character id={newId} name='{req.Name}' (race={req.Race}, gender={req.Gender}, class={req.Class}).");
         return session.SendPacketAsync(new SCreateUserPacket(true).Encode((ushort)GameOpcode.S_CREATE_USER), ct);
@@ -100,7 +105,19 @@ public sealed class LobbyHandlers
     public Task OnDeleteUser(ClientSession session, byte[] packet, CancellationToken ct)
     {
         var req = CDeleteUserPacket.Decode(packet);
-        bool deleted = _characters.Delete(req.CharacterId, session.AccountName);
+        bool deleted = false;
+        ulong gameId = ClientSession.CharacterGameId(req.CharacterId);
+        if (_world.TryReserve(gameId, session))
+        {
+            try
+            {
+                deleted = _characters.Delete(req.CharacterId, session.AccountName);
+            }
+            finally
+            {
+                _world.Release(gameId, session);
+            }
+        }
         return session.SendPacketAsync(new SDeleteUserPacket(deleted).Encode((ushort)GameOpcode.S_DELETE_USER), ct);
     }
 
@@ -116,11 +133,10 @@ public sealed class LobbyHandlers
     public async Task OnSelectUser(ClientSession session, byte[] packet, CancellationToken ct)
     {
         var req = CSelectUserPacket.Decode(packet);
-        var character = _characters.GetById(req.CharacterId);
-        if (character is null || !string.Equals(character.AccountName, session.AccountName, StringComparison.Ordinal))
+        var character = session.TrySelectCharacter(req.CharacterId);
+        if (character is null)
             return;
 
-        session.AttachCharacter(character);
         Console.WriteLine($"[Session {session.SessionId}] Entering world as '{character.Name}' (id={character.Id}, template={session.TemplateId}, zone={session.CurrentZoneId}, pos=({session.X:F1},{session.Y:F1},{session.Z:F1}))");
 
         await session.SendPacketAsync(new SSelectUserPacket().Encode((ushort)GameOpcode.S_SELECT_USER), ct);
@@ -141,10 +157,10 @@ public sealed class LobbyHandlers
         await session.SendPacketAsync(new SLoadTopoPacket(session.CurrentZoneId, session.X, session.Y, session.Z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
     }
 
-    [PacketHandler(GameOpcode.C_RETURN_TO_LOBBY)]
-    public Task OnReturnToLobby(ClientSession session, byte[] packet, CancellationToken ct)
+    [PacketHandler(GameOpcode.C_RETURN_TO_LOBBY, Phase = SessionPhase.LoadingWorld | SessionPhase.InWorld)]
+    public async Task OnReturnToLobby(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        session.SaveAndLeaveWorld();
-        return session.SendPacketAsync(new SReturnToLobbyPacket().Encode((ushort)GameOpcode.S_RETURN_TO_LOBBY), ct);
+        await session.SaveAndLeaveWorldAsync();
+        await session.SendPacketAsync(new SReturnToLobbyPacket().Encode((ushort)GameOpcode.S_RETURN_TO_LOBBY), ct);
     }
 }

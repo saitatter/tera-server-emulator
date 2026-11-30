@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Collections.Concurrent;
-using System.Globalization;
 using System.Text.RegularExpressions;
 using Tera.Database;
 using Tera.DataCenter;
@@ -35,19 +33,14 @@ public sealed partial class WorldHandlers
     public void AttachInventoryHandlers(InventoryHandlers inventory) => _inventoryHandlers = inventory;
     public void AttachQuestHandlers(QuestHandlers quests) => _questHandlers = quests;
 
-    public bool TryGetSpawnedNpc(ulong gameId, out NpcTemplateInfo? npc)
+    internal SpawnedNpc? GetInteractableNpc(ClientSession session, ulong gameId)
     {
-        if (_spatial.TryGetNpc(gameId, out var instance) && instance is not null)
-        {
-            npc = instance.Template;
-            return true;
-        }
-        npc = null;
-        return false;
+        const float interactionRange = 450f;
+        return session.Alive && _spatial.TryGetNpc(gameId, out var npc) && npc is { Alive: true }
+            && npc.ZoneId == session.CurrentZoneId
+            && npc.DistanceSqTo(session.X, session.Y, session.Z) <= interactionRange * interactionRange
+            ? npc : null;
     }
-
-    public bool TryGetSpawnedNpcInstance(ulong gameId, out SpawnedNpc? npc) =>
-        _spatial.TryGetNpc(gameId, out npc);
 
     public IReadOnlyList<SpawnedNpc> FindCombatTargets(
         int zoneId,
@@ -66,13 +59,12 @@ public sealed partial class WorldHandlers
         return _world.BroadcastInZoneAsync(npc.ZoneId, pkt, excludeGameId: null, ct);
     }
 
-    [PacketHandler(GameOpcode.C_LOAD_TOPO_FIN)]
+    [PacketHandler(GameOpcode.C_LOAD_TOPO_FIN, Phase = SessionPhase.LoadingWorld)]
     public async Task OnLoadTopoFin(ClientSession session, byte[] packet, CancellationToken ct)
     {
         if (session.ActiveCharacter is null)
             return;
 
-        _world.Join(session.GameId, session);
         Console.WriteLine($"[Session {session.SessionId}] Spawning '{session.ActiveCharacter.Name}' in zone {session.CurrentZoneId} at ({session.X:F1}, {session.Y:F1}, {session.Z:F1})");
 
         await session.SendPacketAsync(new SSpawnMePacket(session.GameId, session.X, session.Y, session.Z, session.Heading).Encode((ushort)GameOpcode.S_SPAWN_ME), ct);
@@ -92,26 +84,11 @@ public sealed partial class WorldHandlers
         if (_questHandlers is not null)
             await _questHandlers.SendActiveQuestsAsync(session, ct);
 
-        // Reset per-zone AOI visibility cache and stream nearby official NPCs/monsters
-        session.VisibleNpcIds.Clear();
-        session.LastAoiX = float.NaN;
-        session.LastAoiY = float.NaN;
         int spawnedCount = await SyncNearbyNpcsAsync(session, ct);
 
         Console.WriteLine($"[Session {session.SessionId}] Populated {spawnedCount} official NPC/monster spawn(s) near ({session.X:F0}, {session.Y:F0}) in zone {session.CurrentZoneId}.");
 
-        // Multiplayer visibility: mutually spawn players in the same zone
-        var peers = _world.GetSessionsInZone(session.CurrentZoneId, excludeGameId: session.GameId);
-        if (peers.Count > 0)
-        {
-            byte[] mySpawnPkt = BuildSpawnUserPacket(session);
-            foreach (var peer in peers)
-            {
-                await session.SendPacketAsync(BuildSpawnUserPacket(peer), ct, quiet: true);
-                try { await peer.SendPacketAsync(mySpawnPkt, ct, quiet: true); } catch { }
-            }
-            Console.WriteLine($"[Session {session.SessionId}] Synced visibility with {peers.Count} peer player(s) in zone {session.CurrentZoneId}.");
-        }
+        await _world.PublishAsync(session, BuildSpawnUserPacket, ct);
 
         await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} skills & {spawnedCount} nearby NPCs. Commands: !velika, !mount, !campfire, !pos, !unstuck, !tp, !spawn", ct);
     }
@@ -135,7 +112,9 @@ public sealed partial class WorldHandlers
             return;
 
         var loc = CPlayerLocationPacket.Decode(packet);
-        session.UpdatePosition(loc.X, loc.Y, loc.Z, loc.Heading);
+        if (!ClientSession.IsWorldPosition(loc.DestX, loc.DestY, loc.DestZ)
+            || !session.UpdatePosition(loc.X, loc.Y, loc.Z, loc.Heading))
+            return;
 
         byte[] wire = new SUserLocationPacket(
             session.GameId, loc.X, loc.Y, loc.Z, loc.Heading, loc.LookDirection,
@@ -326,22 +305,18 @@ public sealed partial class WorldHandlers
         await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: null, ct);
     }
 
-    public async Task TeleportAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)
+    public async Task<bool> TeleportAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)
     {
-        int previousZone = session.CurrentZoneId;
-        if (previousZone != zone && session.ActiveCharacter is not null)
-        {
-            byte[] despawn = new SDespawnUserPacket { GameId = session.GameId, Type = 1 }.Encode();
-            await _world.BroadcastInZoneAsync(previousZone, despawn, excludeGameId: session.GameId, ct);
-        }
+        if (session.Phase != SessionPhase.InWorld || session.ActiveCharacter is not { } character
+            || zone <= 0 || !ClientSession.IsWorldPosition(x, y, z))
+            return false;
 
-        session.CurrentZoneId = zone;
-        session.UpdatePosition(x, y, z, session.Heading);
-
-        if (session.ActiveCharacter is not null)
-            _characters.UpdateLocation(session.ActiveCharacter.Id, zone, x, y, z, session.Heading);
-
+        _characters.UpdateLocation(character.Id, zone, x, y, z, session.Heading);
+        await _world.HideAsync(session, ct);
+        session.BeginWorldLoad(zone, x, y, z);
+        _questHandlers?.ClearDialog(session);
         await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
+        return true;
     }
 
     private static byte[] BuildSpawnUserPacket(ClientSession peer)

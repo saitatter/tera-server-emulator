@@ -13,6 +13,7 @@ public sealed class PacketHandlerAttribute : Attribute
 {
     public GameOpcode Opcode { get; }
     public bool Quiet { get; }
+    public SessionPhase Phase { get; init; }
 
     public PacketHandlerAttribute(GameOpcode opcode, bool quiet = false)
     {

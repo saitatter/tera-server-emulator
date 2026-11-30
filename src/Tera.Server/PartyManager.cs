@@ -2,100 +2,102 @@
 
 namespace Tera.Server;
 
-public sealed class PartyGroup
-{
-    public ulong PartyId { get; }
-    public ulong LeaderGameId { get; set; }
-    public List<ClientSession> Members { get; } = [];
+public sealed record PartyMember(ClientSession Session, ulong GameId, int CharacterId, string Name, int Class);
 
-    public PartyGroup(ulong partyId, ClientSession leader)
-    {
-        PartyId = partyId;
-        LeaderGameId = leader.GameId;
-        Members.Add(leader);
-    }
-}
+public sealed record PartyGroup(ulong LeaderGameId, IReadOnlyList<PartyMember> Members);
 
 /// <summary>
-/// Manages active player parties (creation, invitations, kicking, leaving, disbanding).
+/// Owns party membership and returns snapshots for asynchronous packet delivery.
 /// </summary>
-public sealed class PartyManager
+public sealed class PartyManager(WorldManager world)
 {
-    private readonly object _lock = new();
-    private readonly Dictionary<ulong, PartyGroup> _byMember = new();
-    private ulong _nextPartyId = 1;
-
-    public PartyGroup? GetParty(ulong memberGameId)
+    private sealed class Party(PartyMember leader)
     {
-        lock (_lock)
-            return _byMember.TryGetValue(memberGameId, out var party) ? party : null;
+        public ulong LeaderGameId { get; set; } = leader.GameId;
+        public List<PartyMember> Members { get; } = [leader];
+
+        public PartyGroup Snapshot() => new(LeaderGameId, Members.ToArray());
     }
 
-    public PartyGroup AddOrCreateParty(ClientSession leader, ClientSession invitee)
+    private readonly object _lock = new();
+    private readonly Dictionary<ulong, Party> _byMember = new();
+
+    public PartyGroup? TryAddMember(ClientSession leader, ClientSession invitee, ulong inviteeGameId)
     {
         lock (_lock)
         {
+            if (leader.GameId == inviteeGameId || _byMember.ContainsKey(inviteeGameId)
+                || leader.ActiveCharacter is not { } leaderCharacter || invitee.ActiveCharacter is not { } inviteeCharacter
+                || ClientSession.CharacterGameId(inviteeCharacter.Id) != inviteeGameId
+                || !world.IsOnline(leader, leader.GameId) || !world.IsOnline(invitee, inviteeGameId))
+                return null;
+
             if (!_byMember.TryGetValue(leader.GameId, out var party))
             {
-                party = new PartyGroup(_nextPartyId++, leader);
-                _byMember[leader.GameId] = party;
+                party = new Party(new PartyMember(leader, leader.GameId, leaderCharacter.Id, leaderCharacter.Name, leaderCharacter.Class));
+                _byMember.Add(leader.GameId, party);
             }
 
-            if (party.Members.Count < 5 && !_byMember.ContainsKey(invitee.GameId))
-            {
-                party.Members.Add(invitee);
-                _byMember[invitee.GameId] = party;
-            }
+            if (party.LeaderGameId != leader.GameId || party.Members.Count >= 5)
+                return null;
 
-            return party;
+            party.Members.Add(new PartyMember(invitee, inviteeGameId, inviteeCharacter.Id, inviteeCharacter.Name, inviteeCharacter.Class));
+            _byMember.Add(inviteeGameId, party);
+            return party.Snapshot();
         }
     }
 
-    public (PartyGroup? RemainingParty, IReadOnlyList<ClientSession> Removed) Leave(ulong memberGameId)
+    public (PartyGroup? Remaining, IReadOnlyList<PartyMember> Removed) Leave(ClientSession session)
     {
         lock (_lock)
         {
-            if (!_byMember.TryGetValue(memberGameId, out var party))
+            if (!_byMember.TryGetValue(session.GameId, out var party))
                 return (null, []);
 
-            var leaving = party.Members.FirstOrDefault(m => m.GameId == memberGameId);
-            if (leaving is null)
-                return (null, []);
-
-            party.Members.Remove(leaving);
-            _byMember.Remove(memberGameId);
-
-            if (party.Members.Count <= 1)
-            {
-                var removed = new List<ClientSession> { leaving };
-                foreach (var m in party.Members)
-                {
-                    _byMember.Remove(m.GameId);
-                    removed.Add(m);
-                }
-                party.Members.Clear();
-                return (null, removed);
-            }
-
-            if (party.LeaderGameId == memberGameId)
-                party.LeaderGameId = party.Members[0].GameId;
-
-            return (party, [leaving]);
+            var member = party.Members.Find(m => m.Session == session && m.GameId == session.GameId);
+            return member is null ? (null, []) : Remove(party, member);
         }
     }
 
-    public IReadOnlyList<ClientSession> Dismiss(ulong leaderGameId)
+    public (PartyGroup? Remaining, IReadOnlyList<PartyMember> Removed) Kick(ClientSession leader, uint characterId)
     {
         lock (_lock)
         {
-            if (!_byMember.TryGetValue(leaderGameId, out var party) || party.LeaderGameId != leaderGameId)
+            if (!_byMember.TryGetValue(leader.GameId, out var party) || party.LeaderGameId != leader.GameId)
+                return (null, []);
+
+            var member = party.Members.Find(m => m.CharacterId == characterId && m.Session != leader);
+            return member is null ? (null, []) : Remove(party, member);
+        }
+    }
+
+    public IReadOnlyList<PartyMember> Dismiss(ClientSession leader)
+    {
+        lock (_lock)
+        {
+            if (!_byMember.TryGetValue(leader.GameId, out var party) || party.LeaderGameId != leader.GameId)
                 return [];
 
-            var all = party.Members.ToList();
-            foreach (var m in all)
-                _byMember.Remove(m.GameId);
-            party.Members.Clear();
-            return all;
+            foreach (var member in party.Members)
+                _byMember.Remove(member.GameId);
+            return party.Members.ToArray();
         }
+    }
+
+    private (PartyGroup? Remaining, IReadOnlyList<PartyMember> Removed) Remove(Party party, PartyMember member)
+    {
+        _byMember.Remove(member.GameId);
+        party.Members.Remove(member);
+        if (party.Members.Count == 1)
+        {
+            var last = party.Members[0];
+            _byMember.Remove(last.GameId);
+            return (null, [member, last]);
+        }
+
+        if (party.LeaderGameId == member.GameId)
+            party.LeaderGameId = party.Members[0].GameId;
+
+        return (party.Snapshot(), [member]);
     }
 }

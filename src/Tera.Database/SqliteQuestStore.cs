@@ -100,45 +100,46 @@ public sealed class SqliteQuestStore : IQuestStore
 
     public CharacterQuestRecord? IncrementProgress(int characterId, int questId, int delta = 1)
     {
-        var existing = Get(characterId, questId);
-        if (existing is null || existing.Completed)
-            return existing;
-
-        int nextProgress = Math.Min(existing.TargetCount, existing.Progress + Math.Max(1, delta));
-        int nextStep = nextProgress >= existing.TargetCount ? 2 : existing.Step;
-
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             UPDATE character_quests
-            SET progress = $progress, step = $step
-            WHERE character_id = $charId AND quest_id = $questId;
+            SET progress = MIN(target_count, progress + $delta),
+                step = CASE WHEN progress + $delta >= target_count THEN 2 ELSE step END
+            WHERE character_id = $charId AND quest_id = $questId AND completed = 0 AND progress < target_count
+            RETURNING character_id, quest_id, step, progress, target_count, completed;
             """;
-        cmd.Parameters.AddWithValue("$progress", nextProgress);
-        cmd.Parameters.AddWithValue("$step", nextStep);
+        cmd.Parameters.AddWithValue("$delta", Math.Max(1, delta));
         cmd.Parameters.AddWithValue("$charId", characterId);
         cmd.Parameters.AddWithValue("$questId", questId);
-        cmd.ExecuteNonQuery();
-
-        return existing with { Progress = nextProgress, Step = nextStep };
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? ReadRecord(r) : null;
     }
 
-    public bool Complete(int characterId, int questId)
+    public bool Complete(int characterId, int questId, CharacterProgression? reward = null)
     {
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
+        using var tx = conn.BeginTransaction();
 
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
             UPDATE character_quests
             SET completed = 1, progress = target_count, step = 2
-            WHERE character_id = $charId AND quest_id = $questId AND completed = 0;
+            WHERE character_id = $charId AND quest_id = $questId AND completed = 0 AND progress >= target_count;
             """;
         cmd.Parameters.AddWithValue("$charId", characterId);
         cmd.Parameters.AddWithValue("$questId", questId);
-        return cmd.ExecuteNonQuery() > 0;
+        if (cmd.ExecuteNonQuery() == 0)
+            return false;
+        if (reward is { } progression && !SqliteCharacterStore.WriteProgression(conn, tx, characterId, progression))
+            return false;
+
+        tx.Commit();
+        return true;
     }
 
     public bool Abandon(int characterId, int questId)

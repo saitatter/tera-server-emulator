@@ -64,30 +64,6 @@ public sealed class SqliteCharacterStore : ICharacterStore
             CREATE INDEX IF NOT EXISTS idx_characters_account ON characters(account_name);
             """;
         cmd.ExecuteNonQuery();
-
-        // Add position columns if an existing local dev DB was created before Phase 3
-        foreach (string alter in new[]
-        {
-            "ALTER TABLE characters ADD COLUMN zone_id INTEGER NOT NULL DEFAULT 5;",
-            "ALTER TABLE characters ADD COLUMN x REAL NOT NULL DEFAULT 16260.0;",
-            "ALTER TABLE characters ADD COLUMN y REAL NOT NULL DEFAULT 1253.0;",
-            "ALTER TABLE characters ADD COLUMN z REAL NOT NULL DEFAULT -4410.0;",
-            "ALTER TABLE characters ADD COLUMN heading INTEGER NOT NULL DEFAULT 0;",
-            "ALTER TABLE characters ADD COLUMN exp INTEGER NOT NULL DEFAULT 0;",
-            "ALTER TABLE characters ADD COLUMN money INTEGER NOT NULL DEFAULT 100000;"
-        })
-        {
-            try
-            {
-                using var alterCmd = conn.CreateCommand();
-                alterCmd.CommandText = alter;
-                alterCmd.ExecuteNonQuery();
-            }
-            catch (SqliteException)
-            {
-                // Column already exists
-            }
-        }
     }
 
     public IReadOnlyList<CharacterRecord> GetByAccount(string accountName)
@@ -145,15 +121,13 @@ public sealed class SqliteCharacterStore : ICharacterStore
         return cmd.ExecuteScalar() is not null;
     }
 
-    public int Create(CharacterRecord character)
+    public int Create(CharacterRecord character) =>
+        TryCreate(character, int.MaxValue) ?? throw new InvalidOperationException("Character name already exists.");
+
+    public int? TryCreate(CharacterRecord character, int maxCharacters)
     {
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
-
-        using var slotCmd = conn.CreateCommand();
-        slotCmd.CommandText = "SELECT COALESCE(MAX(lobby_slot), 0) + 1 FROM characters WHERE account_name = $account;";
-        slotCmd.Parameters.AddWithValue("$account", character.AccountName);
-        int nextSlot = Convert.ToInt32(slotCmd.ExecuteScalar());
 
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -163,12 +137,16 @@ public sealed class SqliteCharacterStore : ICharacterStore
                 account_name, name, gender, race, class, appearance, details, shape,
                 appearance2, level, exp, hp, mp, money, world_id, guard_id, section_id,
                 zone_id, x, y, z, heading, lobby_slot, last_logout_time, created_at_unix
-            ) VALUES (
+            )
+            SELECT
                 $account, $name, $gender, $race, $class, $appearance, $details, $shape,
                 $appearance2, $level, $exp, $hp, $mp, $money, $worldId, $guardId, $sectionId,
-                $zoneId, $x, $y, $z, $heading, $lobbySlot, $lastLogout, $createdAt
-            );
-            SELECT last_insert_rowid();
+                $zoneId, $x, $y, $z, $heading,
+                (SELECT COALESCE(MAX(lobby_slot), 0) + 1 FROM characters WHERE account_name = $account),
+                $lastLogout, $createdAt
+            WHERE (SELECT COUNT(*) FROM characters WHERE account_name = $account) < $maxCharacters
+            ON CONFLICT(name) DO NOTHING
+            RETURNING id;
             """;
         cmd.Parameters.AddWithValue("$account", character.AccountName);
         cmd.Parameters.AddWithValue("$name", character.Name);
@@ -192,11 +170,12 @@ public sealed class SqliteCharacterStore : ICharacterStore
         cmd.Parameters.AddWithValue("$y", character.Y);
         cmd.Parameters.AddWithValue("$z", character.Z);
         cmd.Parameters.AddWithValue("$heading", character.Heading);
-        cmd.Parameters.AddWithValue("$lobbySlot", nextSlot);
+        cmd.Parameters.AddWithValue("$maxCharacters", maxCharacters);
         cmd.Parameters.AddWithValue("$lastLogout", now);
         cmd.Parameters.AddWithValue("$createdAt", now);
 
-        return Convert.ToInt32(cmd.ExecuteScalar());
+        object? id = cmd.ExecuteScalar();
+        return id is null ? null : Convert.ToInt32(id);
     }
 
     public bool Delete(int id, string accountName)
@@ -235,11 +214,28 @@ public sealed class SqliteCharacterStore : ICharacterStore
     {
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
+        WriteLocation(conn, null, id, zoneId, x, y, z, heading, logoutTime: null);
+    }
 
+    public void SaveWorldState(int id, int zoneId, float x, float y, float z, short heading, CharacterProgression progression)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var tx = conn.BeginTransaction();
+        WriteLocation(conn, tx, id, zoneId, x, y, z, heading, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        WriteProgression(conn, tx, id, progression);
+        tx.Commit();
+    }
+
+    private static void WriteLocation(SqliteConnection conn, SqliteTransaction? tx,
+        int id, int zoneId, float x, float y, float z, short heading, long? logoutTime)
+    {
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
             UPDATE characters
-            SET zone_id = $zoneId, x = $x, y = $y, z = $z, heading = $heading, last_logout_time = $now
+            SET zone_id = $zoneId, x = $x, y = $y, z = $z, heading = $heading,
+                last_logout_time = COALESCE($logout, last_logout_time)
             WHERE id = $id;
             """;
         cmd.Parameters.AddWithValue("$zoneId", zoneId);
@@ -247,7 +243,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
         cmd.Parameters.AddWithValue("$y", y);
         cmd.Parameters.AddWithValue("$z", z);
         cmd.Parameters.AddWithValue("$heading", heading);
-        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        cmd.Parameters.AddWithValue("$logout", (object?)logoutTime ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$id", id);
         cmd.ExecuteNonQuery();
     }
@@ -256,20 +252,25 @@ public sealed class SqliteCharacterStore : ICharacterStore
     {
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
+        WriteProgression(conn, null, id, new CharacterProgression(level, exp, hp, mp, money));
+    }
 
+    internal static bool WriteProgression(SqliteConnection conn, SqliteTransaction? tx, int id, CharacterProgression state)
+    {
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
             UPDATE characters
             SET level = $level, exp = $exp, hp = $hp, mp = $mp, money = $money
             WHERE id = $id;
             """;
-        cmd.Parameters.AddWithValue("$level", level);
-        cmd.Parameters.AddWithValue("$exp", exp);
-        cmd.Parameters.AddWithValue("$hp", hp);
-        cmd.Parameters.AddWithValue("$mp", mp);
-        cmd.Parameters.AddWithValue("$money", money);
+        cmd.Parameters.AddWithValue("$level", state.Level);
+        cmd.Parameters.AddWithValue("$exp", state.Exp);
+        cmd.Parameters.AddWithValue("$hp", state.Hp);
+        cmd.Parameters.AddWithValue("$mp", state.Mp);
+        cmd.Parameters.AddWithValue("$money", state.Money);
         cmd.Parameters.AddWithValue("$id", id);
-        cmd.ExecuteNonQuery();
+        return cmd.ExecuteNonQuery() > 0;
     }
 
     private static CharacterRecord ReadRecord(SqliteDataReader r) => new()

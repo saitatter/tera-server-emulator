@@ -24,6 +24,7 @@ public sealed class InventoryHandlers
     public const uint HealthPotionId = 6550;
     public const uint ManaPotionId = 6552;
     public const uint CampfireItemId = 600;
+    private const float LootRange = 450f;
 
     private readonly IInventoryStore _inventory;
     private readonly WorldManager _world;
@@ -97,7 +98,7 @@ public sealed class InventoryHandlers
                 Container = (int)SqliteInventoryStore.ContainerEquipment,
                 Pocket = 0,
                 NumPockets = 1,
-                Size = 24,
+                Size = (int)SqliteInventoryStore.MaxEquipmentSlots,
                 Money = Math.Max(0, session.Money),
                 LootPriority = 0,
                 Open = open,
@@ -149,33 +150,39 @@ public sealed class InventoryHandlers
             Source = sourceGameId
         }.Encode();
 
+        _ = ExpireDropAsync(drop, ct);
         await _world.BroadcastInZoneAsync(zoneId, pkt, excludeGameId: null, ct);
-
-        // Despawn unclaimed drop after 60 seconds
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(60), CancellationToken.None);
-                if (_drops.TryRemove(dropId, out _))
-                {
-                    await _world.BroadcastInZoneAsync(zoneId, new SDespawnDropitemPacket { GameId = dropId }.Encode(), excludeGameId: null, CancellationToken.None);
-                }
-            }
-            catch
-            {
-                // Ignore during shutdown
-            }
-        });
     }
 
-    public async Task GiveItemAsync(ClientSession session, uint itemId, uint amount, CancellationToken ct)
+    private async Task ExpireDropAsync(DroppedLoot drop, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
-            return;
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(60), ct);
+            lock (drop)
+            {
+                if (!_drops.TryRemove(drop.GameId, out _))
+                    return;
+            }
+            await BroadcastDropDespawnAsync(drop, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Inventory] Drop expiry failed: {ex.Message}");
+        }
+    }
 
-        _inventory.AddItem(session.ActiveCharacter.Id, itemId, amount);
+    private Task BroadcastDropDespawnAsync(DroppedLoot drop, CancellationToken ct) =>
+        _world.BroadcastInZoneAsync(drop.ZoneId, new SDespawnDropitemPacket { GameId = drop.GameId }.Encode(), excludeGameId: null, ct);
+
+    public async Task<bool> GiveItemAsync(ClientSession session, uint itemId, uint amount, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character || _inventory.AddItem(character.Id, itemId, amount) == 0)
+            return false;
+
         await SendInventoryAsync(session, ct);
+        return true;
     }
 
     [PacketHandler(GameOpcode.C_SHOW_ITEMLIST)]
@@ -185,33 +192,44 @@ public sealed class InventoryHandlers
     [PacketHandler(GameOpcode.C_TRY_LOOT_DROPITEM)]
     public async Task OnTryLootDropItem(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is not { } character || !session.Alive)
             return;
 
         var req = CTryLootDropitemPacket.Decode(packet);
-        if (!_drops.TryRemove(req.GameId, out var drop))
+        if (!_drops.TryGetValue(req.GameId, out var drop) || drop.ZoneId != session.CurrentZoneId)
             return;
 
-        await _world.BroadcastInZoneAsync(drop.ZoneId, new SDespawnDropitemPacket { GameId = drop.GameId }.Encode(), excludeGameId: null, ct);
+        float dx = drop.X - session.X;
+        float dy = drop.Y - session.Y;
+        float dz = drop.Z - session.Z;
+        if (dx * dx + dy * dy + dz * dz > LootRange * LootRange)
+            return;
 
-        if (drop.ItemId == GoldItemId)
+        bool gold = drop.ItemId == GoldItemId;
+        lock (drop)
         {
-            session.AddMoney(drop.Amount);
-            await session.SendSystemChatAsync($"Looted {drop.Amount} gold (Total: {session.Money}).", ct);
-        }
-        else
-        {
-            _inventory.AddItem(session.ActiveCharacter.Id, drop.ItemId, (uint)Math.Max(1, drop.Amount));
-            await session.SendSystemChatAsync($"Looted item #{drop.ItemId} x{drop.Amount}.", ct);
+            if (!_drops.ContainsKey(drop.GameId))
+                return;
+
+            if (gold)
+                session.AddMoney(drop.Amount);
+            else if (_inventory.AddItem(character.Id, drop.ItemId, (uint)drop.Amount) == 0)
+                return;
+
+            _drops.TryRemove(drop.GameId, out _);
         }
 
+        await BroadcastDropDespawnAsync(drop, ct);
+        await session.SendSystemChatAsync(gold
+            ? $"Looted {drop.Amount} gold (Total: {session.Money})."
+            : $"Looted item #{drop.ItemId} x{drop.Amount}.", ct);
         await SendInventoryAsync(session, ct);
     }
 
     [PacketHandler(GameOpcode.C_USE_ITEM)]
     public async Task OnUseItem(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is null || !session.Alive)
             return;
 
         var req = CUseItemPacket.Decode(packet);
@@ -221,12 +239,13 @@ public sealed class InventoryHandlers
             ? _inventory.GetByDbId(charId, (long)req.DbId)
             : _inventory.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory).FirstOrDefault(i => i.ItemId == req.ItemId);
 
-        if (item is null)
+        if (item is null || item.Container != SqliteInventoryStore.ContainerInventory)
             return;
 
         if (item.ItemId == CampfireItemId)
         {
-            _inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1);
+            if (!_inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1))
+                return;
             await _worldHandlers.SpawnCampfireAsync(session, ct);
             await SendInventoryAsync(session, ct);
             return;
@@ -234,12 +253,14 @@ public sealed class InventoryHandlers
 
         if (item.ItemId == HealthPotionId || item.ItemId == ManaPotionId)
         {
+            if (!_inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1))
+                return;
+
             if (item.ItemId == HealthPotionId)
                 session.Heal(hpAmount: Math.Max(1000, session.MaxHp / 2), mpAmount: 0);
             else
                 session.Heal(hpAmount: 0, mpAmount: Math.Max(500, session.MaxMp / 2));
 
-            _inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1);
             session.PersistProgression();
 
             await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);

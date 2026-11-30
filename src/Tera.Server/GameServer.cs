@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Net.Sockets;
+using Tera.Database;
+using Tera.DataCenter;
+using Tera.Protocol;
+using Tera.Server.Dispatching;
+using Tera.Server.Handlers;
+
+namespace Tera.Server;
+
+internal sealed class GameServer
+{
+    private readonly PacketDispatcher _dispatcher;
+    private readonly ServerConfig _config;
+    private readonly OpcodeMap _opcodes;
+    private readonly ICharacterStore _characters;
+    private readonly QuestHandlers _quests;
+    private readonly SocialHandlers _social;
+
+    public WorldManager World { get; } = new();
+    public GmCommandService Gm { get; }
+    public int HandlerCount => _dispatcher.HandlerCount;
+
+    public GameServer(ServerConfig config, OpcodeMap opcodes, GameDataCatalog catalog)
+    {
+        _config = config;
+        _opcodes = opcodes;
+        _dispatcher = new PacketDispatcher(opcodes);
+        _characters = new SqliteCharacterStore(config.DatabasePath);
+        var world = new WorldHandlers(_characters, World, catalog);
+        var inventory = new InventoryHandlers(new SqliteInventoryStore(config.DatabasePath), World, world);
+        _quests = new QuestHandlers(world, World, catalog, new SqliteQuestStore(config.DatabasePath), inventory);
+        _social = new SocialHandlers(World, new PartyManager(World), new SqliteFriendStore(config.DatabasePath));
+        Gm = new GmCommandService(World, world, catalog);
+        world.AttachGmService(Gm);
+        world.AttachInventoryHandlers(inventory);
+        world.AttachQuestHandlers(_quests);
+        Gm.AttachInventoryHandlers(inventory);
+        Gm.AttachSocialHandlers(_social);
+
+        var combat = new CombatHandlers(World, world);
+        combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
+        combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);
+        _dispatcher.RegisterModule(new SystemHandlers());
+        _dispatcher.RegisterModule(new LobbyHandlers(_characters, World), SessionPhase.Lobby);
+        _dispatcher.RegisterModule(world, SessionPhase.InWorld);
+        _dispatcher.RegisterModule(inventory, SessionPhase.InWorld);
+        _dispatcher.RegisterModule(combat, SessionPhase.InWorld);
+        _dispatcher.RegisterModule(_quests, SessionPhase.InWorld);
+        _dispatcher.RegisterModule(_social, SessionPhase.InWorld);
+    }
+
+    public ClientSession CreateSession(long id, TcpClient tcp) =>
+        new(id, tcp, _opcodes, _config, _characters, World, _dispatcher, OnCharacterLeavingAsync);
+
+    private Task OnCharacterLeavingAsync(ClientSession session, CancellationToken ct)
+    {
+        _quests.ClearDialog(session);
+        return _social.RemoveDepartingMemberAsync(session, ct);
+    }
+}

@@ -23,7 +23,7 @@ public sealed record LauncherServerEntry(
 /// </summary>
 public static class ServerListEncoder
 {
-    public static byte[] Encode(IReadOnlyList<LauncherServerEntry> servers, uint lastServerId, uint sortCriterion = 0)
+    public static byte[] Encode(IReadOnlyList<LauncherServerEntry> servers, uint lastServerId = 0, uint sortCriterion = 3)
     {
         using var ms = new MemoryStream();
 
@@ -72,7 +72,7 @@ public static class ServerListEncoder
 
     private static void WriteUtf16Bytes(Stream s, int fieldNumber, string text)
     {
-        byte[] bytes = Encoding.Unicode.GetBytes(text + "\0");
+        byte[] bytes = Encoding.Unicode.GetBytes(text);
         WriteLengthDelimited(s, fieldNumber, bytes);
     }
 

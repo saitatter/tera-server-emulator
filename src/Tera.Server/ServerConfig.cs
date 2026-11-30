@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+namespace Tera.Server;
+
+public sealed record ServerConfig
+{
+    public string BindAddress { get; init; } = "127.0.0.1";
+    public int Port { get; init; } = 7801;
+    public string ServerName { get; init; } = "TeraEmu-115.02";
+    public string? OpcodeMapPath { get; init; }
+}

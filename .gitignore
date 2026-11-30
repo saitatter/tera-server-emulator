@@ -1,0 +1,24 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/
+.idea/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# Runtime data & local configs
+data/
+client/
+*.dat
+*.pak
+*.db
+*.sqlite
+*.log
+appsettings.Local.json

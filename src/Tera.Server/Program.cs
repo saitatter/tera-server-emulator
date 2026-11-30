@@ -1,0 +1,59 @@
+﻿// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Net;
+using System.Net.Sockets;
+using Tera.Protocol;
+using Tera.Server;
+
+var config = new ServerConfig
+{
+    BindAddress = Environment.GetEnvironmentVariable("TERA_BIND_ADDRESS") ?? "127.0.0.1",
+    Port = int.TryParse(Environment.GetEnvironmentVariable("TERA_PORT"), out int port) ? port : 7801,
+    ServerName = Environment.GetEnvironmentVariable("TERA_SERVER_NAME") ?? "TeraEmu-115.02",
+    OpcodeMapPath = Environment.GetEnvironmentVariable("TERA_OPCODE_MAP")
+};
+
+OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exists(config.OpcodeMapPath)
+    ? OpcodeMap.LoadFromFile(config.OpcodeMapPath)
+    : OpcodeMap.CreateDefault();
+
+Console.WriteLine($"=== tera-server-emulator (AGPL-3.0) ===");
+Console.WriteLine($"Server Name : {config.ServerName}");
+Console.WriteLine($"Listen      : {config.BindAddress}:{config.Port}");
+Console.WriteLine($"Opcodes     : {opcodes.Count} loaded");
+
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    Console.WriteLine("Shutting down...");
+    cts.Cancel();
+};
+
+var listener = new TcpListener(IPAddress.Parse(config.BindAddress), config.Port);
+listener.Start();
+
+long nextSessionId = 0;
+var activeTasks = new List<Task>();
+
+try
+{
+    while (!cts.Token.IsCancellationRequested)
+    {
+        TcpClient tcp = await listener.AcceptTcpClientAsync(cts.Token);
+        tcp.NoDelay = true;
+
+        long id = Interlocked.Increment(ref nextSessionId);
+        var session = new ClientSession(id, tcp, opcodes, config);
+        activeTasks.Add(Task.Run(() => session.RunAsync(cts.Token), cts.Token));
+    }
+}
+catch (OperationCanceledException)
+{
+    // Graceful shutdown
+}
+finally
+{
+    listener.Stop();
+    await Task.WhenAll(activeTasks.Where(t => !t.IsCompleted));
+}

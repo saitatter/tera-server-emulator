@@ -47,4 +47,5 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [x] Verify the empty native store category and product streams through encrypted loopback
 - [x] Verify the native store and Dressing Room contract responses and cancellation through encrypted loopback
+- [x] Populate the local **TERA Shop** (`/shop`) from GF `115.02` DataCenter (`VIPShop` + `StyleShopItemList`, 1,337 items) with category filtering, search, and live inventory delivery (`POST /api/shop/buy`)
 - [ ] Capture Tikat Shop and Dressing Room activation independently, then implement their local catalogs and preview flow

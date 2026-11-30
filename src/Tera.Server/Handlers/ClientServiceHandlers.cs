@@ -69,10 +69,16 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         session.SendPacketAsync(new SRightItemListPacket().Encode(), ct);
 
     [PacketHandler(GameOpcode.C_SHOW_AWESOMIUMWEB_SHOP)]
-    public Task OnOpenShop(ClientSession session, byte[] packet, CancellationToken ct) =>
-        session.IsLoopback
-            ? session.SendPacketAsync(new SShowAwesomiumwebShopPacket { Link = GmBridgeServer.Prefix + "shop" }.Encode(), ct)
-            : session.SendSystemChatAsync("The offline shop page is available on the server host.", ct);
+    public Task OnOpenShop(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (!session.IsLoopback)
+            return session.SendSystemChatAsync("The offline shop page is available on the server host.", ct);
+
+        string link = session.ActiveCharacter is { } character
+            ? $"{GmBridgeServer.Prefix}shop?player={Uri.EscapeDataString(character.Name)}"
+            : $"{GmBridgeServer.Prefix}shop";
+        return session.SendPacketAsync(new SShowAwesomiumwebShopPacket { Link = link }.Encode(), ct);
+    }
 
     [PacketHandler(GameOpcode.C_REQUEST_INGAMESTORE_PRODUCT_LIST)]
     public Task OnRequestShopProducts(ClientSession session, byte[] packet, CancellationToken ct) =>

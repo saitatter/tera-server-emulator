@@ -33,4 +33,33 @@ public sealed class DataCenterTests
 
         Assert.Equal(payload, unpacked);
     }
+
+    [Fact]
+    public void GameDataCatalog_ShopItemsRoundtripThroughCacheDirectory()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("tera-shop-cache-");
+        try
+        {
+            var catalog = new GameDataCatalog();
+            catalog.SetShopItems(
+            [
+                new ShopCatalogItem(60261, "Riding Skill: Night Mare", "Mounts", "skillbook", "StyleShop", 1, 0, 3, "Icon.Test", "Summons Night Mare."),
+                new ShopCatalogItem(166604, "Strongbox Key", "Consumables", "service", "VIPShop", 5, 450, 2, "Icon.Key", "Opens strongboxes.")
+            ]);
+            catalog.ExportToDirectory(tempDir.FullName);
+
+            var reloaded = GameDataCatalog.LoadFromDirectory(tempDir.FullName);
+            Assert.Equal(2, reloaded.ShopItemCount);
+            var key = reloaded.FindShopItem(166604);
+            Assert.NotNull(key);
+            Assert.Equal("Strongbox Key", key!.Name);
+            Assert.Equal(5, key.Amount);
+            Assert.Equal(450, key.Price);
+            Assert.Equal("Consumables", key.ShopCategory);
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
 }

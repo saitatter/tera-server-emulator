@@ -20,7 +20,7 @@
 | `Tera.Crypto` | Verified | SHA-0 matches FIPS 180 vectors; Pike cipher matches known keystream vectors; bidirectional session crypto tested (7/7 tests). |
 | `Tera.Launcher` | Verified (Live) | Borderless WebView2 desktop launcher with `WM_COPYDATA` IPC (`LAUNCHER_CLASS`), Protobuf `ServerList`, GM Console, and live IPC logs. |
 | `Tera.Server` (Transport & Lobby) | Verified (Live) | Encrypted handshake, `C_CHECK_VERSION`, `C_LOGIN_ARBITER`, character creation/selection/deletion, and world entry (`S_LOGIN`, `S_LOAD_TOPO`, `S_SPAWN_ME`). |
-| `Tera.DataCenter` | Verified (Local Artifact) | Decrypts `DataCenter_Final_EUR.dat` v387463 and caches 102 skill sets, 25,979 NPCs, 42,002 spawns, and 2,591 quests. The task reader recognized 3,082 single-NPC visit tasks and 980 kill tasks without unsupported conditions. |
+| `Tera.DataCenter` | Verified (Local Artifact) | Decrypts `DataCenter_Final_EUR.dat` v387463 and caches 102 skill sets, 25,979 NPCs, 42,002 spawns, 2,591 quests, and 1,337 curated shop items (`VIPShop` + `StyleShopItemList`). The task reader recognized 3,082 single-NPC visit tasks and 980 kill tasks without unsupported conditions. |
 | `Tera.Database` | Verified (Unit + Headless) | Tests cover account slot limits, logout snapshots, inventory capacity, persisted equipment, per-objective quest counters, and atomic quest turn-in rewards. Existing local SQLite data loaded at startup. |
 | `Tera.Protocol` | Verified (Unit + Live Lobby) | 2,156 GF `115.02` opcodes registered and 141 with routes/send sites. Live traces confirm NPC contact, 28-byte dialog selections, inventory requests, and the web shop request. Headless coverage includes the corrected dialog decode, native store and style shop contract replies, and cancellation. |
 | World Session Lifecycle | Verified (Headless) | Single character reservation, visibility after topology acknowledgement, same-zone reload, position validation, lobby return, party cleanup, and disconnect persistence. |
@@ -30,7 +30,7 @@
 ## Verification on 2026-11-30
 
 - Executable and DataCenter SHA-256 values matched this page. The headless server loaded DataCenter v387463 and answered the localhost GM status endpoint using the existing development database.
-- The solution builds with zero warnings and errors, and all 28 tests pass. Eight exercise encrypted TCP sessions through the production handler composition.
+- The solution builds with zero warnings and errors, and all 30 tests pass. Nine exercise encrypted TCP sessions through the production handler composition, including the local TERA Shop catalog and live inventory delivery API.
 - A separate encrypted smoke test with the real catalog completed quest `59901` and received achievement `5991`. The compiled catalog contains 2,743 achievements and 122 single-quest completion rules.
 - The desktop client gathered the bark and reached the delivery step. It displayed a zero sample count and unresolved keyboard shortcut labels. Local GF movie inspection identified the label separator, and static analysis of the older TW server identified the selection offsets and objective-count encoding.
 - The real-catalog smoke test checks the start and stop of collection motion, one sample in the delivery tracker, 28-byte dialog selection, and persistent completion. After deployment, the GF desktop client completed quest `59901` with Glennock and accepted `59902`. SQLite recorded the completed row and timestamp, and the server sent the achievement and level updates. Rendering and native shop panels remain under investigation.

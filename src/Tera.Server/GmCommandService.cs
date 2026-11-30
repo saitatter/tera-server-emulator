@@ -28,8 +28,15 @@ public sealed class GmCommandService
         _catalog = catalog;
     }
 
+    public GameDataCatalog Catalog => _catalog;
+
     public void AttachInventoryHandlers(InventoryHandlers inventory) => _inventoryHandlers = inventory;
     public void AttachSocialHandlers(SocialHandlers social) => _socialHandlers = social;
+
+    public Task<bool> DeliverShopItemAsync(ClientSession target, uint templateId, uint amount, CancellationToken ct) =>
+        _inventoryHandlers is null
+            ? Task.FromResult(false)
+            : _inventoryHandlers.GiveItemAsync(target, templateId, amount, ct);
 
     public async Task<string> ExecuteAsync(ClientSession? target, string rawCommand, CancellationToken ct)
     {

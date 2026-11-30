@@ -28,7 +28,7 @@ if (Directory.Exists(gameDataCacheDir) || File.Exists(config.DataCenterPath))
     var sw = System.Diagnostics.Stopwatch.StartNew();
     catalog = GameDataCatalog.LoadOrBuildCache(config.DataCenterPath, gameDataCacheDir);
     sw.Stop();
-    Console.WriteLine($"DataCenter  : v{catalog.DataCenterVersion} ({catalog.SkillTemplateCount} skill sets, {catalog.NpcTemplateCount} NPCs, {catalog.SpawnPointCount} spawns, {catalog.QuestCount} quests) loaded in {sw.ElapsedMilliseconds} ms");
+    Console.WriteLine($"DataCenter  : v{catalog.DataCenterVersion} ({catalog.SkillTemplateCount} skill sets, {catalog.NpcTemplateCount} NPCs, {catalog.SpawnPointCount} spawns, {catalog.QuestCount} quests, {catalog.ShopItemCount} shop items) loaded in {sw.ElapsedMilliseconds} ms");
 }
 else
 {

@@ -31,7 +31,7 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed class GameDataCatalog
 {
-    private const string CacheSchema = "schema=2";
+    private const string CacheSchema = "schema=3";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
     private readonly Dictionary<int, List<NpcSpawnPoint>> _spawnsByContinent = new();
@@ -40,12 +40,16 @@ public sealed class GameDataCatalog
     private readonly Dictionary<QuestNpc, List<int>> _questsByNpc = new();
     private readonly Dictionary<int, QuestWorkObject> _workObjects = new();
     private AchievementTemplate[] _achievements = [];
+    private ShopCatalogItem[] _shopItems = [];
+    private Dictionary<int, ShopCatalogItem> _shopItemsById = new();
 
     public uint DataCenterVersion { get; private set; }
     public int SkillTemplateCount => _skillsByTemplate.Count;
     public int NpcTemplateCount => _npcs.Count;
     public int SpawnPointCount { get; private set; }
     public int QuestCount => _questsById.Count;
+    public int ShopItemCount => _shopItems.Length;
+    public IReadOnlyList<ShopCatalogItem> ShopItems => _shopItems;
 
     public static GameDataCatalog Empty { get; } = new();
 
@@ -68,9 +72,11 @@ public sealed class GameDataCatalog
         string questsPath = Path.Combine(cacheDir, "quests.json");
         string workObjectsPath = Path.Combine(cacheDir, "work_objects.json");
         string achievementsPath = Path.Combine(cacheDir, "achievements.json");
+        string shopItemsPath = Path.Combine(cacheDir, "shop_items.json");
 
         if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(npcsPath)
-            && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath) && File.Exists(achievementsPath)
+            && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath)
+            && File.Exists(achievementsPath) && File.Exists(shopItemsPath)
             && File.ReadLines(metaPath).Contains(CacheSchema))
         {
             return LoadFromDirectory(cacheDir);
@@ -124,6 +130,7 @@ public sealed class GameDataCatalog
         WriteJson("quests.json", _questsById.Values.OrderBy(quest => quest.QuestId));
         WriteJson("work_objects.json", _workObjects.Values.OrderBy(obj => obj.TemplateId));
         WriteJson("achievements.json", _achievements);
+        WriteJson("shop_items.json", _shopItems);
         File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n{CacheSchema}\n");
 
         void WriteJson<T>(string name, T value)
@@ -223,6 +230,12 @@ public sealed class GameDataCatalog
         {
             using var file = File.OpenRead(achievementsPath);
             catalog._achievements = JsonSerializer.Deserialize<AchievementTemplate[]>(file) ?? [];
+        }
+        string shopItemsPath = Path.Combine(cacheDir, "shop_items.json");
+        if (File.Exists(shopItemsPath))
+        {
+            using var file = File.OpenRead(shopItemsPath);
+            catalog.SetShopItems(JsonSerializer.Deserialize<ShopCatalogItem[]>(file) ?? []);
         }
         return catalog;
     }
@@ -345,6 +358,7 @@ public sealed class GameDataCatalog
             catalog.AddQuest(quest);
         catalog.ReadWorkObjects(doc);
         catalog._achievements = ReadAchievements(doc);
+        catalog.SetShopItems(ReadShopItems(doc));
 
         return catalog;
     }
@@ -374,6 +388,181 @@ public sealed class GameDataCatalog
 
     public IEnumerable<AchievementTemplate> GetAchievements(int characterClass) =>
         _achievements.Where(achievement => achievement.EligibleForClass(characterClass));
+
+    public ShopCatalogItem? FindShopItem(int templateId) =>
+        _shopItemsById.GetValueOrDefault(templateId);
+
+    public void SetShopItems(IEnumerable<ShopCatalogItem> items)
+    {
+        var deduped = new Dictionary<int, ShopCatalogItem>();
+        var list = new List<ShopCatalogItem>();
+        foreach (var item in items)
+        {
+            if (item.TemplateId <= 0 || string.IsNullOrWhiteSpace(item.Name) || !deduped.TryAdd(item.TemplateId, item))
+                continue;
+            list.Add(item);
+        }
+        _shopItems = list.ToArray();
+        _shopItemsById = deduped;
+    }
+
+    private static ShopCatalogItem[] ReadShopItems(DataCenterDocument doc)
+    {
+        var itemStrings = new Dictionary<int, (string Name, string Tooltip)>();
+        foreach (var sheet in doc.GetSheets("StrSheet_Item"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                if (id <= 0)
+                    continue;
+                string name = GetStringAttr(doc, elem, "string").Trim();
+                if (name.Length == 0)
+                    continue;
+                itemStrings[id] = (name, CleanTooltip(GetStringAttr(doc, elem, "toolTip")));
+            }
+        }
+
+        var itemMeta = new Dictionary<int, (string Category, int RareGrade, string Icon)>();
+        foreach (var sheet in doc.GetSheets("ItemData"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                if (id <= 0)
+                    continue;
+                itemMeta[id] = (
+                    GetStringAttr(doc, elem, "category"),
+                    GetIntAttr(doc, elem, "rareGrade"),
+                    GetStringAttr(doc, elem, "icon"));
+            }
+        }
+
+        var result = new List<ShopCatalogItem>();
+        var seen = new HashSet<int>();
+
+        // 1. Curated VIPShop catalog (includes official prices, quantities, mounts, pets, boxes, and consumables)
+        foreach (var sheet in doc.GetSheets("VIPShop"))
+        {
+            foreach (var slotList in doc.GetChildren(sheet))
+            {
+                foreach (var list in doc.GetChildren(slotList))
+                {
+                    foreach (var entry in doc.GetChildren(list))
+                    {
+                        int tid = GetIntAttr(doc, entry, "templateId");
+                        if (tid <= 0 || !seen.Add(tid) || !itemStrings.TryGetValue(tid, out var text))
+                            continue;
+                        var meta = itemMeta.GetValueOrDefault(tid);
+                        int amount = Math.Max(1, GetIntAttr(doc, entry, "amount", 1));
+                        int price = Math.Max(0, GetIntAttr(doc, entry, "token"));
+                        result.Add(new ShopCatalogItem(
+                            tid,
+                            text.Name,
+                            ClassifyShopCategory(meta.Category, text.Name),
+                            meta.Category ?? string.Empty,
+                            "VIPShop",
+                            amount,
+                            price,
+                            meta.RareGrade,
+                            meta.Icon ?? string.Empty,
+                            text.Tooltip));
+                    }
+                }
+            }
+        }
+
+        // 2. Curated Dressing Room catalog (StyleShopItemList: costumes, weapon skins, underwear)
+        foreach (var sheet in doc.GetSheets("StyleShopItemList"))
+        {
+            foreach (var entry in doc.GetChildren(sheet))
+            {
+                int tid = GetIntAttr(doc, entry, "id");
+                if (tid <= 0 || !seen.Add(tid) || !itemStrings.TryGetValue(tid, out var text))
+                    continue;
+                var meta = itemMeta.GetValueOrDefault(tid);
+                result.Add(new ShopCatalogItem(
+                    tid,
+                    text.Name,
+                    ClassifyShopCategory(meta.Category, text.Name),
+                    meta.Category ?? string.Empty,
+                    "StyleShop",
+                    1,
+                    0,
+                    meta.RareGrade,
+                    meta.Icon ?? string.Empty,
+                    text.Tooltip));
+            }
+        }
+
+        return result.ToArray();
+    }
+
+    private static string ClassifyShopCategory(string? rawCategory, string name)
+    {
+        string cat = (rawCategory ?? string.Empty).ToLowerInvariant();
+        if (cat == "skillbook")
+            return "Mounts";
+        if (cat == "servant")
+            return "Pets";
+        if (cat is "style_body" or "underwear")
+            return "Costumes";
+        if (cat is "style_hair" or "style_face" or "style_back" or "style_foot_print")
+            return "Accessories";
+        if (cat.StartsWith("style_", StringComparison.Ordinal))
+            return "Weapon Skins";
+        if (cat is "combat" or "cooking" or "fishing" or "service")
+            return "Consumables";
+        if (cat == "magical")
+        {
+            if (name.Contains("Weapon", StringComparison.OrdinalIgnoreCase))
+                return "Weapon Skins";
+            if (name.Contains("Costume", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Dress", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Uniform", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Suit", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Wrap", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Yukata", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Hanbok", StringComparison.OrdinalIgnoreCase))
+                return "Costumes";
+            return "Boxes & Emotes";
+        }
+        return "Other";
+    }
+
+    private static string CleanTooltip(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return string.Empty;
+        var sb = new StringBuilder(raw.Length);
+        bool inTag = false;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            char c = raw[i];
+            if (c == '<')
+            {
+                inTag = true;
+                continue;
+            }
+            if (c == '>')
+            {
+                inTag = false;
+                sb.Append(' ');
+                continue;
+            }
+            if (!inTag)
+                sb.Append(c == '\r' || c == '\n' ? ' ' : c);
+        }
+        string cleaned = sb.ToString()
+            .Replace("$BR", " ", StringComparison.OrdinalIgnoreCase)
+            .Replace("$H_W_GOOD", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("$H_W_BAD", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("$COLOR_END", string.Empty, StringComparison.OrdinalIgnoreCase);
+        while (cleaned.Contains("  ", StringComparison.Ordinal))
+            cleaned = cleaned.Replace("  ", " ", StringComparison.Ordinal);
+        cleaned = cleaned.Trim();
+        return cleaned.Length <= 220 ? cleaned : cleaned[..217] + "...";
+    }
 
     private static AchievementTemplate[] ReadAchievements(DataCenterDocument doc)
     {

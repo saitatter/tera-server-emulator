@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Tera.Crypto;
@@ -340,7 +341,7 @@ public sealed class WorldSessionTests
         await client.ReadThroughAsync(GameOpcode.S_RIGHT_ITEM_LIST);
         await client.SendAsync(GameOpcode.C_SHOW_AWESOMIUMWEB_SHOP);
         var shop = SShowAwesomiumwebShopPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SHOW_AWESOMIUMWEB_SHOP))[^1]);
-        Assert.Equal("http://127.0.0.1:7802/shop", shop.Link);
+        Assert.Equal("http://127.0.0.1:7802/shop?player=First", shop.Link);
         await client.SendAsync(GameOpcode.C_REQUEST_INGAMESTORE_PRODUCT_LIST);
         var products = await client.ReadThroughAsync(GameOpcode.S_INGAMESHOP_PRODUCT_END);
         Assert.Equal(
@@ -386,6 +387,61 @@ public sealed class WorldSessionTests
             if (options is not null)
                 writer.WriteBytes(options);
         });
+    }
+
+    [Fact]
+    public async Task LocalWebShop_ListsCatalogAndDeliversItemToOnlinePlayer()
+    {
+        await using var game = new LoopbackGame(withMonster: true, withWork: true);
+        int firstId = game.CreateCharacter("Shopper");
+        var client = await game.ConnectAsync();
+        await client.EnterWorldAsync(firstId);
+
+        int httpPort;
+        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            httpPort = ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        string prefix = $"http://127.0.0.1:{httpPort}/";
+        using var bridgeCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var bridge = new GmBridgeServer(prefix, new ServerConfig(), game.Game.World, game.Game.Gm);
+        var bridgeTask = bridge.RunAsync(bridgeCts.Token);
+        try
+        {
+            using var http = new HttpClient { BaseAddress = new Uri(prefix) };
+
+            var pageResponse = await http.GetAsync("/shop", bridgeCts.Token);
+            Assert.Equal(HttpStatusCode.OK, pageResponse.StatusCode);
+            string html = await pageResponse.Content.ReadAsStringAsync(bridgeCts.Token);
+            Assert.Contains("TERA SHOP", html);
+
+            var catalogJson = await http.GetStringAsync("/api/shop/catalog?category=Mounts&q=Night", bridgeCts.Token);
+            using var doc = JsonDocument.Parse(catalogJson);
+            Assert.Equal(1, doc.RootElement.GetProperty("total").GetInt32());
+            Assert.Equal(60261, doc.RootElement.GetProperty("items")[0].GetProperty("templateId").GetInt32());
+
+            var missingResponse = await http.PostAsync("/api/shop/buy",
+                new StringContent("{\"player\":\"Shopper\",\"templateId\":999999,\"amount\":1}", Encoding.UTF8, "application/json"),
+                bridgeCts.Token);
+            Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+
+            var buyResponse = await http.PostAsync("/api/shop/buy",
+                new StringContent("{\"player\":\"Shopper\",\"templateId\":60261,\"amount\":1}", Encoding.UTF8, "application/json"),
+                bridgeCts.Token);
+            Assert.Equal(HttpStatusCode.OK, buyResponse.StatusCode);
+
+            var deliveredPackets = await client.ReadThroughAsync(GameOpcode.S_CHAT);
+            Assert.Contains(deliveredPackets, packet => OpcodeOf(packet) == GameOpcode.S_ITEMLIST);
+            Assert.Contains(game.Inventory.GetByCharacter(firstId, SqliteInventoryStore.ContainerInventory),
+                item => item.ItemId == 60261 && item.Amount == 1);
+        }
+        finally
+        {
+            await bridgeCts.CancelAsync();
+            await bridgeTask;
+        }
     }
 
     private static GameOpcode OpcodeOf(byte[] packet) => (GameOpcode)new PacketReader(packet).Opcode;
@@ -455,6 +511,8 @@ public sealed class WorldSessionTests
                     File.WriteAllText(Path.Combine(_data.FullName, "work_objects.json"), JsonSerializer.Serialize(work));
                     AchievementTemplate[] achievements = [new(101, "common", 9102), new(102, "Lancer", 9102)];
                     File.WriteAllText(Path.Combine(_data.FullName, "achievements.json"), JsonSerializer.Serialize(achievements));
+                    ShopCatalogItem[] shopItems = [new(60261, "Riding Skill: Night Mare", "Mounts", "skillbook", "StyleShop", 1, 0, 3, "Icon.Mount", "Summons Night Mare.")];
+                    File.WriteAllText(Path.Combine(_data.FullName, "shop_items.json"), JsonSerializer.Serialize(shopItems));
                 }
                 File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);

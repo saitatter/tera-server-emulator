@@ -65,10 +65,19 @@ public sealed class GmBridgeServer
             string path = ctx.Request.Url?.AbsolutePath ?? "/";
             if (ctx.Request.HttpMethod == "GET" && path == "/shop")
             {
-                byte[] page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Local item shop</title><h1>Local item shop</h1><p>No products are available on this server.</p></html>"u8.ToArray();
                 ctx.Response.ContentType = "text/html; charset=utf-8";
-                ctx.Response.ContentLength64 = page.Length;
-                await ctx.Response.OutputStream.WriteAsync(page, ct);
+                ctx.Response.ContentLength64 = LocalShopPage.HtmlBytes.Length;
+                await ctx.Response.OutputStream.WriteAsync(LocalShopPage.HtmlBytes, ct);
+                return;
+            }
+            if (ctx.Request.HttpMethod == "GET" && path == "/api/shop/catalog")
+            {
+                await HandleShopCatalogAsync(ctx, ct);
+                return;
+            }
+            if (ctx.Request.HttpMethod == "POST" && path == "/api/shop/buy")
+            {
+                await HandleShopBuyAsync(ctx, ct);
                 return;
             }
             if (ctx.Request.HttpMethod == "GET" && path == "/api/status")
@@ -133,6 +142,126 @@ public sealed class GmBridgeServer
         }
     }
 
+    private async Task HandleShopCatalogAsync(HttpListenerContext ctx, CancellationToken ct)
+    {
+        var allItems = _gm.Catalog.ShopItems;
+        var query = ctx.Request.QueryString;
+        string category = (query["category"] ?? "All").Trim();
+        string search = (query["q"] ?? string.Empty).Trim();
+        int page = int.TryParse(query["page"], out int parsedPage) ? Math.Max(1, parsedPage) : 1;
+        int pageSize = int.TryParse(query["pageSize"], out int parsedSize) ? Math.Clamp(parsedSize, 1, 60) : 24;
+
+        var categoryCounts = new List<object> { new { name = "All", count = allItems.Count } };
+        string[] orderedCategories = ["Costumes", "Weapon Skins", "Accessories", "Mounts", "Pets", "Consumables", "Boxes & Emotes", "Other"];
+        foreach (string cat in orderedCategories)
+        {
+            int count = allItems.Count(item => string.Equals(item.ShopCategory, cat, StringComparison.OrdinalIgnoreCase));
+            if (count > 0)
+                categoryCounts.Add(new { name = cat, count });
+        }
+
+        IEnumerable<Tera.DataCenter.ShopCatalogItem> filtered = allItems;
+        if (!string.IsNullOrEmpty(category) && !string.Equals(category, "All", StringComparison.OrdinalIgnoreCase))
+            filtered = filtered.Where(item => string.Equals(item.ShopCategory, category, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrEmpty(search))
+        {
+            bool hasId = int.TryParse(search, out int searchId);
+            filtered = filtered.Where(item =>
+                (hasId && item.TemplateId == searchId)
+                || item.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || item.Tooltip.Contains(search, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var matched = filtered.ToList();
+        var pageItems = matched
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(item => new
+            {
+                templateId = item.TemplateId,
+                name = item.Name,
+                shopCategory = item.ShopCategory,
+                source = item.Source,
+                amount = item.Amount,
+                price = item.Price,
+                rareGrade = item.RareGrade,
+                tooltip = item.Tooltip
+            })
+            .ToList();
+
+        var players = _world.GetOnlineSessions()
+            .Select(s => s.ActiveCharacter?.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        await WriteJsonAsync(ctx.Response, new
+        {
+            total = matched.Count,
+            page,
+            pageSize,
+            categories = categoryCounts,
+            players,
+            items = pageItems
+        });
+    }
+
+    private async Task HandleShopBuyAsync(HttpListenerContext ctx, CancellationToken ct)
+    {
+        using var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+        string body = await sr.ReadToEndAsync(ct);
+        var req = JsonSerializer.Deserialize<ShopBuyRequest>(body, JsonOptions);
+        if (req is null || req.TemplateId <= 0)
+        {
+            ctx.Response.StatusCode = 400;
+            await WriteJsonAsync(ctx.Response, new { ok = false, message = "Invalid shop item request." });
+            return;
+        }
+
+        var catalogItem = _gm.Catalog.FindShopItem(req.TemplateId);
+        if (catalogItem is null)
+        {
+            ctx.Response.StatusCode = 404;
+            await WriteJsonAsync(ctx.Response, new { ok = false, message = $"Shop item #{req.TemplateId} is not in the local catalog." });
+            return;
+        }
+
+        var target = _world.FindByCharacterName(req.Player);
+        if (target is null)
+        {
+            ctx.Response.StatusCode = 409;
+            await WriteJsonAsync(ctx.Response, new { ok = false, message = "No matching online character found. Enter the world first." });
+            return;
+        }
+
+        uint amount = (uint)Math.Clamp(req.Amount > 0 ? req.Amount : catalogItem.Amount, 1, 999);
+        bool delivered = await target.RunInWorldAsync(target.ZoneVisit, async () =>
+        {
+            bool added = await _gm.DeliverShopItemAsync(target, (uint)catalogItem.TemplateId, amount, ct);
+            if (added)
+                await target.SendSystemChatAsync($"[TERA Shop] Delivered {catalogItem.Name} x{amount} to your inventory.", ct);
+            return added;
+        }, false, ct);
+
+        if (!delivered)
+        {
+            ctx.Response.StatusCode = 409;
+            await WriteJsonAsync(ctx.Response, new { ok = false, message = "Could not deliver item (inventory may be full or character left the world)." });
+            return;
+        }
+
+        await WriteJsonAsync(ctx.Response, new
+        {
+            ok = true,
+            message = $"Delivered {catalogItem.Name} x{amount} to {target.ActiveCharacter?.Name}.",
+            itemName = catalogItem.Name,
+            amount
+        });
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     private static async Task WriteJsonAsync(HttpListenerResponse resp, object payload)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
@@ -142,4 +271,5 @@ public sealed class GmBridgeServer
     }
 
     private sealed record GmCommandRequest(string? Player, string Command);
+    private sealed record ShopBuyRequest(string? Player, int TemplateId, int Amount);
 }

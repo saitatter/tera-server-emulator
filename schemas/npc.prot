@@ -1,15 +1,16 @@
-# NPC & Monster spawning packets (GF 115.02)
+# NPC & Monster spawning packets (GF 115.02 / S_SPAWN_NPC.11)
 
 packet S_SPAWN_NPC {
     pad<4> Seats;
     pad<4> Parts;
+    string NpcName = "";
     uint64 GameId;
     uint64 Target = 0;
     float X;
     float Y;
     float Z;
     int16 Heading = 0;
-    uint32 Relation = 1;
+    int32 Relation = 1;
     uint32 TemplateId;
     uint16 HuntingZoneId;
     int32 ShapeId = 0;
@@ -28,14 +29,15 @@ packet S_SPAWN_NPC {
     uint32 ReplaceDespawnScript = 0;
     bool Aggressive = false;
     uint64 Owner = 0;
-    uint32 OccupiedByPartyId = 0;
-    uint32 OccupiedByPlayerId = 0;
+    uint64 OccupiedByPartyId = 0;
+    uint64 OccupiedByPlayerId = 0;
     bool Bomb = false;
     bool BySpawnEvent = false;
-    uint32 BgTeam = 0;
+    uint16 BgTeam = 0;
     uint32 ActiveCylinder = 0;
-    bool Repairable = false;
+    bool Repairable = true;
     uint32 FlightInteractionType = 0;
+    bool Unkn1 = false;
 }
 
 packet S_DESPAWN_NPC {

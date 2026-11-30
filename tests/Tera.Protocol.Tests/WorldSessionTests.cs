@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Tera.Crypto;
 using Tera.Database;
@@ -106,10 +107,13 @@ public sealed class WorldSessionTests
         var second = await host.ConnectAsync();
         int firstId = host.CreateCharacter("First");
         int secondId = host.CreateCharacter("Second");
-        await first.EnterWorldAsync(firstId);
+        var entry = await first.EnterWorldAsync(firstId);
         await second.EnterWorldAsync(secondId);
         const uint questId = 9100;
-        host.Quests.Accept(firstId, (int)questId, targetCount: 1);
+        host.Quests.Accept(firstId, (int)questId, step: 7, targetCount: 1);
+        host.Quests.Accept(firstId, 9101, step: 1, targetCount: 1);
+        ulong npcGameId = entry.Where(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_NPC)
+            .Select(packet => SSpawnNpcPacket.Decode(packet)).Single(npc => npc.TemplateId == 3).GameId;
 
         await first.SendAsync(GameOpcode.C_COMPLETE_QUEST, writer => writer.WriteUInt32(questId));
         Assert.DoesNotContain(GameOpcode.S_PLAYER_CHANGE_EXP, await first.BarrierAsync());
@@ -124,6 +128,8 @@ public sealed class WorldSessionTests
         var end = SActionEndPacket.Decode((await first.ReadThroughAsync(GameOpcode.S_ACTION_END))[^1]);
         Assert.Equal(skillId, end.SkillId);
         Assert.Equal(120L, host.Characters.GetById(firstId)!.Exp);
+        Assert.Equal(9, host.Quests.Get(firstId, (int)questId)!.Step);
+        Assert.Equal(0, host.Quests.Get(firstId, 9101)!.Progress);
 
         await second.SendLocationAsync(17500f);
         await second.SendAsync(GameOpcode.C_TRY_LOOT_DROPITEM, writer => writer.WriteUInt64(drop.GameId));
@@ -137,6 +143,11 @@ public sealed class WorldSessionTests
         await Task.WhenAll(first.BarrierAsync(), second.BarrierAsync());
         Assert.Equal(200000L + drop.Amount, host.Characters.GetById(firstId)!.Money + host.Characters.GetById(secondId)!.Money);
 
+        await first.SendAsync(GameOpcode.C_NPC_CONTACT, writer => writer.WriteUInt64(npcGameId));
+        var packets = await first.ReadThroughAsync(GameOpcode.S_DIALOG);
+        var info = packets.First(packet => OpcodeOf(packet) == GameOpcode.S_QUEST_INFO);
+        AssertQuestMarker(info, 9000, 3, 16350f);
+        Assert.True(host.Quests.Get(firstId, (int)questId)!.ReadyToTurnIn);
         await first.SendAsync(GameOpcode.C_COMPLETE_QUEST, writer => writer.WriteUInt32(questId));
         await first.BarrierAsync();
         Assert.True(host.Quests.Get(firstId, (int)questId)!.Completed);
@@ -157,7 +168,109 @@ public sealed class WorldSessionTests
         Assert.Single(host.Game.World.GetOnlineSessions());
     }
 
+    [Fact]
+    public async Task NpcChaseDeathReviveAndRespawnFollowZoneVisibility()
+    {
+        await using var host = new LoopbackGame(withMonster: true, monsterHp: 1200, respawnDelayMs: 450);
+        var nearby = await host.ConnectAsync();
+        var distant = await host.ConnectAsync();
+        int nearId = host.CreateCharacter("Near");
+        int farId = host.CreateCharacter("Far");
+        host.Characters.UpdateProgression(nearId, 1, 0, 30, 2000, 100000);
+        host.Characters.UpdateLocation(farId, 5, 25000f, 1253f, -4410f, 0);
+        var nearbyEntry = await nearby.EnterWorldAsync(nearId);
+        var distantEntry = await distant.EnterWorldAsync(farId);
+        Assert.DoesNotContain(distantEntry, packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_NPC);
+        var monster = nearbyEntry.Where(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_NPC)
+            .Select(packet => SSpawnNpcPacket.Decode(packet)).Single(npc => npc.TemplateId == 1);
+
+        await nearby.SendLocationAsync(15900f);
+        await nearby.CastAtAsync(monster.GameId, 15900f);
+        var chase = SNpcLocationPacket.Decode((await nearby.ReadThroughAsync(GameOpcode.S_NPC_LOCATION))[^1]);
+        Assert.Equal(monster.GameId, chase.GameId);
+        Assert.Equal(16300f, chase.X);
+        Assert.True(chase.DestX < chase.X);
+        Assert.DoesNotContain(GameOpcode.S_NPC_LOCATION, await distant.BarrierAsync());
+
+        var death = await nearby.ReadThroughAsync(GameOpcode.S_SHOW_REVIVE_UI);
+        Assert.Contains(death, packet => OpcodeOf(packet) == GameOpcode.S_CREATURE_LIFE && !SCreatureLifePacket.Decode(packet).Alive);
+        Assert.Equal(0, host.Characters.GetById(nearId)!.Hp);
+
+        await nearby.SendAsync(new CReviveNowPacket { Type = 1 }.Encode());
+        Assert.DoesNotContain(GameOpcode.S_CREATURE_LIFE, await nearby.BarrierAsync());
+        await nearby.SendAsync(new CReviveNowPacket { Type = 0 }.Encode());
+        var revived = SCreatureLifePacket.Decode((await nearby.ReadThroughAsync(GameOpcode.S_CREATURE_LIFE))[^1]);
+        Assert.True(revived.Alive && revived.Res);
+        Assert.Equal(5000, host.Characters.GetById(nearId)!.Hp);
+
+        await nearby.ChatAsync("!level 50");
+        await nearby.ReadThroughAsync(GameOpcode.S_CHAT);
+        await nearby.CastAtAsync(monster.GameId, 15900f);
+        var despawn = SDespawnNpcPacket.Decode((await nearby.ReadThroughAsync(GameOpcode.S_DESPAWN_NPC))[^1]);
+        Assert.Equal(5u, despawn.Type);
+        Assert.Equal(monster.GameId, despawn.GameId);
+        var respawn = SSpawnNpcPacket.Decode((await nearby.ReadThroughAsync(GameOpcode.S_SPAWN_NPC))[^1]);
+        Assert.Equal(monster.GameId, respawn.GameId);
+        Assert.Equal(16300f, respawn.X);
+        Assert.Equal(monster.MaxHp, respawn.MaxHp);
+
+        var distantPackets = await distant.BarrierAsync();
+        Assert.DoesNotContain(GameOpcode.S_DESPAWN_NPC, distantPackets);
+        Assert.DoesNotContain(GameOpcode.S_SPAWN_NPC, distantPackets);
+        Assert.DoesNotContain(GameOpcode.S_EACH_SKILL_RESULT, distantPackets);
+    }
+
+    [Fact]
+    public async Task EquipmentAcknowledgesPersistedItemAndCannotSwapWithAConsumable()
+    {
+        await using var host = new LoopbackGame();
+        var first = await host.ConnectAsync();
+        int character = host.CreateCharacter("First");
+        await first.EnterWorldAsync(character);
+        const uint itemId = 90000;
+        ulong itemDbId = (ulong)host.Inventory.AddItem(character, itemId, 1);
+
+        await first.SendAsync(new CUseItemPacket { DbId = itemDbId, ItemId = itemId, Amount = 1 }.Encode());
+        var equipped = SEquipItemPacket.Decode((await first.ReadThroughAsync(GameOpcode.S_EQUIP_ITEM))[^1]);
+        Assert.Equal(itemDbId, equipped.ItemDbId);
+        Assert.Equal((long)itemDbId, host.Inventory.GetBySlot(character, SqliteInventoryStore.ContainerEquipment, 1)!.DbId);
+
+        await first.DisconnectAsync();
+        var returning = await host.ConnectAsync();
+        await returning.EnterWorldAsync(character);
+        await returning.SendAsync(new CUnequipItemPacket { ProfileSlot = 1, InvenSlot = 0 }.Encode());
+        Assert.DoesNotContain(GameOpcode.S_UNEQUIP_ITEM, await returning.BarrierAsync());
+        Assert.Equal((long)itemDbId, host.Inventory.GetBySlot(character, SqliteInventoryStore.ContainerEquipment, 1)!.DbId);
+
+        await returning.SendAsync(new CUnequipItemPacket { ProfileSlot = 1, InvenSlot = 3 }.Encode());
+        var unequipped = SUnequipItemPacket.Decode((await returning.ReadThroughAsync(GameOpcode.S_UNEQUIP_ITEM))[^1]);
+        Assert.Equal(itemDbId, unequipped.ItemDbId);
+        var inventory = await returning.ReadThroughAsync(GameOpcode.S_ITEMLIST);
+        Assert.Single(inventory);
+        var emptyEquipment = new PacketReader((await returning.ReadThroughAsync(GameOpcode.S_ITEMLIST))[^1]);
+        Assert.Equal(0, emptyEquipment.ReadUInt16());
+        Assert.Empty(host.Inventory.GetByCharacter(character, SqliteInventoryStore.ContainerEquipment));
+        Assert.Equal((long)itemDbId, host.Inventory.GetBySlot(character, SqliteInventoryStore.ContainerInventory, 3)!.DbId);
+    }
+
     private static GameOpcode OpcodeOf(byte[] packet) => (GameOpcode)new PacketReader(packet).Opcode;
+
+    private static void AssertQuestMarker(byte[] packet, int huntingZoneId, int templateId, float x)
+    {
+        var reader = new PacketReader(packet);
+        Assert.Equal(1, reader.ReadUInt16());
+        int questOffset = reader.ReadUInt16();
+        reader.Position = questOffset + 4;
+        Assert.Equal(1, reader.ReadUInt16());
+        int markerOffset = reader.ReadUInt16();
+        reader.Position = markerOffset + 4;
+        Assert.Equal(x, reader.ReadSingle());
+        reader.ReadSingle();
+        reader.ReadSingle();
+        Assert.Equal(huntingZoneId, reader.ReadInt32());
+        Assert.Equal(templateId, reader.ReadInt32());
+        Assert.Equal(5, reader.ReadInt32());
+    }
 
     private sealed class LoopbackGame : IAsyncDisposable
     {
@@ -167,21 +280,34 @@ public sealed class WorldSessionTests
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly List<LoopbackClient> _clients = [];
         private readonly OpcodeMap _opcodes;
+        private readonly Task _simulation;
 
         public GameServer Game { get; }
         public SqliteCharacterStore Characters { get; }
         public SqliteQuestStore Quests { get; }
+        public SqliteInventoryStore Inventory { get; }
 
-        public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false)
+        public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100, int respawnDelayMs = 15_000)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
             if (withMonster)
             {
                 File.WriteAllText(Path.Combine(_data.FullName, "npcs.tsv"),
-                    "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n9000\t1\t1\t1\t100\t1\t0\tTest monster\n");
+                    $"hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n9000\t1\t1\t1\t{monsterHp}\t1\t0\tTest monster\n9000\t3\t1\t1\t100\t1\t1\tTest guide\n");
                 File.WriteAllText(Path.Combine(_data.FullName, "spawns.tsv"),
-                    "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9000\t1\t16300\t1253\t-4410\n");
+                    "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9000\t1\t16300\t1253\t-4410\n5\t9000\t3\t16350\t1253\t-4410\n");
+                QuestNpc guide = new(9000, 3);
+                QuestTemplateInfo[] quests =
+                [
+                    new(9100, null,
+                    [
+                        new(7, 9, QuestTaskKind.Kill, [new([new QuestNpc(9000, 1)], 1)], null),
+                        new(9, null, QuestTaskKind.VisitNpc, [new([guide], 1)], new QuestPosition(5, 16350f, 1253f, -4410f))
+                    ]),
+                    new(9101, null, [new(1, null, QuestTaskKind.Kill, [new([new QuestNpc(9000, 2)], 1)], null)])
+                ];
+                File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);
             }
             string mapPath = Path.Combine(_data.FullName, "opcodes.map");
@@ -195,10 +321,12 @@ public sealed class WorldSessionTests
                     """);
             }
             _opcodes = withOpcodeOverrides ? OpcodeMap.LoadFromFile(mapPath) : OpcodeMap.CreateDefault();
-            Game = new GameServer(new ServerConfig { DatabasePath = _databasePath }, _opcodes, catalog);
+            Game = new GameServer(new ServerConfig { DatabasePath = _databasePath, NpcRespawnDelayMs = respawnDelayMs }, _opcodes, catalog);
             Characters = new SqliteCharacterStore(_databasePath);
             Quests = new SqliteQuestStore(_databasePath);
+            Inventory = new SqliteInventoryStore(_databasePath);
             _listener.Start();
+            _simulation = Game.RunSimulationAsync(_timeout.Token);
         }
 
         public int CreateCharacter(string name) => Characters.Create(new CharacterRecord
@@ -232,6 +360,7 @@ public sealed class WorldSessionTests
             _listener.Stop();
             await _timeout.CancelAsync();
             await Task.WhenAll(_clients.Select(c => c.DisconnectAsync()));
+            await _simulation;
             _timeout.Dispose();
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
@@ -285,12 +414,12 @@ public sealed class WorldSessionTests
 
         public Task SelectAsync(int characterId) => SendAsync(GameOpcode.C_SELECT_USER, writer => writer.WriteInt32(characterId));
 
-        public async Task EnterWorldAsync(int characterId)
+        public async Task<IReadOnlyList<byte[]>> EnterWorldAsync(int characterId)
         {
             await LoginAsync();
             await SelectAsync(characterId);
             await ReadThroughAsync(GameOpcode.S_LOAD_TOPO);
-            await FinishLoadingAsync();
+            return await FinishLoadingAsync();
         }
 
         public async Task<IReadOnlyList<byte[]>> FinishLoadingAsync()
@@ -324,6 +453,12 @@ public sealed class WorldSessionTests
             writer.WriteUtf16String(message);
         });
 
+        public Task CastAtAsync(ulong target, float x) => SendAsync(new CStartSkillPacket
+        {
+            SkillId = 12345, Target = target, X = x, Y = 1253f, Z = -4410f,
+            DestX = x, DestY = 1253f, DestZ = -4410f
+        }.Encode());
+
         public async Task<GameOpcode[]> BarrierAsync()
         {
             await SendAsync(GameOpcode.C_REQUEST_GAMESTAT_PING);
@@ -334,7 +469,11 @@ public sealed class WorldSessionTests
         {
             var writer = new PacketWriter(WireOpcode(opcode));
             fill?.Invoke(writer);
-            byte[] packet = writer.ToArray();
+            await SendAsync(writer.ToArray());
+        }
+
+        public async Task SendAsync(byte[] packet)
+        {
             _crypto.Encrypt(packet);
             await _stream.WriteAsync(packet, ct);
         }

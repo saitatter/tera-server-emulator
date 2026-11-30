@@ -127,6 +127,12 @@ packet C_REVIVE_NOW {
     int32 Id;
 }
 
+# S_SHOW_REVIVE_UI.1, with the implicit string offset before the fixed body.
+packet S_SHOW_REVIVE_UI {
+    string Name = "";
+    int32 Unknown = 0;
+}
+
 packet S_USER_LEVELUP {
     uint64 GameId;
     int32 Level;

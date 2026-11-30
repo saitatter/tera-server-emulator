@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Text.Json.Serialization;
+
+namespace Tera.DataCenter;
+
+public readonly record struct QuestNpc(int HuntingZoneId, int TemplateId);
+
+public readonly record struct QuestPosition(int ZoneId, float X, float Y, float Z);
+
+public enum QuestTaskKind
+{
+    Unsupported,
+    VisitNpc,
+    Kill
+}
+
+public sealed record QuestObjective(QuestNpc[] Targets, int RequiredCount);
+
+public sealed record QuestTaskInfo(int Id, int? NextId, QuestTaskKind Kind, QuestObjective[] Objectives, QuestPosition? Position)
+{
+    [JsonIgnore] public int TargetCount => Objectives.Sum(objective => objective.RequiredCount);
+}
+
+public sealed record QuestTemplateInfo(int QuestId, QuestNpc? StartNpc, QuestTaskInfo[] Tasks)
+{
+    public QuestTaskInfo? FindTask(int taskId) => Array.Find(Tasks, task => task.Id == taskId);
+
+    [JsonIgnore]
+    public QuestTaskInfo? FinalTask
+    {
+        get
+        {
+            var step = Tasks.FirstOrDefault();
+            while (step?.NextId is { } next && next > step.Id)
+                step = FindTask(next);
+            return step is { NextId: null } ? step : null;
+        }
+    }
+
+    [JsonIgnore]
+    public QuestNpc? TurnInNpc =>
+        FinalTask is { Kind: QuestTaskKind.VisitNpc } last ? last.Objectives[0].Targets[0] : StartNpc;
+}

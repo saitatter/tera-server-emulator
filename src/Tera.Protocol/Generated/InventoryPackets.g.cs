@@ -139,10 +139,17 @@ public sealed record CUseItemPacket
     public ulong DbId { get; init; }
     public ulong Target { get; init; }
     public int Amount { get; init; }
+    public float DestX { get; init; }
+    public float DestY { get; init; }
+    public float DestZ { get; init; }
     public float X { get; init; }
     public float Y { get; init; }
     public float Z { get; init; }
     public short Heading { get; init; }
+    public uint Unk1 { get; init; } = 0;
+    public uint Unk2 { get; init; } = 0;
+    public uint Unk3 { get; init; } = 0;
+    public bool Unk4 { get; init; } = true;
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_USE_ITEM;
 
@@ -156,10 +163,17 @@ public sealed record CUseItemPacket
         writer.WriteUInt64(DbId);
         writer.WriteUInt64(Target);
         writer.WriteInt32(Amount);
+        writer.WriteSingle(DestX);
+        writer.WriteSingle(DestY);
+        writer.WriteSingle(DestZ);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
         writer.WriteSingle(Z);
         writer.WriteInt16(Heading);
+        writer.WriteUInt32(Unk1);
+        writer.WriteUInt32(Unk2);
+        writer.WriteUInt32(Unk3);
+        writer.WriteBool(Unk4);
         return writer.ToArray();
     }
 
@@ -171,10 +185,17 @@ public sealed record CUseItemPacket
         ulong v_DbId = reader.ReadUInt64();
         ulong v_Target = reader.ReadUInt64();
         int v_Amount = reader.ReadInt32();
+        float v_DestX = reader.ReadSingle();
+        float v_DestY = reader.ReadSingle();
+        float v_DestZ = reader.ReadSingle();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
         float v_Z = reader.ReadSingle();
         short v_Heading = reader.ReadInt16();
+        uint v_Unk1 = reader.ReadUInt32();
+        uint v_Unk2 = reader.ReadUInt32();
+        uint v_Unk3 = reader.ReadUInt32();
+        bool v_Unk4 = reader.ReadBool();
         return new CUseItemPacket
         {
             OwnerId = v_OwnerId,
@@ -182,10 +203,17 @@ public sealed record CUseItemPacket
             DbId = v_DbId,
             Target = v_Target,
             Amount = v_Amount,
+            DestX = v_DestX,
+            DestY = v_DestY,
+            DestZ = v_DestZ,
             X = v_X,
             Y = v_Y,
             Z = v_Z,
             Heading = v_Heading,
+            Unk1 = v_Unk1,
+            Unk2 = v_Unk2,
+            Unk3 = v_Unk3,
+            Unk4 = v_Unk4,
         };
     }
 }
@@ -299,9 +327,7 @@ public sealed record CDelItemPacket
 public sealed record SEquipItemPacket
 {
     public ulong GameId { get; init; }
-    public uint Slot { get; init; }
-    public uint ItemId { get; init; }
-    public uint Enchant { get; init; } = 0;
+    public ulong ItemDbId { get; init; }
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_EQUIP_ITEM;
 
@@ -311,9 +337,7 @@ public sealed record SEquipItemPacket
     {
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt64(GameId);
-        writer.WriteUInt32(Slot);
-        writer.WriteUInt32(ItemId);
-        writer.WriteUInt32(Enchant);
+        writer.WriteUInt64(ItemDbId);
         return writer.ToArray();
     }
 
@@ -321,15 +345,11 @@ public sealed record SEquipItemPacket
     {
         var reader = new PacketReader(fullPacket);
         ulong v_GameId = reader.ReadUInt64();
-        uint v_Slot = reader.ReadUInt32();
-        uint v_ItemId = reader.ReadUInt32();
-        uint v_Enchant = reader.ReadUInt32();
+        ulong v_ItemDbId = reader.ReadUInt64();
         return new SEquipItemPacket
         {
             GameId = v_GameId,
-            Slot = v_Slot,
-            ItemId = v_ItemId,
-            Enchant = v_Enchant,
+            ItemDbId = v_ItemDbId,
         };
     }
 }
@@ -337,8 +357,7 @@ public sealed record SEquipItemPacket
 public sealed record SUnequipItemPacket
 {
     public ulong GameId { get; init; }
-    public uint Slot { get; init; }
-    public uint ItemId { get; init; }
+    public ulong ItemDbId { get; init; }
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_UNEQUIP_ITEM;
 
@@ -348,8 +367,7 @@ public sealed record SUnequipItemPacket
     {
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt64(GameId);
-        writer.WriteUInt32(Slot);
-        writer.WriteUInt32(ItemId);
+        writer.WriteUInt64(ItemDbId);
         return writer.ToArray();
     }
 
@@ -357,13 +375,11 @@ public sealed record SUnequipItemPacket
     {
         var reader = new PacketReader(fullPacket);
         ulong v_GameId = reader.ReadUInt64();
-        uint v_Slot = reader.ReadUInt32();
-        uint v_ItemId = reader.ReadUInt32();
+        ulong v_ItemDbId = reader.ReadUInt64();
         return new SUnequipItemPacket
         {
             GameId = v_GameId,
-            Slot = v_Slot,
-            ItemId = v_ItemId,
+            ItemDbId = v_ItemDbId,
         };
     }
 }

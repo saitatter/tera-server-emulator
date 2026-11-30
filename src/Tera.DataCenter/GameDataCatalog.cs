@@ -2,6 +2,7 @@
 
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 
 namespace Tera.DataCenter;
 
@@ -23,11 +24,6 @@ public sealed record NpcSpawnPoint(
     float Y,
     float Z);
 
-public sealed record QuestTemplateInfo(
-    int QuestId,
-    int HuntingZoneId,
-    int StartNpcTemplateId);
-
 /// <summary>
 /// High-level game data catalog extracted from DataCenter_Final_EUR.dat (GF 115.02).
 /// Indexes real class skill IDs, NPC templates, official world NPC/monster spawn points,
@@ -38,8 +34,9 @@ public sealed class GameDataCatalog
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
     private readonly Dictionary<int, List<NpcSpawnPoint>> _spawnsByContinent = new();
+    private readonly Dictionary<QuestNpc, List<NpcSpawnPoint>> _spawnsByNpc = new();
     private readonly Dictionary<int, QuestTemplateInfo> _questsById = new();
-    private readonly Dictionary<(int HuntingZoneId, int TemplateId), List<int>> _questsByNpc = new();
+    private readonly Dictionary<QuestNpc, List<int>> _questsByNpc = new();
 
     public uint DataCenterVersion { get; private set; }
     public int SkillTemplateCount => _skillsByTemplate.Count;
@@ -65,7 +62,7 @@ public sealed class GameDataCatalog
         string skillsPath = Path.Combine(cacheDir, "skills.tsv");
         string npcsPath = Path.Combine(cacheDir, "npcs.tsv");
         string spawnsPath = Path.Combine(cacheDir, "spawns.tsv");
-        string questsPath = Path.Combine(cacheDir, "quests.tsv");
+        string questsPath = Path.Combine(cacheDir, "quests.json");
 
         if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(npcsPath)
             && File.Exists(spawnsPath) && File.Exists(questsPath))
@@ -74,7 +71,7 @@ public sealed class GameDataCatalog
         }
 
         if (!File.Exists(dataCenterPath))
-            return Empty;
+            return Directory.Exists(cacheDir) ? LoadFromDirectory(cacheDir) : Empty;
 
         var catalog = LoadFromEncryptedFile(dataCenterPath);
         catalog.ExportToDirectory(cacheDir);
@@ -120,14 +117,11 @@ public sealed class GameDataCatalog
             }
         }
 
-        using (var sw = new StreamWriter(Path.Combine(cacheDir, "quests.tsv"), false, Encoding.UTF8))
-        {
-            sw.WriteLine("quest_id\thunting_zone_id\tstart_npc_template_id");
-            foreach (var q in _questsById.Values.OrderBy(x => x.QuestId))
-            {
-                sw.WriteLine($"{q.QuestId}\t{q.HuntingZoneId}\t{q.StartNpcTemplateId}");
-            }
-        }
+        string questPath = Path.Combine(cacheDir, "quests.json");
+        string tempQuestPath = $"{questPath}.{Guid.NewGuid():N}.tmp";
+        using (var file = File.Create(tempQuestPath))
+            JsonSerializer.Serialize(file, _questsById.Values.OrderBy(quest => quest.QuestId));
+        File.Move(tempQuestPath, questPath, overwrite: true);
     }
 
     public static GameDataCatalog LoadFromDirectory(string cacheDir)
@@ -197,19 +191,12 @@ public sealed class GameDataCatalog
             }
         }
 
-        string questsPath = Path.Combine(cacheDir, "quests.tsv");
+        string questsPath = Path.Combine(cacheDir, "quests.json");
         if (File.Exists(questsPath))
         {
-            foreach (string line in File.ReadLines(questsPath).Skip(1))
-            {
-                string[] parts = line.Split('\t');
-                if (parts.Length < 3) continue;
-                if (!int.TryParse(parts[0], out int qid)
-                    || !int.TryParse(parts[1], out int hz)
-                    || !int.TryParse(parts[2], out int npcTid))
-                    continue;
-                catalog.AddQuest(new QuestTemplateInfo(qid, hz, npcTid));
-            }
+            using var file = File.OpenRead(questsPath);
+            foreach (var quest in JsonSerializer.Deserialize<QuestTemplateInfo[]>(file) ?? [])
+                catalog.AddQuest(quest);
         }
 
         return catalog;
@@ -329,58 +316,10 @@ public sealed class GameDataCatalog
             }
         }
 
-        // 5. Index Quest definitions (questId -> starting villager huntingZoneId/templateId)
-        foreach (var sheet in doc.GetSheets("Quest"))
-        {
-            int qid = GetIntAttr(doc, sheet, "id");
-            if (qid == 0) continue;
-
-            int startHz = 0;
-            int startTid = 0;
-            foreach (var child in doc.GetChildren(sheet))
-            {
-                if (doc.GetName(child.NameIndex) != "Header") continue;
-                foreach (var hChild in doc.GetChildren(child))
-                {
-                    string hName = doc.GetName(hChild.NameIndex);
-                    if (hName == "발생조건")
-                    {
-                        foreach (var cond in doc.GetChildren(hChild))
-                        {
-                            if (doc.GetName(cond.NameIndex) == "NPC대화")
-                            {
-                                string npcStr = GetStringAttr(doc, cond, "__value__");
-                                if (TryParseNpcPair(npcStr, out startHz, out startTid))
-                                    break;
-                            }
-                        }
-                    }
-                    else if (startHz == 0 && hName is "StartNpc" or "JournalScript" or "Pos")
-                    {
-                        string npcStr = GetStringAttr(doc, hChild, "npc");
-                        if (TryParseNpcPair(npcStr, out startHz, out startTid))
-                            break;
-                    }
-                }
-
-                if (startHz != 0)
-                    break;
-            }
-
-            catalog.AddQuest(new QuestTemplateInfo(qid, startHz, startTid));
-        }
+        foreach (var quest in new QuestTemplateReader(doc).ReadQuests())
+            catalog.AddQuest(quest);
 
         return catalog;
-    }
-
-    private static bool TryParseNpcPair(string value, out int hz, out int tid)
-    {
-        hz = 0;
-        tid = 0;
-        if (string.IsNullOrEmpty(value))
-            return false;
-        string[] np = value.Split(',');
-        return np.Length >= 2 && int.TryParse(np[0].Trim(), out hz) && int.TryParse(np[1].Trim(), out tid);
     }
 
     public IReadOnlyList<uint> GetStarterSkills(uint templateId, int maxCount = 24)
@@ -399,59 +338,40 @@ public sealed class GameDataCatalog
             .Where(n => n.HuntingZoneId == huntingZoneId && n.ShapeId > 0 && !string.IsNullOrEmpty(n.Name))
             .Take(limit);
 
-    /// <summary>
-    /// Returns official NPC/monster spawn points near (x, y) in the given continent/zone,
-    /// sorted by distance and capped to <paramref name="maxCount"/> to keep packets fast.
-    /// </summary>
-    public IReadOnlyList<(NpcSpawnPoint Spawn, NpcTemplateInfo Template)> GetNearbySpawns(
-        int continentId, float x, float y, float radius = 6000f, int maxCount = 80)
-    {
-        if (!_spawnsByContinent.TryGetValue(continentId, out var list) || list.Count == 0)
-            return [];
-
-        float rSq = radius * radius;
-        var results = new List<(NpcSpawnPoint Spawn, NpcTemplateInfo Template, float DistSq)>();
-
-        foreach (var sp in list)
-        {
-            float dx = sp.X - x;
-            float dy = sp.Y - y;
-            float distSq = dx * dx + dy * dy;
-            if (distSq > rSq) continue;
-
-            if (_npcs.TryGetValue((sp.HuntingZoneId, sp.TemplateId), out var tmpl) && tmpl.ShapeId > 0)
-            {
-                results.Add((sp, tmpl, distSq));
-            }
-        }
-
-        results.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
-        if (results.Count > maxCount)
-            results.RemoveRange(maxCount, results.Count - maxCount);
-
-        return results.Select(r => (r.Spawn, r.Template)).ToList();
-    }
-
     public IReadOnlyList<int> GetQuestsForNpc(int huntingZoneId, int templateId) =>
-        _questsByNpc.TryGetValue((huntingZoneId, templateId), out var list) ? list : [];
+        _questsByNpc.TryGetValue(new QuestNpc(huntingZoneId, templateId), out var list) ? list : [];
+
+    public QuestTemplateInfo? FindQuest(int questId) => _questsById.GetValueOrDefault(questId);
+
+    public IReadOnlyList<NpcSpawnPoint> GetSpawnsForNpc(QuestNpc npc) =>
+        _spawnsByNpc.TryGetValue(npc, out var points) ? points : [];
+
+    public IReadOnlyList<NpcSpawnPoint> GetZoneSpawns(int zoneId) =>
+        _spawnsByContinent.TryGetValue(zoneId, out var points) ? points : [];
 
     private void AddSpawn(NpcSpawnPoint sp)
     {
+        if (!float.IsFinite(sp.X) || !float.IsFinite(sp.Y) || !float.IsFinite(sp.Z))
+            return;
+
         if (!_spawnsByContinent.TryGetValue(sp.ContinentId, out var list))
         {
             list = new List<NpcSpawnPoint>();
             _spawnsByContinent[sp.ContinentId] = list;
         }
         list.Add(sp);
+        var key = new QuestNpc(sp.HuntingZoneId, sp.TemplateId);
+        if (!_spawnsByNpc.TryGetValue(key, out var points))
+            _spawnsByNpc.Add(key, points = []);
+        points.Add(sp);
         SpawnPointCount++;
     }
 
     private void AddQuest(QuestTemplateInfo q)
     {
         _questsById[q.QuestId] = q;
-        if (q.HuntingZoneId != 0 && q.StartNpcTemplateId != 0)
+        if (q.StartNpc is { } key)
         {
-            var key = (q.HuntingZoneId, q.StartNpcTemplateId);
             if (!_questsByNpc.TryGetValue(key, out var list))
             {
                 list = new List<int>();

@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Net.Sockets;
+using Tera.DataCenter;
+using Tera.Protocol.Generated;
+
+namespace Tera.Server.Handlers;
+
+public sealed partial class WorldHandlers
+{
+    private const float InteractionRange = 450f;
+    private const float AttackRange = 180f;
+    private const float LeashDistance = 1400f;
+    private const short NpcRunSpeed = 120;
+    private const int NpcTickMs = 200;
+    private readonly SemaphoreSlim _npcUpdates = new(1, 1);
+    private readonly HashSet<SpawnedNpc> _activeNpcs = [];
+
+    internal readonly record struct NpcHit(long RemainingHp, long AppliedDamage, bool Killed);
+
+    internal SpawnedNpc? GetInteractableNpc(ClientSession session, ulong gameId)
+    {
+        var npc = _spatial.FindNpc(gameId);
+        return session.Alive && npc is { Alive: true } && npc.ZoneId == session.CurrentZoneId
+            && npc.DistanceSqTo(session.X, session.Y, session.Z) <= InteractionRange * InteractionRange
+            ? npc : null;
+    }
+
+    internal bool CanTalkToNpc(ClientSession session, QuestNpc target) =>
+        _spatial.QueryNearby(session.CurrentZoneId, session.X, session.Y, InteractionRange, maxCount: int.MaxValue)
+            .Any(npc => npc.Template.HuntingZoneId == target.HuntingZoneId && npc.Template.TemplateId == target.TemplateId
+                && GetInteractableNpc(session, npc.GameId) is not null);
+
+    internal IReadOnlyList<SpawnedNpc> FindCombatTargets(ClientSession session, float x, float y, float z, ulong target)
+    {
+        const float areaRange = 380f;
+        const float targetedRange = 850f;
+        if (target != 0)
+        {
+            var npc = _spatial.FindNpc(target);
+            return npc is { Alive: true, IsHostile: true } && npc.ZoneId == session.CurrentZoneId
+                && npc.DistanceSqTo(x, y, z) <= targetedRange * targetedRange ? [npc] : [];
+        }
+
+        return _spatial.QueryNearby(session.CurrentZoneId, x, y, areaRange, maxCount: int.MaxValue)
+            .Where(npc => npc.IsHostile && npc.DistanceSqTo(x, y, z) <= areaRange * areaRange)
+            .OrderBy(npc => npc.DistanceSqTo(x, y, z)).Take(4).ToArray();
+    }
+
+    internal async Task<NpcHit?> HitNpcAsync(ClientSession caster, SpawnedNpc npc, long damage,
+        Func<NpcHit, IReadOnlyList<byte[]>> buildPackets, CancellationToken ct)
+    {
+        await _npcUpdates.WaitAsync(ct);
+        try
+        {
+            if (!npc.Alive || !caster.VisibleNpcIds.Contains(npc.GameId))
+                return null;
+
+            long previousHp = npc.CurrentHp;
+            var (hp, killed, _) = npc.ApplyDamage(damage, caster.GameId);
+            _activeNpcs.Add(npc);
+            var hit = new NpcHit(hp, previousHp - hp, killed);
+            if (killed)
+                npc.RespawnAtMs = Environment.TickCount64 + caster.Config.NpcRespawnDelayMs;
+            await SendToNpcViewersAsync(npc, buildPackets(hit), ct, despawn: killed);
+            return hit;
+        }
+        finally
+        {
+            _npcUpdates.Release();
+        }
+    }
+
+    internal async Task RunNpcSimulationAsync(Func<ClientSession, SpawnedNpc, CancellationToken, Task> attack, CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(NpcTickMs));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                var attacks = new List<(WorldManager.Presence Target, SpawnedNpc Npc)>();
+                await _npcUpdates.WaitAsync(ct);
+                try
+                {
+                    await UpdateNpcsAsync(attacks, ct);
+                }
+                finally
+                {
+                    _npcUpdates.Release();
+                }
+
+                await Task.WhenAll(attacks.Select(hit => RunNpcAttackAsync(hit.Target, hit.Npc, attack, ct)));
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private static async Task RunNpcAttackAsync(WorldManager.Presence presence, SpawnedNpc npc,
+        Func<ClientSession, SpawnedNpc, CancellationToken, Task> attack, CancellationToken ct)
+    {
+        var target = presence.Session;
+        try
+        {
+            await target.RunInWorldAsync(presence.ZoneVisit, async () =>
+            {
+                if (target.Alive && npc.DistanceSqTo(target.X, target.Y, target.Z) <= AttackRange * AttackRange
+                    && npc.TryConsumeRetaliationCooldown(Environment.TickCount64, presence.GameId))
+                    await attack(target, npc, ct);
+                return true;
+            }, false, ct);
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+            || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            // The target disconnected or timed out during the attack.
+        }
+    }
+
+    private async Task UpdateNpcsAsync(List<(WorldManager.Presence Target, SpawnedNpc Npc)> attacks, CancellationToken ct)
+    {
+        long now = Environment.TickCount64;
+        var changedZones = new HashSet<int>();
+        foreach (var npc in _activeNpcs.ToArray())
+        {
+            if (!npc.Alive)
+            {
+                if (now >= npc.RespawnAtMs)
+                {
+                    _spatial.Move(npc, npc.SpawnX, npc.SpawnY, npc.SpawnZ, npc.SpawnHeading);
+                    npc.Restore();
+                    _activeNpcs.Remove(npc);
+                    changedZones.Add(npc.ZoneId);
+                }
+                continue;
+            }
+
+            var target = _world.FindPresence(npc.AggroTargetGameId);
+            if (target is not null && target.ZoneId == npc.ZoneId && target.Session.Alive
+                && IsInsideLeash(npc, target.Session))
+            {
+                if (npc.DistanceSqTo(target.Session.X, target.Session.Y, target.Session.Z) <= AttackRange * AttackRange)
+                    attacks.Add((target, npc));
+                else if (await MoveNpcAsync(npc, target.Session.X, target.Session.Y, target.Session.Z, AttackRange - 1, ct))
+                    changedZones.Add(npc.ZoneId);
+                continue;
+            }
+
+            npc.ClearAggro();
+            if (await MoveNpcAsync(npc, npc.SpawnX, npc.SpawnY, npc.SpawnZ, 0, ct))
+                changedZones.Add(npc.ZoneId);
+            if (npc.DistanceSqTo(npc.SpawnX, npc.SpawnY, npc.SpawnZ) < 0.01f)
+            {
+                npc.Restore();
+                _activeNpcs.Remove(npc);
+                await SendToNpcViewersAsync(npc, [new SNpcStatusPacket { GameId = npc.GameId, HpLevel = npc.ComputeHpLevel(), Status = 0 }.Encode()], ct);
+            }
+        }
+
+        foreach (int zone in changedZones)
+            await RefreshZoneNpcsAsync(zone, ct);
+    }
+
+    private static bool IsInsideLeash(SpawnedNpc npc, ClientSession target)
+    {
+        float dx = target.X - npc.SpawnX;
+        float dy = target.Y - npc.SpawnY;
+        float dz = target.Z - npc.SpawnZ;
+        return dx * dx + dy * dy + dz * dz <= LeashDistance * LeashDistance;
+    }
+
+    private async Task<bool> MoveNpcAsync(SpawnedNpc npc, float targetX, float targetY, float targetZ, float stopRange, CancellationToken ct)
+    {
+        float x = npc.X, y = npc.Y, z = npc.Z;
+        float dx = targetX - x, dy = targetY - y, dz = targetZ - z;
+        float distance = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance <= stopRange + 0.01f)
+            return false;
+
+        float travel = MathF.Min(NpcRunSpeed * NpcTickMs / 1000f, distance - stopRange) / distance;
+        short heading = (short)(MathF.Atan2(dy, dx) * 32768f / MathF.PI);
+        _spatial.Move(npc, x + dx * travel, y + dy * travel, z + dz * travel, heading);
+        await SendToNpcViewersAsync(npc, [new SNpcLocationPacket
+        {
+            GameId = npc.GameId, X = x, Y = y, Z = z, Heading = heading, Speed = NpcRunSpeed,
+            DestX = npc.X, DestY = npc.Y, DestZ = npc.Z
+        }.Encode()], ct);
+        return true;
+    }
+
+    private async Task SendToNpcViewersAsync(SpawnedNpc npc, IReadOnlyList<byte[]> packets, CancellationToken ct, bool despawn = false)
+    {
+        var viewers = _world.GetZone(npc.ZoneId).Where(p => p.Session.VisibleNpcIds.Contains(npc.GameId)).ToArray();
+        if (despawn)
+            foreach (var viewer in viewers)
+                viewer.Session.VisibleNpcIds.Remove(npc.GameId);
+
+        await Task.WhenAll(viewers.Select(async viewer =>
+        {
+            foreach (var packet in packets)
+                await _world.SendToPresenceAsync(viewer, packet, ct, quiet: true);
+        }));
+    }
+
+    private async Task<int> EnterNpcVisibilityAsync(ClientSession session, CancellationToken ct)
+    {
+        await _npcUpdates.WaitAsync(ct);
+        try
+        {
+            session.VisibleNpcIds.Clear();
+            int spawned = await SyncNearbyNpcsAsync(session, session.CurrentZoneId,
+                packet => session.SendPacketAsync(packet, ct, quiet: true));
+            await _world.PublishAsync(session, BuildSpawnUserPacket, ct);
+            return spawned;
+        }
+        finally
+        {
+            _npcUpdates.Release();
+        }
+    }
+
+    private async Task RefreshNpcVisibilityAsync(ClientSession session, CancellationToken ct)
+    {
+        await _npcUpdates.WaitAsync(ct);
+        try
+        {
+            float dx = session.X - session.LastAoiX, dy = session.Y - session.LastAoiY;
+            if (dx * dx + dy * dy >= 400f * 400f && _world.FindPresence(session.GameId) is { } presence)
+                await SyncNearbyNpcsAsync(presence, ct);
+        }
+        finally
+        {
+            _npcUpdates.Release();
+        }
+    }
+
+    public async Task SpawnNpcNearPlayerAsync(ClientSession session, NpcTemplateInfo npc, float offsetX, float offsetY, CancellationToken ct)
+    {
+        await _npcUpdates.WaitAsync(ct);
+        try
+        {
+            _spatial.AddNpc(session.CurrentZoneId, npc, session.X + offsetX, session.Y + offsetY, session.Z, session.Heading);
+            await RefreshZoneNpcsAsync(session.CurrentZoneId, ct);
+        }
+        finally
+        {
+            _npcUpdates.Release();
+        }
+    }
+
+    private Task RefreshZoneNpcsAsync(int zoneId, CancellationToken ct) =>
+        Task.WhenAll(_world.GetZone(zoneId).Select(presence => SyncNearbyNpcsAsync(presence, ct)));
+
+    private Task<int> SyncNearbyNpcsAsync(WorldManager.Presence presence, CancellationToken ct) =>
+        SyncNearbyNpcsAsync(presence.Session, presence.ZoneId, packet => _world.SendToPresenceAsync(presence, packet, ct, quiet: true));
+
+    private async Task<int> SyncNearbyNpcsAsync(ClientSession session, int zoneId, Func<byte[], Task> send)
+    {
+        session.LastAoiX = session.X;
+        session.LastAoiY = session.Y;
+        var nearby = _spatial.QueryNearby(zoneId, session.LastAoiX, session.LastAoiY, radius: 5500f, maxCount: 65);
+        var desired = nearby.Select(npc => npc.GameId).ToHashSet();
+        foreach (ulong gameId in session.VisibleNpcIds.Where(id => !desired.Contains(id)).ToArray())
+        {
+            session.VisibleNpcIds.Remove(gameId);
+            await send(new SDespawnNpcPacket { GameId = gameId }.Encode());
+        }
+
+        int added = 0;
+        var questVillagers = new List<WorldQuestVillagerEntry>();
+        foreach (var npc in nearby)
+        {
+            if (!session.VisibleNpcIds.Add(npc.GameId))
+                continue;
+
+            bool hasQuest = _catalog.GetQuestsForNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId).Count > 0;
+            await send(BuildSpawnNpcPacket(npc, hasQuest));
+            added++;
+            if (hasQuest)
+                questVillagers.Add(new WorldQuestVillagerEntry
+                {
+                    Template = npc.Template.TemplateId, HuntingZone = npc.Template.HuntingZoneId,
+                    X = npc.X, Y = npc.Y, Z = npc.Z, Zone = zoneId
+                });
+        }
+
+        if (questVillagers.Count > 0)
+            await send(new SWorldQuestVillagerInfoPacket { Npcs = questVillagers }.Encode());
+        return added;
+    }
+
+    private static byte[] BuildSpawnNpcPacket(SpawnedNpc npc, bool hasQuest) => new SSpawnNpcPacket
+    {
+        GameId = npc.GameId, Level = npc.Template.Level, MaxHp = npc.MaxHp,
+        X = npc.X, Y = npc.Y, Z = npc.Z, Heading = npc.Heading,
+        TemplateId = (uint)npc.Template.TemplateId, HuntingZoneId = (ushort)npc.Template.HuntingZoneId,
+        ShapeId = npc.Template.ShapeId, HpLevel = npc.ComputeHpLevel(), QuestInfo = hasQuest ? (short)2 : (short)0,
+        Relation = npc.Template.IsVillager ? 12 : 10, Villager = npc.Template.IsVillager,
+        Aggressive = npc.IsHostile, Target = npc.AggroTargetGameId, RunSpeed = NpcRunSpeed
+    }.Encode();
+}

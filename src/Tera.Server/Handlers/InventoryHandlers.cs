@@ -85,29 +85,26 @@ public sealed class InventoryHandlers
             Open = open,
             Requested = requested,
             First = true,
-            More = equipEntries.Count > 0,
-            LastInBatch = equipEntries.Count == 0
+            More = true,
+            LastInBatch = false
         }.Encode(), ct);
 
-        if (equipEntries.Count > 0)
+        await session.SendPacketAsync(new SItemlistPacket
         {
-            await session.SendPacketAsync(new SItemlistPacket
-            {
-                Items = equipEntries,
-                GameId = session.GameId,
-                Container = (int)SqliteInventoryStore.ContainerEquipment,
-                Pocket = 0,
-                NumPockets = 1,
-                Size = (int)SqliteInventoryStore.MaxEquipmentSlots,
-                Money = Math.Max(0, session.Money),
-                LootPriority = 0,
-                Open = open,
-                Requested = requested,
-                First = false,
-                More = false,
-                LastInBatch = true
-            }.Encode(), ct);
-        }
+            Items = equipEntries,
+            GameId = session.GameId,
+            Container = (int)SqliteInventoryStore.ContainerEquipment,
+            Pocket = 0,
+            NumPockets = 1,
+            Size = (int)SqliteInventoryStore.MaxEquipmentSlots,
+            Money = Math.Max(0, session.Money),
+            LootPriority = 0,
+            Open = open,
+            Requested = requested,
+            First = false,
+            More = false,
+            LastInBatch = true
+        }.Encode(), ct);
     }
 
     public async Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct)
@@ -275,17 +272,14 @@ public sealed class InventoryHandlers
             return;
         }
 
-        // Non-potion item: equip into equipment container (slot 1 = weapon default)
-        uint targetEquipSlot = 1;
-        if (_inventory.MoveOrSwap(charId, item.Container, item.Slot, SqliteInventoryStore.ContainerEquipment, targetEquipSlot))
+        const uint weaponSlot = 1;
+        if (item.Amount == 1 && _inventory.MoveOrSwap(charId, item.Container, item.Slot, SqliteInventoryStore.ContainerEquipment, weaponSlot))
         {
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId, new SEquipItemPacket
+            await session.SendPacketAsync(new SEquipItemPacket
             {
                 GameId = session.GameId,
-                Slot = targetEquipSlot,
-                ItemId = item.ItemId,
-                Enchant = item.Enchant
-            }.Encode(), excludeGameId: null, ct);
+                ItemDbId = (ulong)item.DbId
+            }.Encode(), ct);
             await SendInventoryAsync(session, ct);
         }
     }
@@ -303,14 +297,14 @@ public sealed class InventoryHandlers
         if (equipped is null)
             return;
 
-        if (_inventory.MoveOrSwap(charId, SqliteInventoryStore.ContainerEquipment, req.ProfileSlot, SqliteInventoryStore.ContainerInventory, req.InvenSlot))
+        if (_inventory.MoveOrSwap(charId, SqliteInventoryStore.ContainerEquipment, req.ProfileSlot,
+            SqliteInventoryStore.ContainerInventory, req.InvenSlot, allowSwap: false))
         {
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId, new SUnequipItemPacket
+            await session.SendPacketAsync(new SUnequipItemPacket
             {
                 GameId = session.GameId,
-                Slot = req.ProfileSlot,
-                ItemId = equipped.ItemId
-            }.Encode(), excludeGameId: null, ct);
+                ItemDbId = (ulong)equipped.DbId
+            }.Encode(), ct);
             await SendInventoryAsync(session, ct);
         }
     }

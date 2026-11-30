@@ -57,9 +57,9 @@ public sealed class ClientSession
     public long Money { get; private set; } = 100000;
     public bool Alive { get; private set; } = true;
     public uint MountId { get; set; }
-    public HashSet<ulong> VisibleNpcIds { get; } = [];
-    public float LastAoiX { get; set; } = float.NaN;
-    public float LastAoiY { get; set; } = float.NaN;
+    internal HashSet<ulong> VisibleNpcIds { get; } = [];
+    internal float LastAoiX { get; set; } = float.NaN;
+    internal float LastAoiY { get; set; } = float.NaN;
 
     public static long ExpRequiredForLevel(int level) => Math.Max(1, level) * 500L;
     private static long MaxHpAt(int level) => 4500L + level * 500L;
@@ -140,9 +140,6 @@ public sealed class ClientSession
         X = x;
         Y = y;
         Z = z;
-        VisibleNpcIds.Clear();
-        LastAoiX = float.NaN;
-        LastAoiY = float.NaN;
     }
 
     internal void CompleteWorldLoad() => Phase = SessionPhase.InWorld;
@@ -311,7 +308,6 @@ public sealed class ClientSession
                 TemplateId = 0;
                 MountId = 0;
                 ActiveSkill = null;
-                VisibleNpcIds.Clear();
                 Phase = SessionPhase.Lobby;
             }
         }

@@ -289,7 +289,7 @@ public static partial class PacketGenerator
         sb.AppendLine("        };");
     }
 
-    private static string ToPascalPacketName(string opcodeName)
+    internal static string ToPascalPacketName(string opcodeName)
     {
         var sb = new StringBuilder();
         foreach (string part in opcodeName.Split('_', StringSplitOptions.RemoveEmptyEntries))

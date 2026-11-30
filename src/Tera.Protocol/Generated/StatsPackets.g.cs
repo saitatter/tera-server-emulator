@@ -564,6 +564,39 @@ public sealed record CReviveNowPacket
     }
 }
 
+public sealed record SShowReviveUiPacket
+{
+    public string Name { get; init; } = "";
+    public int Unknown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SHOW_REVIVE_UI;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Name = writer.ReserveOffset();
+        writer.WriteInt32(Unknown);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        return writer.ToArray();
+    }
+
+    public static SShowReviveUiPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Name = reader.ReadUInt16();
+        int v_Unknown = reader.ReadInt32();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        return new SShowReviveUiPacket
+        {
+            Name = v_Name,
+            Unknown = v_Unknown,
+        };
+    }
+}
+
 public sealed record SUserLevelupPacket
 {
     public ulong GameId { get; init; }

@@ -39,6 +39,10 @@ public sealed class SocialHandlers
         if (session.ActiveCharacter is null || session.Alive)
             return;
 
+        var request = CReviveNowPacket.Decode(packet);
+        if (request.Type != 0)
+            return;
+
         session.RestoreFullVitals();
         session.PersistProgression();
 

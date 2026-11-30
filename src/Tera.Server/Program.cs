@@ -55,6 +55,7 @@ var listener = new TcpListener(IPAddress.Parse(config.BindAddress), config.Port)
 listener.Start();
 var gmBridge = new GmBridgeServer("http://127.0.0.1:7802/", config, game.World, game.Gm);
 Task gmTask = gmBridge.RunAsync(cts.Token);
+Task simulationTask = game.RunSimulationAsync(cts.Token);
 
 long nextSessionId = 0;
 var activeTasks = new List<Task>();
@@ -80,5 +81,5 @@ finally
 {
     cts.Cancel();
     listener.Stop();
-    await Task.WhenAll(activeTasks.Append(gmTask));
+    await Task.WhenAll(activeTasks.Append(gmTask).Append(simulationTask));
 }

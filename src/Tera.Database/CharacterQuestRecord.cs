@@ -13,4 +13,7 @@ public sealed record CharacterQuestRecord
     public int Progress { get; init; }
     public int TargetCount { get; init; } = 3;
     public bool Completed { get; init; }
+    public bool ReadyToTurnIn => Step == 0 && !Completed;
 }
+
+public readonly record struct QuestObjectiveCredit(int Index, int RequiredCount);

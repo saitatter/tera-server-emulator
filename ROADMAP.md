@@ -31,9 +31,13 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Live multi-client verification of world reload and lobby return, combat damage, loot drops, quest turn-ins, `S_SPAWN_USER`, and parties in unmodified `TERA.exe`
 - [ ] Resolve the original client layouts and timings for the gameplay flows that differ from the headless tests
 
-## Phase 5 — Remaining Server Systems
+## Phase 5 — Progression, NPC Simulation, and Client Compatibility
 
-- [ ] Replace generic quest kill credit with objective-specific progress and catalog-driven NPC/dialog markers
-- [ ] Complete NPC behavior, movement, and spawn/despawn visibility through death and respawn
-- [ ] Confirm death, revive, and applied equipment in the official client, then exercise a representative persistent solo and LAN gameplay loop
-- [ ] Establish packet evidence and scope for missing progression, item, and social features in the opcode registry
+- [x] Track catalog-defined kill targets, kill groups, and single-NPC visits, with per-objective counters, forward task links, and catalog-driven markers
+- [ ] Resolve object interactions, collection, delivery, quest prerequisites, branches, and scripted rewards in the remaining task types
+- [x] Verify straight-line NPC chase, retaliation, death, respawn, and area-of-interest visibility with two encrypted loopback clients
+- [ ] Verify NPC movement packets in the official client and establish navigation, collision, and scripted encounter behavior
+- [x] Verify player death and local revive, plus persisted equip/unequip and inventory refresh, through encrypted loopback
+- [ ] Confirm death, revive, and applied equipment in the official client. Exercise a persistent solo and LAN gameplay loop
+- [x] Separate routed packets, ignored requests, schema-only entries, and mapped-only entries. Record the first gaps in progression, item, and social flows in [Protocol](docs/PROTOCOL.md#7-progression-item-and-social-evidence)
+- [ ] Resolve skill learning, item eligibility and applied stats, and native party invitation transitions

@@ -194,7 +194,7 @@ public sealed class SqliteInventoryStore : IInventoryStore
         return dbId;
     }
 
-    public bool MoveOrSwap(int characterId, uint fromContainer, uint fromSlot, uint toContainer, uint toSlot)
+    public bool MoveOrSwap(int characterId, uint fromContainer, uint fromSlot, uint toContainer, uint toSlot, bool allowSwap = true)
     {
         if (fromSlot >= GetCapacity(fromContainer) || toSlot >= GetCapacity(toContainer))
             return false;
@@ -210,6 +210,8 @@ public sealed class SqliteInventoryStore : IInventoryStore
             return true;
 
         var dst = GetBySlotInternal(conn, tx, characterId, toContainer, toSlot);
+        if (dst is not null && !allowSwap)
+            return false;
 
         using (var cmd = conn.CreateCommand())
         {

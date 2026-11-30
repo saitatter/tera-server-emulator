@@ -62,10 +62,17 @@ packet C_USE_ITEM {
     uint64 DbId;
     uint64 Target;
     int32 Amount;
+    float DestX;
+    float DestY;
+    float DestZ;
     float X;
     float Y;
     float Z;
     int16 Heading;
+    uint32 Unk1 = 0;
+    uint32 Unk2 = 0;
+    uint32 Unk3 = 0;
+    bool Unk4 = true;
 }
 
 packet C_UNEQUIP_ITEM {
@@ -89,15 +96,12 @@ packet C_DEL_ITEM {
 
 packet S_EQUIP_ITEM {
     uint64 GameId;
-    uint32 Slot;
-    uint32 ItemId;
-    uint32 Enchant = 0;
+    uint64 ItemDbId;
 }
 
 packet S_UNEQUIP_ITEM {
     uint64 GameId;
-    uint32 Slot;
-    uint32 ItemId;
+    uint64 ItemDbId;
 }
 
 packet S_SPAWN_DROPITEM {

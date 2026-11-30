@@ -20,16 +20,17 @@ public sealed class SpawnedNpc
     public float SpawnZ { get; }
     public short SpawnHeading { get; }
 
-    public float X { get; set; }
-    public float Y { get; set; }
-    public float Z { get; set; }
-    public short Heading { get; set; }
+    public float X { get; private set; }
+    public float Y { get; private set; }
+    public float Z { get; private set; }
+    public short Heading { get; private set; }
 
     public long MaxHp { get; }
     public long CurrentHp { get; private set; }
     public bool Alive { get; private set; } = true;
     public ulong AggroTargetGameId { get; private set; }
     public long LastRetaliationMs { get; private set; }
+    internal long RespawnAtMs { get; set; }
 
     public bool IsHostile => !Template.IsVillager;
     public bool IsBoss => MaxHp >= 50_000;
@@ -73,25 +74,29 @@ public sealed class SpawnedNpc
         }
     }
 
-    public bool TryConsumeRetaliationCooldown(long nowMs, long cooldownMs = 2000)
+    public bool TryConsumeRetaliationCooldown(long nowMs, ulong target, long cooldownMs = 2000)
     {
         lock (_lock)
         {
-            if (!Alive || nowMs - LastRetaliationMs < cooldownMs)
+            if (!Alive || AggroTargetGameId != target || nowMs - LastRetaliationMs < cooldownMs)
                 return false;
             LastRetaliationMs = nowMs;
             return true;
         }
     }
 
-    public void Respawn()
+    internal void SetPosition(float x, float y, float z, short heading) => (X, Y, Z, Heading) = (x, y, z, heading);
+
+    internal void ClearAggro()
+    {
+        lock (_lock)
+            AggroTargetGameId = 0;
+    }
+
+    public void Restore()
     {
         lock (_lock)
         {
-            X = SpawnX;
-            Y = SpawnY;
-            Z = SpawnZ;
-            Heading = SpawnHeading;
             CurrentHp = MaxHp;
             Alive = true;
             AggroTargetGameId = 0;

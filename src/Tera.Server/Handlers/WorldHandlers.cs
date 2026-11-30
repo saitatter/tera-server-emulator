@@ -33,32 +33,6 @@ public sealed partial class WorldHandlers
     public void AttachInventoryHandlers(InventoryHandlers inventory) => _inventoryHandlers = inventory;
     public void AttachQuestHandlers(QuestHandlers quests) => _questHandlers = quests;
 
-    internal SpawnedNpc? GetInteractableNpc(ClientSession session, ulong gameId)
-    {
-        const float interactionRange = 450f;
-        return session.Alive && _spatial.TryGetNpc(gameId, out var npc) && npc is { Alive: true }
-            && npc.ZoneId == session.CurrentZoneId
-            && npc.DistanceSqTo(session.X, session.Y, session.Z) <= interactionRange * interactionRange
-            ? npc : null;
-    }
-
-    public IReadOnlyList<SpawnedNpc> FindCombatTargets(
-        int zoneId,
-        float x,
-        float y,
-        float z,
-        ulong explicitTarget,
-        float maxRange = 380f,
-        int maxTargets = 4) =>
-        _spatial.FindCombatTargets(zoneId, x, y, z, explicitTarget, maxRange, maxTargets);
-
-    public Task RespawnNpcAsync(SpawnedNpc npc, CancellationToken ct)
-    {
-        npc.Respawn();
-        byte[] pkt = BuildSpawnNpcPacket(npc);
-        return _world.BroadcastInZoneAsync(npc.ZoneId, pkt, excludeGameId: null, ct);
-    }
-
     [PacketHandler(GameOpcode.C_LOAD_TOPO_FIN, Phase = SessionPhase.LoadingWorld)]
     public async Task OnLoadTopoFin(ClientSession session, byte[] packet, CancellationToken ct)
     {
@@ -82,13 +56,11 @@ public sealed partial class WorldHandlers
         if (_inventoryHandlers is not null)
             await _inventoryHandlers.SendInventoryAsync(session, ct);
         if (_questHandlers is not null)
-            await _questHandlers.SendActiveQuestsAsync(session, ct);
+            await _questHandlers.SendWorldQuestsAsync(session, ct);
 
-        int spawnedCount = await SyncNearbyNpcsAsync(session, ct);
+        int spawnedCount = await EnterNpcVisibilityAsync(session, ct);
 
         Console.WriteLine($"[Session {session.SessionId}] Populated {spawnedCount} official NPC/monster spawn(s) near ({session.X:F0}, {session.Y:F0}) in zone {session.CurrentZoneId}.");
-
-        await _world.PublishAsync(session, BuildSpawnUserPacket, ct);
 
         await session.SendSystemChatAsync($"Welcome to {session.Config.ServerName}! Loaded {starterSkills.Count} skills & {spawnedCount} nearby NPCs. Commands: !velika, !mount, !campfire, !pos, !unstuck, !tp, !spawn", ct);
     }
@@ -108,7 +80,7 @@ public sealed partial class WorldHandlers
     [PacketHandler(GameOpcode.C_PLAYER_LOCATION, quiet: true)]
     public async Task OnPlayerLocation(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is null || !session.Alive)
             return;
 
         var loc = CPlayerLocationPacket.Decode(packet);
@@ -124,13 +96,7 @@ public sealed partial class WorldHandlers
 
         await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: session.GameId, ct);
 
-        // Dynamic AOI streaming every ~400 units moved
-        float dx = session.X - session.LastAoiX;
-        float dy = session.Y - session.LastAoiY;
-        if (float.IsNaN(session.LastAoiX) || dx * dx + dy * dy >= 400f * 400f)
-        {
-            await SyncNearbyNpcsAsync(session, ct);
-        }
+        await RefreshNpcVisibilityAsync(session, ct);
     }
 
     public async Task MountAsync(ClientSession session, uint mountId, CancellationToken ct)
@@ -229,57 +195,6 @@ public sealed partial class WorldHandlers
         });
     }
 
-    private async Task<int> SyncNearbyNpcsAsync(ClientSession session, CancellationToken ct)
-    {
-        session.LastAoiX = session.X;
-        session.LastAoiY = session.Y;
-
-        var nearby = _spatial.QueryNearby(session.CurrentZoneId, session.X, session.Y, radius: 5500f, maxCount: 65);
-        var desiredIds = new HashSet<ulong>(nearby.Count);
-        var questVillagers = new List<WorldQuestVillagerEntry>();
-        int newlySpawned = 0;
-
-        foreach (var npc in nearby)
-        {
-            desiredIds.Add(npc.GameId);
-            if (session.VisibleNpcIds.Add(npc.GameId))
-            {
-                await session.SendPacketAsync(BuildSpawnNpcPacket(npc), ct, quiet: true);
-                if (_catalog.GetQuestsForNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId).Count > 0)
-                {
-                    questVillagers.Add(new WorldQuestVillagerEntry
-                    {
-                        Template = npc.Template.TemplateId,
-                        HuntingZone = npc.Template.HuntingZoneId,
-                        X = npc.X,
-                        Y = npc.Y,
-                        Z = npc.Z,
-                        Zone = session.CurrentZoneId
-                    });
-                }
-                newlySpawned++;
-            }
-        }
-
-        if (questVillagers.Count > 0)
-        {
-            await session.SendPacketAsync(new SWorldQuestVillagerInfoPacket
-            {
-                Npcs = questVillagers
-            }.Encode(), ct, quiet: true);
-        }
-
-        // Despawn out-of-range NPCs
-        var toRemove = session.VisibleNpcIds.Where(id => !desiredIds.Contains(id)).ToList();
-        foreach (ulong oldId in toRemove)
-        {
-            session.VisibleNpcIds.Remove(oldId);
-            await session.SendPacketAsync(new SDespawnNpcPacket { GameId = oldId, Type = 1 }.Encode(), ct, quiet: true);
-        }
-
-        return newlySpawned;
-    }
-
     [PacketHandler(GameOpcode.C_CHAT)]
     public async Task OnChat(ClientSession session, byte[] packet, CancellationToken ct)
     {
@@ -343,46 +258,6 @@ public sealed partial class WorldHandlers
             Alive = peer.Alive,
             Appearance = app,
             Level = peer.Level
-        }.Encode();
-    }
-
-    public Task SpawnNpcNearPlayerAsync(ClientSession session, NpcTemplateInfo npc, float offsetX, float offsetY, CancellationToken ct) =>
-        SpawnNpcAtAsync(session, npc, session.X + offsetX, session.Y + offsetY, session.Z, ct, broadcast: true);
-
-    private async Task SpawnNpcAtAsync(ClientSession session, NpcTemplateInfo npc, float x, float y, float z, CancellationToken ct, bool broadcast)
-    {
-        var instance = _spatial.AddDynamicNpc(session.CurrentZoneId, npc, x, y, z, session.Heading);
-        byte[] pkt = BuildSpawnNpcPacket(instance);
-
-        if (broadcast)
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId, pkt, excludeGameId: null, ct);
-        else
-            await session.SendPacketAsync(pkt, ct, quiet: true);
-    }
-
-    private byte[] BuildSpawnNpcPacket(SpawnedNpc instance)
-    {
-        var npc = instance.Template;
-        bool hasQuest = _catalog.GetQuestsForNpc(npc.HuntingZoneId, npc.TemplateId).Count > 0;
-
-        return new SSpawnNpcPacket
-        {
-            GameId = instance.GameId,
-            Level = npc.Level,
-            MaxHp = instance.MaxHp,
-            X = instance.X,
-            Y = instance.Y,
-            Z = instance.Z,
-            Heading = instance.Heading,
-            Relation = npc.IsVillager ? 12 : 10,
-            TemplateId = (uint)npc.TemplateId,
-            HuntingZoneId = (ushort)npc.HuntingZoneId,
-            ShapeId = npc.ShapeId,
-            HpLevel = instance.ComputeHpLevel(),
-            QuestInfo = hasQuest ? (short)2 : (short)0,
-            Visible = true,
-            Villager = npc.IsVillager,
-            Aggressive = !npc.IsVillager
         }.Encode();
     }
 

@@ -17,6 +17,8 @@ internal sealed class GameServer
     private readonly ICharacterStore _characters;
     private readonly QuestHandlers _quests;
     private readonly SocialHandlers _social;
+    private readonly WorldHandlers _worldHandlers;
+    private readonly CombatHandlers _combat;
 
     public WorldManager World { get; } = new();
     public GmCommandService Gm { get; }
@@ -28,7 +30,7 @@ internal sealed class GameServer
         _opcodes = opcodes;
         _dispatcher = new PacketDispatcher(opcodes);
         _characters = new SqliteCharacterStore(config.DatabasePath);
-        var world = new WorldHandlers(_characters, World, catalog);
+        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog);
         var inventory = new InventoryHandlers(new SqliteInventoryStore(config.DatabasePath), World, world);
         _quests = new QuestHandlers(world, World, catalog, new SqliteQuestStore(config.DatabasePath), inventory);
         _social = new SocialHandlers(World, new PartyManager(World), new SqliteFriendStore(config.DatabasePath));
@@ -39,7 +41,7 @@ internal sealed class GameServer
         Gm.AttachInventoryHandlers(inventory);
         Gm.AttachSocialHandlers(_social);
 
-        var combat = new CombatHandlers(World, world);
+        var combat = _combat = new CombatHandlers(World, world);
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);
         _dispatcher.RegisterModule(new SystemHandlers());
@@ -53,6 +55,9 @@ internal sealed class GameServer
 
     public ClientSession CreateSession(long id, TcpClient tcp) =>
         new(id, tcp, _opcodes, _config, _characters, World, _dispatcher, OnCharacterLeavingAsync);
+
+    public Task RunSimulationAsync(CancellationToken ct) =>
+        _worldHandlers.RunNpcSimulationAsync(_combat.HandleMonsterRetaliationAsync, ct);
 
     private Task OnCharacterLeavingAsync(ClientSession session, CancellationToken ct)
     {

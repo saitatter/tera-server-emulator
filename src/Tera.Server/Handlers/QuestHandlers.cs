@@ -37,64 +37,80 @@ public sealed class QuestHandlers
         _inventoryHandlers = inventoryHandlers;
     }
 
-    public async Task SendActiveQuestsAsync(ClientSession session, CancellationToken ct)
+    public async Task SendWorldQuestsAsync(ClientSession session, CancellationToken ct)
     {
         if (session.ActiveCharacter is null)
             return;
 
         int charId = session.ActiveCharacter.Id;
-        await session.SendPacketAsync(new SClearQuestInfoPacket().Encode(), ct, quiet: true);
-
         // Auto-start Stepstone Isle opening storyline quest (#59901) & intro cinematic (3001 = A_Island_SC01)
         // for a fresh character entering Tangle Point (zone 5)
         var allQuests = _quests.GetByCharacter(charId, includeCompleted: true);
-        if (allQuests.Count == 0 && session.CurrentZoneId == 5)
+        if (allQuests.Count == 0 && session.CurrentZoneId == 5
+            && _catalog.FindQuest(59901)?.Tasks.FirstOrDefault() is { Kind: QuestTaskKind.VisitNpc } firstTask
+            && _quests.Accept(charId, 59901, firstTask.Id, firstTask.TargetCount))
         {
-            _quests.Accept(charId, questId: 59901, targetCount: 3);
             await session.SendPacketAsync(new SPlayMoviePacket { Movie = 3001 }.Encode(), ct);
             Console.WriteLine($"[Session {session.SessionId}] Started Stepstone Isle intro cinematic (3001) and storyline quest #59901.");
         }
 
-        var active = _quests.GetByCharacter(charId, includeCompleted: false);
+        await SendActiveQuestsAsync(session, ct);
+    }
+
+    private async Task SendActiveQuestsAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return;
+
+        await session.SendPacketAsync(new SClearQuestInfoPacket().Encode(), ct, quiet: true);
+        var active = _quests.GetByCharacter(character.Id, includeCompleted: false);
         if (active.Count == 0)
             return;
 
         await SendQuestInfoAsync(session, active, ct);
     }
 
-    public async Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct)
+    public Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct) =>
+        CreditObjectivesAsync(killer, npc, QuestTaskKind.Kill, ct);
+
+    private async Task CreditObjectivesAsync(ClientSession session, SpawnedNpc npc, QuestTaskKind kind, CancellationToken ct)
     {
-        if (killer.ActiveCharacter is null)
+        if (session.ActiveCharacter is not { } character)
             return;
 
-        int charId = killer.ActiveCharacter.Id;
+        int charId = character.Id;
         var active = _quests.GetByCharacter(charId, includeCompleted: false);
         if (active.Count == 0)
             return;
 
         var updated = new List<CharacterQuestRecord>();
+        var target = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
         foreach (var q in active)
         {
-            if (q.Progress >= q.TargetCount)
+            if (_catalog.FindQuest(q.QuestId) is not { } template
+                || template.FindTask(q.Step) is not { } task || task.Kind != kind)
                 continue;
 
-            var next = _quests.IncrementProgress(charId, q.QuestId, delta: 1);
-            if (next is not null)
+            var nextTask = task.NextId is { } nextId ? template.FindTask(nextId) : null;
+            if (task.NextId is { } link && (link <= task.Id || nextTask is null))
+                continue;
+
+            var credits = new List<QuestObjectiveCredit>();
+            for (int i = 0; i < task.Objectives.Length; i++)
             {
-                updated.Add(next);
-                if (next.Progress >= next.TargetCount)
-                {
-                    await killer.SendSystemChatAsync($"Quest #{next.QuestId} objective complete ({next.Progress}/{next.TargetCount})! Return to the quest NPC to claim your reward.", ct);
-                }
-                else
-                {
-                    await killer.SendSystemChatAsync($"Quest #{next.QuestId} progress: {next.Progress}/{next.TargetCount}.", ct);
-                }
+                var objective = task.Objectives[i];
+                if (objective.Targets.Contains(target))
+                    credits.Add(new QuestObjectiveCredit(i, objective.RequiredCount));
             }
+
+            var next = _quests.RecordObjectives(charId, q.QuestId, task.Id, task.TargetCount, credits,
+                nextTask?.Id ?? 0, nextTask?.TargetCount ?? 0);
+            if (next is not null)
+                updated.Add(next);
         }
 
         if (updated.Count > 0)
-            await SendQuestInfoAsync(killer, updated, ct);
+            await SendQuestInfoAsync(session, updated, ct);
     }
 
     [PacketHandler(GameOpcode.C_NPC_CONTACT)]
@@ -112,6 +128,8 @@ public sealed class QuestHandlers
         }
 
         var npc = instance.Template;
+        await CreditObjectivesAsync(session, instance, QuestTaskKind.VisitNpc, ct);
+
         int charId = session.ActiveCharacter.Id;
         var npcQuests = _catalog.GetQuestsForNpc(npc.HuntingZoneId, npc.TemplateId);
         var existingById = _quests.GetByCharacter(charId, includeCompleted: true)
@@ -121,28 +139,36 @@ public sealed class QuestHandlers
 
         var buttons = new List<DialogButtonEntry>();
         var choices = new List<DialogChoice>();
-        uint idx = 1;
+        var contact = new QuestNpc(npc.HuntingZoneId, npc.TemplateId);
 
-        foreach (int qid in npcQuests.Take(5))
+        foreach (var quest in existingById.Values.Where(q => q.ReadyToTurnIn))
         {
-            if (existingById.TryGetValue(qid, out var rec))
-            {
-                if (rec.Completed)
-                    continue;
-                if (rec.Progress >= rec.TargetCount)
-                {
-                    buttons.Add(new DialogButtonEntry { Id = idx++, Icon = 3, Type = 2, Text = $"Complete Quest #{qid}" });
-                    choices.Add(new DialogChoice(qid, IsTurnIn: true));
-                }
-            }
-            else
-            {
-                buttons.Add(new DialogButtonEntry { Id = idx++, Icon = 2, Type = 2, Text = $"Accept Quest #{qid}" });
-                choices.Add(new DialogChoice(qid, IsTurnIn: false));
-            }
+            if (_catalog.FindQuest(quest.QuestId)?.TurnInNpc == contact && choices.Count < 5)
+                AddChoice(quest.QuestId, turnIn: true);
         }
 
-        buttons.Add(new DialogButtonEntry { Id = idx, Icon = 1, Type = 1, Text = "Goodbye" });
+        foreach (int questId in npcQuests)
+        {
+            if (choices.Count == 5)
+                break;
+            if (!existingById.ContainsKey(questId)
+                && _catalog.FindQuest(questId)?.Tasks.FirstOrDefault() is { Kind: not QuestTaskKind.Unsupported })
+                AddChoice(questId, turnIn: false);
+        }
+
+        void AddChoice(int questId, bool turnIn)
+        {
+            choices.Add(new DialogChoice(questId, turnIn));
+            buttons.Add(new DialogButtonEntry
+            {
+                Id = (uint)choices.Count,
+                Icon = turnIn ? 3u : 2u,
+                Type = 2,
+                Text = $"{(turnIn ? "Complete" : "Accept")} Quest #{questId}"
+            });
+        }
+
+        buttons.Add(new DialogButtonEntry { Id = (uint)choices.Count + 1, Icon = 1, Type = 1, Text = "Goodbye" });
         _activeDialogs[session.SessionId] = new NpcDialog(req.GameId, choices);
 
         await session.SendPacketAsync(new SDialogPacket
@@ -177,13 +203,12 @@ public sealed class QuestHandlers
             {
                 await CompleteQuestAndRewardAsync(session, choice.QuestId, ct);
             }
-            else
+            else if (_catalog.FindQuest(choice.QuestId)?.Tasks.FirstOrDefault() is { Kind: not QuestTaskKind.Unsupported } first
+                && _quests.Accept(charId, choice.QuestId, first.Id, first.TargetCount))
             {
-                _quests.Accept(charId, choice.QuestId, targetCount: 3);
                 var rec = _quests.Get(charId, choice.QuestId);
                 if (rec is not null)
                     await SendQuestInfoAsync(session, [rec], ct);
-                await session.SendSystemChatAsync($"Accepted Quest #{choice.QuestId}: Defeat 3 monsters in the area (0/3).", ct);
             }
         }
 
@@ -218,6 +243,9 @@ public sealed class QuestHandlers
             return;
 
         var req = CCompleteQuestPacket.Decode(packet);
+        if (_catalog.FindQuest((int)req.QuestId)?.TurnInNpc is { } npc && !_worldHandlers.CanTalkToNpc(session, npc))
+            return;
+
         await CompleteQuestAndRewardAsync(session, (int)req.QuestId, ct);
     }
 
@@ -254,34 +282,50 @@ public sealed class QuestHandlers
         await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {xpReward} XP and {goldReward} gold.", ct);
     }
 
-    private static Task SendQuestInfoAsync(ClientSession session, IReadOnlyList<CharacterQuestRecord> records, CancellationToken ct)
+    private Task SendQuestInfoAsync(ClientSession session, IReadOnlyList<CharacterQuestRecord> records, CancellationToken ct)
     {
-        var entries = records.Select(q => new QuestInfoEntry
+        var entries = new List<QuestInfoEntry>(records.Count);
+        foreach (var q in records)
         {
-            Dialogs =
-            [
-                new QuestDialogEntry
+            if (_catalog.FindQuest(q.QuestId) is not { } quest)
+                continue;
+            var task = q.ReadyToTurnIn ? quest.FinalTask : quest.FindTask(q.Step);
+            if (task is null)
+                continue;
+
+            var targets = q.ReadyToTurnIn
+                ? quest.TurnInNpc is { } npc ? [npc] : Array.Empty<QuestNpc>()
+                : task.Objectives.SelectMany(objective => objective.Targets).Distinct().Take(8).ToArray();
+            var markers = new List<QuestDialogEntry>(targets.Length);
+            foreach (var target in targets)
+            {
+                var position = !q.ReadyToTurnIn && task.Kind == QuestTaskKind.VisitNpc ? task.Position : null;
+                position ??= FindNpcPosition(session, target);
+                if (position is { } marker)
                 {
-                    X = session.X,
-                    Y = session.Y,
-                    Z = session.Z,
-                    HuntingZoneId = 599,
-                    TemplateId = 121,
-                    Zone = session.CurrentZoneId
+                    markers.Add(new QuestDialogEntry
+                    {
+                        X = marker.X, Y = marker.Y, Z = marker.Z, Zone = marker.ZoneId,
+                        HuntingZoneId = target.HuntingZoneId, TemplateId = target.TemplateId
+                    });
                 }
-            ],
-            Id = q.QuestId,
-            DbId = q.QuestId,
-            Step = q.Step,
-            Unk2 = 1,
-            Unk4 = true,
-            ShowTracker = true,
-            Eligible = true
-        }).ToList();
+            }
+
+            entries.Add(new QuestInfoEntry { Dialogs = markers, Id = q.QuestId, DbId = q.QuestId, Step = task.Id });
+        }
 
         return session.SendPacketAsync(new SQuestInfoPacket
         {
             Quests = entries
         }.Encode(), ct);
+    }
+
+    private QuestPosition? FindNpcPosition(ClientSession session, QuestNpc npc)
+    {
+        var spawn = _catalog.GetSpawnsForNpc(npc)
+            .OrderByDescending(point => point.ContinentId == session.CurrentZoneId)
+            .ThenBy(point => (point.X - session.X) * (point.X - session.X) + (point.Y - session.Y) * (point.Y - session.Y))
+            .FirstOrDefault();
+        return spawn is null ? null : new QuestPosition(spawn.ContinentId, spawn.X, spawn.Y, spawn.Z);
     }
 }

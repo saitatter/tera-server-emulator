@@ -6,8 +6,9 @@ public interface IQuestStore
 {
     IReadOnlyList<CharacterQuestRecord> GetByCharacter(int characterId, bool includeCompleted = false);
     CharacterQuestRecord? Get(int characterId, int questId);
-    void Accept(int characterId, int questId, int targetCount = 3);
-    CharacterQuestRecord? IncrementProgress(int characterId, int questId, int delta = 1);
+    bool Accept(int characterId, int questId, int step, int targetCount);
+    CharacterQuestRecord? RecordObjectives(int characterId, int questId, int step, int targetCount,
+        IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount);
     bool Complete(int characterId, int questId, CharacterProgression? reward = null);
     bool Abandon(int characterId, int questId);
 }

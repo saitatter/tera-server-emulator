@@ -11,7 +11,7 @@ namespace Tera.Server;
 /// </summary>
 public sealed class WorldManager
 {
-    private sealed record Presence(ClientSession Session, ulong GameId, string Name, int ZoneId);
+    internal sealed record Presence(ClientSession Session, ulong GameId, string Name, int ZoneId, int ZoneVisit);
 
     private readonly ConcurrentDictionary<ulong, ClientSession> _reserved = new();
     private readonly ConcurrentDictionary<ulong, Presence> _visible = new();
@@ -28,7 +28,7 @@ public sealed class WorldManager
         try
         {
             var character = session.ActiveCharacter ?? throw new InvalidOperationException("No selected character.");
-            var presence = new Presence(session, session.GameId, character.Name, session.CurrentZoneId);
+            var presence = new Presence(session, session.GameId, character.Name, session.CurrentZoneId, session.ZoneVisit);
             var peers = GetZone(presence.ZoneId, presence.GameId);
             foreach (var peer in peers)
                 await session.SendPacketAsync(buildSpawn(peer.Session), ct, quiet: true);
@@ -87,10 +87,12 @@ public sealed class WorldManager
             ? SendToPresenceAsync(presence, packet, ct, quiet)
             : Task.CompletedTask;
 
-    private Presence[] GetZone(int zoneId, ulong? excludeGameId) =>
+    internal Presence? FindPresence(ulong gameId) => _visible.GetValueOrDefault(gameId);
+
+    internal Presence[] GetZone(int zoneId, ulong? excludeGameId = null) =>
         _visible.Values.Where(p => p.ZoneId == zoneId && p.GameId != excludeGameId).ToArray();
 
-    private async Task SendToPresenceAsync(Presence presence, byte[] packet, CancellationToken ct, bool quiet = false)
+    internal async Task SendToPresenceAsync(Presence presence, byte[] packet, CancellationToken ct, bool quiet = false)
     {
         try
         {

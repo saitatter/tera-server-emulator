@@ -207,14 +207,17 @@ public sealed class GameplayAndPersistenceTests
             Assert.Equal(10u, inv.GetBySlot(charId, SqliteInventoryStore.ContainerInventory, 0)!.Amount);
 
             var quests = new SqliteQuestStore(tempDb);
-            quests.Accept(charId, 5001, targetCount: 2);
+            Assert.True(quests.Accept(charId, 5001, step: 7, targetCount: 2));
             var reward = new CharacterProgression(6, 100, 7000, 2500, 124056);
             Assert.False(quests.Complete(charId, 5001, reward));
-            var q1 = quests.IncrementProgress(charId, 5001);
+            QuestObjectiveCredit firstObjective = new(0, 1);
+            QuestObjectiveCredit secondObjective = new(1, 1);
+            var q1 = quests.RecordObjectives(charId, 5001, 7, 2, [firstObjective], 0, 0);
             Assert.Equal(1, q1!.Progress);
-            var q2 = quests.IncrementProgress(charId, 5001);
+            Assert.Null(quests.RecordObjectives(charId, 5001, 7, 2, [firstObjective], 0, 0));
+            var q2 = quests.RecordObjectives(charId, 5001, 7, 2, [secondObjective], 0, 0);
             Assert.Equal(2, q2!.Progress);
-            Assert.Equal(2, q2.Step);
+            Assert.True(q2.ReadyToTurnIn);
             Assert.True(quests.Complete(charId, 5001, reward));
             Assert.False(quests.Complete(charId, 5001, reward with { Money = 1 }));
             Assert.Equal(124056L, chars.GetById(charId)!.Money);

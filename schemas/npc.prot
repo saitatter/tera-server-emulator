@@ -61,6 +61,20 @@ packet S_NPC_STATUS {
     int32 Status = 1;
 }
 
+# S_NPC_LOCATION.3
+packet S_NPC_LOCATION {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    int16 Speed;
+    float DestX;
+    float DestY;
+    float DestZ;
+    int32 MoveType;
+}
+
 packet S_BOSS_GAGE_INFO {
     uint64 GameId;
     uint32 HuntingZoneId;

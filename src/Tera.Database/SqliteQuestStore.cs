@@ -42,6 +42,14 @@ public sealed class SqliteQuestStore : IQuestStore
                 completed INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (character_id, quest_id)
             );
+            CREATE TABLE IF NOT EXISTS quest_objective_progress (
+                character_id INTEGER NOT NULL,
+                quest_id INTEGER NOT NULL,
+                task_id INTEGER NOT NULL,
+                objective_index INTEGER NOT NULL,
+                progress INTEGER NOT NULL,
+                PRIMARY KEY (character_id, quest_id, task_id, objective_index)
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -82,7 +90,7 @@ public sealed class SqliteQuestStore : IQuestStore
         return r.Read() ? ReadRecord(r) : null;
     }
 
-    public void Accept(int characterId, int questId, int targetCount = 3)
+    public bool Accept(int characterId, int questId, int step, int targetCount)
     {
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
@@ -90,32 +98,75 @@ public sealed class SqliteQuestStore : IQuestStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT OR IGNORE INTO character_quests (character_id, quest_id, step, progress, target_count, completed)
-            VALUES ($charId, $questId, 1, 0, $targetCount, 0);
+            VALUES ($charId, $questId, $step, 0, $targetCount, 0);
             """;
         cmd.Parameters.AddWithValue("$charId", characterId);
         cmd.Parameters.AddWithValue("$questId", questId);
-        cmd.Parameters.AddWithValue("$targetCount", Math.Max(1, targetCount));
-        cmd.ExecuteNonQuery();
+        cmd.Parameters.AddWithValue("$step", step);
+        cmd.Parameters.AddWithValue("$targetCount", targetCount);
+        return cmd.ExecuteNonQuery() > 0;
     }
 
-    public CharacterQuestRecord? IncrementProgress(int characterId, int questId, int delta = 1)
+    public CharacterQuestRecord? RecordObjectives(int characterId, int questId, int step, int targetCount,
+        IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount)
     {
+        if (credits.Count == 0 || step <= 0 || targetCount <= 0)
+            return null;
+
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
+        using var tx = conn.BeginTransaction();
 
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
+        using var credit = CreateQuestCommand(conn, tx, characterId, questId);
+        credit.CommandText = """
+            INSERT INTO quest_objective_progress (character_id, quest_id, task_id, objective_index, progress)
+            SELECT $charId, $questId, $step, $objective, 1
+            WHERE EXISTS (SELECT 1 FROM character_quests
+                WHERE character_id = $charId AND quest_id = $questId AND step = $step AND completed = 0)
+            ON CONFLICT (character_id, quest_id, task_id, objective_index)
+            DO UPDATE SET progress = progress + 1 WHERE progress < $required;
+            """;
+        credit.Parameters.AddWithValue("$step", step);
+        var index = credit.Parameters.Add("$objective", SqliteType.Integer);
+        var required = credit.Parameters.Add("$required", SqliteType.Integer);
+        int changed = 0;
+        foreach (var objective in credits)
+        {
+            index.Value = objective.Index;
+            required.Value = objective.RequiredCount;
+            changed += credit.ExecuteNonQuery();
+        }
+
+        if (changed == 0)
+            return null;
+
+        using var progress = CreateQuestCommand(conn, tx, characterId, questId);
+        progress.CommandText = """
+            SELECT SUM(progress) FROM quest_objective_progress
+            WHERE character_id = $charId AND quest_id = $questId AND task_id = $step;
+            """;
+        progress.Parameters.AddWithValue("$step", step);
+        int total = Convert.ToInt32(progress.ExecuteScalar());
+        bool advanced = total >= targetCount;
+
+        using var update = CreateQuestCommand(conn, tx, characterId, questId);
+        update.CommandText = """
             UPDATE character_quests
-            SET progress = MIN(target_count, progress + $delta),
-                step = CASE WHEN progress + $delta >= target_count THEN 2 ELSE step END
-            WHERE character_id = $charId AND quest_id = $questId AND completed = 0 AND progress < target_count
+            SET step = $step, progress = $progress, target_count = $goal
+            WHERE character_id = $charId AND quest_id = $questId
             RETURNING character_id, quest_id, step, progress, target_count, completed;
             """;
-        cmd.Parameters.AddWithValue("$delta", Math.Max(1, delta));
-        cmd.Parameters.AddWithValue("$charId", characterId);
-        cmd.Parameters.AddWithValue("$questId", questId);
-        using var r = cmd.ExecuteReader();
-        return r.Read() ? ReadRecord(r) : null;
+        update.Parameters.AddWithValue("$step", advanced ? nextStep : step);
+        update.Parameters.AddWithValue("$progress", advanced && nextStep != 0 ? 0 : total);
+        update.Parameters.AddWithValue("$goal", advanced && nextStep != 0 ? nextTargetCount : targetCount);
+        CharacterQuestRecord result;
+        using (var reader = update.ExecuteReader())
+        {
+            reader.Read();
+            result = ReadRecord(reader);
+        }
+        tx.Commit();
+        return result;
     }
 
     public bool Complete(int characterId, int questId, CharacterProgression? reward = null)
@@ -128,8 +179,8 @@ public sealed class SqliteQuestStore : IQuestStore
         cmd.Transaction = tx;
         cmd.CommandText = """
             UPDATE character_quests
-            SET completed = 1, progress = target_count, step = 2
-            WHERE character_id = $charId AND quest_id = $questId AND completed = 0 AND progress >= target_count;
+            SET completed = 1
+            WHERE character_id = $charId AND quest_id = $questId AND completed = 0 AND step = 0;
             """;
         cmd.Parameters.AddWithValue("$charId", characterId);
         cmd.Parameters.AddWithValue("$questId", questId);
@@ -147,11 +198,24 @@ public sealed class SqliteQuestStore : IQuestStore
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
 
-        using var cmd = conn.CreateCommand();
+        using var tx = conn.BeginTransaction();
+        using var cmd = CreateQuestCommand(conn, tx, characterId, questId);
         cmd.CommandText = "DELETE FROM character_quests WHERE character_id = $charId AND quest_id = $questId AND completed = 0;";
-        cmd.Parameters.AddWithValue("$charId", characterId);
-        cmd.Parameters.AddWithValue("$questId", questId);
-        return cmd.ExecuteNonQuery() > 0;
+        if (cmd.ExecuteNonQuery() == 0)
+            return false;
+        cmd.CommandText = "DELETE FROM quest_objective_progress WHERE character_id = $charId AND quest_id = $questId;";
+        cmd.ExecuteNonQuery();
+        tx.Commit();
+        return true;
+    }
+
+    private static SqliteCommand CreateQuestCommand(SqliteConnection conn, SqliteTransaction tx, int characterId, int questId)
+    {
+        var command = conn.CreateCommand();
+        command.Transaction = tx;
+        command.Parameters.AddWithValue("$charId", characterId);
+        command.Parameters.AddWithValue("$questId", questId);
+        return command;
     }
 
     private static CharacterQuestRecord ReadRecord(SqliteDataReader r) => new()

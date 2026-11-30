@@ -3,11 +3,20 @@
 ## Current Local Setup
 - **Repository:** `C:\Users\saita\Desktop\repos\tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0).
 - **Extracted Client:** `C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe` (GF EU `115.02` x64, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`).
-- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` (game protocol) and `http://127.0.0.1:7802/` (localhost GM Bridge) with 2,156 mapped opcodes, 133 implemented registry entries, 65 incoming handlers, and DataCenter v387463 cached in `data/game_data/`.
-- **Running Build:** The latest verified headless build runs from the ignored `data/server-builds/20261130-134550/` directory so normal rebuilds can replace the development binaries. Its log is `data/tera-server-20261130-134550.stdout.log`.
+- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` (game protocol) and `http://127.0.0.1:7802/` (localhost GM Bridge) with 2,156 mapped opcodes, 115 routes/send sites, 65 incoming handlers, and DataCenter v387463 cached in `data/game_data/`.
+- **Running Build:** The latest verified headless build runs from the ignored `data/server-builds/20261130-142232/` directory so normal rebuilds can replace the development binaries. Its log is `data/tera-server-20261130-142232.stdout.log`.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
 
 ## Latest Work on 2026-11-30
+
+- The rebuilt local catalog contains 2,591 quests and 7,094 tasks. It recognized 3,082 single-NPC visit tasks and 980 targeted or grouped kill tasks. Progress follows the declared targets and task links. Object actions, delivery, other task types, and quest prerequisites still need implementation. The old generic quest counters carry no evidence of completed DataCenter objectives.
+- A shared NPC simulation manages chase, retaliation, return to spawn, and respawn. Movement and NPC death packets go to players tracking that NPC, and respawns use the same game ID. Chase uses straight-line movement and a 1,400-unit leash. Navigation and collision remain open.
+- Headless tests confirm player death and in-place revive type 0, plus equip and unequip acknowledgements and persisted item IDs. The equipment route currently uses slot 1. Native equipment appearance/stats and actual revive destinations remain open.
+- All 26 tests passed and the solution built with zero warnings and errors. The latest server regenerated `data/game_data/quests.json` from the local client file and answered the GM status endpoint. The official client had no connection to the new server at this smoke check.
+- A separate encrypted test client used the real catalog on port 17801 with a disposable SQLite database. It received six spawns on entry, contacted the task 1 NPC for quest 59901, read back task 2 in SQLite, and received the lobby return packet.
+- The generated opcode registry reports active source routes separately from ignored requests, schema-only entries, and mapping-only entries. See [Protocol](PROTOCOL.md#6-npc-revive-and-equipment-evidence) for Ghidra search evidence and community definition links.
+
+## Previous Session on 2026-11-30
 
 - Session phases gate lobby, loading, and world handlers. A selected character stays reserved until lobby return or disconnect. Peers see the character after `C_LOAD_TOPO_FIN`, including on same-zone reloads. Leaving cleans up party membership and saves position, vitals, XP, and money together.
 - Skill completion uses the caller's action ID and zone visit. Loot claims are limited to the current zone and 450 world units, with award persistence before the drop disappears. Inventory writes respect container capacity, and starter items are granted once. Quest completion requires objective progress and persists its reward in the same transaction.
@@ -43,6 +52,6 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Use the desktop client to enter a character, deal damage and loot a monster, then return to the lobby and select the same character. Compare client effects with the local server's packet logs and verify persistence on re-entry.
-2. Use two desktop clients to check `S_SPAWN_USER`, zone changes, and parties. Use client-side observations or an existing runtime capture to resolve gameplay layouts if a packet is rejected or its effect differs.
-3. Track remaining AI and visibility work, objective-specific quest data, revive/equipment compatibility, and broader feature coverage in [Roadmap](../ROADMAP.md).
+1. In the desktop client, enter a character, check NPC chase and damage, try the revive interface and an equip/unequip, and return to the lobby. Compare client effects with the server log and verify persistence on re-entry.
+2. Use two desktop clients to check nearby and distant NPC visibility and respawn, `S_SPAWN_USER`, zone changes, and parties. Use client observations or a retained capture to resolve gameplay layouts where the visible result differs.
+3. Identify the client events for object interactions and item delivery, then follow the remaining prerequisites, progression, and social flows in [Roadmap](../ROADMAP.md).

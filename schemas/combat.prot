@@ -20,7 +20,9 @@ packet S_SKILL_LEARN_LIST {
     array<SkillLearnEntry> Skills;
 }
 
+# C_START_SKILL (GF 115.02 x64: 58 bytes = 4 header + 8 prefix + 46 body)
 packet C_START_SKILL {
+    pad<8> Prefix;
     uint64 SkillId;
     int16 Heading;
     float X;
@@ -33,6 +35,7 @@ packet C_START_SKILL {
     bool Moving;
     bool Continue;
     uint64 Target;
+    bool Unk2 = false;
 }
 
 packet C_START_INSTANCE_SKILL {

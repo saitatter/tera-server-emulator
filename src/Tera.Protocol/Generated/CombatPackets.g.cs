@@ -92,6 +92,7 @@ public sealed record CStartSkillPacket
     public bool Moving { get; init; }
     public bool Continue { get; init; }
     public ulong Target { get; init; }
+    public bool Unk2 { get; init; } = false;
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_START_SKILL;
 
@@ -100,6 +101,7 @@ public sealed record CStartSkillPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteUInt64(SkillId);
         writer.WriteInt16(Heading);
         writer.WriteSingle(X);
@@ -112,12 +114,14 @@ public sealed record CStartSkillPacket
         writer.WriteBool(Moving);
         writer.WriteBool(Continue);
         writer.WriteUInt64(Target);
+        writer.WriteBool(Unk2);
         return writer.ToArray();
     }
 
     public static CStartSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         ulong v_SkillId = reader.ReadUInt64();
         short v_Heading = reader.ReadInt16();
         float v_X = reader.ReadSingle();
@@ -130,6 +134,7 @@ public sealed record CStartSkillPacket
         bool v_Moving = reader.ReadBool();
         bool v_Continue = reader.ReadBool();
         ulong v_Target = reader.ReadUInt64();
+        bool v_Unk2 = reader.ReadBool();
         return new CStartSkillPacket
         {
             SkillId = v_SkillId,
@@ -144,6 +149,7 @@ public sealed record CStartSkillPacket
             Moving = v_Moving,
             Continue = v_Continue,
             Target = v_Target,
+            Unk2 = v_Unk2,
         };
     }
 }

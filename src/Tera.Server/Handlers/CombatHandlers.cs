@@ -121,6 +121,21 @@ public sealed class CombatHandlers
         if (session.ActiveCharacter is null || !session.Alive)
             return;
 
+        // Guard against any malformed/out-of-range coordinates so skills never teleport the player
+        bool coordsValid = float.IsFinite(x) && float.IsFinite(y) && float.IsFinite(z)
+            && !(MathF.Abs(x) < 1f && MathF.Abs(y) < 1f)
+            && ((x - session.X) * (x - session.X) + (y - session.Y) * (y - session.Y) <= 1500f * 1500f);
+        if (!coordsValid)
+        {
+            x = session.X;
+            y = session.Y;
+            z = session.Z;
+            heading = session.Heading;
+            destX = x;
+            destY = y;
+            destZ = z;
+        }
+
         Console.WriteLine($"[Session {session.SessionId}] Cast skill 0x{skillId:X} (id={skillId & 0xFFFFFF}) at ({x:F1}, {y:F1}, {z:F1})");
 
         uint actionId = Interlocked.Increment(ref _nextActionId);

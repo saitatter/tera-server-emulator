@@ -53,7 +53,7 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(new SServerTimePacket { Time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }.Encode(), ct);
         await session.SendPacketAsync(new SGuardPkPolicyPacket { CanCombat = true }.Encode(), ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
-        await session.SendPacketAsync(new SPlayerChangeStaminaPacket { Current = 1000, Max = 1000 }.Encode(), ct);
+        await session.SendPacketAsync(new SPlayerChangeStaminaPacket { Current = session.Player.CurrentStamina, Max = PlayerState.MaxStamina }.Encode(), ct);
         await session.SendPacketAsync(new SPlayerChangeMpPacket { Current = session.CurrentMp, Max = session.MaxMp, Target = session.GameId, Source = session.GameId }.Encode(), ct);
 
         await SendSkillListAsync(session, ct);
@@ -83,9 +83,9 @@ public sealed partial class WorldHandlers
         if (session.ActiveCharacter is not { } character)
             return Task.CompletedTask;
 
-        // In S_SKILL_LIST, Active=true means the skill is learned/unlocked (both active and passive skills)
+        // In S_SKILL_LIST.2, Active=true for active skills and Active=false for passive skills
         var skills = _catalog.GetSkillsForClass(character.Class, session.Level, session.TemplateId)
-            .Select(s => new SkillListEntry { Id = s.SkillId, Active = true })
+            .Select(s => new SkillListEntry { Id = s.SkillId, Active = s.IsActive })
             .ToList();
         if (_inventoryHandlers is not null)
         {
@@ -171,11 +171,31 @@ public sealed partial class WorldHandlers
     }
 
     [PacketHandler(GameOpcode.C_END_MOVIE)]
-    public Task OnEndMovie(ClientSession session, byte[] packet, CancellationToken ct)
+    public async Task OnEndMovie(ClientSession session, byte[] packet, CancellationToken ct)
     {
         var req = CEndMoviePacket.Decode(packet);
         Console.WriteLine($"[Session {session.SessionId}] Finished/skipped cinematic movie #{req.Movie}.");
-        return Task.CompletedTask;
+        // Re-sync peers in the zone after a cinematic movie so players who watched the intro always see everyone nearby
+        await SyncPeersInZoneAsync(session, ct);
+    }
+
+    private async Task SyncPeersInZoneAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return;
+
+        var peers = _world.GetZone(session.CurrentZoneId, session.GameId);
+        byte[]? selfSpawn = null;
+        foreach (var peer in peers)
+        {
+            if (session.Player.VisiblePeerIds.Add(peer.GameId))
+                await session.SendPacketAsync(BuildSpawnUserPacket(peer.Session), ct, quiet: true);
+            if (peer.Session.Player.VisiblePeerIds.Add(session.GameId))
+            {
+                selfSpawn ??= BuildSpawnUserPacket(session);
+                await _world.SendToPresenceAsync(peer, selfSpawn, ct, quiet: true);
+            }
+        }
     }
 
     [PacketHandler(GameOpcode.C_SET_TARGET_INFO, quiet: true)]
@@ -245,6 +265,7 @@ public sealed partial class WorldHandlers
             loc.DestX, loc.DestY, loc.DestZ, loc.MoveType, loc.InShuttle != 0)
             .Encode((ushort)GameOpcode.S_USER_LOCATION);
 
+        await SyncPeersInZoneAsync(session, ct);
         await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: session.GameId, ct);
 
         await RefreshNpcVisibilityAsync(session, ct);

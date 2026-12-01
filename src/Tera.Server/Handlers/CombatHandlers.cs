@@ -338,6 +338,16 @@ public sealed partial class CombatHandlers
                 new SUserStatusPacket { GameId = session.GameId, Status = 1, BySkill = true }.Encode(), excludeGameId: null, ct);
         }
 
+        if (session.Player.CurrentStamina < PlayerState.MaxStamina)
+        {
+            session.Player.CurrentStamina = Math.Min(PlayerState.MaxStamina, session.Player.CurrentStamina + 75);
+            await session.SendPacketAsync(new SPlayerChangeStaminaPacket
+            {
+                Current = session.Player.CurrentStamina,
+                Max = PlayerState.MaxStamina
+            }.Encode(), ct, quiet: true);
+        }
+
         uint actionId = Interlocked.Increment(ref _nextActionId);
         session.ActiveSkill = (actionId, skillId);
         int invincibleMs = cast?.InvincibleMs ?? 0;
@@ -366,7 +376,7 @@ public sealed partial class CombatHandlers
             }
         }
 
-        _ = AdvanceActionStagesAsync(session, session.ZoneVisit, actionId, skillId, stageDurations, invincibleMs, moving, destX, destY, destZ, target, ct);
+        _ = AdvanceActionStagesAsync(session, session.ZoneVisit, actionId, skillId, stageDurations, invincibleMs, moving, x, y, z, destX, destY, destZ, target, ct);
     }
 
     private async Task ResolveSkillHitsAfterDelayAsync(
@@ -458,6 +468,7 @@ public sealed partial class CombatHandlers
     private async Task AdvanceActionStagesAsync(
         ClientSession session, int zoneVisit, uint actionId, ulong skillId,
         int[] stageDurations, int invincibleMs, bool moving,
+        float startX, float startY, float startZ,
         float destX, float destY, float destZ, ulong target, CancellationToken ct)
     {
         try
@@ -481,6 +492,13 @@ public sealed partial class CombatHandlers
                         await _world.BroadcastInZoneAsync(session.CurrentZoneId, nextStage, excludeGameId: null, ct);
                         return true;
                     }
+
+                    // If this was a movement/dodge skill (e.g. Backstep) and the client didn't send an intermediate
+                    // location update before S_ACTION_END, advance to the requested destination instead of snapping back
+                    float movedSq = (session.X - startX) * (session.X - startX) + (session.Y - startY) * (session.Y - startY);
+                    float destDistSq = (destX - startX) * (destX - startX) + (destY - startY) * (destY - startY);
+                    if (movedSq < 25f && destDistSq is >= 100f and <= 800f * 800f && ClientSession.IsWorldPosition(destX, destY, destZ))
+                        session.UpdatePosition(destX, destY, destZ, session.Heading);
 
                     await EndActionAsync(session, action, 0, ct);
                     return false;

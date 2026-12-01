@@ -28,15 +28,24 @@ public sealed class WorldManager
         try
         {
             var character = session.ActiveCharacter ?? throw new InvalidOperationException("No selected character.");
+            session.Player.VisiblePeerIds.Clear();
             var presence = new Presence(session, session.GameId, character.Name, session.CurrentZoneId, session.ZoneVisit);
             var peers = GetZone(presence.ZoneId, presence.GameId);
-            foreach (var peer in peers)
-                await session.SendPacketAsync(buildSpawn(peer.Session), ct, quiet: true);
-
             _visible.TryAdd(presence.GameId, presence);
             session.CompleteWorldLoad();
+
+            foreach (var peer in peers)
+            {
+                session.Player.VisiblePeerIds.Add(peer.GameId);
+                await session.SendPacketAsync(buildSpawn(peer.Session), ct, quiet: true);
+            }
+
             byte[] spawn = buildSpawn(session);
-            await Task.WhenAll(peers.Select(peer => SendToPresenceAsync(peer, spawn, ct, quiet: true)));
+            await Task.WhenAll(peers.Select(peer =>
+            {
+                peer.Session.Player.VisiblePeerIds.Add(session.GameId);
+                return SendToPresenceAsync(peer, spawn, ct, quiet: true);
+            }));
         }
         finally
         {
@@ -53,6 +62,9 @@ public sealed class WorldManager
                 return;
 
             _visible.TryRemove(presence.GameId, out _);
+            session.Player.VisiblePeerIds.Clear();
+            foreach (var peer in GetZone(presence.ZoneId, presence.GameId))
+                peer.Session.Player.VisiblePeerIds.Remove(presence.GameId);
             byte[] despawn = new SDespawnUserPacket { GameId = presence.GameId, Type = 1 }.Encode();
             await BroadcastInZoneAsync(presence.ZoneId, despawn, presence.GameId, ct);
         }

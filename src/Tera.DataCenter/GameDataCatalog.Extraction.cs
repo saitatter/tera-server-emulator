@@ -374,6 +374,12 @@ public sealed partial class GameDataCatalog
                     if (uint.TryParse(token.Trim(), out uint sid))
                         Record(classId, 1, sid, true);
                 }
+                string rawPassive = GetStringAttr(doc, elem, "passiveSkillIdList");
+                foreach (string token in rawPassive.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (uint.TryParse(token.Trim(), out uint sid))
+                        Record(classId, 1, sid, false);
+                }
             }
         }
 

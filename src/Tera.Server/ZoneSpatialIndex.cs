@@ -87,11 +87,45 @@ internal sealed class ZoneSpatialIndex(GameDataCatalog catalog)
             return cells;
 
         cells = new Dictionary<(int, int), HashSet<SpawnedNpc>>();
-        foreach (var spawn in catalog.GetZoneSpawns(zoneId).Distinct())
+        var zoneSpawns = catalog.GetZoneSpawns(zoneId).Distinct().ToArray();
+        var presentTemplates = new HashSet<(int Hz, int Tid)>();
+        foreach (var spawn in zoneSpawns)
         {
             if (catalog.TryGetNpc(spawn.HuntingZoneId, spawn.TemplateId, out var template) && template is { ShapeId: > 0 })
+            {
                 AddNpc(cells, zoneId, template, spawn.X, spawn.Y, spawn.Z, 0);
+                presentTemplates.Add((spawn.HuntingZoneId, spawn.TemplateId));
+            }
         }
+
+        // Deterministically scatter ambient critter mobs from DataCenter NpcData around existing zone anchors
+        if (zoneSpawns.Length >= 4)
+        {
+            foreach (var hzGroup in zoneSpawns.GroupBy(s => s.HuntingZoneId))
+            {
+                var critters = catalog.GetAmbientCritterTemplates(hzGroup.Key)
+                    .Where(t => !presentTemplates.Contains((t.HuntingZoneId, t.TemplateId)))
+                    .ToArray();
+                if (critters.Length == 0)
+                    continue;
+
+                var anchors = hzGroup.ToArray();
+                int count = Math.Min(10, Math.Max(4, critters.Length * 4));
+                for (int i = 0; i < count; i++)
+                {
+                    var critter = critters[i % critters.Length];
+                    var anchor = anchors[(i * 3) % anchors.Length];
+                    uint hash = (uint)(zoneId * 73856093 ^ critter.HuntingZoneId * 19349663 ^ critter.TemplateId * 83492791 ^ (i + 1) * 2654435761u);
+                    float angle = (hash % 360u) * (MathF.PI / 180f);
+                    float dist = 200f + ((hash >> 9) % 240u);
+                    float cx = anchor.X + MathF.Cos(angle) * dist;
+                    float cy = anchor.Y + MathF.Sin(angle) * dist;
+                    short heading = (short)((hash >> 17) & 0xFFFF);
+                    AddNpc(cells, zoneId, critter, cx, cy, anchor.Z, heading);
+                }
+            }
+        }
+
         _zones.Add(zoneId, cells);
         return cells;
     }

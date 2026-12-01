@@ -28,6 +28,8 @@ public sealed class PlayerState
     public long CurrentHp { get; private set; } = 5000;
     public int MaxMp => MaxMpAt(Level);
     public int CurrentMp { get; private set; } = 2000;
+    public const int MaxStamina = 1000;
+    public int CurrentStamina { get; set; }
     public long Money { get; private set; } = 100000;
     public bool Alive { get; private set; } = true;
     public uint MountId { get; set; }
@@ -46,6 +48,7 @@ public sealed class PlayerState
     internal int LastSavedZoneId { get; set; }
     internal long LastLocationSaveMs { get; set; }
     internal HashSet<ulong> VisibleNpcIds { get; } = [];
+    internal HashSet<ulong> VisiblePeerIds { get; } = [];
     internal Dictionary<ulong, short> VisibleQuestMarkers { get; } = [];
     internal float LastAoiX { get; set; } = float.NaN;
     internal float LastAoiY { get; set; } = float.NaN;

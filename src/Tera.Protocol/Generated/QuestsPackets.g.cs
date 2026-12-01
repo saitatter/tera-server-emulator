@@ -1056,6 +1056,62 @@ public sealed record CPrepareWorkobjectPacket
     }
 }
 
+public sealed record SPrepareWorkobjectPacket
+{
+    public ulong GameId { get; init; }
+    public int Duration { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PREPARE_WORKOBJECT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Duration);
+        return writer.ToArray();
+    }
+
+    public static SPrepareWorkobjectPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Duration = reader.ReadInt32();
+        return new SPrepareWorkobjectPacket
+        {
+            GameId = v_GameId,
+            Duration = v_Duration,
+        };
+    }
+}
+
+public sealed record SPrepareDoneWorkobjectPacket
+{
+    public ulong GameId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PREPARE_DONE_WORKOBJECT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        return writer.ToArray();
+    }
+
+    public static SPrepareDoneWorkobjectPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        return new SPrepareDoneWorkobjectPacket
+        {
+            GameId = v_GameId,
+        };
+    }
+}
+
 public sealed record SDespawnWorkobjectPacket
 {
     public ulong GameId { get; init; }

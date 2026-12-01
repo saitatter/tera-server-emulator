@@ -78,6 +78,11 @@ public sealed partial class QuestHandlers
         work.InUse = true;
         int durationMs = Math.Clamp(work.Template.PrepareMs, 0, 30_000);
         await session.SendPacketAsync(new SSetWorkobjectPacket { GameId = work.GameId, State = 1 }.Encode(), ct);
+        await session.SendPacketAsync(new SPrepareWorkobjectPacket
+        {
+            GameId = work.GameId,
+            Duration = Math.Max(durationMs, 1000)
+        }.Encode(), ct);
         await session.SendPacketAsync(new SCollectionPickstartPacket
         {
             User = session.GameId,
@@ -99,6 +104,7 @@ public sealed partial class QuestHandlers
                 if (FindVisibleWorkObject(session, work.GameId) != work)
                     return false;
 
+                await session.SendPacketAsync(new SPrepareDoneWorkobjectPacket { GameId = work.GameId }.Encode(), ct);
                 await session.SendPacketAsync(new SCollectionPickendPacket
                 {
                     User = session.GameId,

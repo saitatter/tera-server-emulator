@@ -133,7 +133,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
 
     private async Task HandlePartyInviteContractAsync(ClientSession sender, byte[] packet, int nameOffset, CancellationToken ct)
     {
-        if (_world is null || sender.ActiveCharacter is not { } senderChar || nameOffset < 34 || nameOffset >= packet.Length)
+        if (_world is null || sender.ActiveCharacter is not { } senderChar || nameOffset < 24 || nameOffset >= packet.Length)
             return;
 
         var nameReader = new PacketReader(packet);
@@ -141,6 +141,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         if (string.IsNullOrEmpty(targetName))
             return;
 
+        Console.WriteLine($"[Party] Invite contract from '{senderChar.Name}' to '{targetName}'.");
         var recipient = _world.FindByCharacterName(targetName);
         if (recipient is null || recipient.ActiveCharacter is not { } recipientChar || recipient.GameId == sender.GameId)
         {
@@ -163,8 +164,10 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             RecipientId = recipient.GameId,
             Type = PartyInviteType,
             Id = contractId,
+            ServerId = 2800,
             SenderName = senderChar.Name,
             RecipientName = recipientChar.Name,
+            Data = new byte[4],
             Time = 30
         }.Encode();
         await sender.SendPacketAsync(requestPkt, ct);
@@ -176,12 +179,24 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     {
         if (packet.Length < 12)
             return;
-        var req = CAcceptContractPacket.Decode(packet);
-        if (req.Type != PartyInviteType || !_pendingPartyInvites.TryRemove(req.Id, out var invite))
+        int type, id;
+        if (packet.Length >= 20)
+        {
+            var reader = new PacketReader(packet) { Position = 12 };
+            type = reader.ReadInt32();
+            id = reader.ReadInt32();
+        }
+        else
+        {
+            var req = CAcceptContractPacket.Decode(packet);
+            type = req.Type;
+            id = req.Id;
+        }
+        if (type != PartyInviteType || !_pendingPartyInvites.TryRemove(id, out var invite))
             return;
         if (Environment.TickCount64 > invite.ExpiresAtTick)
         {
-            await SendPartyCancelAsync(invite.Sender, invite.Recipient, req.Id, ct);
+            await SendPartyCancelAsync(invite.Sender, invite.Recipient, id, ct);
             return;
         }
         if (invite.Recipient.GameId != session.GameId || _social is null || invite.Recipient.ActiveCharacter is not { } recipientChar)
@@ -195,11 +210,23 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     {
         if (packet.Length < 12)
             return;
-        var req = CRejectContractPacket.Decode(packet);
-        if (req.Type != PartyInviteType || !_pendingPartyInvites.TryRemove(req.Id, out var invite))
+        int type, id;
+        if (packet.Length >= 20)
+        {
+            var reader = new PacketReader(packet) { Position = 12 };
+            type = reader.ReadInt32();
+            id = reader.ReadInt32();
+        }
+        else
+        {
+            var req = CRejectContractPacket.Decode(packet);
+            type = req.Type;
+            id = req.Id;
+        }
+        if (type != PartyInviteType || !_pendingPartyInvites.TryRemove(id, out var invite))
             return;
 
-        await SendPartyCancelAsync(invite.Sender, invite.Recipient, req.Id, ct);
+        await SendPartyCancelAsync(invite.Sender, invite.Recipient, id, ct);
     }
 
     internal async Task CancelPendingInvitesAsync(ClientSession departing, CancellationToken ct)

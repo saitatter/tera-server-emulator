@@ -189,6 +189,15 @@ packet C_PREPARE_WORKOBJECT {
     uint64 GameId;
 }
 
+packet S_PREPARE_WORKOBJECT {
+    uint64 GameId;
+    int32 Duration;
+}
+
+packet S_PREPARE_DONE_WORKOBJECT {
+    uint64 GameId;
+}
+
 packet S_DESPAWN_WORKOBJECT {
     uint64 GameId;
     byte Unknown = 0;

@@ -40,7 +40,7 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=12";
+    private const string CacheSchema = "schema=13";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -211,6 +211,18 @@ public sealed partial class GameDataCatalog
 
     public IReadOnlyList<NpcSpawnPoint> GetSpawnsForNpc(QuestNpc npc) =>
         _spawnsByNpc.TryGetValue(npc, out var points) ? points : [];
+
+    public IReadOnlyList<NpcTemplateInfo> GetAmbientCritterTemplates(int huntingZoneId) =>
+        _npcs.Values
+            .Where(n => n.HuntingZoneId == huntingZoneId
+                && n.ShapeId > 0
+                && n.AppearQuestId == 0
+                && n.HideQuestId == 0
+                && (n.Name.Contains("환경몬스터", StringComparison.Ordinal)
+                    || (!n.IsVillager && n.Level <= 1 && n.Scale < 1.0f)
+                    || n.Name is "염소" or "토끼" or "사슴"))
+            .OrderBy(n => n.TemplateId)
+            .ToArray();
 
     public IReadOnlyList<NpcSpawnPoint> GetZoneSpawns(int zoneId) =>
         _spawnsByContinent.TryGetValue(zoneId, out var points) ? points : [];

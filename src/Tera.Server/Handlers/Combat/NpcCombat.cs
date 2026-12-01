@@ -34,7 +34,7 @@ public sealed partial class CombatHandlers
             endX = npc.X + MathF.Cos(rad) * moveDist;
             endY = npc.Y + MathF.Sin(rad) * moveDist;
         }
-        var animSeq = chosen.AnimSeqs.Length > 0
+        var animSeq = hasRootMotion && chosen.AnimSeqs.Length > 0
             ? chosen.AnimSeqs.Select(s => new ActionStageAnimSeq
             {
                 Duration = s.DurationMs,

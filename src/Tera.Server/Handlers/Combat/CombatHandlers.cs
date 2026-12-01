@@ -452,6 +452,10 @@ public sealed partial class CombatHandlers
     {
         if (stages is null || stageIndex < 0 || stageIndex >= stages.Length || stages[stageIndex].Length == 0)
             return [];
+        // Only send explicit AnimSeq overrides when at least one sequence carries non-zero root-motion distance;
+        // sending Distance=0 overrides native Unreal root motion and breaks skills like Evasive Roll.
+        if (!stages[stageIndex].Any(s => MathF.Abs(s.Distance) > 0.01f))
+            return [];
         return stages[stageIndex].Select(s => new ActionStageAnimSeq
         {
             Duration = s.DurationMs,

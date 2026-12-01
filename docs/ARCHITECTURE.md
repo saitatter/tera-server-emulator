@@ -8,10 +8,12 @@
 tera-server-emulator/
 ├── src/
 │   ├── Tera.Crypto/          # Clean-room SHA-0, 128-byte key utils, Pike stream cipher, session crypto
+│   ├── Tera.DataCenter/      # DataCenter reader & Catalog/ (Cache, Extraction, Skills/Items/World/AmbientNpcs)
+│   ├── Tera.Database/        # SQLite stores (Characters, Quests, Friends, Settings, Inventory/{Broker,Services})
 │   ├── Tera.Protocol/        # PacketReader/Writer, OpcodeMap, typed GF 115.02 packet definitions
-│   ├── Tera.Server/          # Async TCP listener, ClientSession handshake/framing, packet dispatch
+│   ├── Tera.Server/          # Session/, WorldHooks, Handlers/{World,Combat,Inventory,Quests}, Dispatching/
 │   ├── Tera.Portal/          # Minimal HTTP Portal (/serverlist.xml, /health)
-│   └── Tera.Launcher/        # Native Windows WM_COPYDATA launcher + Protobuf ServerList encoder
+│   └── Tera.Launcher/        # Native Avalonia UI launcher + WM_COPYDATA IPC + Protobuf ServerList encoder
 ├── tests/
 │   ├── Tera.Crypto.Tests/    # xUnit tests (FIPS 180 SHA-0, Pike keystream vectors, session roundtrip)
 │   └── Tera.Protocol.Tests/  # xUnit tests (UTF-16LE offsets, linked arrays, OpcodeMap, handshake packets)

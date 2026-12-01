@@ -77,10 +77,29 @@ struct DialogButtonEntry {
     int32 Unknown = 0;
 }
 
+struct DialogRewardItem {
+    uint32 Id;
+    uint32 Amount;
+}
+
+struct DialogRewardEntry {
+    array<DialogRewardItem> Items;
+    pad<4> Skills;
+    uint32 Mode = 0;
+    uint32 Type = 0;
+    uint64 Exp = 0;
+    uint64 Money = 0;
+    uint32 PolicyPoints = 0;
+    uint32 FactionId = 0;
+    uint32 FactionReputation = 0;
+    uint32 FactionTokens = 0;
+    uint32 SkillAdvancementExp = 0;
+}
+
 # S_DIALOG.5 (patch 110+)
 packet S_DIALOG {
     array<DialogButtonEntry> Buttons;
-    pad<4> QuestRewards;
+    array<DialogRewardEntry> QuestRewards;
     uint64 GameId;
     uint32 Type = 1;
     uint32 Key1 = 0;

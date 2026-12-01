@@ -401,9 +401,81 @@ public sealed record DialogButtonEntry
     }
 }
 
+public sealed record DialogRewardItem
+{
+    public uint Id { get; init; }
+    public uint Amount { get; init; }
+
+    internal static DialogRewardItem DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        uint v_Amount = reader.ReadUInt32();
+        return new DialogRewardItem
+        {
+            Id = v_Id,
+            Amount = v_Amount,
+        };
+    }
+}
+
+public sealed record DialogRewardEntry
+{
+    public IReadOnlyList<DialogRewardItem> Items { get; init; } = [];
+    public uint Mode { get; init; } = 0;
+    public uint Type { get; init; } = 0;
+    public ulong Exp { get; init; } = 0;
+    public ulong Money { get; init; } = 0;
+    public uint PolicyPoints { get; init; } = 0;
+    public uint FactionId { get; init; } = 0;
+    public uint FactionReputation { get; init; } = 0;
+    public uint FactionTokens { get; init; } = 0;
+    public uint SkillAdvancementExp { get; init; } = 0;
+
+    internal static DialogRewardEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort cnt_Items = reader.ReadUInt16();
+        ushort off_Items = reader.ReadUInt16();
+        reader.Skip(4);
+        uint v_Mode = reader.ReadUInt32();
+        uint v_Type = reader.ReadUInt32();
+        ulong v_Exp = reader.ReadUInt64();
+        ulong v_Money = reader.ReadUInt64();
+        uint v_PolicyPoints = reader.ReadUInt32();
+        uint v_FactionId = reader.ReadUInt32();
+        uint v_FactionReputation = reader.ReadUInt32();
+        uint v_FactionTokens = reader.ReadUInt32();
+        uint v_SkillAdvancementExp = reader.ReadUInt32();
+        var v_Items = new List<DialogRewardItem>(cnt_Items);
+        ushort cur_Items = off_Items;
+        for (int i_Items = 0; i_Items < cnt_Items && cur_Items >= PacketReader.HeaderSize; i_Items++)
+        {
+            reader.Position = cur_Items;
+            _ = reader.ReadUInt16();
+            ushort next_Items = reader.ReadUInt16();
+            v_Items.Add(DialogRewardItem.DecodeFrom(ref reader));
+            if (next_Items <= cur_Items) break;
+            cur_Items = next_Items;
+        }
+        return new DialogRewardEntry
+        {
+            Items = v_Items,
+            Mode = v_Mode,
+            Type = v_Type,
+            Exp = v_Exp,
+            Money = v_Money,
+            PolicyPoints = v_PolicyPoints,
+            FactionId = v_FactionId,
+            FactionReputation = v_FactionReputation,
+            FactionTokens = v_FactionTokens,
+            SkillAdvancementExp = v_SkillAdvancementExp,
+        };
+    }
+}
+
 public sealed record SDialogPacket
 {
     public IReadOnlyList<DialogButtonEntry> Buttons { get; init; } = [];
+    public IReadOnlyList<DialogRewardEntry> QuestRewards { get; init; } = [];
     public ulong GameId { get; init; }
     public uint Type { get; init; } = 1;
     public uint Key1 { get; init; } = 0;
@@ -431,7 +503,8 @@ public sealed record SDialogPacket
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt16((ushort)Buttons.Count);
         int off_Buttons = writer.ReserveOffset();
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)QuestRewards.Count);
+        int off_QuestRewards = writer.ReserveOffset();
         writer.WriteUInt64(GameId);
         writer.WriteUInt32(Type);
         writer.WriteUInt32(Key1);
@@ -469,6 +542,38 @@ public sealed record SDialogPacket
             writer.PatchOffsetHere(off_Text);
             writer.WriteUtf16String(item_Buttons.Text);
         }
+        int prev_QuestRewards = -1;
+        for (int idx_QuestRewards = 0; idx_QuestRewards < QuestRewards.Count; idx_QuestRewards++)
+        {
+            var item_QuestRewards = QuestRewards[idx_QuestRewards];
+            if (idx_QuestRewards == 0) writer.PatchOffsetHere(off_QuestRewards); else writer.PatchOffsetHere(prev_QuestRewards);
+            int here_QuestRewards = writer.Position;
+            writer.WriteUInt16((ushort)here_QuestRewards);
+            prev_QuestRewards = writer.ReserveOffset();
+            writer.WriteUInt16((ushort)item_QuestRewards.Items.Count);
+            int off_Items = writer.ReserveOffset();
+            writer.WriteBytes(new byte[4]);
+            writer.WriteUInt32(item_QuestRewards.Mode);
+            writer.WriteUInt32(item_QuestRewards.Type);
+            writer.WriteUInt64(item_QuestRewards.Exp);
+            writer.WriteUInt64(item_QuestRewards.Money);
+            writer.WriteUInt32(item_QuestRewards.PolicyPoints);
+            writer.WriteUInt32(item_QuestRewards.FactionId);
+            writer.WriteUInt32(item_QuestRewards.FactionReputation);
+            writer.WriteUInt32(item_QuestRewards.FactionTokens);
+            writer.WriteUInt32(item_QuestRewards.SkillAdvancementExp);
+            int prev_Items = -1;
+            for (int idx_Items = 0; idx_Items < item_QuestRewards.Items.Count; idx_Items++)
+            {
+                var item_Items = item_QuestRewards.Items[idx_Items];
+                if (idx_Items == 0) writer.PatchOffsetHere(off_Items); else writer.PatchOffsetHere(prev_Items);
+                int here_Items = writer.Position;
+                writer.WriteUInt16((ushort)here_Items);
+                prev_Items = writer.ReserveOffset();
+                writer.WriteUInt32(item_Items.Id);
+                writer.WriteUInt32(item_Items.Amount);
+            }
+        }
         return writer.ToArray();
     }
 
@@ -477,7 +582,8 @@ public sealed record SDialogPacket
         var reader = new PacketReader(fullPacket);
         ushort cnt_Buttons = reader.ReadUInt16();
         ushort off_Buttons = reader.ReadUInt16();
-        reader.Skip(4);
+        ushort cnt_QuestRewards = reader.ReadUInt16();
+        ushort off_QuestRewards = reader.ReadUInt16();
         ulong v_GameId = reader.ReadUInt64();
         uint v_Type = reader.ReadUInt32();
         uint v_Key1 = reader.ReadUInt32();
@@ -506,9 +612,21 @@ public sealed record SDialogPacket
             if (next_Buttons <= cur_Buttons) break;
             cur_Buttons = next_Buttons;
         }
+        var v_QuestRewards = new List<DialogRewardEntry>(cnt_QuestRewards);
+        ushort cur_QuestRewards = off_QuestRewards;
+        for (int i_QuestRewards = 0; i_QuestRewards < cnt_QuestRewards && cur_QuestRewards >= PacketReader.HeaderSize; i_QuestRewards++)
+        {
+            reader.Position = cur_QuestRewards;
+            _ = reader.ReadUInt16();
+            ushort next_QuestRewards = reader.ReadUInt16();
+            v_QuestRewards.Add(DialogRewardEntry.DecodeFrom(ref reader));
+            if (next_QuestRewards <= cur_QuestRewards) break;
+            cur_QuestRewards = next_QuestRewards;
+        }
         return new SDialogPacket
         {
             Buttons = v_Buttons,
+            QuestRewards = v_QuestRewards,
             GameId = v_GameId,
             Type = v_Type,
             Key1 = v_Key1,

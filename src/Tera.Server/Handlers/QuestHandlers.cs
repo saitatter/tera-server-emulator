@@ -299,9 +299,22 @@ public sealed partial class QuestHandlers
         string closeLabel = type == 3 && choices.Count == 0 ? "Continue" : "Goodbye";
         buttons.Add(new DialogButtonEntry { Id = (uint)choices.Count + 1, Index = (uint)choices.Count + 1, Type = 1, Text = closeLabel });
         _activeDialogs[session.SessionId] = new NpcDialog(req.GameId, choices);
+        var rewards = new List<DialogRewardEntry>();
+        if (type == 2 || choices.Any(c => c.IsTurnIn))
+        {
+            rewards.Add(new DialogRewardEntry
+            {
+                Mode = 0,
+                Type = 0,
+                Exp = (ulong)(350L + session.Level * 150L),
+                Money = (ulong)(500L + session.Level * 100L)
+            });
+        }
+
         await session.SendPacketAsync(new SDialogPacket
         {
             Buttons = buttons,
+            QuestRewards = rewards,
             GameId = req.GameId,
             Id = 1,
             Type = type,

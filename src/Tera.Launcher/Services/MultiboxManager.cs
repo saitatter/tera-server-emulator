@@ -2,15 +2,19 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Tera.Launcher.Services;
 
+public readonly record struct TileRect(int X, int Y, int Width, int Height);
+
 /// <summary>
 /// Multiboxing support for running 1..4 unmodified TERA.exe instances simultaneously:
-/// builds per-client account names, closes single-instance Mutant handles in running clients,
-/// and tiles game windows across the desktop work area.
+/// builds per-client account names, forces windowed mode in S1Option.ini/S1SystemSettings.ini,
+/// closes single-instance Mutant handles in running clients, and tiles game windows across the desktop.
 /// </summary>
-public static class MultiboxManager
+public static partial class MultiboxManager
 {
     public const int MinClients = 1;
     public const int MaxClients = 4;
@@ -24,8 +28,17 @@ public static class MultiboxManager
     private const uint STATUS_INFO_LENGTH_MISMATCH = 0xC0000004;
     private const uint SPI_GETWORKAREA = 0x0030;
     private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_FRAMECHANGED = 0x0020;
     private const uint SWP_SHOWWINDOW = 0x0040;
     private const int SW_RESTORE = 9;
+    private const int GWL_STYLE = -16;
+    private const long WS_CAPTION = 0x00C00000L;
+    private const long WS_THICKFRAME = 0x00040000L;
+    private const long WS_MINIMIZEBOX = 0x00020000L;
+    private const long WS_MAXIMIZEBOX = 0x00010000L;
+    private const long WS_SYSMENU = 0x00080000L;
+    private const long WS_POPUP = 0x80000000L;
+    private const long WS_MAXIMIZE = 0x01000000L;
 
     // Known TERA / UE3 single-instance mutex substrings (case-insensitive)
     private static readonly string[] TeraMutexHints =
@@ -67,6 +80,138 @@ public static class MultiboxManager
         }
         catch { }
         return pids;
+    }
+
+    /// <summary>
+    /// Computes side-by-side (2x1) or grid (2x2) tile rectangles across the primary desktop work area.
+    /// </summary>
+    public static IReadOnlyList<TileRect> ComputeTileRects(int count)
+    {
+        int clamped = Math.Clamp(count, MinClients, MaxClients);
+        int left = 0, top = 0, workW = 1920, workH = 1040;
+
+        if (OperatingSystem.IsWindows() && SystemParametersInfoW(SPI_GETWORKAREA, 0, out RECT work, 0))
+        {
+            left = work.Left;
+            top = work.Top;
+            workW = Math.Max(800, work.Right - work.Left);
+            workH = Math.Max(600, work.Bottom - work.Top);
+        }
+
+        int cols = clamped <= 1 ? 1 : 2;
+        int rows = clamped <= 2 ? 1 : 2;
+        int cellW = Math.Max(640, workW / cols);
+        int cellH = Math.Max(480, workH / rows);
+
+        var rects = new List<TileRect>(clamped);
+        for (int i = 0; i < clamped; i++)
+        {
+            int col = i % cols;
+            int row = i / cols;
+            rects.Add(new TileRect(left + col * cellW, top + row * cellH, cellW, cellH));
+        }
+        return rects;
+    }
+
+    /// <summary>
+    /// Ensures TERA's S1Option.ini and S1SystemSettings.ini are configured for windowed mode
+    /// at the tile cell resolution before launching multiple clients.
+    /// </summary>
+    public static bool EnsureWindowedModeForMultibox(string clientExePath, int targetWidth, int targetHeight, Action<string>? log = null)
+    {
+        try
+        {
+            string? binDir = Path.GetDirectoryName(clientExePath);
+            if (string.IsNullOrEmpty(binDir)) return false;
+            string clientRoot = Directory.GetParent(binDir)?.FullName ?? binDir;
+            string configDir = Path.Combine(clientRoot, "S1Game", "Config");
+            if (!Directory.Exists(configDir)) return false;
+
+            int resW = Math.Clamp(targetWidth - 16, 640, 3840);
+            int resH = Math.Clamp(targetHeight - 39, 480, 2160);
+            bool modified = false;
+
+            string s1Option = Path.Combine(configDir, "S1Option.ini");
+            if (File.Exists(s1Option))
+            {
+                string text = File.ReadAllText(s1Option);
+                string updated = text;
+                updated = ReplaceIniKey(updated, "IS_FULLSCREEN", "False");
+                updated = ReplaceIniKey(updated, "SCREENMODE", "0");
+                updated = ReplaceIniKey(updated, "RESOLUTION_X", resW.ToString());
+                updated = ReplaceIniKey(updated, "RESOLUTION_Y", resH.ToString());
+                if (!string.Equals(text, updated, StringComparison.Ordinal))
+                {
+                    File.WriteAllText(s1Option, updated);
+                    modified = true;
+                }
+            }
+
+            string s1Sys = Path.Combine(configDir, "S1SystemSettings.ini");
+            if (File.Exists(s1Sys))
+            {
+                string text = File.ReadAllText(s1Sys);
+                string updated = UpdateFirstIniSectionKeys(text, "[SystemSettings]", new Dictionary<string, string>
+                {
+                    ["Fullscreen"] = "False",
+                    ["ResX"] = resW.ToString(),
+                    ["ResY"] = resH.ToString()
+                });
+                if (!string.Equals(text, updated, StringComparison.Ordinal))
+                {
+                    File.WriteAllText(s1Sys, updated);
+                    modified = true;
+                }
+            }
+
+            if (modified)
+                log?.Invoke($"[Multibox] Configured TERA windowed mode ({resW}x{resH}, SCREENMODE=0) in S1Option.ini / S1SystemSettings.ini.");
+
+            return modified;
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"[Multibox] Warning: could not update TERA video config: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static string ReplaceIniKey(string text, string key, string value)
+    {
+        var regex = new Regex($@"^({Regex.Escape(key)}\s*=\s*).*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+        return regex.Replace(text, m => m.Groups[1].Value + value);
+    }
+
+    private static string UpdateFirstIniSectionKeys(string text, string sectionHeader, Dictionary<string, string> replacements)
+    {
+        string[] lines = text.Split('\n');
+        bool inSection = false;
+        bool foundSection = false;
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string trimmed = lines[i].Trim();
+            if (trimmed.StartsWith('[') && trimmed.EndsWith(']'))
+            {
+                if (foundSection) break; // Only edit the first matching section
+                inSection = string.Equals(trimmed, sectionHeader, StringComparison.OrdinalIgnoreCase);
+                if (inSection) foundSection = true;
+                continue;
+            }
+
+            if (!inSection) continue;
+            int eq = trimmed.IndexOf('=');
+            if (eq <= 0) continue;
+
+            string k = trimmed[..eq].Trim();
+            if (replacements.TryGetValue(k, out string? newVal))
+            {
+                bool hasCr = lines[i].EndsWith('\r');
+                lines[i] = $"{k}={newVal}{(hasCr ? "\r" : "")}";
+            }
+        }
+
+        return string.Join('\n', lines);
     }
 
     /// <summary>
@@ -139,58 +284,124 @@ public static class MultiboxManager
         if (!OperatingSystem.IsWindows() || pids.Count == 0)
             return 0;
 
-        var hwnds = new List<IntPtr>();
-        foreach (int pid in pids)
-        {
-            IntPtr hwnd = FindMainWindowForPid((uint)pid);
-            if (hwnd != IntPtr.Zero)
-                hwnds.Add(hwnd);
-        }
-
-        if (hwnds.Count == 0)
-            return 0;
-
-        if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, out RECT work, 0))
-            return 0;
-
-        int workW = work.Right - work.Left;
-        int workH = work.Bottom - work.Top;
-        int cols = hwnds.Count <= 1 ? 1 : 2;
-        int rows = hwnds.Count <= 2 ? 1 : 2;
-        int cellW = Math.Max(640, workW / cols);
-        int cellH = Math.Max(480, workH / rows);
-
+        var rects = ComputeTileRects(pids.Count);
         int tiled = 0;
-        for (int i = 0; i < hwnds.Count; i++)
+
+        for (int i = 0; i < pids.Count; i++)
         {
-            int col = i % cols;
-            int row = i / cols;
-            int x = work.Left + col * cellW;
-            int y = work.Top + row * cellH;
-            ShowWindow(hwnds[i], SW_RESTORE);
-            if (SetWindowPos(hwnds[i], IntPtr.Zero, x, y, cellW, cellH, SWP_NOZORDER | SWP_SHOWWINDOW))
+            IntPtr hwnd = FindGameWindowForPid((uint)pids[i]);
+            if (hwnd == IntPtr.Zero)
+                continue;
+
+            var r = rects[Math.Min(i, rects.Count - 1)];
+            ForceWindowedStyle(hwnd);
+            ShowWindow(hwnd, SW_RESTORE);
+            if (SetWindowPos(hwnd, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW))
                 tiled++;
         }
 
         return tiled;
     }
 
-    private static IntPtr FindMainWindowForPid(uint targetPid)
+    /// <summary>
+    /// Polls until all launched TERA.exe main game windows appear (ignoring splash screens),
+    /// tiles them into their grid cells, and performs one follow-up pass once UE3 settles.
+    /// </summary>
+    public static async Task WaitAndTileClientWindowsAsync(
+        IReadOnlyList<int> pids,
+        Action<string>? log = null,
+        CancellationToken ct = default)
     {
-        IntPtr found = IntPtr.Zero;
+        if (!OperatingSystem.IsWindows() || pids.Count <= 1)
+            return;
+
+        var deadline = DateTime.UtcNow.AddSeconds(75);
+        int lastTiled = 0;
+        bool allSeen = false;
+
+        while (DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
+        {
+            await Task.Delay(2000, ct);
+
+            int visibleGameWindows = 0;
+            foreach (int pid in pids)
+            {
+                if (FindGameWindowForPid((uint)pid) != IntPtr.Zero)
+                    visibleGameWindows++;
+            }
+
+            if (visibleGameWindows > 0)
+            {
+                int tiled = TileClientWindows(pids);
+                if (tiled > lastTiled)
+                {
+                    lastTiled = tiled;
+                    log?.Invoke($"[Multibox] Tiled {tiled}/{pids.Count} TERA game window(s).");
+                }
+            }
+
+            if (visibleGameWindows >= pids.Count)
+            {
+                allSeen = true;
+                break;
+            }
+        }
+
+        if (allSeen && !ct.IsCancellationRequested)
+        {
+            // One settle pass after UE3 finishes movie/login initialization
+            await Task.Delay(3500, ct);
+            int finalTiled = TileClientWindows(pids);
+            log?.Invoke($"[Multibox] Finalized tiling for {finalTiled}/{pids.Count} TERA window(s).");
+        }
+    }
+
+    private static void ForceWindowedStyle(IntPtr hwnd)
+    {
+        long style = GetWindowLongPtrW(hwnd, GWL_STYLE).ToInt64();
+        long newStyle = (style & ~(WS_POPUP | WS_MAXIMIZE)) | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+        if (newStyle != style)
+            SetWindowLongPtrW(hwnd, GWL_STYLE, new IntPtr(newStyle));
+    }
+
+    private static IntPtr FindGameWindowForPid(uint targetPid)
+    {
+        IntPtr ue3Window = IntPtr.Zero;
+        IntPtr fallbackWindow = IntPtr.Zero;
+        var classBuf = new StringBuilder(128);
+
         EnumWindows((hwnd, lParam) =>
         {
             if (!IsWindowVisible(hwnd))
                 return true;
+
             GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == targetPid && GetWindow(hwnd, 4 /* GW_OWNER */) == IntPtr.Zero)
+            if (pid != targetPid || GetWindow(hwnd, 4 /* GW_OWNER */) != IntPtr.Zero)
+                return true;
+
+            classBuf.Clear();
+            _ = GetClassNameW(hwnd, classBuf, classBuf.Capacity);
+            string cls = classBuf.ToString();
+
+            // Prefer Unreal Engine 3's actual viewport window class over Splash/helper windows
+            if (cls.Contains("Unreal", StringComparison.OrdinalIgnoreCase))
             {
-                found = hwnd;
+                ue3Window = hwnd;
                 return false;
             }
+
+            if (GetWindowRect(hwnd, out RECT rc))
+            {
+                int w = rc.Right - rc.Left;
+                int h = rc.Bottom - rc.Top;
+                if (w >= 640 && h >= 480 && !cls.Contains("Splash", StringComparison.OrdinalIgnoreCase))
+                    fallbackWindow = hwnd;
+            }
+
             return true;
         }, IntPtr.Zero);
-        return found;
+
+        return ue3Window != IntPtr.Zero ? ue3Window : fallbackWindow;
     }
 
     private static List<IntPtr> EnumerateProcessHandles(uint targetPid)
@@ -318,6 +529,18 @@ public static class MultiboxManager
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SetWindowLongPtrW(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, out RECT pvParam, uint fWinIni);

@@ -560,6 +560,14 @@ public sealed partial class MainWindow : Window
                     AppendIpcLog($"[Multibox] Released mutexes in existing TERA pid={existingPid}: {string.Join(", ", closed)}");
             }
 
+            // When launching 2+ clients, force windowed mode at tile cell resolution so TERA doesn't open fullscreen
+            IReadOnlyList<TileRect>? tileRects = null;
+            if (accounts.Count > 1)
+            {
+                tileRects = MultiboxManager.ComputeTileRects(accounts.Count);
+                MultiboxManager.EnsureWindowedModeForMultibox(exe, tileRects[0].Width, tileRects[0].Height, AppendIpcLog);
+            }
+
             var launchedPids = new List<int>();
             for (int i = 0; i < accounts.Count; i++)
             {
@@ -567,12 +575,21 @@ public sealed partial class MainWindow : Window
                 string ticket = $"dev-local-ticket-{acc}";
                 _ipcWindow.UpdateDefaults(acc, ticket, serverListPayload);
 
-                AppendIpcLog($"[Launcher] Starting client {i + 1}/{accounts.Count}: \"{exe}\" -LANGUAGEEXT={lang} -> {host}:{port} (account='{acc}')");
+                string launchArgs = $"-LANGUAGEEXT={lang}";
+                if (tileRects is not null)
+                {
+                    var r = tileRects[i];
+                    int resW = Math.Clamp(r.Width - 16, 640, 3840);
+                    int resH = Math.Clamp(r.Height - 39, 480, 2160);
+                    launchArgs += $" -WINDOWED -ResX={resW} -ResY={resH} -WinX={r.X} -WinY={r.Y}";
+                }
+
+                AppendIpcLog($"[Launcher] Starting client {i + 1}/{accounts.Count}: \"{exe}\" {launchArgs} -> {host}:{port} (account='{acc}')");
 
                 var psi = new ProcessStartInfo
                 {
                     FileName = exe,
-                    Arguments = $"-LANGUAGEEXT={lang}",
+                    Arguments = launchArgs,
                     WorkingDirectory = Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory,
                     UseShellExecute = false
                 };
@@ -613,10 +630,11 @@ public sealed partial class MainWindow : Window
             {
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(8000);
-                    int tiled = MultiboxManager.TileClientWindows(launchedPids);
-                    if (tiled > 0)
-                        AppendIpcLog($"[Multibox] Auto-tiled {tiled} TERA client window(s).");
+                    try
+                    {
+                        await MultiboxManager.WaitAndTileClientWindowsAsync(launchedPids, AppendIpcLog);
+                    }
+                    catch { }
                 });
             }
         }

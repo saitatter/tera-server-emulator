@@ -580,7 +580,9 @@ public sealed partial class MainWindow : Window
                 {
                     var r = tileRects[i];
                     var (resW, resH) = MultiboxManager.ChooseWindowedResolution(r.Width, r.Height);
-                    launchArgs += $" -WINDOWED -ResX={resW} -ResY={resH} -WinX={r.X} -WinY={r.Y}";
+                    int winX = (i % 2 == 0) ? r.X : Math.Max(0, (r.X + r.Width) - (resW + 16));
+                    int winY = r.Y;
+                    launchArgs += $" -WINDOWED -ResX={resW} -ResY={resH} -WinX={winX} -WinY={winY}";
                 }
 
                 AppendIpcLog($"[Launcher] Starting client {i + 1}/{accounts.Count}: \"{exe}\" {launchArgs} -> {host}:{port} (account='{acc}')");

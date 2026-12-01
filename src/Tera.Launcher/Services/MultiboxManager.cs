@@ -114,34 +114,27 @@ public static partial class MultiboxManager
     }
 
     /// <summary>
-    /// Picks a crisp standard 16:9 resolution that fits inside a tile cell so UE3/TERA
-    /// never falls back to a low/stretched mode.
+    /// Picks a crisp standard resolution that TERA/UE3 natively supports and that fits inside a tile cell.
     /// </summary>
     public static (int Width, int Height) ChooseWindowedResolution(int cellWidth, int cellHeight)
     {
-        int availW = Math.Max(640, cellWidth - 16);
-        int availH = Math.Max(480, cellHeight - 39);
-
+        // Standard resolutions supported by TERA GF 115.02 without falling back
         (int W, int H)[] candidates =
         [
             (1920, 1080),
             (1600, 900),
             (1280, 720),
-            (1024, 576),
-            (960, 540),
+            (1024, 768),
             (800, 600)
         ];
 
         foreach (var (w, h) in candidates)
         {
-            if (w <= availW && h <= availH)
+            if (w <= cellWidth && h <= cellHeight)
                 return (w, h);
         }
 
-        // Fallback: fit 16:9 inside available bounds
-        int wFit = Math.Max(640, Math.Min(availW, availH * 16 / 9));
-        int hFit = Math.Max(480, wFit * 9 / 16);
-        return (wFit, hFit);
+        return (800, 600);
     }
 
     /// <summary>
@@ -315,23 +308,54 @@ public static partial class MultiboxManager
         if (!OperatingSystem.IsWindows() || pids.Count == 0)
             return 0;
 
-        var rects = ComputeTileRects(pids.Count);
-        int tiled = 0;
+        if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, out RECT work, 0))
+            return 0;
 
+        int workW = Math.Max(800, work.Right - work.Left);
+        int workH = Math.Max(600, work.Bottom - work.Top);
+        int cols = pids.Count <= 1 ? 1 : 2;
+        int rows = pids.Count <= 2 ? 1 : 2;
+        int cellW = workW / cols;
+        int cellH = workH / rows;
+        var (resW, resH) = ChooseWindowedResolution(cellW, cellH);
+
+        int tiled = 0;
         for (int i = 0; i < pids.Count; i++)
         {
             IntPtr hwnd = FindGameWindowForPid((uint)pids[i]);
             if (hwnd == IntPtr.Zero)
                 continue;
 
-            var r = rects[Math.Min(i, rects.Count - 1)];
-            var (resW, resH) = ChooseWindowedResolution(r.Width, r.Height);
-            int winW = Math.Min(r.Width, resW + 16);
-            int winH = Math.Min(r.Height, resH + 39);
-            int winX = r.X + Math.Max(0, (r.Width - winW) / 2);
-            int winY = r.Y + Math.Max(0, (r.Height - winH) / 2);
             ForceWindowedStyle(hwnd);
             ShowWindow(hwnd, SW_RESTORE);
+
+            // Use the actual window outer dimensions if already at target size, else estimated chrome around resW x resH
+            int winW = resW + 16;
+            int winH = resH + 39;
+            if (GetWindowRect(hwnd, out RECT cur))
+            {
+                int curW = cur.Right - cur.Left;
+                int curH = cur.Bottom - cur.Top;
+                if (curW >= 640 && curW <= workW) winW = curW;
+                if (curH >= 480 && curH <= workH) winH = curH;
+            }
+
+            int col = i % cols;
+            int row = i / cols;
+
+            // Anchor left/right columns flush to the primary monitor's edges so windows NEVER spill onto monitor #2
+            int winX = cols == 1
+                ? work.Left + Math.Max(0, (workW - winW) / 2)
+                : (col == 0 ? work.Left : work.Right - winW);
+
+            int winY = rows == 1
+                ? work.Top + Math.Max(0, (workH - winH) / 2)
+                : (row == 0 ? work.Top : work.Bottom - winH);
+
+            // Final strict clamp inside primary monitor work area
+            winX = Math.Clamp(winX, work.Left, Math.Max(work.Left, work.Right - winW));
+            winY = Math.Clamp(winY, work.Top, Math.Max(work.Top, work.Bottom - winH));
+
             if (SetWindowPos(hwnd, IntPtr.Zero, winX, winY, winW, winH, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW))
                 tiled++;
         }

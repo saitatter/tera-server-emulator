@@ -380,6 +380,12 @@ public sealed partial class WorldSessionTests
         var refresh = SAbnormalityRefreshPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_ABNORMALITY_REFRESH))[^1]);
         Assert.Equal(4000u, refresh.Id);
 
+        int viewerId = host.CreateCharacter("BuffViewer");
+        var viewer = await host.ConnectAsync();
+        var viewerEntry = await viewer.EnterWorldAsync(viewerId);
+        Assert.Contains(viewerEntry, p => OpcodeOf(p) == GameOpcode.S_ABNORMALITY_BEGIN
+            && SAbnormalityBeginPacket.Decode(p).Id == 4000u);
+
         var end = SAbnormalityEndPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_ABNORMALITY_END))[^1]);
         Assert.Equal(4000u, end.Id);
     }

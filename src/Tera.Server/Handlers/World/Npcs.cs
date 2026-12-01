@@ -215,18 +215,51 @@ public sealed partial class WorldHandlers
                 await session.RunInWorldAsync(session.ZoneVisit, async () =>
                 {
                     List<uint>? expired = null;
-                    foreach (var (id, abn) in session.Player.ActiveAbnormalities)
+                    bool statChanged = false;
+                    foreach (var (id, abn) in session.Player.ActiveAbnormalities.ToArray())
                     {
                         if (now >= abn.ExpiresAtMs)
+                        {
                             (expired ??= []).Add(id);
+                            statChanged |= abn.HasStatModifier;
+                            continue;
+                        }
+                        if (abn.PeriodicHpDelta != 0 && abn.TickIntervalMs > 0 && now >= abn.NextTickAtMs && session.Alive)
+                        {
+                            session.Player.ActiveAbnormalities[id] = abn with { NextTickAtMs = now + abn.TickIntervalMs };
+                            long before = session.CurrentHp;
+                            if (abn.PeriodicHpDelta > 0)
+                                session.Heal(abn.PeriodicHpDelta, 0);
+                            else
+                                session.ApplyDamage(-abn.PeriodicHpDelta);
+                            long diff = session.CurrentHp - before;
+                            if (diff != 0)
+                            {
+                                byte[] hpPkt = new SCreatureChangeHpPacket
+                                {
+                                    CurHp = session.CurrentHp,
+                                    MaxHp = session.MaxHp,
+                                    Diff = diff,
+                                    Type = diff > 0 ? 1u : 0u,
+                                    Target = session.GameId,
+                                    Source = abn.Source,
+                                    AbnormalityId = abn.Id
+                                }.Encode();
+                                await _world.BroadcastInZoneAsync(session.Space, hpPkt, excludeGameId: null, ct);
+                                await BroadcastPartyVitalsAsync(session, hpChanged: true, mpChanged: false, ct);
+                            }
+                        }
                     }
-                    if (expired is null)
-                        return false;
-                    foreach (uint id in expired)
+                    if (expired is not null)
                     {
-                        session.Player.ActiveAbnormalities.Remove(id);
-                        byte[] end = new SAbnormalityEndPacket { Target = session.GameId, Id = id }.Encode();
-                        await _world.BroadcastInZoneAsync(session.Space, end, excludeGameId: null, ct);
+                        foreach (uint id in expired)
+                        {
+                            session.Player.ActiveAbnormalities.Remove(id);
+                            byte[] end = new SAbnormalityEndPacket { Target = session.GameId, Id = id }.Encode();
+                            await _world.BroadcastInZoneAsync(session.Space, end, excludeGameId: null, ct);
+                        }
+                        if (statChanged)
+                            await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct, quiet: true);
                     }
                     return true;
                 }, false, ct);

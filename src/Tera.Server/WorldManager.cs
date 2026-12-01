@@ -75,7 +75,25 @@ public sealed class WorldManager
             var displayed = receiver.Session.Player.VisiblePeerIds;
             if (!displayed.Contains(actor.GameId) && IsCurrent(actor)
                 && await SendToPresenceAsync(receiver, buildSpawn(actor.Session), ct, quiet: true, source: actor))
+            {
                 displayed.Add(actor.GameId);
+                long now = Environment.TickCount64;
+                foreach (var abn in actor.Session.Player.ActiveAbnormalities.Values.ToArray())
+                {
+                    long remaining = abn.ExpiresAtMs - now;
+                    if (remaining <= 0)
+                        continue;
+                    byte[] abnPkt = new SAbnormalityBeginPacket
+                    {
+                        Target = actor.GameId,
+                        Source = abn.Source,
+                        Id = abn.Id,
+                        Duration = remaining,
+                        Stacks = abn.Stacks
+                    }.Encode();
+                    await SendToPresenceAsync(receiver, abnPkt, ct, quiet: true, source: actor);
+                }
+            }
         }
     }
 

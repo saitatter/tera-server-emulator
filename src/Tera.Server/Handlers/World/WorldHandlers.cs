@@ -360,18 +360,39 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
     }
 
-    public async Task ApplyAbnormalityAsync(ClientSession session, uint abnormalityId, long durationMs, CancellationToken ct)
+    public async Task ApplyAbnormalityAsync(
+        ClientSession session,
+        uint abnormalityId,
+        long durationMs,
+        CancellationToken ct,
+        short speedBonus = 0,
+        int powerBonus = 0,
+        int enduranceBonus = 0,
+        int periodicHpDelta = 0,
+        int tickIntervalMs = 0)
     {
         if (session.ActiveCharacter is null || !session.Alive)
             return;
 
+        long now = Environment.TickCount64;
         long clampedDuration = Math.Clamp(durationMs, 1000, 600_000);
-        long expiresAt = Environment.TickCount64 + clampedDuration;
+        long expiresAt = now + clampedDuration;
         ulong gameId = session.GameId;
         WorldSpace space = session.Space;
 
         bool refreshed = session.Player.ActiveAbnormalities.ContainsKey(abnormalityId);
-        session.Player.ActiveAbnormalities[abnormalityId] = new ActiveAbnormality(abnormalityId, gameId, expiresAt, Stacks: 1);
+        var record = new ActiveAbnormality(
+            abnormalityId,
+            gameId,
+            expiresAt,
+            Stacks: 1,
+            SpeedBonus: speedBonus,
+            PowerBonus: powerBonus,
+            EnduranceBonus: enduranceBonus,
+            PeriodicHpDelta: periodicHpDelta,
+            TickIntervalMs: tickIntervalMs,
+            NextTickAtMs: tickIntervalMs > 0 ? now + tickIntervalMs : 0);
+        session.Player.ActiveAbnormalities[abnormalityId] = record;
 
         byte[] packet = refreshed
             ? new SAbnormalityRefreshPacket
@@ -390,6 +411,8 @@ public sealed partial class WorldHandlers
                 Stacks = 1
             }.Encode();
         await _world.BroadcastInZoneAsync(space, packet, excludeGameId: null, ct);
+        if (record.HasStatModifier)
+            await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct, quiet: true);
     }
 
     internal async Task ClearAbnormalitiesAsync(ClientSession session, CancellationToken ct)
@@ -397,6 +420,7 @@ public sealed partial class WorldHandlers
         if (session.Player.ActiveAbnormalities.Count == 0)
             return;
 
+        bool hadStatModifier = session.Player.ActiveAbnormalities.Values.Any(a => a.HasStatModifier);
         uint[] ids = session.Player.ActiveAbnormalities.Keys.ToArray();
         session.Player.ActiveAbnormalities.Clear();
         foreach (uint id in ids)
@@ -404,6 +428,8 @@ public sealed partial class WorldHandlers
             byte[] end = new SAbnormalityEndPacket { Target = session.GameId, Id = id }.Encode();
             await _world.BroadcastInZoneAsync(session.Space, end, excludeGameId: null, ct);
         }
+        if (hadStatModifier)
+            await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct, quiet: true);
     }
 
     public async Task SpawnCampfireAsync(ClientSession session, CancellationToken ct)
@@ -429,7 +455,8 @@ public sealed partial class WorldHandlers
         session.Heal(hpAmount: session.MaxHp / 2, mpAmount: session.MaxMp / 2);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
         await BroadcastPartyVitalsAsync(session, hpChanged: true, mpChanged: true, ct);
-        await ApplyAbnormalityAsync(session, abnormalityId: 4000, durationMs: 60_000, ct);
+        await ApplyAbnormalityAsync(session, abnormalityId: 4000, durationMs: 60_000, ct,
+            periodicHpDelta: (int)Math.Max(50, session.MaxHp / 30), tickIntervalMs: 2_000);
     }
 
     [PacketHandler(GameOpcode.C_CHAT)]

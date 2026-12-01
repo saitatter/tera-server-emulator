@@ -8,7 +8,20 @@ using Tera.Protocol.Packets;
 namespace Tera.Server;
 
 internal readonly record struct PlayerAction(uint ActionId, ulong SkillId, Vector3 Origin, uint Stage = 0);
-internal readonly record struct ActiveAbnormality(uint Id, ulong Source, long ExpiresAtMs, int Stacks);
+internal sealed record ActiveAbnormality(
+    uint Id,
+    ulong Source,
+    long ExpiresAtMs,
+    int Stacks,
+    short SpeedBonus = 0,
+    int PowerBonus = 0,
+    int EnduranceBonus = 0,
+    int PeriodicHpDelta = 0,
+    int TickIntervalMs = 0,
+    long NextTickAtMs = 0)
+{
+    public bool HasStatModifier => SpeedBonus != 0 || PowerBonus != 0 || EnduranceBonus != 0;
+}
 
 /// <summary>
 /// Holds the in-world gameplay state for an active character (vitals, progression,
@@ -251,6 +264,15 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         int atkMin = 80 + Level * 25 + (BonusAttackMin > 0 ? BonusAttackMin : BonusAttack);
         int atkMax = 120 + Level * 35 + BonusAttack;
         int def = 80 + Level * 15 + BonusDefense;
+        int abnPower = 0;
+        int abnEndurance = 0;
+        short abnSpeed = 0;
+        foreach (var abn in ActiveAbnormalities.Values)
+        {
+            abnPower += abn.PowerBonus;
+            abnEndurance += abn.EnduranceBonus;
+            abnSpeed += abn.SpeedBonus;
+        }
         return new()
         {
             Hp = CurrentHp,
@@ -260,6 +282,8 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
             MaxMp = MaxMp,
             Power = power,
             Endurance = endurance,
+            PowerBonus = abnPower,
+            EnduranceBonus = abnEndurance,
             CritRate = cls.CritRate,
             CritResist = cls.CritResist,
             AttackSpeed = cls.AttackSpeed,
@@ -277,7 +301,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
             DefensePhysical = def,
             DefenseMagical = def,
             TotalDefense = def,
-            RunSpeedBonus = MountId != 0 ? (short)130 : (short)0,
+            RunSpeedBonus = (short)((MountId != 0 ? 130 : 0) + abnSpeed),
             Level = (ushort)Level,
             TrueLevel = Level,
             Alive = Alive,

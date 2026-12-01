@@ -7,10 +7,10 @@ namespace Tera.Server.Handlers;
 public sealed partial class InventoryHandlers
 {
     internal IReadOnlyDictionary<int, long>? GetGatheringCooldowns(int characterId) =>
-        (_inventory as SqliteInventoryStore)?.GetGatheringCooldowns(characterId);
+        _services?.GetGatheringCooldowns(characterId);
 
     internal bool TryHarvest(int characterId, GatheringRule rule) =>
-        _inventory is SqliteInventoryStore store && store.Harvest(characterId, rule.Id, rule.Reward.ItemId, rule.Reward.Amount,
+        _services is not null && _services.Harvest(characterId, rule.Id, rule.Reward.ItemId, rule.Reward.Amount,
             Math.Clamp(rule.RespawnMs, 1000, 3_600_000));
 
     internal async Task<bool> TryHandleServiceCommandAsync(ClientSession session, string input, CancellationToken ct)
@@ -22,7 +22,7 @@ public sealed partial class InventoryHandlers
         if (command is not ("!buy" or "!sell" or "!craft" or "!vault" or "!deposit" or "!withdraw" or "!upgrade" or "!companion"
             or "!broker" or "!listitem" or "!purchase" or "!unlist" or "!collectsales"))
             return false;
-        if (_inventory is not SqliteInventoryStore store || session.ActiveCharacter is not { } character || !session.Alive)
+        if (_services is not { } store || session.ActiveCharacter is not { } character || !session.Alive)
         {
             await session.SendSystemChatAsync("This service requires a living character.", ct);
             return true;
@@ -45,7 +45,7 @@ public sealed partial class InventoryHandlers
             }
             case "!listitem" when words.Length == 4 && uint.TryParse(words[1], out uint listingSlot)
                 && uint.TryParse(words[2], out uint listingAmount) && long.TryParse(words[3], out long totalPrice):
-                if (store.GetBySlot(characterId, SqliteInventoryStore.ContainerInventory, listingSlot) is { } listedItem
+                if (_inventory.GetBySlot(characterId, SqliteInventoryStore.ContainerInventory, listingSlot) is { } listedItem
                     && store.ListBrokerItem(characterId, listedItem, listingAmount, totalPrice) is { } listing)
                 {
                     await SendInventoryAsync(session, ct);
@@ -101,7 +101,7 @@ public sealed partial class InventoryHandlers
                     if (ValidPrice(offer?.BuyPrice, amount))
                         balance = store.Exchange(characterId, [new(id, (int)amount)], -offer!.BuyPrice * amount);
                 }
-                else if (store.GetBySlot(characterId, SqliteInventoryStore.ContainerInventory, id) is { } item)
+                else if (_inventory.GetBySlot(characterId, SqliteInventoryStore.ContainerInventory, id) is { } item)
                 {
                     var offer = Array.Find(vendor.Offers, offer => offer.ItemId == item.ItemId);
                     if (ValidPrice(offer?.SellPrice, amount))
@@ -128,7 +128,7 @@ public sealed partial class InventoryHandlers
             }
             case "!vault":
             {
-                var items = store.GetByCharacter(characterId, SqliteInventoryStore.ContainerVault);
+                var items = _inventory.GetByCharacter(characterId, SqliteInventoryStore.ContainerVault);
                 message = items.Count == 0 ? "Your vault is empty."
                     : string.Join(", ", items.Take(20).Select(item => $"Slot {item.Slot}: #{item.ItemId} x{item.Amount}"));
                 break;
@@ -139,12 +139,12 @@ public sealed partial class InventoryHandlers
                 bool deposit = command == "!deposit";
                 uint bag = SqliteInventoryStore.ContainerInventory;
                 uint vault = SqliteInventoryStore.ContainerVault;
-                changed = store.MoveOrSwap(characterId, deposit ? bag : vault, from, deposit ? vault : bag, to, allowSwap: false);
+                changed = _inventory.MoveOrSwap(characterId, deposit ? bag : vault, from, deposit ? vault : bag, to, allowSwap: false);
                 break;
             }
             case "!upgrade" when words.Length == 2 && uint.TryParse(words[1], out uint slot):
             {
-                var item = store.GetBySlot(characterId, SqliteInventoryStore.ContainerInventory, slot);
+                var item = _inventory.GetBySlot(characterId, SqliteInventoryStore.ContainerInventory, slot);
                 var rule = item is null ? null : Array.Find(rules.Upgrades, rule => rule.ItemId == item.ItemId);
                 if (item is not null && rule is { MaterialAmount: > 0, MaterialId: > 0 } && item.Enchant < rule.MaximumLevel)
                     balance = store.Upgrade(characterId, item, new QuestInventoryChange(rule.MaterialId, -rule.MaterialAmount), rule.Cost);

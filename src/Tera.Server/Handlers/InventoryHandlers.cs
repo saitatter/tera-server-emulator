@@ -16,14 +16,17 @@ public sealed partial class InventoryHandlers
     public const uint CampfireItemId = 600;
 
     private readonly IInventoryStore _inventory;
+    private readonly IPlayerServicesStore? _services;
     private readonly WorldManager _world;
     private readonly WorldHandlers _worldHandlers;
     private readonly GameDataCatalog _catalog;
     private QuestHandlers? _questHandlers;
 
-    public InventoryHandlers(IInventoryStore inventory, WorldManager world, WorldHandlers worldHandlers, GameDataCatalog? catalog = null)
+    public InventoryHandlers(IInventoryStore inventory, WorldManager world, WorldHandlers worldHandlers,
+        GameDataCatalog? catalog = null, IPlayerServicesStore? services = null)
     {
         _inventory = inventory;
+        _services = services ?? inventory as IPlayerServicesStore;
         _world = world;
         _worldHandlers = worldHandlers;
         _catalog = catalog ?? GameDataCatalog.Empty;
@@ -199,9 +202,9 @@ public sealed partial class InventoryHandlers
             return;
 
         if (Array.Exists(session.Config.Gameplay.Companions, rule => rule.ItemId == item.ItemId)
-            && _inventory is SqliteInventoryStore companionStore)
+            && _services is not null)
         {
-            bool learned = companionStore.RegisterCompanion(charId, item.ItemId);
+            bool learned = _services.RegisterCompanion(charId, item.ItemId);
             if (learned)
                 await SendInventoryAsync(session, ct);
             await session.SendSystemChatAsync(learned ? $"Registered companion #{item.ItemId}. Use !companion {item.ItemId}."

@@ -7,7 +7,7 @@ namespace Tera.Database;
 /// <summary>
 /// SQLite-backed character inventory and equipment store.
 /// </summary>
-public sealed partial class SqliteInventoryStore : IInventoryStore
+public sealed partial class SqliteInventoryStore : IInventoryStore, IPlayerServicesStore
 {
     public const uint ContainerInventory = 0;
     public const uint ContainerEquipment = 14;

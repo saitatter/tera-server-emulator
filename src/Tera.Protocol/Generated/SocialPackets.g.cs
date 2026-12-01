@@ -208,6 +208,36 @@ public sealed record PartyMemberEntry
     public bool CanInvite { get; init; } = true;
     public uint Laurel { get; init; } = 0;
     public bool Awakened { get; init; } = false;
+
+    internal static PartyMemberEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort off_Name = reader.ReadUInt16();
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_PlayerId = reader.ReadUInt32();
+        uint v_Level = reader.ReadUInt32();
+        uint v_Class = reader.ReadUInt32();
+        bool v_Online = reader.ReadBool();
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Order = reader.ReadInt32();
+        bool v_CanInvite = reader.ReadBool();
+        uint v_Laurel = reader.ReadUInt32();
+        bool v_Awakened = reader.ReadBool();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        return new PartyMemberEntry
+        {
+            Name = v_Name,
+            ServerId = v_ServerId,
+            PlayerId = v_PlayerId,
+            Level = v_Level,
+            Class = v_Class,
+            Online = v_Online,
+            GameId = v_GameId,
+            Order = v_Order,
+            CanInvite = v_CanInvite,
+            Laurel = v_Laurel,
+            Awakened = v_Awakened,
+        };
+    }
 }
 
 public sealed record SPartyMemberListPacket
@@ -262,6 +292,44 @@ public sealed record SPartyMemberListPacket
             writer.WriteUtf16String(item_Members.Name);
         }
         return writer.ToArray();
+    }
+
+    public static SPartyMemberListPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Members = reader.ReadUInt16();
+        ushort off_Members = reader.ReadUInt16();
+        bool v_Im = reader.ReadBool();
+        bool v_Raid = reader.ReadBool();
+        uint v_LeaderServerId = reader.ReadUInt32();
+        uint v_LeaderPlayerId = reader.ReadUInt32();
+        uint v_LootMethod = reader.ReadUInt32();
+        uint v_LootRarity = reader.ReadUInt32();
+        bool v_LootCombat = reader.ReadBool();
+        bool v_LootRoll = reader.ReadBool();
+        var v_Members = new List<PartyMemberEntry>(cnt_Members);
+        ushort cur_Members = off_Members;
+        for (int i_Members = 0; i_Members < cnt_Members && cur_Members >= PacketReader.HeaderSize; i_Members++)
+        {
+            reader.Position = cur_Members;
+            _ = reader.ReadUInt16();
+            ushort next_Members = reader.ReadUInt16();
+            v_Members.Add(PartyMemberEntry.DecodeFrom(ref reader));
+            if (next_Members <= cur_Members) break;
+            cur_Members = next_Members;
+        }
+        return new SPartyMemberListPacket
+        {
+            Members = v_Members,
+            Im = v_Im,
+            Raid = v_Raid,
+            LeaderServerId = v_LeaderServerId,
+            LeaderPlayerId = v_LeaderPlayerId,
+            LootMethod = v_LootMethod,
+            LootRarity = v_LootRarity,
+            LootCombat = v_LootCombat,
+            LootRoll = v_LootRoll,
+        };
     }
 }
 
@@ -447,6 +515,36 @@ public sealed record FriendEntry
     public uint Class { get; init; } = 0;
     public uint Gender { get; init; } = 0;
     public uint Status { get; init; } = 0;
+
+    internal static FriendEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort off_Name = reader.ReadUInt16();
+        ushort off_MyNote = reader.ReadUInt16();
+        ushort off_TheirNote = reader.ReadUInt16();
+        uint v_Id = reader.ReadUInt32();
+        uint v_Group = reader.ReadUInt32();
+        uint v_Level = reader.ReadUInt32();
+        uint v_Race = reader.ReadUInt32();
+        uint v_Class = reader.ReadUInt32();
+        uint v_Gender = reader.ReadUInt32();
+        uint v_Status = reader.ReadUInt32();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        string v_MyNote = reader.ReadUtf16StringAt(off_MyNote);
+        string v_TheirNote = reader.ReadUtf16StringAt(off_TheirNote);
+        return new FriendEntry
+        {
+            Name = v_Name,
+            MyNote = v_MyNote,
+            TheirNote = v_TheirNote,
+            Id = v_Id,
+            Group = v_Group,
+            Level = v_Level,
+            Race = v_Race,
+            Class = v_Class,
+            Gender = v_Gender,
+            Status = v_Status,
+        };
+    }
 }
 
 public sealed record SFriendListPacket
@@ -492,6 +590,31 @@ public sealed record SFriendListPacket
         writer.PatchOffsetHere(off_PersonalNote);
         writer.WriteUtf16String(PersonalNote);
         return writer.ToArray();
+    }
+
+    public static SFriendListPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Friends = reader.ReadUInt16();
+        ushort off_Friends = reader.ReadUInt16();
+        ushort off_PersonalNote = reader.ReadUInt16();
+        var v_Friends = new List<FriendEntry>(cnt_Friends);
+        ushort cur_Friends = off_Friends;
+        for (int i_Friends = 0; i_Friends < cnt_Friends && cur_Friends >= PacketReader.HeaderSize; i_Friends++)
+        {
+            reader.Position = cur_Friends;
+            _ = reader.ReadUInt16();
+            ushort next_Friends = reader.ReadUInt16();
+            v_Friends.Add(FriendEntry.DecodeFrom(ref reader));
+            if (next_Friends <= cur_Friends) break;
+            cur_Friends = next_Friends;
+        }
+        string v_PersonalNote = reader.ReadUtf16StringAt(off_PersonalNote);
+        return new SFriendListPacket
+        {
+            Friends = v_Friends,
+            PersonalNote = v_PersonalNote,
+        };
     }
 }
 
@@ -639,6 +762,25 @@ public sealed record BlockedUserEntry
     public uint Id { get; init; }
     public int Level { get; init; } = 1;
     public int Class { get; init; } = 0;
+
+    internal static BlockedUserEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort off_Name = reader.ReadUInt16();
+        ushort off_MyNote = reader.ReadUInt16();
+        uint v_Id = reader.ReadUInt32();
+        int v_Level = reader.ReadInt32();
+        int v_Class = reader.ReadInt32();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        string v_MyNote = reader.ReadUtf16StringAt(off_MyNote);
+        return new BlockedUserEntry
+        {
+            Name = v_Name,
+            MyNote = v_MyNote,
+            Id = v_Id,
+            Level = v_Level,
+            Class = v_Class,
+        };
+    }
 }
 
 public sealed record SUserBlockListPacket
@@ -673,6 +815,28 @@ public sealed record SUserBlockListPacket
             writer.WriteUtf16String(item_BlockList.MyNote);
         }
         return writer.ToArray();
+    }
+
+    public static SUserBlockListPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_BlockList = reader.ReadUInt16();
+        ushort off_BlockList = reader.ReadUInt16();
+        var v_BlockList = new List<BlockedUserEntry>(cnt_BlockList);
+        ushort cur_BlockList = off_BlockList;
+        for (int i_BlockList = 0; i_BlockList < cnt_BlockList && cur_BlockList >= PacketReader.HeaderSize; i_BlockList++)
+        {
+            reader.Position = cur_BlockList;
+            _ = reader.ReadUInt16();
+            ushort next_BlockList = reader.ReadUInt16();
+            v_BlockList.Add(BlockedUserEntry.DecodeFrom(ref reader));
+            if (next_BlockList <= cur_BlockList) break;
+            cur_BlockList = next_BlockList;
+        }
+        return new SUserBlockListPacket
+        {
+            BlockList = v_BlockList,
+        };
     }
 }
 

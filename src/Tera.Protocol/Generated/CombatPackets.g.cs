@@ -10,6 +10,17 @@ public sealed record SkillListEntry
 {
     public ulong Id { get; init; }
     public bool Active { get; init; } = true;
+
+    internal static SkillListEntry DecodeFrom(ref PacketReader reader)
+    {
+        ulong v_Id = reader.ReadUInt64();
+        bool v_Active = reader.ReadBool();
+        return new SkillListEntry
+        {
+            Id = v_Id,
+            Active = v_Active,
+        };
+    }
 }
 
 public sealed record SSkillListPacket
@@ -38,6 +49,28 @@ public sealed record SSkillListPacket
         }
         return writer.ToArray();
     }
+
+    public static SSkillListPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Skills = reader.ReadUInt16();
+        ushort off_Skills = reader.ReadUInt16();
+        var v_Skills = new List<SkillListEntry>(cnt_Skills);
+        ushort cur_Skills = off_Skills;
+        for (int i_Skills = 0; i_Skills < cnt_Skills && cur_Skills >= PacketReader.HeaderSize; i_Skills++)
+        {
+            reader.Position = cur_Skills;
+            _ = reader.ReadUInt16();
+            ushort next_Skills = reader.ReadUInt16();
+            v_Skills.Add(SkillListEntry.DecodeFrom(ref reader));
+            if (next_Skills <= cur_Skills) break;
+            cur_Skills = next_Skills;
+        }
+        return new SSkillListPacket
+        {
+            Skills = v_Skills,
+        };
+    }
 }
 
 public sealed record SkillLearnEntry
@@ -46,6 +79,21 @@ public sealed record SkillLearnEntry
     public bool Active { get; init; } = true;
     public uint Cost { get; init; } = 0;
     public uint RequiredLevel { get; init; } = 1;
+
+    internal static SkillLearnEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        bool v_Active = reader.ReadBool();
+        uint v_Cost = reader.ReadUInt32();
+        uint v_RequiredLevel = reader.ReadUInt32();
+        return new SkillLearnEntry
+        {
+            Id = v_Id,
+            Active = v_Active,
+            Cost = v_Cost,
+            RequiredLevel = v_RequiredLevel,
+        };
+    }
 }
 
 public sealed record SSkillLearnListPacket
@@ -75,6 +123,28 @@ public sealed record SSkillLearnListPacket
             writer.WriteUInt32(item_Skills.RequiredLevel);
         }
         return writer.ToArray();
+    }
+
+    public static SSkillLearnListPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Skills = reader.ReadUInt16();
+        ushort off_Skills = reader.ReadUInt16();
+        var v_Skills = new List<SkillLearnEntry>(cnt_Skills);
+        ushort cur_Skills = off_Skills;
+        for (int i_Skills = 0; i_Skills < cnt_Skills && cur_Skills >= PacketReader.HeaderSize; i_Skills++)
+        {
+            reader.Position = cur_Skills;
+            _ = reader.ReadUInt16();
+            ushort next_Skills = reader.ReadUInt16();
+            v_Skills.Add(SkillLearnEntry.DecodeFrom(ref reader));
+            if (next_Skills <= cur_Skills) break;
+            cur_Skills = next_Skills;
+        }
+        return new SSkillLearnListPacket
+        {
+            Skills = v_Skills,
+        };
     }
 }
 
@@ -272,6 +342,21 @@ public sealed record ActionStageAnimSeq
     public float XyRate { get; init; }
     public float ZRate { get; init; }
     public float Distance { get; init; }
+
+    internal static ActionStageAnimSeq DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Duration = reader.ReadUInt32();
+        float v_XyRate = reader.ReadSingle();
+        float v_ZRate = reader.ReadSingle();
+        float v_Distance = reader.ReadSingle();
+        return new ActionStageAnimSeq
+        {
+            Duration = v_Duration,
+            XyRate = v_XyRate,
+            ZRate = v_ZRate,
+            Distance = v_Distance,
+        };
+    }
 }
 
 public sealed record SActionStagePacket
@@ -335,6 +420,62 @@ public sealed record SActionStagePacket
             writer.WriteSingle(item_AnimSeq.Distance);
         }
         return writer.ToArray();
+    }
+
+    public static SActionStagePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_AnimSeq = reader.ReadUInt16();
+        ushort off_AnimSeq = reader.ReadUInt16();
+        ulong v_GameId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        uint v_TemplateId = reader.ReadUInt32();
+        ulong v_SkillId = reader.ReadUInt64();
+        uint v_Stage = reader.ReadUInt32();
+        float v_Speed = reader.ReadSingle();
+        float v_ProjectileSpeed = reader.ReadSingle();
+        uint v_ActionId = reader.ReadUInt32();
+        float v_EffectScale = reader.ReadSingle();
+        bool v_Moving = reader.ReadBool();
+        float v_DestX = reader.ReadSingle();
+        float v_DestY = reader.ReadSingle();
+        float v_DestZ = reader.ReadSingle();
+        ulong v_Target = reader.ReadUInt64();
+        var v_AnimSeq = new List<ActionStageAnimSeq>(cnt_AnimSeq);
+        ushort cur_AnimSeq = off_AnimSeq;
+        for (int i_AnimSeq = 0; i_AnimSeq < cnt_AnimSeq && cur_AnimSeq >= PacketReader.HeaderSize; i_AnimSeq++)
+        {
+            reader.Position = cur_AnimSeq;
+            _ = reader.ReadUInt16();
+            ushort next_AnimSeq = reader.ReadUInt16();
+            v_AnimSeq.Add(ActionStageAnimSeq.DecodeFrom(ref reader));
+            if (next_AnimSeq <= cur_AnimSeq) break;
+            cur_AnimSeq = next_AnimSeq;
+        }
+        return new SActionStagePacket
+        {
+            AnimSeq = v_AnimSeq,
+            GameId = v_GameId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+            TemplateId = v_TemplateId,
+            SkillId = v_SkillId,
+            Stage = v_Stage,
+            Speed = v_Speed,
+            ProjectileSpeed = v_ProjectileSpeed,
+            ActionId = v_ActionId,
+            EffectScale = v_EffectScale,
+            Moving = v_Moving,
+            DestX = v_DestX,
+            DestY = v_DestY,
+            DestZ = v_DestZ,
+            Target = v_Target,
+        };
     }
 }
 
@@ -1142,6 +1283,17 @@ public sealed record CrestEntry
 {
     public int Id { get; init; }
     public bool Enable { get; init; } = true;
+
+    internal static CrestEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_Id = reader.ReadInt32();
+        bool v_Enable = reader.ReadBool();
+        return new CrestEntry
+        {
+            Id = v_Id,
+            Enable = v_Enable,
+        };
+    }
 }
 
 public sealed record SCrestInfoPacket
@@ -1173,6 +1325,32 @@ public sealed record SCrestInfoPacket
             writer.WriteBool(item_Crests.Enable);
         }
         return writer.ToArray();
+    }
+
+    public static SCrestInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Crests = reader.ReadUInt16();
+        ushort off_Crests = reader.ReadUInt16();
+        int v_Points = reader.ReadInt32();
+        int v_PointsActive = reader.ReadInt32();
+        var v_Crests = new List<CrestEntry>(cnt_Crests);
+        ushort cur_Crests = off_Crests;
+        for (int i_Crests = 0; i_Crests < cnt_Crests && cur_Crests >= PacketReader.HeaderSize; i_Crests++)
+        {
+            reader.Position = cur_Crests;
+            _ = reader.ReadUInt16();
+            ushort next_Crests = reader.ReadUInt16();
+            v_Crests.Add(CrestEntry.DecodeFrom(ref reader));
+            if (next_Crests <= cur_Crests) break;
+            cur_Crests = next_Crests;
+        }
+        return new SCrestInfoPacket
+        {
+            Crests = v_Crests,
+            Points = v_Points,
+            PointsActive = v_PointsActive,
+        };
     }
 }
 

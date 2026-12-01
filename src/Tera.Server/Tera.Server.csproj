@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Tera.Protocol.Tests" />
+    <EmbeddedResource Include="Resources\shop.html" />
   </ItemGroup>
 
   <PropertyGroup>

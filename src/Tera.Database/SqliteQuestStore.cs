@@ -9,27 +9,23 @@ namespace Tera.Database;
 /// </summary>
 public sealed class SqliteQuestStore : IQuestStore
 {
-    private readonly string _connectionString;
+    private readonly SqliteDatabase _db;
+    private string _connectionString => _db.ConnectionString;
 
     public SqliteQuestStore(string databasePath)
+        : this(new SqliteDatabase(databasePath))
     {
-        string? dir = Path.GetDirectoryName(Path.GetFullPath(databasePath));
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
+    }
 
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate
-        }.ToString();
-
+    public SqliteQuestStore(SqliteDatabase db)
+    {
+        _db = db;
         EnsureSchema();
     }
 
     private void EnsureSchema()
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """

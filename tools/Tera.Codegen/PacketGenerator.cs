@@ -132,15 +132,20 @@ public static partial class PacketGenerator
                 sb.AppendLine("        return writer.ToArray();");
                 sb.AppendLine("    }");
 
-                if (CanEmitDecode(def.Fields))
-                {
-                    sb.AppendLine();
-                    sb.AppendLine($"    public static {className} Decode(ReadOnlySpan<byte> fullPacket)");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        var reader = new PacketReader(fullPacket);");
-                    EmitDecodeBody(sb, className, def.Fields);
-                    sb.AppendLine("    }");
-                }
+                sb.AppendLine();
+                sb.AppendLine($"    public static {className} Decode(ReadOnlySpan<byte> fullPacket)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        var reader = new PacketReader(fullPacket);");
+                EmitDecodeBody(sb, className, def.Fields);
+                sb.AppendLine("    }");
+            }
+            else
+            {
+                sb.AppendLine();
+                sb.AppendLine($"    internal static {className} DecodeFrom(ref PacketReader reader)");
+                sb.AppendLine("    {");
+                EmitDecodeBody(sb, className, def.Fields);
+                sb.AppendLine("    }");
             }
 
             sb.AppendLine("}");
@@ -149,9 +154,6 @@ public static partial class PacketGenerator
 
         return sb.ToString();
     }
-
-    private static bool CanEmitDecode(List<FieldDef> fields) =>
-        fields.All(f => !f.Type.StartsWith("array<", StringComparison.Ordinal));
 
     private static void EmitWriteBody(
         StringBuilder sb,
@@ -255,6 +257,14 @@ public static partial class PacketGenerator
                 sb.AppendLine($"        ushort {cnt} = reader.ReadUInt16();");
                 deferredReads.Add((f, off, cnt));
             }
+            else if (f.Type.StartsWith("array<", StringComparison.Ordinal))
+            {
+                string cnt = $"cnt_{f.Name}";
+                string off = $"off_{f.Name}";
+                sb.AppendLine($"        ushort {cnt} = reader.ReadUInt16();");
+                sb.AppendLine($"        ushort {off} = reader.ReadUInt16();");
+                deferredReads.Add((f, off, cnt));
+            }
             else if (f.Type.StartsWith("pad<", StringComparison.Ordinal))
             {
                 int n = int.Parse(f.Type[4..^1]);
@@ -277,6 +287,21 @@ public static partial class PacketGenerator
                 sb.AppendLine($"        string v_{f.Name} = reader.ReadUtf16StringAt({off});");
             else if (f.Type == "bytes")
                 sb.AppendLine($"        byte[] v_{f.Name} = reader.ReadBytesAt({off}, {cnt!}).ToArray();");
+            else if (f.Type.StartsWith("array<", StringComparison.Ordinal))
+            {
+                string elemType = f.Type[6..^1];
+                sb.AppendLine($"        var v_{f.Name} = new List<{elemType}>({cnt!});");
+                sb.AppendLine($"        ushort cur_{f.Name} = {off};");
+                sb.AppendLine($"        for (int i_{f.Name} = 0; i_{f.Name} < {cnt!} && cur_{f.Name} >= PacketReader.HeaderSize; i_{f.Name}++)");
+                sb.AppendLine("        {");
+                sb.AppendLine($"            reader.Position = cur_{f.Name};");
+                sb.AppendLine("            _ = reader.ReadUInt16();");
+                sb.AppendLine($"            ushort next_{f.Name} = reader.ReadUInt16();");
+                sb.AppendLine($"            v_{f.Name}.Add({elemType}.DecodeFrom(ref reader));");
+                sb.AppendLine($"            if (next_{f.Name} <= cur_{f.Name}) break;");
+                sb.AppendLine($"            cur_{f.Name} = next_{f.Name};");
+                sb.AppendLine("        }");
+            }
         }
 
         sb.AppendLine($"        return new {className}");

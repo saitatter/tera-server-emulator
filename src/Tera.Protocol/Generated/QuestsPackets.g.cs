@@ -373,6 +373,32 @@ public sealed record DialogButtonEntry
     public int RemainingWeeklyEntries { get; init; } = 0;
     public int MaxWeeklyEntries { get; init; } = 0;
     public int Unknown { get; init; } = 0;
+
+    internal static DialogButtonEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort off_Text = reader.ReadUInt16();
+        uint v_Id = reader.ReadUInt32();
+        uint v_Index = reader.ReadUInt32();
+        uint v_Type = reader.ReadUInt32();
+        int v_RemainingDailyEntries = reader.ReadInt32();
+        int v_MaxDailyEntries = reader.ReadInt32();
+        int v_RemainingWeeklyEntries = reader.ReadInt32();
+        int v_MaxWeeklyEntries = reader.ReadInt32();
+        int v_Unknown = reader.ReadInt32();
+        string v_Text = reader.ReadUtf16StringAt(off_Text);
+        return new DialogButtonEntry
+        {
+            Text = v_Text,
+            Id = v_Id,
+            Index = v_Index,
+            Type = v_Type,
+            RemainingDailyEntries = v_RemainingDailyEntries,
+            MaxDailyEntries = v_MaxDailyEntries,
+            RemainingWeeklyEntries = v_RemainingWeeklyEntries,
+            MaxWeeklyEntries = v_MaxWeeklyEntries,
+            Unknown = v_Unknown,
+        };
+    }
 }
 
 public sealed record SDialogPacket
@@ -445,6 +471,63 @@ public sealed record SDialogPacket
         }
         return writer.ToArray();
     }
+
+    public static SDialogPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Buttons = reader.ReadUInt16();
+        ushort off_Buttons = reader.ReadUInt16();
+        reader.Skip(4);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Type = reader.ReadUInt32();
+        uint v_Key1 = reader.ReadUInt32();
+        uint v_Key2 = reader.ReadUInt32();
+        uint v_QuestTaskId = reader.ReadUInt32();
+        uint v_TextId = reader.ReadUInt32();
+        uint v_Id = reader.ReadUInt32();
+        bool v_SpecialActionEnabled = reader.ReadBool();
+        uint v_SpecialActionType = reader.ReadUInt32();
+        bool v_AutoClose = reader.ReadBool();
+        bool v_UnspecifiedReward = reader.ReadBool();
+        bool v_AdditionalReward = reader.ReadBool();
+        uint v_RepeatExtraMoney = reader.ReadUInt32();
+        bool v_RepeatableQuestTask = reader.ReadBool();
+        int v_RepeatCount = reader.ReadInt32();
+        int v_MaxRepeatCount = reader.ReadInt32();
+        bool v_AdditionalRewardEvent = reader.ReadBool();
+        var v_Buttons = new List<DialogButtonEntry>(cnt_Buttons);
+        ushort cur_Buttons = off_Buttons;
+        for (int i_Buttons = 0; i_Buttons < cnt_Buttons && cur_Buttons >= PacketReader.HeaderSize; i_Buttons++)
+        {
+            reader.Position = cur_Buttons;
+            _ = reader.ReadUInt16();
+            ushort next_Buttons = reader.ReadUInt16();
+            v_Buttons.Add(DialogButtonEntry.DecodeFrom(ref reader));
+            if (next_Buttons <= cur_Buttons) break;
+            cur_Buttons = next_Buttons;
+        }
+        return new SDialogPacket
+        {
+            Buttons = v_Buttons,
+            GameId = v_GameId,
+            Type = v_Type,
+            Key1 = v_Key1,
+            Key2 = v_Key2,
+            QuestTaskId = v_QuestTaskId,
+            TextId = v_TextId,
+            Id = v_Id,
+            SpecialActionEnabled = v_SpecialActionEnabled,
+            SpecialActionType = v_SpecialActionType,
+            AutoClose = v_AutoClose,
+            UnspecifiedReward = v_UnspecifiedReward,
+            AdditionalReward = v_AdditionalReward,
+            RepeatExtraMoney = v_RepeatExtraMoney,
+            RepeatableQuestTask = v_RepeatableQuestTask,
+            RepeatCount = v_RepeatCount,
+            MaxRepeatCount = v_MaxRepeatCount,
+            AdditionalRewardEvent = v_AdditionalRewardEvent,
+        };
+    }
 }
 
 public sealed record QuestDialogEntry
@@ -455,11 +538,39 @@ public sealed record QuestDialogEntry
     public int HuntingZoneId { get; init; }
     public int TemplateId { get; init; }
     public int Zone { get; init; }
+
+    internal static QuestDialogEntry DecodeFrom(ref PacketReader reader)
+    {
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        int v_HuntingZoneId = reader.ReadInt32();
+        int v_TemplateId = reader.ReadInt32();
+        int v_Zone = reader.ReadInt32();
+        return new QuestDialogEntry
+        {
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            HuntingZoneId = v_HuntingZoneId,
+            TemplateId = v_TemplateId,
+            Zone = v_Zone,
+        };
+    }
 }
 
 public sealed record QuestGoalEntry
 {
     public int Count { get; init; }
+
+    internal static QuestGoalEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_Count = reader.ReadInt32();
+        return new QuestGoalEntry
+        {
+            Count = v_Count,
+        };
+    }
 }
 
 public sealed record QuestInfoEntry
@@ -481,6 +592,71 @@ public sealed record QuestInfoEntry
     public int Unk9 { get; init; } = 0;
     public int Unk10 { get; init; } = 0;
     public int Unk11 { get; init; } = 0;
+
+    internal static QuestInfoEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort cnt_Dialogs = reader.ReadUInt16();
+        ushort off_Dialogs = reader.ReadUInt16();
+        ushort cnt_Goals = reader.ReadUInt16();
+        ushort off_Goals = reader.ReadUInt16();
+        int v_Id = reader.ReadInt32();
+        int v_DbId = reader.ReadInt32();
+        int v_Step = reader.ReadInt32();
+        int v_Unk2 = reader.ReadInt32();
+        int v_Unk3 = reader.ReadInt32();
+        bool v_Unk4 = reader.ReadBool();
+        bool v_Unk5 = reader.ReadBool();
+        bool v_Unk6 = reader.ReadBool();
+        bool v_ShowTracker = reader.ReadBool();
+        bool v_Unk7 = reader.ReadBool();
+        bool v_Unk8 = reader.ReadBool();
+        bool v_Eligible = reader.ReadBool();
+        int v_Unk9 = reader.ReadInt32();
+        int v_Unk10 = reader.ReadInt32();
+        int v_Unk11 = reader.ReadInt32();
+        var v_Dialogs = new List<QuestDialogEntry>(cnt_Dialogs);
+        ushort cur_Dialogs = off_Dialogs;
+        for (int i_Dialogs = 0; i_Dialogs < cnt_Dialogs && cur_Dialogs >= PacketReader.HeaderSize; i_Dialogs++)
+        {
+            reader.Position = cur_Dialogs;
+            _ = reader.ReadUInt16();
+            ushort next_Dialogs = reader.ReadUInt16();
+            v_Dialogs.Add(QuestDialogEntry.DecodeFrom(ref reader));
+            if (next_Dialogs <= cur_Dialogs) break;
+            cur_Dialogs = next_Dialogs;
+        }
+        var v_Goals = new List<QuestGoalEntry>(cnt_Goals);
+        ushort cur_Goals = off_Goals;
+        for (int i_Goals = 0; i_Goals < cnt_Goals && cur_Goals >= PacketReader.HeaderSize; i_Goals++)
+        {
+            reader.Position = cur_Goals;
+            _ = reader.ReadUInt16();
+            ushort next_Goals = reader.ReadUInt16();
+            v_Goals.Add(QuestGoalEntry.DecodeFrom(ref reader));
+            if (next_Goals <= cur_Goals) break;
+            cur_Goals = next_Goals;
+        }
+        return new QuestInfoEntry
+        {
+            Dialogs = v_Dialogs,
+            Goals = v_Goals,
+            Id = v_Id,
+            DbId = v_DbId,
+            Step = v_Step,
+            Unk2 = v_Unk2,
+            Unk3 = v_Unk3,
+            Unk4 = v_Unk4,
+            Unk5 = v_Unk5,
+            Unk6 = v_Unk6,
+            ShowTracker = v_ShowTracker,
+            Unk7 = v_Unk7,
+            Unk8 = v_Unk8,
+            Eligible = v_Eligible,
+            Unk9 = v_Unk9,
+            Unk10 = v_Unk10,
+            Unk11 = v_Unk11,
+        };
+    }
 }
 
 public sealed record SQuestInfoPacket
@@ -550,6 +726,28 @@ public sealed record SQuestInfoPacket
             }
         }
         return writer.ToArray();
+    }
+
+    public static SQuestInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Quests = reader.ReadUInt16();
+        ushort off_Quests = reader.ReadUInt16();
+        var v_Quests = new List<QuestInfoEntry>(cnt_Quests);
+        ushort cur_Quests = off_Quests;
+        for (int i_Quests = 0; i_Quests < cnt_Quests && cur_Quests >= PacketReader.HeaderSize; i_Quests++)
+        {
+            reader.Position = cur_Quests;
+            _ = reader.ReadUInt16();
+            ushort next_Quests = reader.ReadUInt16();
+            v_Quests.Add(QuestInfoEntry.DecodeFrom(ref reader));
+            if (next_Quests <= cur_Quests) break;
+            cur_Quests = next_Quests;
+        }
+        return new SQuestInfoPacket
+        {
+            Quests = v_Quests,
+        };
     }
 }
 
@@ -670,6 +868,27 @@ public sealed record WorldQuestVillagerEntry
     public float Y { get; init; }
     public float Z { get; init; }
     public int Zone { get; init; }
+
+    internal static WorldQuestVillagerEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_Unk1 = reader.ReadInt32();
+        int v_Template = reader.ReadInt32();
+        int v_HuntingZone = reader.ReadInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        int v_Zone = reader.ReadInt32();
+        return new WorldQuestVillagerEntry
+        {
+            Unk1 = v_Unk1,
+            Template = v_Template,
+            HuntingZone = v_HuntingZone,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Zone = v_Zone,
+        };
+    }
 }
 
 public sealed record SWorldQuestVillagerInfoPacket
@@ -702,6 +921,28 @@ public sealed record SWorldQuestVillagerInfoPacket
             writer.WriteInt32(item_Npcs.Zone);
         }
         return writer.ToArray();
+    }
+
+    public static SWorldQuestVillagerInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Npcs = reader.ReadUInt16();
+        ushort off_Npcs = reader.ReadUInt16();
+        var v_Npcs = new List<WorldQuestVillagerEntry>(cnt_Npcs);
+        ushort cur_Npcs = off_Npcs;
+        for (int i_Npcs = 0; i_Npcs < cnt_Npcs && cur_Npcs >= PacketReader.HeaderSize; i_Npcs++)
+        {
+            reader.Position = cur_Npcs;
+            _ = reader.ReadUInt16();
+            ushort next_Npcs = reader.ReadUInt16();
+            v_Npcs.Add(WorldQuestVillagerEntry.DecodeFrom(ref reader));
+            if (next_Npcs <= cur_Npcs) break;
+            cur_Npcs = next_Npcs;
+        }
+        return new SWorldQuestVillagerInfoPacket
+        {
+            Npcs = v_Npcs,
+        };
     }
 }
 

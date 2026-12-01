@@ -12,12 +12,50 @@ public sealed record AttendanceDay
     public bool Claimed { get; init; } = false;
     public int Item { get; init; } = 0;
     public int Amount { get; init; } = 0;
+
+    internal static AttendanceDay DecodeFrom(ref PacketReader reader)
+    {
+        bool v_Available = reader.ReadBool();
+        bool v_Claimed = reader.ReadBool();
+        int v_Item = reader.ReadInt32();
+        int v_Amount = reader.ReadInt32();
+        return new AttendanceDay
+        {
+            Available = v_Available,
+            Claimed = v_Claimed,
+            Item = v_Item,
+            Amount = v_Amount,
+        };
+    }
 }
 
 public sealed record AttendanceWeek
 {
     public IReadOnlyList<AttendanceDay> Days { get; init; } = [];
     public long Time { get; init; }
+
+    internal static AttendanceWeek DecodeFrom(ref PacketReader reader)
+    {
+        ushort cnt_Days = reader.ReadUInt16();
+        ushort off_Days = reader.ReadUInt16();
+        long v_Time = reader.ReadInt64();
+        var v_Days = new List<AttendanceDay>(cnt_Days);
+        ushort cur_Days = off_Days;
+        for (int i_Days = 0; i_Days < cnt_Days && cur_Days >= PacketReader.HeaderSize; i_Days++)
+        {
+            reader.Position = cur_Days;
+            _ = reader.ReadUInt16();
+            ushort next_Days = reader.ReadUInt16();
+            v_Days.Add(AttendanceDay.DecodeFrom(ref reader));
+            if (next_Days <= cur_Days) break;
+            cur_Days = next_Days;
+        }
+        return new AttendanceWeek
+        {
+            Days = v_Days,
+            Time = v_Time,
+        };
+    }
 }
 
 public sealed record SEventGuidePacket
@@ -63,12 +101,48 @@ public sealed record SEventGuidePacket
         }
         return writer.ToArray();
     }
+
+    public static SEventGuidePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Weeks = reader.ReadUInt16();
+        ushort off_Weeks = reader.ReadUInt16();
+        reader.Skip(4);
+        uint v_Online = reader.ReadUInt32();
+        var v_Weeks = new List<AttendanceWeek>(cnt_Weeks);
+        ushort cur_Weeks = off_Weeks;
+        for (int i_Weeks = 0; i_Weeks < cnt_Weeks && cur_Weeks >= PacketReader.HeaderSize; i_Weeks++)
+        {
+            reader.Position = cur_Weeks;
+            _ = reader.ReadUInt16();
+            ushort next_Weeks = reader.ReadUInt16();
+            v_Weeks.Add(AttendanceWeek.DecodeFrom(ref reader));
+            if (next_Weeks <= cur_Weeks) break;
+            cur_Weeks = next_Weeks;
+        }
+        return new SEventGuidePacket
+        {
+            Weeks = v_Weeks,
+            Online = v_Online,
+        };
+    }
 }
 
 public sealed record AchievementCompletion
 {
     public uint Id { get; init; }
     public ulong CompletionTime { get; init; }
+
+    internal static AchievementCompletion DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        ulong v_CompletionTime = reader.ReadUInt64();
+        return new AchievementCompletion
+        {
+            Id = v_Id,
+            CompletionTime = v_CompletionTime,
+        };
+    }
 }
 
 public sealed record SLoadAchievementListPacket
@@ -109,6 +183,41 @@ public sealed record SLoadAchievementListPacket
             writer.WriteUInt64(item_Achievements.CompletionTime);
         }
         return writer.ToArray();
+    }
+
+    public static SLoadAchievementListPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Achievements = reader.ReadUInt16();
+        ushort off_Achievements = reader.ReadUInt16();
+        reader.Skip(4);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_Possible = reader.ReadUInt32();
+        uint v_Accomplished = reader.ReadUInt32();
+        uint v_LaurelPoints = reader.ReadUInt32();
+        uint v_Title = reader.ReadUInt32();
+        var v_Achievements = new List<AchievementCompletion>(cnt_Achievements);
+        ushort cur_Achievements = off_Achievements;
+        for (int i_Achievements = 0; i_Achievements < cnt_Achievements && cur_Achievements >= PacketReader.HeaderSize; i_Achievements++)
+        {
+            reader.Position = cur_Achievements;
+            _ = reader.ReadUInt16();
+            ushort next_Achievements = reader.ReadUInt16();
+            v_Achievements.Add(AchievementCompletion.DecodeFrom(ref reader));
+            if (next_Achievements <= cur_Achievements) break;
+            cur_Achievements = next_Achievements;
+        }
+        return new SLoadAchievementListPacket
+        {
+            Achievements = v_Achievements,
+            GameId = v_GameId,
+            ServerId = v_ServerId,
+            Possible = v_Possible,
+            Accomplished = v_Accomplished,
+            LaurelPoints = v_LaurelPoints,
+            Title = v_Title,
+        };
     }
 }
 

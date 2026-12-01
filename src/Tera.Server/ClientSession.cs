@@ -34,52 +34,46 @@ public sealed class ClientSession
 
     private TeraSessionCrypto? _crypto;
 
+    public PlayerState Player { get; } = new();
     public long SessionId { get; }
     public ServerConfig Config { get; }
     internal bool IsLoopback => _tcp.Client.RemoteEndPoint is IPEndPoint endpoint && IPAddress.IsLoopback(endpoint.Address);
     public string AccountName { get; private set; } = "dev";
     public SessionPhase Phase { get; private set; } = SessionPhase.Connecting;
-    internal int ZoneVisit { get; private set; }
-    internal (uint ActionId, ulong SkillId)? ActiveSkill { get; set; }
-    internal Dictionary<uint, Queue<long>> SkillCooldowns { get; } = [];
-    internal long SkillInvincibleUntil { get; set; }
-    internal (int Type, int Id)? ShopContract { get; set; }
-    public CharacterRecord? ActiveCharacter { get; private set; }
-    public ulong GameId { get; private set; }
-    public uint TemplateId { get; private set; }
-    public int CurrentZoneId { get; private set; }
-    public float X { get; private set; }
-    public float Y { get; private set; }
-    public float Z { get; private set; }
-    public short Heading { get; private set; }
 
-    public int Level { get; private set; } = 1;
-    public long Exp { get; private set; }
-    public long MaxHp => MaxHpAt(Level);
-    public long CurrentHp { get; private set; } = 5000;
-    public int MaxMp => MaxMpAt(Level);
-    public int CurrentMp { get; private set; } = 2000;
-    public long Money { get; private set; } = 100000;
-    public bool Alive { get; private set; } = true;
-    public uint MountId { get; set; }
-    public int BonusAttack { get; set; }
-    public int BonusDefense { get; set; }
-    internal long LastCombatTimeMs { get; private set; }
-    internal bool InCombatStance { get; set; }
-    internal float LastSavedX { get; set; } = float.NaN;
-    internal float LastSavedY { get; set; } = float.NaN;
-    internal float LastSavedZ { get; set; } = float.NaN;
-    internal int LastSavedZoneId { get; set; }
-    internal long LastLocationSaveMs { get; set; }
-    internal HashSet<ulong> VisibleNpcIds { get; } = [];
-    internal Dictionary<ulong, short> VisibleQuestMarkers { get; } = [];
-    internal float LastAoiX { get; set; } = float.NaN;
-    internal float LastAoiY { get; set; } = float.NaN;
+    internal int ZoneVisit => Player.ZoneVisit;
+    internal (uint ActionId, ulong SkillId)? ActiveSkill { get => Player.ActiveSkill; set => Player.ActiveSkill = value; }
+    internal Dictionary<uint, Queue<long>> SkillCooldowns => Player.SkillCooldowns;
+    internal long SkillInvincibleUntil { get => Player.SkillInvincibleUntil; set => Player.SkillInvincibleUntil = value; }
+    internal (int Type, int Id)? ShopContract { get => Player.ShopContract; set => Player.ShopContract = value; }
+    public CharacterRecord? ActiveCharacter => Player.ActiveCharacter;
+    public ulong GameId => Player.GameId;
+    public uint TemplateId => Player.TemplateId;
+    public int CurrentZoneId => Player.CurrentZoneId;
+    public float X => Player.X;
+    public float Y => Player.Y;
+    public float Z => Player.Z;
+    public short Heading => Player.Heading;
+    public int Level => Player.Level;
+    public long Exp => Player.Exp;
+    public long MaxHp => Player.MaxHp;
+    public long CurrentHp => Player.CurrentHp;
+    public int MaxMp => Player.MaxMp;
+    public int CurrentMp => Player.CurrentMp;
+    public long Money => Player.Money;
+    public bool Alive => Player.Alive;
+    public uint MountId { get => Player.MountId; set => Player.MountId = value; }
+    public int BonusAttack { get => Player.BonusAttack; set => Player.BonusAttack = value; }
+    public int BonusDefense { get => Player.BonusDefense; set => Player.BonusDefense = value; }
+    internal long LastCombatTimeMs => Player.LastCombatTimeMs;
+    internal bool InCombatStance { get => Player.InCombatStance; set => Player.InCombatStance = value; }
+    internal HashSet<ulong> VisibleNpcIds => Player.VisibleNpcIds;
+    internal Dictionary<ulong, short> VisibleQuestMarkers => Player.VisibleQuestMarkers;
+    internal float LastAoiX { get => Player.LastAoiX; set => Player.LastAoiX = value; }
+    internal float LastAoiY { get => Player.LastAoiY; set => Player.LastAoiY = value; }
 
-    public static long ExpRequiredForLevel(int level) =>
-        level <= 1 ? 500L : (long)Math.Round(500.0 * Math.Pow(level, 2.2));
-    private static long MaxHpAt(int level) => 4500L + level * 500L;
-    private static int MaxMpAt(int level) => 1900 + level * 100;
+    public static long ExpRequiredForLevel(int level) => PlayerState.ExpRequiredForLevel(level);
+    internal static bool IsWorldPosition(float x, float y, float z) => PlayerState.IsWorldPosition(x, y, z);
 
     public ClientSession(
         long sessionId,
@@ -134,117 +128,51 @@ public sealed class ClientSession
 
     private void AttachCharacter(CharacterRecord character, ulong gameId)
     {
-        ActiveCharacter = character;
-        GameId = gameId;
-        TemplateId = TeraTemplateId.Compute(character.Race, character.Gender, character.Class);
-        Heading = character.Heading;
-        Level = Math.Clamp(character.Level, 1, 70);
-        Exp = Math.Max(0, character.Exp);
-        CurrentHp = character.Hp > 0 ? Math.Min(character.Hp, MaxHp) : MaxHp;
-        CurrentMp = Math.Clamp(character.Mp, 0, MaxMp);
-        Money = Math.Max(0, character.Money);
-        Alive = CurrentHp > 0;
-        BeginWorldLoad(character.ZoneId, character.X, character.Y, character.Z);
+        Player.AttachCharacter(character, gameId);
+        Phase = SessionPhase.LoadingWorld;
     }
 
     internal void BeginWorldLoad(int zoneId, float x, float y, float z)
     {
         Phase = SessionPhase.LoadingWorld;
-        ZoneVisit++;
-        ActiveSkill = null;
-        SkillInvincibleUntil = 0;
-        ShopContract = null;
-        CurrentZoneId = zoneId;
-        X = x;
-        Y = y;
-        Z = z;
+        Player.BeginWorldLoad(zoneId, x, y, z);
     }
 
     internal void CompleteWorldLoad() => Phase = SessionPhase.InWorld;
 
-    public (long NewHp, bool Died) ApplyDamage(long amount)
-    {
-        if (!Alive || amount <= 0 || Environment.TickCount64 < SkillInvincibleUntil)
-            return (CurrentHp, false);
-
-        CurrentHp = Math.Max(0, CurrentHp - amount);
-        bool died = CurrentHp == 0;
-        if (died)
-            Alive = false;
-        return (CurrentHp, died);
-    }
-
-    public void Heal(long hpAmount, int mpAmount)
-    {
-        if (!Alive)
-            return;
-        CurrentHp = Math.Min(MaxHp, CurrentHp + Math.Max(0, hpAmount));
-        CurrentMp = Math.Min(MaxMp, CurrentMp + Math.Max(0, mpAmount));
-    }
-
-    public void RestoreFullVitals()
-    {
-        Alive = true;
-        CurrentHp = MaxHp;
-        CurrentMp = MaxMp;
-    }
-
-    public void MarkCombatActivity() => LastCombatTimeMs = Environment.TickCount64;
+    public (long NewHp, bool Died) ApplyDamage(long amount) => Player.ApplyDamage(amount);
+    public void Heal(long hpAmount, int mpAmount) => Player.Heal(hpAmount, mpAmount);
+    public void RestoreFullVitals() => Player.RestoreFullVitals();
+    public void MarkCombatActivity() => Player.MarkCombatActivity();
+    public bool RegenerateVitals(long nowMs, out long hpDiff, out int mpDiff) => Player.RegenerateVitals(nowMs, out hpDiff, out mpDiff);
+    public void ConsumeMp(int amount) => Player.ConsumeMp(amount);
+    public bool UpdatePosition(float x, float y, float z, short heading) => Player.UpdatePosition(x, y, z, heading);
+    public SPlayerStatUpdatePacket BuildStatUpdatePacket() => Player.BuildStatUpdatePacket();
+    internal CharacterProgression CalculateReward(long gainedExp, long moneyDelta, out int levelsGained) =>
+        Player.CalculateReward(gainedExp, moneyDelta, out levelsGained);
 
     public bool TryPersistLocationIfMoved(long nowMs, long minIntervalMs = 10_000)
     {
         if (ActiveCharacter is not { } character || Phase != SessionPhase.InWorld)
             return false;
-        if (nowMs - LastLocationSaveMs < minIntervalMs)
+        if (nowMs - Player.LastLocationSaveMs < minIntervalMs)
             return false;
 
-        bool changed = CurrentZoneId != LastSavedZoneId
-            || float.IsNaN(LastSavedX)
-            || MathF.Abs(X - LastSavedX) > 25f
-            || MathF.Abs(Y - LastSavedY) > 25f
-            || MathF.Abs(Z - LastSavedZ) > 25f;
+        bool changed = CurrentZoneId != Player.LastSavedZoneId
+            || float.IsNaN(Player.LastSavedX)
+            || MathF.Abs(X - Player.LastSavedX) > 25f
+            || MathF.Abs(Y - Player.LastSavedY) > 25f
+            || MathF.Abs(Z - Player.LastSavedZ) > 25f;
         if (!changed)
             return false;
 
         _characters.UpdateLocation(character.Id, CurrentZoneId, X, Y, Z, Heading);
-        LastSavedZoneId = CurrentZoneId;
-        LastSavedX = X;
-        LastSavedY = Y;
-        LastSavedZ = Z;
-        LastLocationSaveMs = nowMs;
+        Player.LastSavedZoneId = CurrentZoneId;
+        Player.LastSavedX = X;
+        Player.LastSavedY = Y;
+        Player.LastSavedZ = Z;
+        Player.LastLocationSaveMs = nowMs;
         return true;
-    }
-
-    public bool RegenerateVitals(long nowMs, out long hpDiff, out int mpDiff)
-    {
-        hpDiff = 0;
-        mpDiff = 0;
-        if (!Alive || ActiveCharacter is null)
-            return false;
-
-        bool inCombat = nowMs - LastCombatTimeMs < 5_000;
-        if (!inCombat && CurrentHp < MaxHp)
-        {
-            long rate = Math.Max(50L, MaxHp / 20);
-            long nextHp = Math.Min(MaxHp, CurrentHp + rate);
-            hpDiff = nextHp - CurrentHp;
-            CurrentHp = nextHp;
-        }
-
-        if (CurrentMp < MaxMp)
-        {
-            int rate = inCombat ? Math.Max(15, MaxMp / 50) : Math.Max(40, MaxMp / 16);
-            int nextMp = Math.Min(MaxMp, CurrentMp + rate);
-            mpDiff = nextMp - CurrentMp;
-            CurrentMp = nextMp;
-        }
-
-        return hpDiff > 0 || mpDiff > 0;
-    }
-
-    public void ConsumeMp(int amount)
-    {
-        CurrentMp = Math.Max(0, CurrentMp - Math.Max(0, amount));
     }
 
     public bool AddExp(long gainedExp, out int levelsGained)
@@ -254,33 +182,10 @@ public sealed class ClientSession
         return levelsGained > 0;
     }
 
-    internal CharacterProgression CalculateReward(long gainedExp, long moneyDelta, out int levelsGained)
-    {
-        int level = Level;
-        long exp = Exp;
-        levelsGained = 0;
-        if (gainedExp > 0 && level < 70)
-        {
-            exp = gainedExp > long.MaxValue - exp ? long.MaxValue : exp + gainedExp;
-            while (level < 70 && exp >= ExpRequiredForLevel(level))
-            {
-                exp -= ExpRequiredForLevel(level);
-                level++;
-            }
-
-            if (level == 70)
-                exp = 0;
-            levelsGained = level - Level;
-        }
-        long money = moneyDelta > long.MaxValue - Money ? long.MaxValue : Math.Max(0, Money + moneyDelta);
-        return new CharacterProgression(level, exp, levelsGained > 0 ? MaxHpAt(level) : CurrentHp,
-            levelsGained > 0 ? MaxMpAt(level) : CurrentMp, money);
-    }
-
     public void SetLevel(int newLevel)
     {
         int level = Math.Clamp(newLevel, 1, 70);
-        SaveProgression(new CharacterProgression(level, 0, MaxHpAt(level), MaxMpAt(level), Money));
+        SaveProgression(new CharacterProgression(level, 0, PlayerState.MaxHpAt(level), PlayerState.MaxMpAt(level), Money));
     }
 
     public void AddMoney(long delta) => SaveProgression(CalculateReward(0, delta, out _));
@@ -295,64 +200,7 @@ public sealed class ClientSession
         ApplyPersistedProgression(state);
     }
 
-    internal void ApplyPersistedProgression(CharacterProgression state)
-    {
-        (Level, Exp, CurrentHp, CurrentMp, Money) = state;
-        Alive = CurrentHp > 0;
-        if (ActiveCharacter is { } character)
-        {
-            ActiveCharacter = character with { Level = Level, Exp = Exp, Hp = CurrentHp, Mp = CurrentMp, Money = Money };
-        }
-    }
-
-    public SPlayerStatUpdatePacket BuildStatUpdatePacket() => new()
-    {
-        Hp = CurrentHp,
-        Mp = CurrentMp,
-        Drain = 0,
-        MaxHp = MaxHp,
-        MaxMp = MaxMp,
-        Power = 50 + Level * 2,
-        Endurance = 50 + Level * 2,
-        AttackMin = 80 + Level * 25 + BonusAttack,
-        AttackMax = 120 + Level * 35 + BonusAttack,
-        AttackPhysicalMin = 80 + Level * 25 + BonusAttack,
-        AttackPhysicalMax = 120 + Level * 35 + BonusAttack,
-        AttackMagicalMin = 80 + Level * 25 + BonusAttack,
-        AttackMagicalMax = 120 + Level * 35 + BonusAttack,
-        TotalAttack = 120 + Level * 35 + BonusAttack,
-        Defense = 80 + Level * 15 + BonusDefense,
-        DefensePhysical = 80 + Level * 15 + BonusDefense,
-        DefenseMagical = 80 + Level * 15 + BonusDefense,
-        TotalDefense = 80 + Level * 15 + BonusDefense,
-        RunSpeedBonus = MountId != 0 ? (short)130 : (short)0,
-        Level = (ushort)Level,
-        TrueLevel = Level,
-        Alive = Alive,
-        Condition = 120,
-        ConditionMax = 120,
-        Stamina = 1000,
-        StaminaMax = 1000
-    };
-
-    internal static bool IsWorldPosition(float x, float y, float z) =>
-        MathF.Abs(x) <= 1_000_000f && MathF.Abs(y) <= 1_000_000f && MathF.Abs(z) <= 1_000_000f;
-
-    public bool UpdatePosition(float x, float y, float z, short heading)
-    {
-        if (!IsWorldPosition(x, y, z))
-            return false;
-
-        // Ignore subnormal/origin corruption (e.g. from malformed packet decode)
-        if (MathF.Abs(x) < 1e-3f && MathF.Abs(y) < 1e-3f && MathF.Abs(z) < 1e-3f)
-            return false;
-
-        X = x;
-        Y = y;
-        Z = z;
-        Heading = heading;
-        return true;
-    }
+    internal void ApplyPersistedProgression(CharacterProgression state) => Player.ApplyProgression(state);
 
     internal async Task SaveAndLeaveWorldAsync()
     {
@@ -374,13 +222,7 @@ public sealed class ClientSession
             finally
             {
                 _world.Release(GameId, this);
-                ActiveCharacter = null;
-                GameId = 0;
-                TemplateId = 0;
-                MountId = 0;
-                ActiveSkill = null;
-                SkillCooldowns.Clear();
-                SkillInvincibleUntil = 0;
+                Player.Reset();
                 Phase = SessionPhase.Lobby;
             }
         }

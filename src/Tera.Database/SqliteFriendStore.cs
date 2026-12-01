@@ -9,27 +9,23 @@ namespace Tera.Database;
 /// </summary>
 public sealed class SqliteFriendStore : IFriendStore
 {
-    private readonly string _connectionString;
+    private readonly SqliteDatabase _db;
+    private string _connectionString => _db.ConnectionString;
 
     public SqliteFriendStore(string databasePath)
+        : this(new SqliteDatabase(databasePath))
     {
-        string? dir = Path.GetDirectoryName(Path.GetFullPath(databasePath));
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
+    }
 
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate
-        }.ToString();
-
+    public SqliteFriendStore(SqliteDatabase db)
+    {
+        _db = db;
         EnsureSchema();
     }
 
     private void EnsureSchema()
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """

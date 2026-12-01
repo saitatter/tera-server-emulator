@@ -2,7 +2,7 @@
 
 namespace Tera.Database;
 
-public interface IInventoryStore
+public interface IInventoryStore : ICharacterSettingsStore
 {
     IReadOnlyList<InventoryItemRecord> GetByCharacter(int characterId, uint? container = null);
     InventoryItemRecord? GetBySlot(int characterId, uint container, uint slot);
@@ -13,13 +13,4 @@ public interface IInventoryStore
     bool ConsumeOrDelete(int characterId, uint container, uint slot, uint amount);
     void EnsureStarterItems(int characterId);
     void EnsureStarterEquipment(int characterId, int characterClass);
-    bool LearnSkill(int characterId, uint skillId);
-    IReadOnlyList<uint> GetLearnedSkills(int characterId);
-    void SaveUserSettings(int characterId, byte[] data);
-    byte[]? GetUserSettings(int characterId);
-    void SaveAccountSettings(string accountName, byte[] data);
-    byte[]? GetAccountSettings(string accountName);
-    IReadOnlyList<int> GetActiveCrests(int characterId);
-    void SetCrestActive(int characterId, int crestId, bool enabled);
-    void ReplaceActiveCrests(int characterId, IEnumerable<int> crestIds);
 }

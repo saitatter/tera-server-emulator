@@ -368,4 +368,38 @@ public sealed class GameplayAndPersistenceTests
                 File.Delete(tempDb);
         }
     }
+
+    [Fact]
+    public void PlayerState_DamageRegenAndLeveling_WorkWithoutTransport()
+    {
+        var state = new Tera.Server.PlayerState();
+        state.AttachCharacter(new CharacterRecord
+        {
+            Id = 42, AccountName = "dev", Name = "Solo", Gender = 1, Race = 3, Class = 12,
+            Appearance = [], Details = [], Shape = [],
+            Level = 1, Exp = 0, Hp = 5000, Mp = 2000, Money = 1000, ZoneId = 5, X = 100f, Y = 200f, Z = -10f
+        }, 0x00008000_0000002AUL);
+
+        var (hpAfterHit, died) = state.ApplyDamage(1200);
+        Assert.Equal(3800, hpAfterHit);
+        Assert.False(died);
+
+        state.ConsumeMp(300);
+        Assert.Equal(1700, state.CurrentMp);
+
+        Assert.True(state.RegenerateVitals(Environment.TickCount64 + 10_000, out long hpDiff, out int mpDiff));
+        Assert.True(hpDiff > 0 && mpDiff > 0);
+
+        var reward = state.CalculateReward(gainedExp: 600, moneyDelta: 250, out int levelsGained);
+        Assert.Equal(1, levelsGained);
+        Assert.Equal(2, reward.Level);
+        Assert.Equal(100, reward.Exp);
+        Assert.Equal(1250, reward.Money);
+
+        state.BonusAttack = 65;
+        state.BonusDefense = 50;
+        var stats = state.BuildStatUpdatePacket();
+        Assert.Equal(120 + 35 + 65, stats.TotalAttack);
+        Assert.Equal(80 + 15 + 50, stats.TotalDefense);
+    }
 }

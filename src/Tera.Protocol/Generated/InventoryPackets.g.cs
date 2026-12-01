@@ -41,6 +41,84 @@ public sealed record InventoryItemEntry
     public uint DungeonResonanceEtching { get; init; } = 0;
     public bool FromMonthlyPassStyleShop { get; init; } = false;
     public long AvailableUntil { get; init; } = 0;
+
+    internal static InventoryItemEntry DecodeFrom(ref PacketReader reader)
+    {
+        reader.Skip(4);
+        reader.Skip(4);
+        reader.Skip(4);
+        reader.Skip(4);
+        ushort off_CustomString = reader.ReadUInt16();
+        int v_Id = reader.ReadInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        ulong v_OwnerId = reader.ReadUInt64();
+        uint v_Slot = reader.ReadUInt32();
+        int v_Amount = reader.ReadInt32();
+        int v_Enchant = reader.ReadInt32();
+        int v_Durability = reader.ReadInt32();
+        int v_SoulboundStatus = reader.ReadInt32();
+        int v_PassivitySet = reader.ReadInt32();
+        int v_ExtraPassivitySets = reader.ReadInt32();
+        int v_Remodel = reader.ReadInt32();
+        uint v_Dye = reader.ReadUInt32();
+        int v_DyeSecRemaining = reader.ReadInt32();
+        long v_DyeDate = reader.ReadInt64();
+        long v_DyeExpiryDate = reader.ReadInt64();
+        bool v_Masterwork = reader.ReadBool();
+        int v_Enigma = reader.ReadInt32();
+        int v_EnchantAdvantage = reader.ReadInt32();
+        int v_EnchantBonus = reader.ReadInt32();
+        int v_EnchantBonusMaxPlus = reader.ReadInt32();
+        ulong v_BoundToPlayer = reader.ReadUInt64();
+        bool v_Awakened = reader.ReadBool();
+        int v_LiberationStatus = reader.ReadInt32();
+        int v_Feedstock = reader.ReadInt32();
+        int v_BoundToItem = reader.ReadInt32();
+        bool v_HasEtching = reader.ReadBool();
+        bool v_Pcbang = reader.ReadBool();
+        long v_Xp = reader.ReadInt64();
+        bool v_Damaged = reader.ReadBool();
+        uint v_DungeonResonanceEtching = reader.ReadUInt32();
+        bool v_FromMonthlyPassStyleShop = reader.ReadBool();
+        long v_AvailableUntil = reader.ReadInt64();
+        string v_CustomString = reader.ReadUtf16StringAt(off_CustomString);
+        return new InventoryItemEntry
+        {
+            CustomString = v_CustomString,
+            Id = v_Id,
+            DbId = v_DbId,
+            OwnerId = v_OwnerId,
+            Slot = v_Slot,
+            Amount = v_Amount,
+            Enchant = v_Enchant,
+            Durability = v_Durability,
+            SoulboundStatus = v_SoulboundStatus,
+            PassivitySet = v_PassivitySet,
+            ExtraPassivitySets = v_ExtraPassivitySets,
+            Remodel = v_Remodel,
+            Dye = v_Dye,
+            DyeSecRemaining = v_DyeSecRemaining,
+            DyeDate = v_DyeDate,
+            DyeExpiryDate = v_DyeExpiryDate,
+            Masterwork = v_Masterwork,
+            Enigma = v_Enigma,
+            EnchantAdvantage = v_EnchantAdvantage,
+            EnchantBonus = v_EnchantBonus,
+            EnchantBonusMaxPlus = v_EnchantBonusMaxPlus,
+            BoundToPlayer = v_BoundToPlayer,
+            Awakened = v_Awakened,
+            LiberationStatus = v_LiberationStatus,
+            Feedstock = v_Feedstock,
+            BoundToItem = v_BoundToItem,
+            HasEtching = v_HasEtching,
+            Pcbang = v_Pcbang,
+            Xp = v_Xp,
+            Damaged = v_Damaged,
+            DungeonResonanceEtching = v_DungeonResonanceEtching,
+            FromMonthlyPassStyleShop = v_FromMonthlyPassStyleShop,
+            AvailableUntil = v_AvailableUntil,
+        };
+    }
 }
 
 public sealed record SItemlistPacket
@@ -129,6 +207,52 @@ public sealed record SItemlistPacket
             writer.WriteUtf16String(item_Items.CustomString);
         }
         return writer.ToArray();
+    }
+
+    public static SItemlistPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Items = reader.ReadUInt16();
+        ushort off_Items = reader.ReadUInt16();
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Container = reader.ReadInt32();
+        int v_Pocket = reader.ReadInt32();
+        int v_NumPockets = reader.ReadInt32();
+        int v_Size = reader.ReadInt32();
+        long v_Money = reader.ReadInt64();
+        int v_LootPriority = reader.ReadInt32();
+        bool v_Open = reader.ReadBool();
+        bool v_Requested = reader.ReadBool();
+        bool v_First = reader.ReadBool();
+        bool v_More = reader.ReadBool();
+        bool v_LastInBatch = reader.ReadBool();
+        var v_Items = new List<InventoryItemEntry>(cnt_Items);
+        ushort cur_Items = off_Items;
+        for (int i_Items = 0; i_Items < cnt_Items && cur_Items >= PacketReader.HeaderSize; i_Items++)
+        {
+            reader.Position = cur_Items;
+            _ = reader.ReadUInt16();
+            ushort next_Items = reader.ReadUInt16();
+            v_Items.Add(InventoryItemEntry.DecodeFrom(ref reader));
+            if (next_Items <= cur_Items) break;
+            cur_Items = next_Items;
+        }
+        return new SItemlistPacket
+        {
+            Items = v_Items,
+            GameId = v_GameId,
+            Container = v_Container,
+            Pocket = v_Pocket,
+            NumPockets = v_NumPockets,
+            Size = v_Size,
+            Money = v_Money,
+            LootPriority = v_LootPriority,
+            Open = v_Open,
+            Requested = v_Requested,
+            First = v_First,
+            More = v_More,
+            LastInBatch = v_LastInBatch,
+        };
     }
 }
 

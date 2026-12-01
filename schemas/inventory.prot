@@ -1,10 +1,32 @@
 # Inventory packets (GF 115.02 / S_ITEMLIST.7, majorPatchVersion >= 114)
 
+struct ItemCrystalEntry {
+    uint32 Id;
+}
+
+struct ItemPassivityEntry {
+    uint32 Id;
+}
+
+struct ItemPassivitySetEntry {
+    array<ItemPassivityEntry> Passivities;
+    uint32 Index = 0;
+    int32 MasterworkBonus = 0;
+    float ItemLevel = 0.0f;
+    float MinItemLevel = 0.0f;
+    float MaxItemLevel = 0.0f;
+}
+
+struct ItemEquipmentStatEntry {
+    int32 Type;
+    float Value;
+}
+
 struct InventoryItemEntry {
-    pad<4> Crystals;
-    pad<4> PassivitySets;
-    pad<4> MergedPassivities;
-    pad<4> EquipmentStats;
+    array<ItemCrystalEntry> Crystals;
+    array<ItemPassivitySetEntry> PassivitySets;
+    array<ItemPassivityEntry> MergedPassivities;
+    array<ItemEquipmentStatEntry> EquipmentStats;
     string CustomString = "";
     int32 Id;
     uint64 DbId;
@@ -179,12 +201,12 @@ packet C_SHOW_ITEM_TOOLTIP_EX {
 
 # S_SHOW_ITEM_TOOLTIP.18 (majorPatchVersion >= 114 / GF 115.02)
 packet S_SHOW_ITEM_TOOLTIP {
-    pad<4> Crystals;
-    pad<4> PassivitySets;
-    pad<4> MergedPassivities;
+    array<ItemCrystalEntry> Crystals;
+    array<ItemPassivitySetEntry> PassivitySets;
+    array<ItemPassivityEntry> MergedPassivities;
     pad<4> StatComparisonCurrentVersionDelta;
     pad<4> StatComparisonCurrentEquippedEtchings;
-    pad<4> EquipmentStats;
+    array<ItemEquipmentStatEntry> EquipmentStats;
     pad<4> StatComparisonBaseVersionDelta;
     string SoulboundName = "";
     int32 Type = 20;

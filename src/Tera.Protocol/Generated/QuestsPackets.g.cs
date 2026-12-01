@@ -374,6 +374,21 @@ public sealed record DialogButtonEntry
     public int MaxWeeklyEntries { get; init; } = 0;
     public int Unknown { get; init; } = 0;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        int off_Text = writer.ReserveOffset();
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(Index);
+        writer.WriteUInt32(Type);
+        writer.WriteInt32(RemainingDailyEntries);
+        writer.WriteInt32(MaxDailyEntries);
+        writer.WriteInt32(RemainingWeeklyEntries);
+        writer.WriteInt32(MaxWeeklyEntries);
+        writer.WriteInt32(Unknown);
+        writer.PatchOffsetHere(off_Text);
+        writer.WriteUtf16String(Text);
+    }
+
     internal static DialogButtonEntry DecodeFrom(ref PacketReader reader)
     {
         ushort off_Text = reader.ReadUInt16();
@@ -406,6 +421,12 @@ public sealed record DialogRewardItem
     public uint Id { get; init; }
     public uint Amount { get; init; }
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(Amount);
+    }
+
     internal static DialogRewardItem DecodeFrom(ref PacketReader reader)
     {
         uint v_Id = reader.ReadUInt32();
@@ -430,6 +451,33 @@ public sealed record DialogRewardEntry
     public uint FactionReputation { get; init; } = 0;
     public uint FactionTokens { get; init; } = 0;
     public uint SkillAdvancementExp { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt16((ushort)Items.Count);
+        int off_Items = writer.ReserveOffset();
+        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt32(Mode);
+        writer.WriteUInt32(Type);
+        writer.WriteUInt64(Exp);
+        writer.WriteUInt64(Money);
+        writer.WriteUInt32(PolicyPoints);
+        writer.WriteUInt32(FactionId);
+        writer.WriteUInt32(FactionReputation);
+        writer.WriteUInt32(FactionTokens);
+        writer.WriteUInt32(SkillAdvancementExp);
+        int prev_Items = -1;
+        for (int idx_Items = 0; idx_Items < Items.Count; idx_Items++)
+        {
+            var item_Items = Items[idx_Items];
+            if (idx_Items == 0) writer.PatchOffsetHere(off_Items); else writer.PatchOffsetHere(prev_Items);
+            int here_Items = writer.Position;
+            writer.WriteUInt16((ushort)here_Items);
+            prev_Items = writer.ReserveOffset();
+            writer.WriteUInt32(item_Items.Id);
+            writer.WriteUInt32(item_Items.Amount);
+        }
+    }
 
     internal static DialogRewardEntry DecodeFrom(ref PacketReader reader)
     {
@@ -657,6 +705,16 @@ public sealed record QuestDialogEntry
     public int TemplateId { get; init; }
     public int Zone { get; init; }
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt32(HuntingZoneId);
+        writer.WriteInt32(TemplateId);
+        writer.WriteInt32(Zone);
+    }
+
     internal static QuestDialogEntry DecodeFrom(ref PacketReader reader)
     {
         float v_X = reader.ReadSingle();
@@ -680,6 +738,11 @@ public sealed record QuestDialogEntry
 public sealed record QuestGoalEntry
 {
     public int Count { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(Count);
+    }
 
     internal static QuestGoalEntry DecodeFrom(ref PacketReader reader)
     {
@@ -710,6 +773,54 @@ public sealed record QuestInfoEntry
     public int Unk9 { get; init; } = 0;
     public int Unk10 { get; init; } = 0;
     public int Unk11 { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt16((ushort)Dialogs.Count);
+        int off_Dialogs = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Goals.Count);
+        int off_Goals = writer.ReserveOffset();
+        writer.WriteInt32(Id);
+        writer.WriteInt32(DbId);
+        writer.WriteInt32(Step);
+        writer.WriteInt32(Unk2);
+        writer.WriteInt32(Unk3);
+        writer.WriteBool(Unk4);
+        writer.WriteBool(Unk5);
+        writer.WriteBool(Unk6);
+        writer.WriteBool(ShowTracker);
+        writer.WriteBool(Unk7);
+        writer.WriteBool(Unk8);
+        writer.WriteBool(Eligible);
+        writer.WriteInt32(Unk9);
+        writer.WriteInt32(Unk10);
+        writer.WriteInt32(Unk11);
+        int prev_Dialogs = -1;
+        for (int idx_Dialogs = 0; idx_Dialogs < Dialogs.Count; idx_Dialogs++)
+        {
+            var item_Dialogs = Dialogs[idx_Dialogs];
+            if (idx_Dialogs == 0) writer.PatchOffsetHere(off_Dialogs); else writer.PatchOffsetHere(prev_Dialogs);
+            int here_Dialogs = writer.Position;
+            writer.WriteUInt16((ushort)here_Dialogs);
+            prev_Dialogs = writer.ReserveOffset();
+            writer.WriteSingle(item_Dialogs.X);
+            writer.WriteSingle(item_Dialogs.Y);
+            writer.WriteSingle(item_Dialogs.Z);
+            writer.WriteInt32(item_Dialogs.HuntingZoneId);
+            writer.WriteInt32(item_Dialogs.TemplateId);
+            writer.WriteInt32(item_Dialogs.Zone);
+        }
+        int prev_Goals = -1;
+        for (int idx_Goals = 0; idx_Goals < Goals.Count; idx_Goals++)
+        {
+            var item_Goals = Goals[idx_Goals];
+            if (idx_Goals == 0) writer.PatchOffsetHere(off_Goals); else writer.PatchOffsetHere(prev_Goals);
+            int here_Goals = writer.Position;
+            writer.WriteUInt16((ushort)here_Goals);
+            prev_Goals = writer.ReserveOffset();
+            writer.WriteInt32(item_Goals.Count);
+        }
+    }
 
     internal static QuestInfoEntry DecodeFrom(ref PacketReader reader)
     {
@@ -873,6 +984,11 @@ public sealed record CompletedMissionEntry
 {
     public int QuestId { get; init; }
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(QuestId);
+    }
+
     internal static CompletedMissionEntry DecodeFrom(ref PacketReader reader)
     {
         int v_QuestId = reader.ReadInt32();
@@ -957,6 +1073,11 @@ public sealed record SClearQuestInfoPacket
 public sealed record QuestCancelEntry
 {
     public uint QuestId { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(QuestId);
+    }
 
     internal static QuestCancelEntry DecodeFrom(ref PacketReader reader)
     {
@@ -1088,6 +1209,17 @@ public sealed record WorldQuestVillagerEntry
     public float Y { get; init; }
     public float Z { get; init; }
     public int Zone { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(Unk1);
+        writer.WriteInt32(Template);
+        writer.WriteInt32(HuntingZone);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt32(Zone);
+    }
 
     internal static WorldQuestVillagerEntry DecodeFrom(ref PacketReader reader)
     {

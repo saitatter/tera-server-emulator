@@ -201,7 +201,7 @@ This report scans server source. Client compatibility is tracked in [Status](STA
 | `25068` | `C_COMPLETE_QUEST` | C2S | quests | yes | Routed |
 | `46848` | `C_DIALOG` | C2S | quests | yes | Routed |
 | `54732` | `C_NPC_CONTACT` | C2S | quests | yes | Routed |
-| `51294` | `C_REQUEST_CONTRACT` | C2S | quests | - | Routed |
+| `51294` | `C_REQUEST_CONTRACT` | C2S | quests | yes | Routed |
 | `40562` | `C_REQUEST_COUPON_LIST` | C2S | quests | yes | Routed |
 | `51280` | `C_REQUEST_PLAYTIME` | C2S | quests | yes | Routed |
 | `25447` | `C_REQUEST_SEREN_GUIDE` | C2S | quests | yes | Routed |

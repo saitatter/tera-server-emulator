@@ -111,10 +111,10 @@ public static partial class PacketGenerator
             foreach (var f in def.Fields)
             {
                 if (f.Type.StartsWith("pad<", StringComparison.Ordinal)) continue;
-                string csType = MapCSharpType(f.Type);
+                string csType = MapCSharpType(f.Type, structMap);
                 string defaultInit = f.DefaultValue is not null
                     ? $" = {f.DefaultValue};"
-                    : GetDefaultInitializer(f.Type);
+                    : GetDefaultInitializer(f.Type, structMap);
                 sb.AppendLine($"    public {csType} {f.Name} {{ get; init; }}{defaultInit}");
             }
 
@@ -136,15 +136,21 @@ public static partial class PacketGenerator
                 sb.AppendLine($"    public static {className} Decode(ReadOnlySpan<byte> fullPacket)");
                 sb.AppendLine("    {");
                 sb.AppendLine("        var reader = new PacketReader(fullPacket);");
-                EmitDecodeBody(sb, className, def.Fields);
+                EmitDecodeBody(sb, className, def.Fields, structMap);
                 sb.AppendLine("    }");
             }
             else
             {
                 sb.AppendLine();
+                sb.AppendLine($"    internal void WriteTo(PacketWriter writer)");
+                sb.AppendLine("    {");
+                EmitWriteBody(sb, def.Fields, structMap, "        ", "");
+                sb.AppendLine("    }");
+
+                sb.AppendLine();
                 sb.AppendLine($"    internal static {className} DecodeFrom(ref PacketReader reader)");
                 sb.AppendLine("    {");
-                EmitDecodeBody(sb, className, def.Fields);
+                EmitDecodeBody(sb, className, def.Fields, structMap);
                 sb.AppendLine("    }");
             }
 
@@ -197,6 +203,10 @@ public static partial class PacketGenerator
                 int n = int.Parse(f.Type[11..^1]);
                 sb.AppendLine($"{indent}{{ byte[] _fb = new byte[{n}]; Array.Copy({access}, _fb, Math.Min({access}.Length, {n})); writer.WriteBytes(_fb); }}");
             }
+            else if (structs.ContainsKey(f.Type))
+            {
+                sb.AppendLine($"{indent}{access}.WriteTo(writer);");
+            }
             else
             {
                 sb.AppendLine($"{indent}writer.{WriteMethod(f.Type)}({access});");
@@ -237,7 +247,7 @@ public static partial class PacketGenerator
         }
     }
 
-    private static void EmitDecodeBody(StringBuilder sb, string className, List<FieldDef> fields)
+    private static void EmitDecodeBody(StringBuilder sb, string className, List<FieldDef> fields, Dictionary<string, TypeDef> structs)
     {
         var deferredReads = new List<(FieldDef Field, string OffsetVar, string? CountVar)>();
 
@@ -275,9 +285,13 @@ public static partial class PacketGenerator
                 int n = int.Parse(f.Type[11..^1]);
                 sb.AppendLine($"        byte[] v_{f.Name} = reader.ReadBytes({n}).ToArray();");
             }
+            else if (structs.ContainsKey(f.Type))
+            {
+                sb.AppendLine($"        {f.Type} v_{f.Name} = {f.Type}.DecodeFrom(ref reader);");
+            }
             else
             {
-                sb.AppendLine($"        {MapCSharpType(f.Type)} v_{f.Name} = reader.{ReadMethod(f.Type)}();");
+                sb.AppendLine($"        {MapCSharpType(f.Type, structs)} v_{f.Name} = reader.{ReadMethod(f.Type)}();");
             }
         }
 
@@ -327,7 +341,7 @@ public static partial class PacketGenerator
         return sb.ToString();
     }
 
-    private static string MapCSharpType(string t) => t switch
+    private static string MapCSharpType(string t, Dictionary<string, TypeDef> structs) => t switch
     {
         "bool" => "bool",
         "byte" => "byte",
@@ -342,15 +356,17 @@ public static partial class PacketGenerator
         "bytes" => "byte[]",
         _ when t.StartsWith("fixedbytes<", StringComparison.Ordinal) => "byte[]",
         _ when t.StartsWith("array<", StringComparison.Ordinal) => $"IReadOnlyList<{t[6..^1]}>",
+        _ when structs.ContainsKey(t) => t,
         _ => throw new NotSupportedException($"Unsupported schema type: {t}")
     };
 
-    private static string GetDefaultInitializer(string t) => t switch
+    private static string GetDefaultInitializer(string t, Dictionary<string, TypeDef> structs) => t switch
     {
         "string" => " = string.Empty;",
         "bytes" => " = [];",
         _ when t.StartsWith("fixedbytes<", StringComparison.Ordinal) => $" = new byte[{t[11..^1]}];",
         _ when t.StartsWith("array<", StringComparison.Ordinal) => " = [];",
+        _ when structs.ContainsKey(t) => " = new();",
         _ => string.Empty
     };
 

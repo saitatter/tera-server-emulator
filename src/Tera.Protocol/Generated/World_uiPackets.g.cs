@@ -88,6 +88,61 @@ public sealed record SDespawnUserPacket
     }
 }
 
+public sealed record StyleTransform
+{
+    public float Scale { get; init; } = 1.0f;
+    public float RotX { get; init; } = 0.0f;
+    public float RotY { get; init; } = 0.0f;
+    public float RotZ { get; init; } = 0.0f;
+    public float TransX { get; init; } = 0.0f;
+    public float TransY { get; init; } = 0.0f;
+    public float TransZ { get; init; } = 0.0f;
+    public float DebugX { get; init; } = 0.0f;
+    public float DebugY { get; init; } = 0.0f;
+    public float DebugZ { get; init; } = 0.0f;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteSingle(Scale);
+        writer.WriteSingle(RotX);
+        writer.WriteSingle(RotY);
+        writer.WriteSingle(RotZ);
+        writer.WriteSingle(TransX);
+        writer.WriteSingle(TransY);
+        writer.WriteSingle(TransZ);
+        writer.WriteSingle(DebugX);
+        writer.WriteSingle(DebugY);
+        writer.WriteSingle(DebugZ);
+    }
+
+    internal static StyleTransform DecodeFrom(ref PacketReader reader)
+    {
+        float v_Scale = reader.ReadSingle();
+        float v_RotX = reader.ReadSingle();
+        float v_RotY = reader.ReadSingle();
+        float v_RotZ = reader.ReadSingle();
+        float v_TransX = reader.ReadSingle();
+        float v_TransY = reader.ReadSingle();
+        float v_TransZ = reader.ReadSingle();
+        float v_DebugX = reader.ReadSingle();
+        float v_DebugY = reader.ReadSingle();
+        float v_DebugZ = reader.ReadSingle();
+        return new StyleTransform
+        {
+            Scale = v_Scale,
+            RotX = v_RotX,
+            RotY = v_RotY,
+            RotZ = v_RotZ,
+            TransX = v_TransX,
+            TransY = v_TransY,
+            TransZ = v_TransZ,
+            DebugX = v_DebugX,
+            DebugY = v_DebugY,
+            DebugZ = v_DebugZ,
+        };
+    }
+}
+
 public sealed record SSpawnUserPacket
 {
     public string Name { get; init; } = "";
@@ -153,9 +208,9 @@ public sealed record SSpawnUserPacket
     public uint StyleWeapon { get; init; } = 0;
     public uint StyleBody { get; init; } = 0;
     public uint StyleFootprint { get; init; } = 0;
-    public float StyleHeadScale { get; init; } = 1.0f;
-    public float StyleFaceScale { get; init; } = 1.0f;
-    public float StyleBackScale { get; init; } = 1.0f;
+    public StyleTransform StyleHeadTransform { get; init; } = new();
+    public StyleTransform StyleFaceTransform { get; init; } = new();
+    public StyleTransform StyleBackTransform { get; init; } = new();
     public bool UsedStyleHeadTransform { get; init; } = false;
     public uint StyleBodyDye { get; init; } = 0;
     public ulong PartyId { get; init; } = 0;
@@ -240,12 +295,9 @@ public sealed record SSpawnUserPacket
         writer.WriteUInt32(StyleWeapon);
         writer.WriteUInt32(StyleBody);
         writer.WriteUInt32(StyleFootprint);
-        writer.WriteSingle(StyleHeadScale);
-        writer.WriteBytes(new byte[36]);
-        writer.WriteSingle(StyleFaceScale);
-        writer.WriteBytes(new byte[36]);
-        writer.WriteSingle(StyleBackScale);
-        writer.WriteBytes(new byte[36]);
+        StyleHeadTransform.WriteTo(writer);
+        StyleFaceTransform.WriteTo(writer);
+        StyleBackTransform.WriteTo(writer);
         writer.WriteBool(UsedStyleHeadTransform);
         writer.WriteUInt32(StyleBodyDye);
         writer.WriteUInt64(PartyId);
@@ -338,12 +390,9 @@ public sealed record SSpawnUserPacket
         uint v_StyleWeapon = reader.ReadUInt32();
         uint v_StyleBody = reader.ReadUInt32();
         uint v_StyleFootprint = reader.ReadUInt32();
-        float v_StyleHeadScale = reader.ReadSingle();
-        reader.Skip(36);
-        float v_StyleFaceScale = reader.ReadSingle();
-        reader.Skip(36);
-        float v_StyleBackScale = reader.ReadSingle();
-        reader.Skip(36);
+        StyleTransform v_StyleHeadTransform = StyleTransform.DecodeFrom(ref reader);
+        StyleTransform v_StyleFaceTransform = StyleTransform.DecodeFrom(ref reader);
+        StyleTransform v_StyleBackTransform = StyleTransform.DecodeFrom(ref reader);
         bool v_UsedStyleHeadTransform = reader.ReadBool();
         uint v_StyleBodyDye = reader.ReadUInt32();
         ulong v_PartyId = reader.ReadUInt64();
@@ -424,9 +473,9 @@ public sealed record SSpawnUserPacket
             StyleWeapon = v_StyleWeapon,
             StyleBody = v_StyleBody,
             StyleFootprint = v_StyleFootprint,
-            StyleHeadScale = v_StyleHeadScale,
-            StyleFaceScale = v_StyleFaceScale,
-            StyleBackScale = v_StyleBackScale,
+            StyleHeadTransform = v_StyleHeadTransform,
+            StyleFaceTransform = v_StyleFaceTransform,
+            StyleBackTransform = v_StyleBackTransform,
             UsedStyleHeadTransform = v_UsedStyleHeadTransform,
             StyleBodyDye = v_StyleBodyDye,
             PartyId = v_PartyId,
@@ -469,9 +518,9 @@ public sealed record SUserExternalChangePacket
     public uint StyleWeapon { get; init; } = 0;
     public uint StyleBody { get; init; } = 0;
     public uint StyleFootprint { get; init; } = 0;
-    public float StyleHeadScale { get; init; } = 1.0f;
-    public float StyleFaceScale { get; init; } = 1.0f;
-    public float StyleBackScale { get; init; } = 1.0f;
+    public StyleTransform StyleHeadTransform { get; init; } = new();
+    public StyleTransform StyleFaceTransform { get; init; } = new();
+    public StyleTransform StyleBackTransform { get; init; } = new();
     public bool UsedStyleHeadTransform { get; init; } = false;
     public uint StyleBodyDye { get; init; } = 0;
     public bool ShowStyle { get; init; } = true;
@@ -510,12 +559,9 @@ public sealed record SUserExternalChangePacket
         writer.WriteUInt32(StyleWeapon);
         writer.WriteUInt32(StyleBody);
         writer.WriteUInt32(StyleFootprint);
-        writer.WriteSingle(StyleHeadScale);
-        writer.WriteBytes(new byte[36]);
-        writer.WriteSingle(StyleFaceScale);
-        writer.WriteBytes(new byte[36]);
-        writer.WriteSingle(StyleBackScale);
-        writer.WriteBytes(new byte[36]);
+        StyleHeadTransform.WriteTo(writer);
+        StyleFaceTransform.WriteTo(writer);
+        StyleBackTransform.WriteTo(writer);
         writer.WriteBool(UsedStyleHeadTransform);
         writer.WriteUInt32(StyleBodyDye);
         writer.WriteBool(ShowStyle);
@@ -552,12 +598,9 @@ public sealed record SUserExternalChangePacket
         uint v_StyleWeapon = reader.ReadUInt32();
         uint v_StyleBody = reader.ReadUInt32();
         uint v_StyleFootprint = reader.ReadUInt32();
-        float v_StyleHeadScale = reader.ReadSingle();
-        reader.Skip(36);
-        float v_StyleFaceScale = reader.ReadSingle();
-        reader.Skip(36);
-        float v_StyleBackScale = reader.ReadSingle();
-        reader.Skip(36);
+        StyleTransform v_StyleHeadTransform = StyleTransform.DecodeFrom(ref reader);
+        StyleTransform v_StyleFaceTransform = StyleTransform.DecodeFrom(ref reader);
+        StyleTransform v_StyleBackTransform = StyleTransform.DecodeFrom(ref reader);
         bool v_UsedStyleHeadTransform = reader.ReadBool();
         uint v_StyleBodyDye = reader.ReadUInt32();
         bool v_ShowStyle = reader.ReadBool();
@@ -590,9 +633,9 @@ public sealed record SUserExternalChangePacket
             StyleWeapon = v_StyleWeapon,
             StyleBody = v_StyleBody,
             StyleFootprint = v_StyleFootprint,
-            StyleHeadScale = v_StyleHeadScale,
-            StyleFaceScale = v_StyleFaceScale,
-            StyleBackScale = v_StyleBackScale,
+            StyleHeadTransform = v_StyleHeadTransform,
+            StyleFaceTransform = v_StyleFaceTransform,
+            StyleBackTransform = v_StyleBackTransform,
             UsedStyleHeadTransform = v_UsedStyleHeadTransform,
             StyleBodyDye = v_StyleBodyDye,
             ShowStyle = v_ShowStyle,
@@ -947,6 +990,13 @@ public sealed record VisitedSectionEntry
     public uint MapId { get; init; }
     public uint GuardId { get; init; }
     public uint SectionId { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(MapId);
+        writer.WriteUInt32(GuardId);
+        writer.WriteUInt32(SectionId);
+    }
 
     internal static VisitedSectionEntry DecodeFrom(ref PacketReader reader)
     {

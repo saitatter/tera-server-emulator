@@ -93,44 +93,35 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         if (packet.Length < 34 || !session.Alive || session.ActiveCharacter is null)
             return;
 
-        var reader = new PacketReader(packet) { Position = 12 };
-        int nameOffset = reader.ReadUInt16();
-        int dataOffset = reader.ReadUInt16();
-        int dataLength = reader.ReadUInt16();
-        int type = reader.ReadInt32();
-        Console.WriteLine($"[Session {session.SessionId}] Requested contract type {type}.");
-        if (type == PartyInviteType)
+        var req = CRequestContractPacket.Decode(packet);
+        Console.WriteLine($"[Session {session.SessionId}] Requested contract type {req.Type}.");
+        if (req.Type == PartyInviteType)
         {
-            await HandlePartyInviteContractAsync(session, packet, nameOffset, ct);
+            await HandlePartyInviteContractAsync(session, req.Name.Trim(), ct);
             return;
         }
-        if (type is not (InGameShopType or StyleShopType))
+        if (req.Type is not (InGameShopType or StyleShopType))
             return;
 
         byte[] data = [];
-        if (type == StyleShopType)
+        if (req.Type == StyleShopType)
         {
             // The client expects a four-byte promotion status. Zero selects the standard preview.
             data = new byte[4];
         }
-        else if (dataLength != 0)
+        else if (req.Data.Length > 0)
         {
-            if (dataLength > 1024 || dataOffset < 34 || dataOffset + dataLength > packet.Length)
+            if (req.Data.Length > 1024)
                 return;
-            data = packet.AsSpan(dataOffset, dataLength).ToArray();
+            data = req.Data;
         }
 
-        await OpenShopContractAsync(session, type, data, ct);
+        await OpenShopContractAsync(session, req.Type, data, ct);
     }
 
-    private async Task HandlePartyInviteContractAsync(ClientSession sender, byte[] packet, int nameOffset, CancellationToken ct)
+    private async Task HandlePartyInviteContractAsync(ClientSession sender, string targetName, CancellationToken ct)
     {
-        if (sender.ActiveCharacter is not { } senderChar || nameOffset < 24 || nameOffset >= packet.Length)
-            return;
-
-        var nameReader = new PacketReader(packet);
-        string targetName = nameReader.ReadUtf16StringAt((ushort)nameOffset).Trim();
-        if (string.IsNullOrEmpty(targetName))
+        if (sender.ActiveCharacter is not { } senderChar || string.IsNullOrEmpty(targetName))
             return;
 
         Console.WriteLine($"[Party] Invite contract from '{senderChar.Name}' to '{targetName}'.");

@@ -88,6 +88,15 @@ packet S_END_THROUGH_ARBITER_CONTRACT {
     bool Success = true;
 }
 
+packet C_REQUEST_CONTRACT {
+    pad<8> Prefix;
+    string Name = "";
+    bytes Data;
+    int32 Type;
+    uint64 Target = 0;
+    int32 Param = 0;
+}
+
 packet S_REQUEST_CONTRACT {
     string SenderName;
     string RecipientName;

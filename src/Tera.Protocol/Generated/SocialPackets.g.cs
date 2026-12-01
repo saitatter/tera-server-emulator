@@ -211,6 +211,25 @@ public sealed record PartyMemberEntry
     public uint Laurel { get; init; } = 0;
     public int AwakeningLevel { get; init; } = 0;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        int off_Name = writer.ReserveOffset();
+        writer.WriteUInt32(ServerId);
+        writer.WriteUInt32(PlayerId);
+        writer.WriteUInt32(Level);
+        writer.WriteUInt32(Class);
+        writer.WriteUInt32(Race);
+        writer.WriteUInt32(Gender);
+        writer.WriteBool(Online);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Order);
+        writer.WriteBool(CanInvite);
+        writer.WriteUInt32(Laurel);
+        writer.WriteInt32(AwakeningLevel);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+    }
+
     internal static PartyMemberEntry DecodeFrom(ref PacketReader reader)
     {
         ushort off_Name = reader.ReadUInt16();
@@ -666,6 +685,26 @@ public sealed record FriendEntry
     public uint Gender { get; init; } = 0;
     public uint Status { get; init; } = 0;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        int off_Name = writer.ReserveOffset();
+        int off_MyNote = writer.ReserveOffset();
+        int off_TheirNote = writer.ReserveOffset();
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(Group);
+        writer.WriteUInt32(Level);
+        writer.WriteUInt32(Race);
+        writer.WriteUInt32(Class);
+        writer.WriteUInt32(Gender);
+        writer.WriteUInt32(Status);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        writer.PatchOffsetHere(off_MyNote);
+        writer.WriteUtf16String(MyNote);
+        writer.PatchOffsetHere(off_TheirNote);
+        writer.WriteUtf16String(TheirNote);
+    }
+
     internal static FriendEntry DecodeFrom(ref PacketReader reader)
     {
         ushort off_Name = reader.ReadUInt16();
@@ -912,6 +951,19 @@ public sealed record BlockedUserEntry
     public uint Id { get; init; }
     public int Level { get; init; } = 1;
     public int Class { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        int off_Name = writer.ReserveOffset();
+        int off_MyNote = writer.ReserveOffset();
+        writer.WriteUInt32(Id);
+        writer.WriteInt32(Level);
+        writer.WriteInt32(Class);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        writer.PatchOffsetHere(off_MyNote);
+        writer.WriteUtf16String(MyNote);
+    }
 
     internal static BlockedUserEntry DecodeFrom(ref PacketReader reader)
     {

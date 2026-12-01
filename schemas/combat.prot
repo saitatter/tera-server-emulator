@@ -9,9 +9,19 @@ packet S_SKILL_LIST {
     array<SkillListEntry> Skills;
 }
 
+struct SkillLearnRequirement {
+    uint32 Id;
+    bool Active = true;
+}
+
+struct SkillLearnItemRequirement {
+    uint32 Id;
+    uint32 Amount = 1;
+}
+
 struct SkillLearnEntry {
-    pad<4> RequiredSkills;
-    pad<4> RequiredItems;
+    array<SkillLearnRequirement> RequiredSkills;
+    array<SkillLearnItemRequirement> RequiredItems;
     uint32 Id;
     bool Active = true;
     uint32 Cost = 0;
@@ -169,7 +179,7 @@ packet C_NOTIMELINE_SKILL {
 
 # S_EACH_SKILL_RESULT.15 (GF 115.02 / patch 110+)
 packet S_EACH_SKILL_RESULT {
-    pad<4> ReactionAnimSeq;
+    array<ActionStageAnimSeq> ReactionAnimSeq;
     uint64 Source;
     uint64 Owner = 0;
     uint64 Target;

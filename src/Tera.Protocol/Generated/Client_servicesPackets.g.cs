@@ -13,6 +13,14 @@ public sealed record AttendanceDay
     public int Item { get; init; } = 0;
     public int Amount { get; init; } = 0;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteBool(Available);
+        writer.WriteBool(Claimed);
+        writer.WriteInt32(Item);
+        writer.WriteInt32(Amount);
+    }
+
     internal static AttendanceDay DecodeFrom(ref PacketReader reader)
     {
         bool v_Available = reader.ReadBool();
@@ -33,6 +41,26 @@ public sealed record AttendanceWeek
 {
     public IReadOnlyList<AttendanceDay> Days { get; init; } = [];
     public long Time { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt16((ushort)Days.Count);
+        int off_Days = writer.ReserveOffset();
+        writer.WriteInt64(Time);
+        int prev_Days = -1;
+        for (int idx_Days = 0; idx_Days < Days.Count; idx_Days++)
+        {
+            var item_Days = Days[idx_Days];
+            if (idx_Days == 0) writer.PatchOffsetHere(off_Days); else writer.PatchOffsetHere(prev_Days);
+            int here_Days = writer.Position;
+            writer.WriteUInt16((ushort)here_Days);
+            prev_Days = writer.ReserveOffset();
+            writer.WriteBool(item_Days.Available);
+            writer.WriteBool(item_Days.Claimed);
+            writer.WriteInt32(item_Days.Item);
+            writer.WriteInt32(item_Days.Amount);
+        }
+    }
 
     internal static AttendanceWeek DecodeFrom(ref PacketReader reader)
     {
@@ -132,6 +160,12 @@ public sealed record AchievementCompletion
 {
     public uint Id { get; init; }
     public ulong CompletionTime { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+        writer.WriteUInt64(CompletionTime);
+    }
 
     internal static AchievementCompletion DecodeFrom(ref PacketReader reader)
     {
@@ -549,6 +583,57 @@ public sealed record SEndThroughArbiterContractPacket
             Type = v_Type,
             Id = v_Id,
             Success = v_Success,
+        };
+    }
+}
+
+public sealed record CRequestContractPacket
+{
+    public string Name { get; init; } = "";
+    public byte[] Data { get; init; } = [];
+    public int Type { get; init; }
+    public ulong Target { get; init; } = 0;
+    public int Param { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REQUEST_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        int off_Name = writer.ReserveOffset();
+        int off_Data = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Data.Length);
+        writer.WriteInt32(Type);
+        writer.WriteUInt64(Target);
+        writer.WriteInt32(Param);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        if (Data.Length > 0) { writer.PatchOffsetHere(off_Data); writer.WriteBytes(Data); }
+        return writer.ToArray();
+    }
+
+    public static CRequestContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        ushort off_Name = reader.ReadUInt16();
+        ushort off_Data = reader.ReadUInt16();
+        ushort cnt_Data = reader.ReadUInt16();
+        int v_Type = reader.ReadInt32();
+        ulong v_Target = reader.ReadUInt64();
+        int v_Param = reader.ReadInt32();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        byte[] v_Data = reader.ReadBytesAt(off_Data, cnt_Data).ToArray();
+        return new CRequestContractPacket
+        {
+            Name = v_Name,
+            Data = v_Data,
+            Type = v_Type,
+            Target = v_Target,
+            Param = v_Param,
         };
     }
 }

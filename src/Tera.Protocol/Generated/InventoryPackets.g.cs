@@ -6,8 +6,135 @@
 
 namespace Tera.Protocol.Generated;
 
+public sealed record ItemCrystalEntry
+{
+    public uint Id { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+    }
+
+    internal static ItemCrystalEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        return new ItemCrystalEntry
+        {
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record ItemPassivityEntry
+{
+    public uint Id { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+    }
+
+    internal static ItemPassivityEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        return new ItemPassivityEntry
+        {
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record ItemPassivitySetEntry
+{
+    public IReadOnlyList<ItemPassivityEntry> Passivities { get; init; } = [];
+    public uint Index { get; init; } = 0;
+    public int MasterworkBonus { get; init; } = 0;
+    public float ItemLevel { get; init; } = 0.0f;
+    public float MinItemLevel { get; init; } = 0.0f;
+    public float MaxItemLevel { get; init; } = 0.0f;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt16((ushort)Passivities.Count);
+        int off_Passivities = writer.ReserveOffset();
+        writer.WriteUInt32(Index);
+        writer.WriteInt32(MasterworkBonus);
+        writer.WriteSingle(ItemLevel);
+        writer.WriteSingle(MinItemLevel);
+        writer.WriteSingle(MaxItemLevel);
+        int prev_Passivities = -1;
+        for (int idx_Passivities = 0; idx_Passivities < Passivities.Count; idx_Passivities++)
+        {
+            var item_Passivities = Passivities[idx_Passivities];
+            if (idx_Passivities == 0) writer.PatchOffsetHere(off_Passivities); else writer.PatchOffsetHere(prev_Passivities);
+            int here_Passivities = writer.Position;
+            writer.WriteUInt16((ushort)here_Passivities);
+            prev_Passivities = writer.ReserveOffset();
+            writer.WriteUInt32(item_Passivities.Id);
+        }
+    }
+
+    internal static ItemPassivitySetEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort cnt_Passivities = reader.ReadUInt16();
+        ushort off_Passivities = reader.ReadUInt16();
+        uint v_Index = reader.ReadUInt32();
+        int v_MasterworkBonus = reader.ReadInt32();
+        float v_ItemLevel = reader.ReadSingle();
+        float v_MinItemLevel = reader.ReadSingle();
+        float v_MaxItemLevel = reader.ReadSingle();
+        var v_Passivities = new List<ItemPassivityEntry>(cnt_Passivities);
+        ushort cur_Passivities = off_Passivities;
+        for (int i_Passivities = 0; i_Passivities < cnt_Passivities && cur_Passivities >= PacketReader.HeaderSize; i_Passivities++)
+        {
+            reader.Position = cur_Passivities;
+            _ = reader.ReadUInt16();
+            ushort next_Passivities = reader.ReadUInt16();
+            v_Passivities.Add(ItemPassivityEntry.DecodeFrom(ref reader));
+            if (next_Passivities <= cur_Passivities) break;
+            cur_Passivities = next_Passivities;
+        }
+        return new ItemPassivitySetEntry
+        {
+            Passivities = v_Passivities,
+            Index = v_Index,
+            MasterworkBonus = v_MasterworkBonus,
+            ItemLevel = v_ItemLevel,
+            MinItemLevel = v_MinItemLevel,
+            MaxItemLevel = v_MaxItemLevel,
+        };
+    }
+}
+
+public sealed record ItemEquipmentStatEntry
+{
+    public int Type { get; init; }
+    public float Value { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(Type);
+        writer.WriteSingle(Value);
+    }
+
+    internal static ItemEquipmentStatEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_Type = reader.ReadInt32();
+        float v_Value = reader.ReadSingle();
+        return new ItemEquipmentStatEntry
+        {
+            Type = v_Type,
+            Value = v_Value,
+        };
+    }
+}
+
 public sealed record InventoryItemEntry
 {
+    public IReadOnlyList<ItemCrystalEntry> Crystals { get; init; } = [];
+    public IReadOnlyList<ItemPassivitySetEntry> PassivitySets { get; init; } = [];
+    public IReadOnlyList<ItemPassivityEntry> MergedPassivities { get; init; } = [];
+    public IReadOnlyList<ItemEquipmentStatEntry> EquipmentStats { get; init; } = [];
     public string CustomString { get; init; } = "";
     public int Id { get; init; }
     public ulong DbId { get; init; }
@@ -42,12 +169,120 @@ public sealed record InventoryItemEntry
     public bool FromMonthlyPassStyleShop { get; init; } = false;
     public long AvailableUntil { get; init; } = 0;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt16((ushort)Crystals.Count);
+        int off_Crystals = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)PassivitySets.Count);
+        int off_PassivitySets = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)MergedPassivities.Count);
+        int off_MergedPassivities = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)EquipmentStats.Count);
+        int off_EquipmentStats = writer.ReserveOffset();
+        int off_CustomString = writer.ReserveOffset();
+        writer.WriteInt32(Id);
+        writer.WriteUInt64(DbId);
+        writer.WriteUInt64(OwnerId);
+        writer.WriteUInt32(Slot);
+        writer.WriteInt32(Amount);
+        writer.WriteInt32(Enchant);
+        writer.WriteInt32(Durability);
+        writer.WriteInt32(SoulboundStatus);
+        writer.WriteInt32(PassivitySet);
+        writer.WriteInt32(ExtraPassivitySets);
+        writer.WriteInt32(Remodel);
+        writer.WriteUInt32(Dye);
+        writer.WriteInt32(DyeSecRemaining);
+        writer.WriteInt64(DyeDate);
+        writer.WriteInt64(DyeExpiryDate);
+        writer.WriteBool(Masterwork);
+        writer.WriteInt32(Enigma);
+        writer.WriteInt32(EnchantAdvantage);
+        writer.WriteInt32(EnchantBonus);
+        writer.WriteInt32(EnchantBonusMaxPlus);
+        writer.WriteUInt64(BoundToPlayer);
+        writer.WriteBool(Awakened);
+        writer.WriteInt32(LiberationStatus);
+        writer.WriteInt32(Feedstock);
+        writer.WriteInt32(BoundToItem);
+        writer.WriteBool(HasEtching);
+        writer.WriteBool(Pcbang);
+        writer.WriteInt64(Xp);
+        writer.WriteBool(Damaged);
+        writer.WriteUInt32(DungeonResonanceEtching);
+        writer.WriteBool(FromMonthlyPassStyleShop);
+        writer.WriteInt64(AvailableUntil);
+        int prev_Crystals = -1;
+        for (int idx_Crystals = 0; idx_Crystals < Crystals.Count; idx_Crystals++)
+        {
+            var item_Crystals = Crystals[idx_Crystals];
+            if (idx_Crystals == 0) writer.PatchOffsetHere(off_Crystals); else writer.PatchOffsetHere(prev_Crystals);
+            int here_Crystals = writer.Position;
+            writer.WriteUInt16((ushort)here_Crystals);
+            prev_Crystals = writer.ReserveOffset();
+            writer.WriteUInt32(item_Crystals.Id);
+        }
+        int prev_PassivitySets = -1;
+        for (int idx_PassivitySets = 0; idx_PassivitySets < PassivitySets.Count; idx_PassivitySets++)
+        {
+            var item_PassivitySets = PassivitySets[idx_PassivitySets];
+            if (idx_PassivitySets == 0) writer.PatchOffsetHere(off_PassivitySets); else writer.PatchOffsetHere(prev_PassivitySets);
+            int here_PassivitySets = writer.Position;
+            writer.WriteUInt16((ushort)here_PassivitySets);
+            prev_PassivitySets = writer.ReserveOffset();
+            writer.WriteUInt16((ushort)item_PassivitySets.Passivities.Count);
+            int off_Passivities = writer.ReserveOffset();
+            writer.WriteUInt32(item_PassivitySets.Index);
+            writer.WriteInt32(item_PassivitySets.MasterworkBonus);
+            writer.WriteSingle(item_PassivitySets.ItemLevel);
+            writer.WriteSingle(item_PassivitySets.MinItemLevel);
+            writer.WriteSingle(item_PassivitySets.MaxItemLevel);
+            int prev_Passivities = -1;
+            for (int idx_Passivities = 0; idx_Passivities < item_PassivitySets.Passivities.Count; idx_Passivities++)
+            {
+                var item_Passivities = item_PassivitySets.Passivities[idx_Passivities];
+                if (idx_Passivities == 0) writer.PatchOffsetHere(off_Passivities); else writer.PatchOffsetHere(prev_Passivities);
+                int here_Passivities = writer.Position;
+                writer.WriteUInt16((ushort)here_Passivities);
+                prev_Passivities = writer.ReserveOffset();
+                writer.WriteUInt32(item_Passivities.Id);
+            }
+        }
+        int prev_MergedPassivities = -1;
+        for (int idx_MergedPassivities = 0; idx_MergedPassivities < MergedPassivities.Count; idx_MergedPassivities++)
+        {
+            var item_MergedPassivities = MergedPassivities[idx_MergedPassivities];
+            if (idx_MergedPassivities == 0) writer.PatchOffsetHere(off_MergedPassivities); else writer.PatchOffsetHere(prev_MergedPassivities);
+            int here_MergedPassivities = writer.Position;
+            writer.WriteUInt16((ushort)here_MergedPassivities);
+            prev_MergedPassivities = writer.ReserveOffset();
+            writer.WriteUInt32(item_MergedPassivities.Id);
+        }
+        int prev_EquipmentStats = -1;
+        for (int idx_EquipmentStats = 0; idx_EquipmentStats < EquipmentStats.Count; idx_EquipmentStats++)
+        {
+            var item_EquipmentStats = EquipmentStats[idx_EquipmentStats];
+            if (idx_EquipmentStats == 0) writer.PatchOffsetHere(off_EquipmentStats); else writer.PatchOffsetHere(prev_EquipmentStats);
+            int here_EquipmentStats = writer.Position;
+            writer.WriteUInt16((ushort)here_EquipmentStats);
+            prev_EquipmentStats = writer.ReserveOffset();
+            writer.WriteInt32(item_EquipmentStats.Type);
+            writer.WriteSingle(item_EquipmentStats.Value);
+        }
+        writer.PatchOffsetHere(off_CustomString);
+        writer.WriteUtf16String(CustomString);
+    }
+
     internal static InventoryItemEntry DecodeFrom(ref PacketReader reader)
     {
-        reader.Skip(4);
-        reader.Skip(4);
-        reader.Skip(4);
-        reader.Skip(4);
+        ushort cnt_Crystals = reader.ReadUInt16();
+        ushort off_Crystals = reader.ReadUInt16();
+        ushort cnt_PassivitySets = reader.ReadUInt16();
+        ushort off_PassivitySets = reader.ReadUInt16();
+        ushort cnt_MergedPassivities = reader.ReadUInt16();
+        ushort off_MergedPassivities = reader.ReadUInt16();
+        ushort cnt_EquipmentStats = reader.ReadUInt16();
+        ushort off_EquipmentStats = reader.ReadUInt16();
         ushort off_CustomString = reader.ReadUInt16();
         int v_Id = reader.ReadInt32();
         ulong v_DbId = reader.ReadUInt64();
@@ -81,9 +316,57 @@ public sealed record InventoryItemEntry
         uint v_DungeonResonanceEtching = reader.ReadUInt32();
         bool v_FromMonthlyPassStyleShop = reader.ReadBool();
         long v_AvailableUntil = reader.ReadInt64();
+        var v_Crystals = new List<ItemCrystalEntry>(cnt_Crystals);
+        ushort cur_Crystals = off_Crystals;
+        for (int i_Crystals = 0; i_Crystals < cnt_Crystals && cur_Crystals >= PacketReader.HeaderSize; i_Crystals++)
+        {
+            reader.Position = cur_Crystals;
+            _ = reader.ReadUInt16();
+            ushort next_Crystals = reader.ReadUInt16();
+            v_Crystals.Add(ItemCrystalEntry.DecodeFrom(ref reader));
+            if (next_Crystals <= cur_Crystals) break;
+            cur_Crystals = next_Crystals;
+        }
+        var v_PassivitySets = new List<ItemPassivitySetEntry>(cnt_PassivitySets);
+        ushort cur_PassivitySets = off_PassivitySets;
+        for (int i_PassivitySets = 0; i_PassivitySets < cnt_PassivitySets && cur_PassivitySets >= PacketReader.HeaderSize; i_PassivitySets++)
+        {
+            reader.Position = cur_PassivitySets;
+            _ = reader.ReadUInt16();
+            ushort next_PassivitySets = reader.ReadUInt16();
+            v_PassivitySets.Add(ItemPassivitySetEntry.DecodeFrom(ref reader));
+            if (next_PassivitySets <= cur_PassivitySets) break;
+            cur_PassivitySets = next_PassivitySets;
+        }
+        var v_MergedPassivities = new List<ItemPassivityEntry>(cnt_MergedPassivities);
+        ushort cur_MergedPassivities = off_MergedPassivities;
+        for (int i_MergedPassivities = 0; i_MergedPassivities < cnt_MergedPassivities && cur_MergedPassivities >= PacketReader.HeaderSize; i_MergedPassivities++)
+        {
+            reader.Position = cur_MergedPassivities;
+            _ = reader.ReadUInt16();
+            ushort next_MergedPassivities = reader.ReadUInt16();
+            v_MergedPassivities.Add(ItemPassivityEntry.DecodeFrom(ref reader));
+            if (next_MergedPassivities <= cur_MergedPassivities) break;
+            cur_MergedPassivities = next_MergedPassivities;
+        }
+        var v_EquipmentStats = new List<ItemEquipmentStatEntry>(cnt_EquipmentStats);
+        ushort cur_EquipmentStats = off_EquipmentStats;
+        for (int i_EquipmentStats = 0; i_EquipmentStats < cnt_EquipmentStats && cur_EquipmentStats >= PacketReader.HeaderSize; i_EquipmentStats++)
+        {
+            reader.Position = cur_EquipmentStats;
+            _ = reader.ReadUInt16();
+            ushort next_EquipmentStats = reader.ReadUInt16();
+            v_EquipmentStats.Add(ItemEquipmentStatEntry.DecodeFrom(ref reader));
+            if (next_EquipmentStats <= cur_EquipmentStats) break;
+            cur_EquipmentStats = next_EquipmentStats;
+        }
         string v_CustomString = reader.ReadUtf16StringAt(off_CustomString);
         return new InventoryItemEntry
         {
+            Crystals = v_Crystals,
+            PassivitySets = v_PassivitySets,
+            MergedPassivities = v_MergedPassivities,
+            EquipmentStats = v_EquipmentStats,
             CustomString = v_CustomString,
             Id = v_Id,
             DbId = v_DbId,
@@ -166,10 +449,14 @@ public sealed record SItemlistPacket
             int here_Items = writer.Position;
             writer.WriteUInt16((ushort)here_Items);
             prev_Items = writer.ReserveOffset();
-            writer.WriteBytes(new byte[4]);
-            writer.WriteBytes(new byte[4]);
-            writer.WriteBytes(new byte[4]);
-            writer.WriteBytes(new byte[4]);
+            writer.WriteUInt16((ushort)item_Items.Crystals.Count);
+            int off_Crystals = writer.ReserveOffset();
+            writer.WriteUInt16((ushort)item_Items.PassivitySets.Count);
+            int off_PassivitySets = writer.ReserveOffset();
+            writer.WriteUInt16((ushort)item_Items.MergedPassivities.Count);
+            int off_MergedPassivities = writer.ReserveOffset();
+            writer.WriteUInt16((ushort)item_Items.EquipmentStats.Count);
+            int off_EquipmentStats = writer.ReserveOffset();
             int off_CustomString = writer.ReserveOffset();
             writer.WriteInt32(item_Items.Id);
             writer.WriteUInt64(item_Items.DbId);
@@ -203,6 +490,63 @@ public sealed record SItemlistPacket
             writer.WriteUInt32(item_Items.DungeonResonanceEtching);
             writer.WriteBool(item_Items.FromMonthlyPassStyleShop);
             writer.WriteInt64(item_Items.AvailableUntil);
+            int prev_Crystals = -1;
+            for (int idx_Crystals = 0; idx_Crystals < item_Items.Crystals.Count; idx_Crystals++)
+            {
+                var item_Crystals = item_Items.Crystals[idx_Crystals];
+                if (idx_Crystals == 0) writer.PatchOffsetHere(off_Crystals); else writer.PatchOffsetHere(prev_Crystals);
+                int here_Crystals = writer.Position;
+                writer.WriteUInt16((ushort)here_Crystals);
+                prev_Crystals = writer.ReserveOffset();
+                writer.WriteUInt32(item_Crystals.Id);
+            }
+            int prev_PassivitySets = -1;
+            for (int idx_PassivitySets = 0; idx_PassivitySets < item_Items.PassivitySets.Count; idx_PassivitySets++)
+            {
+                var item_PassivitySets = item_Items.PassivitySets[idx_PassivitySets];
+                if (idx_PassivitySets == 0) writer.PatchOffsetHere(off_PassivitySets); else writer.PatchOffsetHere(prev_PassivitySets);
+                int here_PassivitySets = writer.Position;
+                writer.WriteUInt16((ushort)here_PassivitySets);
+                prev_PassivitySets = writer.ReserveOffset();
+                writer.WriteUInt16((ushort)item_PassivitySets.Passivities.Count);
+                int off_Passivities = writer.ReserveOffset();
+                writer.WriteUInt32(item_PassivitySets.Index);
+                writer.WriteInt32(item_PassivitySets.MasterworkBonus);
+                writer.WriteSingle(item_PassivitySets.ItemLevel);
+                writer.WriteSingle(item_PassivitySets.MinItemLevel);
+                writer.WriteSingle(item_PassivitySets.MaxItemLevel);
+                int prev_Passivities = -1;
+                for (int idx_Passivities = 0; idx_Passivities < item_PassivitySets.Passivities.Count; idx_Passivities++)
+                {
+                    var item_Passivities = item_PassivitySets.Passivities[idx_Passivities];
+                    if (idx_Passivities == 0) writer.PatchOffsetHere(off_Passivities); else writer.PatchOffsetHere(prev_Passivities);
+                    int here_Passivities = writer.Position;
+                    writer.WriteUInt16((ushort)here_Passivities);
+                    prev_Passivities = writer.ReserveOffset();
+                    writer.WriteUInt32(item_Passivities.Id);
+                }
+            }
+            int prev_MergedPassivities = -1;
+            for (int idx_MergedPassivities = 0; idx_MergedPassivities < item_Items.MergedPassivities.Count; idx_MergedPassivities++)
+            {
+                var item_MergedPassivities = item_Items.MergedPassivities[idx_MergedPassivities];
+                if (idx_MergedPassivities == 0) writer.PatchOffsetHere(off_MergedPassivities); else writer.PatchOffsetHere(prev_MergedPassivities);
+                int here_MergedPassivities = writer.Position;
+                writer.WriteUInt16((ushort)here_MergedPassivities);
+                prev_MergedPassivities = writer.ReserveOffset();
+                writer.WriteUInt32(item_MergedPassivities.Id);
+            }
+            int prev_EquipmentStats = -1;
+            for (int idx_EquipmentStats = 0; idx_EquipmentStats < item_Items.EquipmentStats.Count; idx_EquipmentStats++)
+            {
+                var item_EquipmentStats = item_Items.EquipmentStats[idx_EquipmentStats];
+                if (idx_EquipmentStats == 0) writer.PatchOffsetHere(off_EquipmentStats); else writer.PatchOffsetHere(prev_EquipmentStats);
+                int here_EquipmentStats = writer.Position;
+                writer.WriteUInt16((ushort)here_EquipmentStats);
+                prev_EquipmentStats = writer.ReserveOffset();
+                writer.WriteInt32(item_EquipmentStats.Type);
+                writer.WriteSingle(item_EquipmentStats.Value);
+            }
             writer.PatchOffsetHere(off_CustomString);
             writer.WriteUtf16String(item_Items.CustomString);
         }
@@ -632,6 +976,11 @@ public sealed record DropItemOwner
 {
     public uint PlayerId { get; init; }
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(PlayerId);
+    }
+
     internal static DropItemOwner DecodeFrom(ref PacketReader reader)
     {
         uint v_PlayerId = reader.ReadUInt32();
@@ -887,6 +1236,10 @@ public sealed record CShowItemTooltipExPacket
 
 public sealed record SShowItemTooltipPacket
 {
+    public IReadOnlyList<ItemCrystalEntry> Crystals { get; init; } = [];
+    public IReadOnlyList<ItemPassivitySetEntry> PassivitySets { get; init; } = [];
+    public IReadOnlyList<ItemPassivityEntry> MergedPassivities { get; init; } = [];
+    public IReadOnlyList<ItemEquipmentStatEntry> EquipmentStats { get; init; } = [];
     public string SoulboundName { get; init; } = "";
     public int Type { get; init; } = 20;
     public ulong DbId { get; init; }
@@ -954,12 +1307,16 @@ public sealed record SShowItemTooltipPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Crystals.Count);
+        int off_Crystals = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)PassivitySets.Count);
+        int off_PassivitySets = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)MergedPassivities.Count);
+        int off_MergedPassivities = writer.ReserveOffset();
         writer.WriteBytes(new byte[4]);
         writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)EquipmentStats.Count);
+        int off_EquipmentStats = writer.ReserveOffset();
         writer.WriteBytes(new byte[4]);
         int off_SoulboundName = writer.ReserveOffset();
         writer.WriteInt32(Type);
@@ -1020,6 +1377,63 @@ public sealed record SShowItemTooltipPacket
         writer.WriteBool(Damaged);
         writer.WriteUInt32(DungeonResonanceEtching);
         writer.WriteBool(FromMonthlyPassStyleShop);
+        int prev_Crystals = -1;
+        for (int idx_Crystals = 0; idx_Crystals < Crystals.Count; idx_Crystals++)
+        {
+            var item_Crystals = Crystals[idx_Crystals];
+            if (idx_Crystals == 0) writer.PatchOffsetHere(off_Crystals); else writer.PatchOffsetHere(prev_Crystals);
+            int here_Crystals = writer.Position;
+            writer.WriteUInt16((ushort)here_Crystals);
+            prev_Crystals = writer.ReserveOffset();
+            writer.WriteUInt32(item_Crystals.Id);
+        }
+        int prev_PassivitySets = -1;
+        for (int idx_PassivitySets = 0; idx_PassivitySets < PassivitySets.Count; idx_PassivitySets++)
+        {
+            var item_PassivitySets = PassivitySets[idx_PassivitySets];
+            if (idx_PassivitySets == 0) writer.PatchOffsetHere(off_PassivitySets); else writer.PatchOffsetHere(prev_PassivitySets);
+            int here_PassivitySets = writer.Position;
+            writer.WriteUInt16((ushort)here_PassivitySets);
+            prev_PassivitySets = writer.ReserveOffset();
+            writer.WriteUInt16((ushort)item_PassivitySets.Passivities.Count);
+            int off_Passivities = writer.ReserveOffset();
+            writer.WriteUInt32(item_PassivitySets.Index);
+            writer.WriteInt32(item_PassivitySets.MasterworkBonus);
+            writer.WriteSingle(item_PassivitySets.ItemLevel);
+            writer.WriteSingle(item_PassivitySets.MinItemLevel);
+            writer.WriteSingle(item_PassivitySets.MaxItemLevel);
+            int prev_Passivities = -1;
+            for (int idx_Passivities = 0; idx_Passivities < item_PassivitySets.Passivities.Count; idx_Passivities++)
+            {
+                var item_Passivities = item_PassivitySets.Passivities[idx_Passivities];
+                if (idx_Passivities == 0) writer.PatchOffsetHere(off_Passivities); else writer.PatchOffsetHere(prev_Passivities);
+                int here_Passivities = writer.Position;
+                writer.WriteUInt16((ushort)here_Passivities);
+                prev_Passivities = writer.ReserveOffset();
+                writer.WriteUInt32(item_Passivities.Id);
+            }
+        }
+        int prev_MergedPassivities = -1;
+        for (int idx_MergedPassivities = 0; idx_MergedPassivities < MergedPassivities.Count; idx_MergedPassivities++)
+        {
+            var item_MergedPassivities = MergedPassivities[idx_MergedPassivities];
+            if (idx_MergedPassivities == 0) writer.PatchOffsetHere(off_MergedPassivities); else writer.PatchOffsetHere(prev_MergedPassivities);
+            int here_MergedPassivities = writer.Position;
+            writer.WriteUInt16((ushort)here_MergedPassivities);
+            prev_MergedPassivities = writer.ReserveOffset();
+            writer.WriteUInt32(item_MergedPassivities.Id);
+        }
+        int prev_EquipmentStats = -1;
+        for (int idx_EquipmentStats = 0; idx_EquipmentStats < EquipmentStats.Count; idx_EquipmentStats++)
+        {
+            var item_EquipmentStats = EquipmentStats[idx_EquipmentStats];
+            if (idx_EquipmentStats == 0) writer.PatchOffsetHere(off_EquipmentStats); else writer.PatchOffsetHere(prev_EquipmentStats);
+            int here_EquipmentStats = writer.Position;
+            writer.WriteUInt16((ushort)here_EquipmentStats);
+            prev_EquipmentStats = writer.ReserveOffset();
+            writer.WriteInt32(item_EquipmentStats.Type);
+            writer.WriteSingle(item_EquipmentStats.Value);
+        }
         writer.PatchOffsetHere(off_SoulboundName);
         writer.WriteUtf16String(SoulboundName);
         return writer.ToArray();
@@ -1028,12 +1442,16 @@ public sealed record SShowItemTooltipPacket
     public static SShowItemTooltipPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        ushort cnt_Crystals = reader.ReadUInt16();
+        ushort off_Crystals = reader.ReadUInt16();
+        ushort cnt_PassivitySets = reader.ReadUInt16();
+        ushort off_PassivitySets = reader.ReadUInt16();
+        ushort cnt_MergedPassivities = reader.ReadUInt16();
+        ushort off_MergedPassivities = reader.ReadUInt16();
         reader.Skip(4);
         reader.Skip(4);
-        reader.Skip(4);
-        reader.Skip(4);
-        reader.Skip(4);
-        reader.Skip(4);
+        ushort cnt_EquipmentStats = reader.ReadUInt16();
+        ushort off_EquipmentStats = reader.ReadUInt16();
         reader.Skip(4);
         ushort off_SoulboundName = reader.ReadUInt16();
         int v_Type = reader.ReadInt32();
@@ -1094,9 +1512,57 @@ public sealed record SShowItemTooltipPacket
         bool v_Damaged = reader.ReadBool();
         uint v_DungeonResonanceEtching = reader.ReadUInt32();
         bool v_FromMonthlyPassStyleShop = reader.ReadBool();
+        var v_Crystals = new List<ItemCrystalEntry>(cnt_Crystals);
+        ushort cur_Crystals = off_Crystals;
+        for (int i_Crystals = 0; i_Crystals < cnt_Crystals && cur_Crystals >= PacketReader.HeaderSize; i_Crystals++)
+        {
+            reader.Position = cur_Crystals;
+            _ = reader.ReadUInt16();
+            ushort next_Crystals = reader.ReadUInt16();
+            v_Crystals.Add(ItemCrystalEntry.DecodeFrom(ref reader));
+            if (next_Crystals <= cur_Crystals) break;
+            cur_Crystals = next_Crystals;
+        }
+        var v_PassivitySets = new List<ItemPassivitySetEntry>(cnt_PassivitySets);
+        ushort cur_PassivitySets = off_PassivitySets;
+        for (int i_PassivitySets = 0; i_PassivitySets < cnt_PassivitySets && cur_PassivitySets >= PacketReader.HeaderSize; i_PassivitySets++)
+        {
+            reader.Position = cur_PassivitySets;
+            _ = reader.ReadUInt16();
+            ushort next_PassivitySets = reader.ReadUInt16();
+            v_PassivitySets.Add(ItemPassivitySetEntry.DecodeFrom(ref reader));
+            if (next_PassivitySets <= cur_PassivitySets) break;
+            cur_PassivitySets = next_PassivitySets;
+        }
+        var v_MergedPassivities = new List<ItemPassivityEntry>(cnt_MergedPassivities);
+        ushort cur_MergedPassivities = off_MergedPassivities;
+        for (int i_MergedPassivities = 0; i_MergedPassivities < cnt_MergedPassivities && cur_MergedPassivities >= PacketReader.HeaderSize; i_MergedPassivities++)
+        {
+            reader.Position = cur_MergedPassivities;
+            _ = reader.ReadUInt16();
+            ushort next_MergedPassivities = reader.ReadUInt16();
+            v_MergedPassivities.Add(ItemPassivityEntry.DecodeFrom(ref reader));
+            if (next_MergedPassivities <= cur_MergedPassivities) break;
+            cur_MergedPassivities = next_MergedPassivities;
+        }
+        var v_EquipmentStats = new List<ItemEquipmentStatEntry>(cnt_EquipmentStats);
+        ushort cur_EquipmentStats = off_EquipmentStats;
+        for (int i_EquipmentStats = 0; i_EquipmentStats < cnt_EquipmentStats && cur_EquipmentStats >= PacketReader.HeaderSize; i_EquipmentStats++)
+        {
+            reader.Position = cur_EquipmentStats;
+            _ = reader.ReadUInt16();
+            ushort next_EquipmentStats = reader.ReadUInt16();
+            v_EquipmentStats.Add(ItemEquipmentStatEntry.DecodeFrom(ref reader));
+            if (next_EquipmentStats <= cur_EquipmentStats) break;
+            cur_EquipmentStats = next_EquipmentStats;
+        }
         string v_SoulboundName = reader.ReadUtf16StringAt(off_SoulboundName);
         return new SShowItemTooltipPacket
         {
+            Crystals = v_Crystals,
+            PassivitySets = v_PassivitySets,
+            MergedPassivities = v_MergedPassivities,
+            EquipmentStats = v_EquipmentStats,
             SoulboundName = v_SoulboundName,
             Type = v_Type,
             DbId = v_DbId,

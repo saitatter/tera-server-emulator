@@ -13,6 +13,19 @@ packet S_DESPAWN_USER {
     uint32 Type = 1;
 }
 
+struct StyleTransform {
+    float Scale = 1.0f;
+    float RotX = 0.0f;
+    float RotY = 0.0f;
+    float RotZ = 0.0f;
+    float TransX = 0.0f;
+    float TransY = 0.0f;
+    float TransZ = 0.0f;
+    float DebugX = 0.0f;
+    float DebugY = 0.0f;
+    float DebugZ = 0.0f;
+}
+
 # S_SPAWN_USER.17 (GF 115.02 / patch 99+ multiplayer visibility)
 packet S_SPAWN_USER {
     pad<4> Icons;
@@ -80,12 +93,9 @@ packet S_SPAWN_USER {
     uint32 StyleWeapon = 0;
     uint32 StyleBody = 0;
     uint32 StyleFootprint = 0;
-    float StyleHeadScale = 1.0f;
-    pad<36> StyleHeadTransform;
-    float StyleFaceScale = 1.0f;
-    pad<36> StyleFaceTransform;
-    float StyleBackScale = 1.0f;
-    pad<36> StyleBackTransform;
+    StyleTransform StyleHeadTransform;
+    StyleTransform StyleFaceTransform;
+    StyleTransform StyleBackTransform;
     bool UsedStyleHeadTransform = false;
     uint32 StyleBodyDye = 0;
     uint64 PartyId = 0;
@@ -126,12 +136,9 @@ packet S_USER_EXTERNAL_CHANGE {
     uint32 StyleWeapon = 0;
     uint32 StyleBody = 0;
     uint32 StyleFootprint = 0;
-    float StyleHeadScale = 1.0f;
-    pad<36> StyleHeadTransform;
-    float StyleFaceScale = 1.0f;
-    pad<36> StyleFaceTransform;
-    float StyleBackScale = 1.0f;
-    pad<36> StyleBackTransform;
+    StyleTransform StyleHeadTransform;
+    StyleTransform StyleFaceTransform;
+    StyleTransform StyleBackTransform;
     bool UsedStyleHeadTransform = false;
     uint32 StyleBodyDye = 0;
     bool ShowStyle = true;

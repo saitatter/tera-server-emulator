@@ -11,6 +11,12 @@ public sealed record SkillListEntry
     public ulong Id { get; init; }
     public bool Active { get; init; } = true;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt64(Id);
+        writer.WriteBool(Active);
+    }
+
     internal static SkillListEntry DecodeFrom(ref PacketReader reader)
     {
         ulong v_Id = reader.ReadUInt64();
@@ -73,25 +79,134 @@ public sealed record SSkillListPacket
     }
 }
 
+public sealed record SkillLearnRequirement
+{
+    public uint Id { get; init; }
+    public bool Active { get; init; } = true;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+        writer.WriteBool(Active);
+    }
+
+    internal static SkillLearnRequirement DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        bool v_Active = reader.ReadBool();
+        return new SkillLearnRequirement
+        {
+            Id = v_Id,
+            Active = v_Active,
+        };
+    }
+}
+
+public sealed record SkillLearnItemRequirement
+{
+    public uint Id { get; init; }
+    public uint Amount { get; init; } = 1;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(Amount);
+    }
+
+    internal static SkillLearnItemRequirement DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        uint v_Amount = reader.ReadUInt32();
+        return new SkillLearnItemRequirement
+        {
+            Id = v_Id,
+            Amount = v_Amount,
+        };
+    }
+}
+
 public sealed record SkillLearnEntry
 {
+    public IReadOnlyList<SkillLearnRequirement> RequiredSkills { get; init; } = [];
+    public IReadOnlyList<SkillLearnItemRequirement> RequiredItems { get; init; } = [];
     public uint Id { get; init; }
     public bool Active { get; init; } = true;
     public uint Cost { get; init; } = 0;
     public uint RequiredLevel { get; init; } = 1;
     public bool Available { get; init; } = false;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt16((ushort)RequiredSkills.Count);
+        int off_RequiredSkills = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)RequiredItems.Count);
+        int off_RequiredItems = writer.ReserveOffset();
+        writer.WriteUInt32(Id);
+        writer.WriteBool(Active);
+        writer.WriteUInt32(Cost);
+        writer.WriteUInt32(RequiredLevel);
+        writer.WriteBool(Available);
+        int prev_RequiredSkills = -1;
+        for (int idx_RequiredSkills = 0; idx_RequiredSkills < RequiredSkills.Count; idx_RequiredSkills++)
+        {
+            var item_RequiredSkills = RequiredSkills[idx_RequiredSkills];
+            if (idx_RequiredSkills == 0) writer.PatchOffsetHere(off_RequiredSkills); else writer.PatchOffsetHere(prev_RequiredSkills);
+            int here_RequiredSkills = writer.Position;
+            writer.WriteUInt16((ushort)here_RequiredSkills);
+            prev_RequiredSkills = writer.ReserveOffset();
+            writer.WriteUInt32(item_RequiredSkills.Id);
+            writer.WriteBool(item_RequiredSkills.Active);
+        }
+        int prev_RequiredItems = -1;
+        for (int idx_RequiredItems = 0; idx_RequiredItems < RequiredItems.Count; idx_RequiredItems++)
+        {
+            var item_RequiredItems = RequiredItems[idx_RequiredItems];
+            if (idx_RequiredItems == 0) writer.PatchOffsetHere(off_RequiredItems); else writer.PatchOffsetHere(prev_RequiredItems);
+            int here_RequiredItems = writer.Position;
+            writer.WriteUInt16((ushort)here_RequiredItems);
+            prev_RequiredItems = writer.ReserveOffset();
+            writer.WriteUInt32(item_RequiredItems.Id);
+            writer.WriteUInt32(item_RequiredItems.Amount);
+        }
+    }
+
     internal static SkillLearnEntry DecodeFrom(ref PacketReader reader)
     {
-        reader.Skip(4);
-        reader.Skip(4);
+        ushort cnt_RequiredSkills = reader.ReadUInt16();
+        ushort off_RequiredSkills = reader.ReadUInt16();
+        ushort cnt_RequiredItems = reader.ReadUInt16();
+        ushort off_RequiredItems = reader.ReadUInt16();
         uint v_Id = reader.ReadUInt32();
         bool v_Active = reader.ReadBool();
         uint v_Cost = reader.ReadUInt32();
         uint v_RequiredLevel = reader.ReadUInt32();
         bool v_Available = reader.ReadBool();
+        var v_RequiredSkills = new List<SkillLearnRequirement>(cnt_RequiredSkills);
+        ushort cur_RequiredSkills = off_RequiredSkills;
+        for (int i_RequiredSkills = 0; i_RequiredSkills < cnt_RequiredSkills && cur_RequiredSkills >= PacketReader.HeaderSize; i_RequiredSkills++)
+        {
+            reader.Position = cur_RequiredSkills;
+            _ = reader.ReadUInt16();
+            ushort next_RequiredSkills = reader.ReadUInt16();
+            v_RequiredSkills.Add(SkillLearnRequirement.DecodeFrom(ref reader));
+            if (next_RequiredSkills <= cur_RequiredSkills) break;
+            cur_RequiredSkills = next_RequiredSkills;
+        }
+        var v_RequiredItems = new List<SkillLearnItemRequirement>(cnt_RequiredItems);
+        ushort cur_RequiredItems = off_RequiredItems;
+        for (int i_RequiredItems = 0; i_RequiredItems < cnt_RequiredItems && cur_RequiredItems >= PacketReader.HeaderSize; i_RequiredItems++)
+        {
+            reader.Position = cur_RequiredItems;
+            _ = reader.ReadUInt16();
+            ushort next_RequiredItems = reader.ReadUInt16();
+            v_RequiredItems.Add(SkillLearnItemRequirement.DecodeFrom(ref reader));
+            if (next_RequiredItems <= cur_RequiredItems) break;
+            cur_RequiredItems = next_RequiredItems;
+        }
         return new SkillLearnEntry
         {
+            RequiredSkills = v_RequiredSkills,
+            RequiredItems = v_RequiredItems,
             Id = v_Id,
             Active = v_Active,
             Cost = v_Cost,
@@ -122,13 +237,37 @@ public sealed record SSkillLearnListPacket
             int here_Skills = writer.Position;
             writer.WriteUInt16((ushort)here_Skills);
             prev_Skills = writer.ReserveOffset();
-            writer.WriteBytes(new byte[4]);
-            writer.WriteBytes(new byte[4]);
+            writer.WriteUInt16((ushort)item_Skills.RequiredSkills.Count);
+            int off_RequiredSkills = writer.ReserveOffset();
+            writer.WriteUInt16((ushort)item_Skills.RequiredItems.Count);
+            int off_RequiredItems = writer.ReserveOffset();
             writer.WriteUInt32(item_Skills.Id);
             writer.WriteBool(item_Skills.Active);
             writer.WriteUInt32(item_Skills.Cost);
             writer.WriteUInt32(item_Skills.RequiredLevel);
             writer.WriteBool(item_Skills.Available);
+            int prev_RequiredSkills = -1;
+            for (int idx_RequiredSkills = 0; idx_RequiredSkills < item_Skills.RequiredSkills.Count; idx_RequiredSkills++)
+            {
+                var item_RequiredSkills = item_Skills.RequiredSkills[idx_RequiredSkills];
+                if (idx_RequiredSkills == 0) writer.PatchOffsetHere(off_RequiredSkills); else writer.PatchOffsetHere(prev_RequiredSkills);
+                int here_RequiredSkills = writer.Position;
+                writer.WriteUInt16((ushort)here_RequiredSkills);
+                prev_RequiredSkills = writer.ReserveOffset();
+                writer.WriteUInt32(item_RequiredSkills.Id);
+                writer.WriteBool(item_RequiredSkills.Active);
+            }
+            int prev_RequiredItems = -1;
+            for (int idx_RequiredItems = 0; idx_RequiredItems < item_Skills.RequiredItems.Count; idx_RequiredItems++)
+            {
+                var item_RequiredItems = item_Skills.RequiredItems[idx_RequiredItems];
+                if (idx_RequiredItems == 0) writer.PatchOffsetHere(off_RequiredItems); else writer.PatchOffsetHere(prev_RequiredItems);
+                int here_RequiredItems = writer.Position;
+                writer.WriteUInt16((ushort)here_RequiredItems);
+                prev_RequiredItems = writer.ReserveOffset();
+                writer.WriteUInt32(item_RequiredItems.Id);
+                writer.WriteUInt32(item_RequiredItems.Amount);
+            }
         }
         return writer.ToArray();
     }
@@ -302,6 +441,13 @@ public sealed record InstanceSkillTarget
     public ulong GameId { get; init; }
     public uint HitCylinderId { get; init; } = 0;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(ArrowId);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(HitCylinderId);
+    }
+
     internal static InstanceSkillTarget DecodeFrom(ref PacketReader reader)
     {
         uint v_ArrowId = reader.ReadUInt32();
@@ -321,6 +467,13 @@ public sealed record SkillEndpoint
     public float X { get; init; }
     public float Y { get; init; }
     public float Z { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+    }
 
     internal static SkillEndpoint DecodeFrom(ref PacketReader reader)
     {
@@ -450,6 +603,14 @@ public sealed record ActionStageAnimSeq
     public float XyRate { get; init; }
     public float ZRate { get; init; }
     public float Distance { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Duration);
+        writer.WriteSingle(XyRate);
+        writer.WriteSingle(ZRate);
+        writer.WriteSingle(Distance);
+    }
 
     internal static ActionStageAnimSeq DecodeFrom(ref PacketReader reader)
     {
@@ -786,6 +947,12 @@ public sealed record TargetedSkillTarget
     public ulong GameId { get; init; }
     public uint HitCylinderId { get; init; } = 0;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(HitCylinderId);
+    }
+
     internal static TargetedSkillTarget DecodeFrom(ref PacketReader reader)
     {
         ulong v_GameId = reader.ReadUInt64();
@@ -958,6 +1125,7 @@ public sealed record CNotimelineSkillPacket
 
 public sealed record SEachSkillResultPacket
 {
+    public IReadOnlyList<ActionStageAnimSeq> ReactionAnimSeq { get; init; } = [];
     public ulong Source { get; init; }
     public ulong Owner { get; init; } = 0;
     public ulong Target { get; init; }
@@ -996,7 +1164,8 @@ public sealed record SEachSkillResultPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)ReactionAnimSeq.Count);
+        int off_ReactionAnimSeq = writer.ReserveOffset();
         writer.WriteUInt64(Source);
         writer.WriteUInt64(Owner);
         writer.WriteUInt64(Target);
@@ -1027,13 +1196,27 @@ public sealed record SEachSkillResultPacket
         writer.WriteUInt64(ReactionSkillId);
         writer.WriteInt32(ReactionStage);
         writer.WriteUInt32(ReactionId);
+        int prev_ReactionAnimSeq = -1;
+        for (int idx_ReactionAnimSeq = 0; idx_ReactionAnimSeq < ReactionAnimSeq.Count; idx_ReactionAnimSeq++)
+        {
+            var item_ReactionAnimSeq = ReactionAnimSeq[idx_ReactionAnimSeq];
+            if (idx_ReactionAnimSeq == 0) writer.PatchOffsetHere(off_ReactionAnimSeq); else writer.PatchOffsetHere(prev_ReactionAnimSeq);
+            int here_ReactionAnimSeq = writer.Position;
+            writer.WriteUInt16((ushort)here_ReactionAnimSeq);
+            prev_ReactionAnimSeq = writer.ReserveOffset();
+            writer.WriteUInt32(item_ReactionAnimSeq.Duration);
+            writer.WriteSingle(item_ReactionAnimSeq.XyRate);
+            writer.WriteSingle(item_ReactionAnimSeq.ZRate);
+            writer.WriteSingle(item_ReactionAnimSeq.Distance);
+        }
         return writer.ToArray();
     }
 
     public static SEachSkillResultPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
+        ushort cnt_ReactionAnimSeq = reader.ReadUInt16();
+        ushort off_ReactionAnimSeq = reader.ReadUInt16();
         ulong v_Source = reader.ReadUInt64();
         ulong v_Owner = reader.ReadUInt64();
         ulong v_Target = reader.ReadUInt64();
@@ -1064,8 +1247,20 @@ public sealed record SEachSkillResultPacket
         ulong v_ReactionSkillId = reader.ReadUInt64();
         int v_ReactionStage = reader.ReadInt32();
         uint v_ReactionId = reader.ReadUInt32();
+        var v_ReactionAnimSeq = new List<ActionStageAnimSeq>(cnt_ReactionAnimSeq);
+        ushort cur_ReactionAnimSeq = off_ReactionAnimSeq;
+        for (int i_ReactionAnimSeq = 0; i_ReactionAnimSeq < cnt_ReactionAnimSeq && cur_ReactionAnimSeq >= PacketReader.HeaderSize; i_ReactionAnimSeq++)
+        {
+            reader.Position = cur_ReactionAnimSeq;
+            _ = reader.ReadUInt16();
+            ushort next_ReactionAnimSeq = reader.ReadUInt16();
+            v_ReactionAnimSeq.Add(ActionStageAnimSeq.DecodeFrom(ref reader));
+            if (next_ReactionAnimSeq <= cur_ReactionAnimSeq) break;
+            cur_ReactionAnimSeq = next_ReactionAnimSeq;
+        }
         return new SEachSkillResultPacket
         {
+            ReactionAnimSeq = v_ReactionAnimSeq,
             Source = v_Source,
             Owner = v_Owner,
             Target = v_Target,
@@ -1365,6 +1560,12 @@ public sealed record ProjectileHitTarget
     public ulong GameId { get; init; }
     public uint HitCylinderId { get; init; } = 0;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(HitCylinderId);
+    }
+
     internal static ProjectileHitTarget DecodeFrom(ref PacketReader reader)
     {
         ulong v_GameId = reader.ReadUInt64();
@@ -1586,6 +1787,12 @@ public sealed record CrestEntry
     public int Id { get; init; }
     public bool Enable { get; init; } = true;
 
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteBool(Enable);
+    }
+
     internal static CrestEntry DecodeFrom(ref PacketReader reader)
     {
         int v_Id = reader.ReadInt32();
@@ -1721,6 +1928,11 @@ public sealed record SCrestApplyPacket
 public sealed record CrestApplyEntry
 {
     public int Id { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(Id);
+    }
 
     internal static CrestApplyEntry DecodeFrom(ref PacketReader reader)
     {

@@ -382,6 +382,34 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
     }
 
+    public Task ApplyAbnormalityByIdAsync(
+        ClientSession session,
+        uint abnormalityId,
+        CancellationToken ct,
+        long? durationOverrideMs = null)
+    {
+        if (abnormalityId == 0)
+            return Task.CompletedTask;
+
+        var info = session.Config.Patches.FindAbnormality(abnormalityId)
+            ?? _catalog.FindAbnormality(abnormalityId);
+        if (info is not null)
+        {
+            return ApplyAbnormalityAsync(
+                session,
+                abnormalityId,
+                durationOverrideMs ?? info.DurationMs,
+                ct,
+                speedBonus: info.SpeedBonus,
+                powerBonus: info.PowerBonus,
+                enduranceBonus: info.EnduranceBonus,
+                periodicHpDelta: info.PeriodicHpDelta,
+                tickIntervalMs: info.TickIntervalMs);
+        }
+
+        return ApplyAbnormalityAsync(session, abnormalityId, durationOverrideMs ?? 60_000L, ct);
+    }
+
     public async Task ApplyAbnormalityAsync(
         ClientSession session,
         uint abnormalityId,

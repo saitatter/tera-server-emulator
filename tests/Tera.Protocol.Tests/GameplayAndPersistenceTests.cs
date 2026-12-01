@@ -426,4 +426,38 @@ public sealed class GameplayAndPersistenceTests
         Assert.Equal(120 + 35 + 65, stats.TotalAttack);
         Assert.Equal(80 + 15 + 50, stats.TotalDefense);
     }
+
+    [Fact]
+    public void ClientPatches_DefaultAndJsonLoad_ResolveQuestStepAndAbnormality()
+    {
+        var defaultPatch = Tera.Server.ClientPatches.Default.FindQuestStep(59904, 2);
+        Assert.NotNull(defaultPatch);
+        Assert.Contains(98270001u, defaultPatch!.ApplyAbnormalities!);
+
+        string tempFile = Path.Combine(Path.GetTempPath(), $"tera-patches-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(tempFile, """
+            {
+              "questStepPatches": [
+                { "questId": 59904, "taskId": 2, "grantItems": [{ "itemId": 70, "amount": 1 }], "applyAbnormalities": [98270001] }
+              ],
+              "abnormalityPatches": [
+                { "id": 98270001, "durationMs": 60000, "isBuff": true, "speedBonus": 130 }
+              ]
+            }
+            """);
+
+            var loaded = Tera.Server.ClientPatches.Load(tempFile);
+            var step = loaded.FindQuestStep(59904, 2);
+            Assert.NotNull(step);
+            Assert.Equal(70u, step!.GrantItems![0].ItemId);
+            Assert.Equal((short)130, loaded.FindAbnormality(98270001u)!.SpeedBonus);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+                File.Delete(tempFile);
+        }
+    }
 }

@@ -48,7 +48,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=26";
+    private const string CacheSchema = "schema=27";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -57,6 +57,7 @@ public sealed partial class GameDataCatalog
     private readonly Dictionary<int, List<ClassSkillGrant>> _classSkills = new();
     private readonly Dictionary<int, ItemUseInfo> _itemUseInfo = new();
     private readonly Dictionary<int, EquipmentStatsInfo> _equipmentStats = new();
+    private readonly Dictionary<uint, AbnormalityInfo> _abnormalities = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
     private readonly Dictionary<int, List<NpcSpawnPoint>> _spawnsByContinent = new();
     private readonly Dictionary<QuestNpc, List<NpcSpawnPoint>> _spawnsByNpc = new();
@@ -79,7 +80,20 @@ public sealed partial class GameDataCatalog
     public int SpawnPointCount { get; private set; }
     public int QuestCount => _questsById.Count;
     public int ShopItemCount => _shopItems.Length;
+    public int AbnormalityCount => _abnormalities.Count;
     public IReadOnlyList<ShopCatalogItem> ShopItems => _shopItems;
+
+    public AbnormalityInfo? FindAbnormality(uint id) => _abnormalities.GetValueOrDefault(id);
+
+    public void SetAbnormalities(IEnumerable<AbnormalityInfo> items)
+    {
+        _abnormalities.Clear();
+        foreach (var item in items)
+        {
+            if (item.Id > 0)
+                _abnormalities[item.Id] = item;
+        }
+    }
 
     public static GameDataCatalog Empty { get; } = new();
 

@@ -119,6 +119,79 @@ public sealed partial class GameDataCatalog
         }
     }
 
+    private void ReadAbnormalities(DataCenterDocument doc)
+    {
+        foreach (var sheet in doc.GetSheets("Abnormality"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                if (id <= 0)
+                    continue;
+                bool isBuff = GetBoolAttr(doc, elem, "isBuff");
+                bool infinity = GetBoolAttr(doc, elem, "infinity");
+                long timeMs = GetIntAttr(doc, elem, "time");
+                if (timeMs <= 0)
+                    timeMs = infinity ? 600_000L : 60_000L;
+
+                int speedBonus = 0;
+                int powerBonus = 0;
+                int enduranceBonus = 0;
+                int periodicHpDelta = 0;
+                int tickIntervalMs = 0;
+
+                foreach (var child in doc.GetChildren(elem))
+                {
+                    if (doc.GetName(child.NameIndex) != "AbnormalityEffect")
+                        continue;
+                    int type = GetIntAttr(doc, child, "type");
+                    int method = GetIntAttr(doc, child, "method");
+                    float value = GetFloatAttr(doc, child, "value");
+                    int tickSec = GetIntAttr(doc, child, "tickInterval");
+                    if (!float.IsFinite(value))
+                        continue;
+
+                    switch (type)
+                    {
+                        case 5 or 27:
+                            speedBonus += method == 3
+                                ? (int)MathF.Round((value - 1f) * 150f)
+                                : (int)MathF.Round(value);
+                            break;
+                        case 3:
+                            powerBonus += method == 3
+                                ? (int)MathF.Round((value - 1f) * 50f)
+                                : (int)MathF.Round(value);
+                            break;
+                        case 4:
+                            enduranceBonus += method == 3
+                                ? (int)MathF.Round((value - 1f) * 50f)
+                                : (int)MathF.Round(value);
+                            break;
+                        case 51 or 52 when tickSec > 0:
+                            tickIntervalMs = Math.Max(1000, tickSec * 1000);
+                            periodicHpDelta += (int)MathF.Round(value);
+                            break;
+                    }
+                }
+
+                // Store buffs with stat/HoT effects or common quest/campfire/consumable buffs.
+                if (speedBonus == 0 && powerBonus == 0 && enduranceBonus == 0 && periodicHpDelta == 0 && !isBuff)
+                    continue;
+
+                _abnormalities[(uint)id] = new AbnormalityInfo(
+                    (uint)id,
+                    timeMs,
+                    isBuff,
+                    (short)Math.Clamp(speedBonus, -150, 300),
+                    Math.Clamp(powerBonus, -200, 500),
+                    Math.Clamp(enduranceBonus, -200, 500),
+                    Math.Clamp(periodicHpDelta, -50_000, 50_000),
+                    tickIntervalMs);
+            }
+        }
+    }
+
     private static ShopCatalogItem[] ReadShopItems(DataCenterDocument doc)
     {
         var itemStrings = new Dictionary<int, (string Name, string Tooltip)>();

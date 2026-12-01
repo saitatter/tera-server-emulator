@@ -198,9 +198,11 @@ public sealed class GmCommandService
 
             case "buff" when parts.Length >= 2 && uint.TryParse(parts[1], out uint buffId):
             {
-                long durMs = parts.Length >= 3 && int.TryParse(parts[2], out int secs) ? Math.Clamp(secs, 1, 600) * 1000L : 60_000L;
-                await _worldHandlers.ApplyAbnormalityAsync(target, buffId, durMs, ct);
-                return $"Applied abnormality #{buffId} for {durMs / 1000}s.";
+                long? durOverrideMs = parts.Length >= 3 && int.TryParse(parts[2], out int secs) ? Math.Clamp(secs, 1, 600) * 1000L : null;
+                await _worldHandlers.ApplyAbnormalityByIdAsync(target, buffId, ct, durOverrideMs);
+                return durOverrideMs is { } ms
+                    ? $"Applied abnormality #{buffId} for {ms / 1000}s."
+                    : $"Applied abnormality #{buffId}.";
             }
 
             default:

@@ -13,5 +13,6 @@ public sealed record ServerConfig
     public int MaxCharactersPerAccount { get; init; } = 8;
     public IReadOnlySet<int> SoloZoneIds { get; init; } = new HashSet<int>();
     public GameplayRules Gameplay { get; init; } = GameplayRules.Default;
+    public ClientPatches Patches { get; init; } = ClientPatches.Default;
     internal int NpcRespawnDelayMs { get; init; } = 15_000;
 }

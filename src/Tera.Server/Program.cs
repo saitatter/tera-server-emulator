@@ -19,6 +19,7 @@ var config = new ServerConfig
     Gameplay = Environment.GetEnvironmentVariable("TERA_GAMEPLAY_RULES_PATH") is { Length: > 0 } rulesPath
         ? GameplayRules.Load(rulesPath)
         : GameplayRules.Default,
+    Patches = ClientPatches.LoadOrDefault(Environment.GetEnvironmentVariable("TERA_CLIENT_PATCHES_PATH")),
     DataCenterPath = Environment.GetEnvironmentVariable("TERA_DATACENTER_PATH")
         ?? Path.Combine("client", "S1Game", "S1Data", "DataCenter_Final_EUR.dat")
 };

@@ -22,5 +22,6 @@ client/
 *.sqlite
 *.log
 appsettings.Local.json
+config/client_patches.json
 docs/LOCAL_NOTES.md
 *.local.md

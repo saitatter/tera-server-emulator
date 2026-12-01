@@ -84,6 +84,7 @@ public sealed record QuestTaskInfo(int Id, int? NextId, QuestTaskKind Kind, Ques
     public QuestItemAmount[] ConsumedItems { get; init; } = [];
     public QuestItemAmount[] GrantedItems { get; init; } = [];
     public QuestItemAmount[] RestoredItems { get; init; } = [];
+    public uint CompleteAbnormalityId { get; init; }
 
     [JsonIgnore] public int TargetCount => Objectives.Sum(objective => objective.RequiredCount);
 }

@@ -1,0 +1,27 @@
+{
+  "questStepPatches": [
+    {
+      "questId": 59904,
+      "taskId": 2,
+      "grantItems": [
+        { "itemId": 70, "amount": 1 }
+      ],
+      "applyAbnormalities": [98270001],
+      "bonusExp": 0,
+      "bonusGold": 0,
+      "note": "Copy this file to config/client_patches.json to grant Riding Skill: Bay Gelding (item 70) + speed buff 98270001 on Quest 59904 Task 2."
+    }
+  ],
+  "abnormalityPatches": [
+    {
+      "id": 98270001,
+      "durationMs": 60000,
+      "isBuff": true,
+      "speedBonus": 130,
+      "powerBonus": 0,
+      "enduranceBonus": 0,
+      "periodicHpDelta": 0,
+      "tickIntervalMs": 0
+    }
+  ]
+}

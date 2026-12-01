@@ -134,7 +134,8 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
             SampleName = kind == QuestTaskKind.DeliverWorkSample ? ReadQuestString(Child(body, "Flag아이템이름")) : null,
             RewardGroup = ReadInt(Child(body, "보상")) ?? 0,
             Area = area,
-            GrantedItems = kind == QuestTaskKind.Gather ? [new QuestItemAmount(objectives[0].ItemId, 1)] : []
+            GrantedItems = kind == QuestTaskKind.Gather ? [new QuestItemAmount(objectives[0].ItemId, 1)] : [],
+            CompleteAbnormalityId = (uint)Math.Max(0, ReadInt(Child(body, "완료시이상상태적용")) ?? 0)
         };
     }
 

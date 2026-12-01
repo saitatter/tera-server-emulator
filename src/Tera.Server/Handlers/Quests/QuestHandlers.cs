@@ -209,29 +209,36 @@ public sealed partial class QuestHandlers
             return false;
 
         var stepReward = next is null ? null : template.RewardFor(task);
+        var stepPatch = session.Config.Patches.FindQuestStep(template.QuestId, task.Id);
+        long totalExp = (stepReward?.Exp ?? 0) + (stepPatch?.BonusExp ?? 0);
+        long totalGold = (stepReward?.Money ?? 0) + (stepPatch?.BonusGold ?? 0);
         int levelsGained = 0;
-        CharacterProgression? progression = stepReward is null ? null
-            : session.CalculateReward(stepReward.Exp, stepReward.Money, out levelsGained);
+        CharacterProgression? progression = totalExp > 0 || totalGold > 0
+            ? session.CalculateReward(totalExp, totalGold, out levelsGained)
+            : null;
         QuestInventoryChange[] changes =
         [
             ..task.ConsumedItems.Select(item => new QuestInventoryChange(item.ItemId, -(int)item.Amount)),
             ..task.GrantedItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount)),
             ..task.RestoredItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount, RestoreMissing: true)),
-            ..RewardItems(stepReward, character.Class)
+            ..RewardItems(stepReward, character.Class),
+            ..(stepPatch?.GrantItems ?? []).Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount))
         ];
 
         if (_quests.AdvanceStep(character.Id, template.QuestId, task.Id, next?.Id ?? 0, next?.TargetCount ?? 0,
             travel, changes.Length == 0 ? null : changes, progression) is null)
             return false;
 
-        if (progression is { } earned && stepReward is not null)
+        if (progression is { } earned)
         {
             session.ApplyPersistedProgression(earned);
             if (travel is null)
-                await SendQuestRewardAsync(session, stepReward.Exp, levelsGained, ct);
+                await SendQuestRewardAsync(session, totalExp, levelsGained, ct);
         }
         if (changes.Length > 0 && travel is null)
             await _inventoryHandlers.SendInventoryAsync(session, ct, requestedContainer: SqliteInventoryStore.ContainerInventory);
+        if (travel is null)
+            await ApplyTaskCompletionAbnormalitiesAsync(session, task, stepPatch, ct);
         return true;
     }
 
@@ -348,15 +355,20 @@ public sealed partial class QuestHandlers
                 ? GetObjectiveCounts(q, task) : [];
 
             var stepReward = nextTask is null ? null : template.RewardFor(task);
+            var stepPatch = session.Config.Patches.FindQuestStep(template.QuestId, task.Id);
+            long totalExp = (stepReward?.Exp ?? 0) + (stepPatch?.BonusExp ?? 0);
+            long totalGold = (stepReward?.Money ?? 0) + (stepPatch?.BonusGold ?? 0);
             int levelsGained = 0;
-            CharacterProgression? progression = stepReward is null ? null
-                : session.CalculateReward(stepReward.Exp, stepReward.Money, out levelsGained);
+            CharacterProgression? progression = totalExp > 0 || totalGold > 0
+                ? session.CalculateReward(totalExp, totalGold, out levelsGained)
+                : null;
             QuestInventoryChange[] changes =
             [
                 ..task.ConsumedItems.Select(item => new QuestInventoryChange(item.ItemId, -(int)item.Amount)),
                 ..task.GrantedItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount)),
                 ..task.RestoredItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount, RestoreMissing: true)),
-                ..RewardItems(stepReward, character.Class)
+                ..RewardItems(stepReward, character.Class),
+                ..(stepPatch?.GrantItems ?? []).Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount))
             ];
             var next = _quests.RecordObjectives(charId, q.QuestId, task.Id, task.TargetCount, credits,
                 nextTask?.Id ?? 0, nextTask?.TargetCount ?? 0, changes.Length == 0 ? null : changes, progression, travel);
@@ -378,10 +390,14 @@ public sealed partial class QuestHandlers
 
             updated.Add(next);
             inventoryChanged |= changes.Length > 0 && next.Step != task.Id;
-            if (next.Step != task.Id && progression is { } earned && stepReward is not null)
+            if (next.Step != task.Id)
             {
-                session.ApplyPersistedProgression(earned);
-                await SendQuestRewardAsync(session, stepReward.Exp, levelsGained, ct);
+                if (progression is { } earned)
+                {
+                    session.ApplyPersistedProgression(earned);
+                    await SendQuestRewardAsync(session, totalExp, levelsGained, ct);
+                }
+                await ApplyTaskCompletionAbnormalitiesAsync(session, task, stepPatch, ct);
             }
             if (kind == QuestTaskKind.WorkObject && nextTask is { Kind: QuestTaskKind.DeliverWorkSample, SampleName: { } sampleName }
                 && next.Step == nextTask.Id)
@@ -642,6 +658,22 @@ public sealed partial class QuestHandlers
                 DbId = (uint)q.QuestId,
                 Show = req.Show
             }.Encode(), ct);
+        }
+    }
+
+    private async Task ApplyTaskCompletionAbnormalitiesAsync(
+        ClientSession session, QuestTaskInfo task, QuestStepPatch? patch, CancellationToken ct)
+    {
+        if (task.CompleteAbnormalityId > 0)
+            await _worldHandlers.ApplyAbnormalityByIdAsync(session, task.CompleteAbnormalityId, ct);
+
+        if (patch?.ApplyAbnormalities is { Length: > 0 } patchedBuffs)
+        {
+            foreach (uint buffId in patchedBuffs)
+            {
+                if (buffId > 0 && buffId != task.CompleteAbnormalityId)
+                    await _worldHandlers.ApplyAbnormalityByIdAsync(session, buffId, ct);
+            }
         }
     }
 

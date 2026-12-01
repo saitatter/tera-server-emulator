@@ -146,8 +146,27 @@ public sealed partial class InventoryHandlers
         session.Player.BonusBalance = bonusBalance;
         session.Player.EquipmentItemLevel = itemLevelCount > 0
             ? itemLevelSum / itemLevelCount
-            : (equipped.Count == 0 ? 0f : 100f + equipped.Sum(i => 15f + i.Enchant * 5f));
+            : FallbackItemLevel(equipped);
     }
+
+    internal static float ComputeEquipmentItemLevel(GameDataCatalog catalog, IReadOnlyList<InventoryItemRecord> equipped)
+    {
+        float itemLevelSum = 0f;
+        int itemLevelCount = 0;
+        foreach (var gear in equipped)
+        {
+            var stats = catalog.FindEquipmentStats((int)gear.ItemId);
+            if (stats is not null && stats.ItemLevel > 0)
+            {
+                itemLevelSum += stats.ItemLevel + gear.Enchant * 2f;
+                itemLevelCount++;
+            }
+        }
+        return itemLevelCount > 0 ? itemLevelSum / itemLevelCount : FallbackItemLevel(equipped);
+    }
+
+    private static float FallbackItemLevel(IReadOnlyList<InventoryItemRecord> equipped) =>
+        equipped.Count == 0 ? 0f : 100f + equipped.Sum(i => 15f + i.Enchant * 5f);
 
     [PacketHandler(GameOpcode.C_SHOW_ITEM_TOOLTIP_EX, quiet: true)]
     public Task OnShowItemTooltipEx(ClientSession session, byte[] packet, CancellationToken ct)

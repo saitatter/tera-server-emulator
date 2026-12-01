@@ -77,7 +77,7 @@ internal sealed class GameServer
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);
         _dispatcher.RegisterModule(new SystemHandlers());
         _dispatcher.RegisterModule(services, SessionPhase.InWorld);
-        _dispatcher.RegisterModule(new LobbyHandlers(_characters, World, inventoryStore, seedStarterEquipment: catalog.NpcTemplateCount > 10, quests: questStore), SessionPhase.Lobby);
+        _dispatcher.RegisterModule(new LobbyHandlers(_characters, World, inventoryStore, seedStarterEquipment: catalog.NpcTemplateCount > 10, quests: questStore, catalog: catalog), SessionPhase.Lobby);
         _dispatcher.RegisterModule(world, SessionPhase.InWorld);
         _dispatcher.RegisterModule(inventory, SessionPhase.InWorld);
         _dispatcher.RegisterModule(combat, SessionPhase.InWorld);

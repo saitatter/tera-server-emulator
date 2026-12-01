@@ -15,6 +15,7 @@ public sealed class LobbyHandlers
     private readonly WorldManager _world;
     private readonly IInventoryStore _inventory;
     private readonly IQuestStore? _quests;
+    private readonly GameDataCatalog _catalog;
     private readonly bool _seedStarterEquipment;
 
     public LobbyHandlers(
@@ -22,13 +23,15 @@ public sealed class LobbyHandlers
         WorldManager world,
         IInventoryStore inventory,
         bool seedStarterEquipment = false,
-        IQuestStore? quests = null)
+        IQuestStore? quests = null,
+        GameDataCatalog? catalog = null)
     {
         _characters = characters;
         _world = world;
         _inventory = inventory;
         _seedStarterEquipment = seedStarterEquipment;
         _quests = quests;
+        _catalog = catalog ?? GameDataCatalog.Empty;
     }
 
     [PacketHandler(GameOpcode.C_GET_USER_LIST)]
@@ -40,7 +43,7 @@ public sealed class LobbyHandlers
             var equippedItems = _inventory.GetByCharacter(c.Id, SqliteInventoryStore.ContainerEquipment);
             var appearance = CharacterAppearance.FromItems(equippedItems);
 
-            float itemLevel = equippedItems.Count == 0 ? 0f : 100f + equippedItems.Sum(i => 15f + i.Enchant * 5f);
+            float itemLevel = InventoryHandlers.ComputeEquipmentItemLevel(_catalog, equippedItems);
             int achievementPoints = ComputeAchievementPoints(c.Id);
             long lastLogout = c.LastLogoutTime > 0 ? c.LastLogoutTime : c.CreatedAtUnix;
 

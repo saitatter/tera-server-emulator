@@ -503,6 +503,82 @@ public sealed record SPartyMemberStatUpdatePacket
     }
 }
 
+public sealed record SPartyMemberChangeHpPacket
+{
+    public uint ServerId { get; init; } = 2800;
+    public uint PlayerId { get; init; }
+    public long CurrentHp { get; init; }
+    public long MaxHp { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PARTY_MEMBER_CHANGE_HP;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(ServerId);
+        writer.WriteUInt32(PlayerId);
+        writer.WriteInt64(CurrentHp);
+        writer.WriteInt64(MaxHp);
+        return writer.ToArray();
+    }
+
+    public static SPartyMemberChangeHpPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_PlayerId = reader.ReadUInt32();
+        long v_CurrentHp = reader.ReadInt64();
+        long v_MaxHp = reader.ReadInt64();
+        return new SPartyMemberChangeHpPacket
+        {
+            ServerId = v_ServerId,
+            PlayerId = v_PlayerId,
+            CurrentHp = v_CurrentHp,
+            MaxHp = v_MaxHp,
+        };
+    }
+}
+
+public sealed record SPartyMemberChangeMpPacket
+{
+    public uint ServerId { get; init; } = 2800;
+    public uint PlayerId { get; init; }
+    public int CurrentMp { get; init; }
+    public int MaxMp { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PARTY_MEMBER_CHANGE_MP;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(ServerId);
+        writer.WriteUInt32(PlayerId);
+        writer.WriteInt32(CurrentMp);
+        writer.WriteInt32(MaxMp);
+        return writer.ToArray();
+    }
+
+    public static SPartyMemberChangeMpPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_PlayerId = reader.ReadUInt32();
+        int v_CurrentMp = reader.ReadInt32();
+        int v_MaxMp = reader.ReadInt32();
+        return new SPartyMemberChangeMpPacket
+        {
+            ServerId = v_ServerId,
+            PlayerId = v_PlayerId,
+            CurrentMp = v_CurrentMp,
+            MaxMp = v_MaxMp,
+        };
+    }
+}
+
 public sealed record CLeavePartyPacket
 {
 

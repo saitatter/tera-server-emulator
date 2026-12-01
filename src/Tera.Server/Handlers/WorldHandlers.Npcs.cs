@@ -245,6 +245,8 @@ public sealed partial class WorldHandlers
                         await session.SendPacketAsync(mpPkt, ct, quiet: true);
                     }
 
+                    await BroadcastPartyVitalsAsync(session, hpDiff > 0, mpDiff > 0, ct);
+
                     await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct, quiet: true);
                     return true;
                 }, false, ct);

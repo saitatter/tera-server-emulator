@@ -64,6 +64,7 @@ public sealed class SocialHandlers
 
         await _world.BroadcastInZoneAsync(session.Space, life, excludeGameId: null, ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+        await _worldHandlers.BroadcastPartyVitalsAsync(session, hpChanged: true, mpChanged: true, ct);
     }
 
     [PacketHandler(GameOpcode.C_WHISPER)]

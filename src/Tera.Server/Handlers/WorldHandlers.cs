@@ -57,14 +57,8 @@ public sealed partial class WorldHandlers
         _inventoryHandlers?.SyncEquippedStats(session);
         await session.SendPacketAsync(new SSpawnMePacket(session.GameId, session.X, session.Y, session.Z, session.Heading).Encode((ushort)GameOpcode.S_SPAWN_ME), ct);
         await session.SendPacketAsync(new SCurrentChannelPacket(session.CurrentZoneId).Encode((ushort)GameOpcode.S_CURRENT_CHANNEL), ct);
-        await session.SendPacketAsync(new SVisitedSectionListPacket
-        {
-            Sections =
-            [
-                new VisitedSectionEntry { MapId = 1, GuardId = 2, SectionId = 8 },
-                new VisitedSectionEntry { MapId = (uint)session.ActiveCharacter.WorldId, GuardId = (uint)session.ActiveCharacter.GuardId, SectionId = (uint)session.ActiveCharacter.SectionId }
-            ]
-        }.Encode(), ct, quiet: true);
+        var sections = BuildVisitedSections(session.ActiveCharacter);
+        await session.SendPacketAsync(new SVisitedSectionListPacket { Sections = sections }.Encode(), ct, quiet: true);
         await session.SendPacketAsync(new SServerTimePacket { Time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }.Encode(), ct);
         await session.SendPacketAsync(new SGuardPkPolicyPacket { CanCombat = true }.Encode(), ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
@@ -173,15 +167,60 @@ public sealed partial class WorldHandlers
     public Task<bool> OpenNativeShopAsync(ClientSession session, CancellationToken ct) =>
         _services.OpenNativeShopAsync(session, ct);
 
+    private List<VisitedSectionEntry> BuildVisitedSections(CharacterRecord character)
+    {
+        if (_settings is null)
+        {
+            return
+            [
+                new VisitedSectionEntry { MapId = 1, GuardId = 2, SectionId = 8 },
+                new VisitedSectionEntry { MapId = (uint)character.WorldId, GuardId = (uint)character.GuardId, SectionId = (uint)character.SectionId }
+            ];
+        }
+
+        _settings.RecordVisitedSection(character.Id, (uint)character.WorldId, (uint)character.GuardId, (uint)character.SectionId);
+        return _settings.GetVisitedSections(character.Id)
+            .Select(s => new VisitedSectionEntry { MapId = s.MapId, GuardId = s.GuardId, SectionId = s.SectionId })
+            .ToList();
+    }
+
+    internal async Task BroadcastPartyVitalsAsync(ClientSession session, bool hpChanged, bool mpChanged, CancellationToken ct)
+    {
+        if ((!hpChanged && !mpChanged) || session.ActiveCharacter is not { } character)
+            return;
+
+        var members = _parties.GetMembers(session.GameId);
+        if (members.Length <= 1)
+            return;
+
+        byte[]? hpPkt = hpChanged
+            ? new SPartyMemberChangeHpPacket { PlayerId = (uint)character.Id, CurrentHp = session.CurrentHp, MaxHp = session.MaxHp }.Encode()
+            : null;
+        byte[]? mpPkt = mpChanged
+            ? new SPartyMemberChangeMpPacket { PlayerId = (uint)character.Id, CurrentMp = session.CurrentMp, MaxMp = session.MaxMp }.Encode()
+            : null;
+
+        foreach (var member in members)
+        {
+            if (member.GameId == session.GameId)
+                continue;
+            if (hpPkt is not null)
+                await _world.SendToOnlineAsync(member.Session, member.GameId, hpPkt, ct, quiet: true);
+            if (mpPkt is not null)
+                await _world.SendToOnlineAsync(member.Session, member.GameId, mpPkt, ct, quiet: true);
+        }
+    }
+
     [PacketHandler(GameOpcode.C_VISIT_NEW_SECTION, quiet: true)]
     public async Task OnVisitNewSection(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (packet.Length < 16)
+        if (packet.Length < 16 || session.ActiveCharacter is not { } character)
             return;
         var req = CVisitNewSectionPacket.Decode(packet);
+        bool isFirst = _settings is null || _settings.RecordVisitedSection(character.Id, req.MapId, req.GuardId, req.SectionId);
         await session.SendPacketAsync(new SVisitNewSectionPacket
         {
-            IsFirstVisit = true,
+            IsFirstVisit = isFirst,
             MapId = req.MapId,
             GuardId = req.GuardId,
             SectionId = req.SectionId
@@ -434,7 +473,26 @@ public sealed partial class WorldHandlers
 
         byte[] wire = new SChatPacket(chat.Channel, session.GameId, session.ActiveCharacter.Name, chat.Message)
             .Encode((ushort)GameOpcode.S_CHAT);
-        await _world.BroadcastInZoneAsync(session.Space, wire, excludeGameId: null, ct);
+        switch (chat.Channel)
+        {
+            case 1 or 32: // Party / Raid
+            {
+                var members = _parties.GetMembers(session.GameId);
+                if (members.Length == 0)
+                {
+                    await session.SendSystemChatAsync("You are not in a party.", ct);
+                    return;
+                }
+                await Task.WhenAll(members.Select(m => _world.SendToOnlineAsync(m.Session, m.GameId, wire, ct)));
+                break;
+            }
+            case 4 or 20 or 27: // Trade / LFG / Global
+                await _world.BroadcastAllAsync(wire, ct);
+                break;
+            default: // Say (0), Area (3), etc.
+                await _world.BroadcastInZoneAsync(session.Space, wire, excludeGameId: null, ct);
+                break;
+        }
     }
 
     public async Task<bool> TeleportAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)

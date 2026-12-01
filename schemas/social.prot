@@ -94,6 +94,20 @@ packet S_PARTY_MEMBER_STAT_UPDATE {
     uint32 AffectedByCampfire = 0;
 }
 
+packet S_PARTY_MEMBER_CHANGE_HP {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    int64 CurrentHp;
+    int64 MaxHp;
+}
+
+packet S_PARTY_MEMBER_CHANGE_MP {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    int32 CurrentMp;
+    int32 MaxMp;
+}
+
 packet C_LEAVE_PARTY {
 }
 

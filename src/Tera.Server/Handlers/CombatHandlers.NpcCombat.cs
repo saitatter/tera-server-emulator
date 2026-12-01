@@ -168,6 +168,7 @@ public sealed partial class CombatHandlers
         await session.SendPacketAsync(hitResult, ct);
         await _world.BroadcastInZoneAsync(session.Space, hpPkt, excludeGameId: null, ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+        await _worldHandlers.BroadcastPartyVitalsAsync(session, hpChanged: true, mpChanged: false, ct);
 
         if (died)
         {

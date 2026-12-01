@@ -266,6 +266,7 @@ public sealed partial class CombatHandlers
                 Current = session.CurrentMp, Max = session.MaxMp, Diff = -mpCost,
                 Target = session.GameId, Source = session.GameId
             }.Encode(), ct);
+            await _worldHandlers.BroadcastPartyVitalsAsync(session, hpChanged: false, mpChanged: true, ct);
         }
 
         // Guard against any malformed/out-of-range coordinates so skills never teleport the player

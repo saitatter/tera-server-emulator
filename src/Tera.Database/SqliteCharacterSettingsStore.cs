@@ -44,6 +44,13 @@ public sealed class SqliteCharacterSettingsStore : ICharacterSettingsStore
                 crest_id INTEGER NOT NULL,
                 PRIMARY KEY (character_id, crest_id)
             );
+            CREATE TABLE IF NOT EXISTS character_visited_sections (
+                character_id INTEGER NOT NULL,
+                map_id INTEGER NOT NULL,
+                guard_id INTEGER NOT NULL,
+                section_id INTEGER NOT NULL,
+                PRIMARY KEY (character_id, map_id, guard_id, section_id)
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -174,5 +181,38 @@ public sealed class SqliteCharacterSettingsStore : ICharacterSettingsStore
             insert.ExecuteNonQuery();
         }
         tx.Commit();
+    }
+
+    public bool RecordVisitedSection(int characterId, uint mapId, uint guardId, uint sectionId)
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT OR IGNORE INTO character_visited_sections (character_id, map_id, guard_id, section_id)
+            VALUES ($charId, $mapId, $guardId, $sectionId);
+            """;
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        cmd.Parameters.AddWithValue("$mapId", (long)mapId);
+        cmd.Parameters.AddWithValue("$guardId", (long)guardId);
+        cmd.Parameters.AddWithValue("$sectionId", (long)sectionId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public IReadOnlyList<(uint MapId, uint GuardId, uint SectionId)> GetVisitedSections(int characterId)
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT map_id, guard_id, section_id
+            FROM character_visited_sections
+            WHERE character_id = $charId
+            ORDER BY map_id ASC, guard_id ASC, section_id ASC;
+            """;
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        var list = new List<(uint, uint, uint)>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(((uint)r.GetInt64(0), (uint)r.GetInt64(1), (uint)r.GetInt64(2)));
+        return list;
     }
 }

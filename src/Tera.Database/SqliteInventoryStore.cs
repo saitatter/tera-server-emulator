@@ -505,6 +505,12 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
         return r.Read() ? ReadRecord(r) : null;
     }
 
+    public bool RecordVisitedSection(int characterId, uint mapId, uint guardId, uint sectionId) =>
+        _settings.RecordVisitedSection(characterId, mapId, guardId, sectionId);
+
+    public IReadOnlyList<(uint MapId, uint GuardId, uint SectionId)> GetVisitedSections(int characterId) =>
+        _settings.GetVisitedSections(characterId);
+
     private static InventoryItemRecord ReadRecord(SqliteDataReader r) => new()
     {
         DbId = r.GetInt64(0),

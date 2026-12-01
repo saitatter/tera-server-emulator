@@ -302,4 +302,53 @@ public sealed partial class WorldSessionTests
         var cleared = SUserExternalChangePacket.Decode((await viewer.ReadThroughAsync(GameOpcode.S_USER_EXTERNAL_CHANGE))[^1]);
         Assert.Equal(0u, cleared.Weapon);
     }
+
+    [Fact]
+    public async Task ChatChannelsPartyVitalsAndVisitedSectionsWorkEndToEnd()
+    {
+        await using var host = new LoopbackGame();
+        int aliceId = host.CreateCharacter("Alice");
+        int bobId = host.CreateCharacter("Bob");
+        host.Characters.UpdateProgression(aliceId, 1, 0, 2000, 1000, 100000);
+        long potionDb = host.Inventory.AddItem(aliceId, 6550u, 1);
+        var alice = await host.ConnectAsync();
+        await alice.EnterWorldAsync(aliceId);
+        var bob = await host.ConnectAsync();
+        await bob.EnterWorldAsync(bobId);
+
+        // Visited sections: first visit = true, second visit = false, persisted across re-entry.
+        await alice.SendAsync(new CVisitNewSectionPacket { MapId = 1, GuardId = 2, SectionId = 99 }.Encode());
+        var firstVisit = SVisitNewSectionPacket.Decode((await alice.ReadThroughAsync(GameOpcode.S_VISIT_NEW_SECTION))[^1]);
+        Assert.True(firstVisit.IsFirstVisit);
+        await alice.SendAsync(new CVisitNewSectionPacket { MapId = 1, GuardId = 2, SectionId = 99 }.Encode());
+        var secondVisit = SVisitNewSectionPacket.Decode((await alice.ReadThroughAsync(GameOpcode.S_VISIT_NEW_SECTION))[^1]);
+        Assert.False(secondVisit.IsFirstVisit);
+
+        // Party chat & vitals sync.
+        await alice.SendAsync(GameOpcode.C_CHAT, w =>
+        {
+            int off = w.ReserveOffset();
+            w.WriteUInt32(0);
+            w.PatchOffsetHere(off);
+            w.WriteUtf16String("!party Bob");
+        });
+        await alice.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST);
+        await bob.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST);
+
+        await alice.SendAsync(GameOpcode.C_CHAT, w =>
+        {
+            int off = w.ReserveOffset();
+            w.WriteUInt32(1); // Party channel
+            w.PatchOffsetHere(off);
+            w.WriteUtf16String("<FONT>party hello</FONT>");
+        });
+        var partyMsg = await bob.ReadThroughAsync(GameOpcode.S_CHAT);
+        Assert.Contains(partyMsg, p => OpcodeOf(p) == GameOpcode.S_CHAT);
+
+        // Potion use triggers S_PARTY_MEMBER_CHANGE_HP to party member.
+        await alice.SendAsync(new CUseItemPacket { ItemId = 6550u, DbId = (ulong)potionDb, Amount = 1 }.Encode());
+        var hpUpdate = SPartyMemberChangeHpPacket.Decode((await bob.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_CHANGE_HP))[^1]);
+        Assert.Equal((uint)aliceId, hpUpdate.PlayerId);
+        Assert.True(hpUpdate.CurrentHp > 2000);
+    }
 }

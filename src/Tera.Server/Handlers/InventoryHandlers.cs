@@ -281,6 +281,7 @@ public sealed partial class InventoryHandlers
             }
 
             await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+            await _worldHandlers.BroadcastPartyVitalsAsync(session, session.CurrentHp > beforeHp, session.CurrentMp > beforeMp, ct);
             await session.SendPacketAsync(new SPlayerChangeMpPacket
             {
                 Current = session.CurrentMp,

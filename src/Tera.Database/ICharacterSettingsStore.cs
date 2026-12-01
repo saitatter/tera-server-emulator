@@ -17,4 +17,6 @@ public interface ICharacterSettingsStore
     IReadOnlyList<int> GetActiveCrests(int characterId);
     void SetCrestActive(int characterId, int crestId, bool enabled);
     void ReplaceActiveCrests(int characterId, IEnumerable<int> crestIds);
+    bool RecordVisitedSection(int characterId, uint mapId, uint guardId, uint sectionId);
+    IReadOnlyList<(uint MapId, uint GuardId, uint SectionId)> GetVisitedSections(int characterId);
 }

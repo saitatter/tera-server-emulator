@@ -329,6 +329,10 @@ public sealed partial class GameDataCatalog
                 var (race, gender) = ParseRaceAndGender(
                     GetStringAttr(doc, elem, "race"),
                     GetStringAttr(doc, elem, "gender"));
+                // Only extract race-specific common skills (racial passives/actives); skip the 3,500+
+                // generic mount/pet/event skills that have class=Common and race=Common.
+                if (classId == CommonClassId && race < 0)
+                    continue;
                 int reqLevel = GetIntAttr(doc, elem, "level", 1);
                 uint skillId = (uint)GetIntAttr(doc, elem, "skillId");
                 bool isActive = GetBoolAttr(doc, elem, "isActive");

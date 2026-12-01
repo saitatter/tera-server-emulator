@@ -40,9 +40,13 @@ public sealed partial class InventoryHandlers
             return;
 
         int charId = session.ActiveCharacter.Id;
-        _inventory.EnsureStarterItems(charId);
-        SyncEquippedStats(session);
-        await session.SendPacketAsync(new SInvenUserdataPacket { GameId = session.GameId }.Encode(), ct);
+        bool fullRefresh = requestedContainer is null || open || requestedContainer == SqliteInventoryStore.ContainerEquipment;
+        if (fullRefresh)
+        {
+            _inventory.EnsureStarterItems(charId);
+            SyncEquippedStats(session);
+            await session.SendPacketAsync(new SInvenUserdataPacket { GameId = session.GameId }.Encode(), ct);
+        }
 
         uint[] containers = requestedContainer is { } selected
             ? [selected] : [SqliteInventoryStore.ContainerInventory, SqliteInventoryStore.ContainerEquipment];

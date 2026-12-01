@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Concurrent;
+using Tera.Database;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
 using Tera.Server.Dispatching;
@@ -157,7 +158,7 @@ public sealed partial class InventoryHandlers
         await session.SendSystemChatAsync(gold
             ? $"Looted {drop.Amount} gold (Total: {session.Money})."
             : $"Looted item #{drop.ItemId} x{drop.Amount}.", ct);
-        await SendInventoryAsync(session, ct);
+        await SendInventoryAsync(session, ct, requestedContainer: SqliteInventoryStore.ContainerInventory);
     }
 
 }

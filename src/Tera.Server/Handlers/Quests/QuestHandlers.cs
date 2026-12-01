@@ -759,8 +759,9 @@ public sealed partial class QuestHandlers
         session.ApplyPersistedProgression(progression);
 
         await SendQuestRewardAsync(session, reward.Exp, levelsGained, ct);
-        await _inventoryHandlers.SendInventoryAsync(session, ct);
-        await _services.SendAchievementsAsync(session, ct);
+        await _inventoryHandlers.SendInventoryAsync(session, ct, requestedContainer: SqliteInventoryStore.ContainerInventory);
+        if (_catalog.GetAchievements(character.Class).Any(a => a.QuestId == questId))
+            await _services.SendAchievementsAsync(session, ct);
         string itemSummary = rewardItems.Length > 0 ? $" and {rewardItems.Length} item(s)" : "";
         await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {reward.Exp} XP, {reward.Money} copper{itemSummary}.", ct);
 

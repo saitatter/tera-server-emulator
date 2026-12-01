@@ -26,6 +26,7 @@ public sealed class ClientSession
     private readonly NetworkStream _stream;
     private readonly OpcodeMap _opcodes;
     private readonly ICharacterStore _characters;
+    private readonly CharacterPersistence _persistence;
     private readonly WorldManager _world;
     private readonly PacketDispatcher _dispatcher;
     private readonly Func<ClientSession, CancellationToken, Task> _onCharacterLeaving;
@@ -95,6 +96,7 @@ public sealed class ClientSession
         Config = config;
         Player = new PlayerState(config.Gameplay.RequiredExperience);
         _characters = characters;
+        _persistence = new CharacterPersistence(characters, Player);
         _world = world;
         _dispatcher = dispatcher;
         _onCharacterLeaving = onCharacterLeaving;
@@ -155,54 +157,17 @@ public sealed class ClientSession
     internal CharacterProgression CalculateReward(long gainedExp, long moneyDelta, out int levelsGained) =>
         Player.CalculateReward(gainedExp, moneyDelta, out levelsGained);
 
-    public bool TryPersistLocationIfMoved(long nowMs, long minIntervalMs = 10_000)
-    {
-        if (ActiveCharacter is not { } character || Phase != SessionPhase.InWorld)
-            return false;
-        if (nowMs - Player.LastLocationSaveMs < minIntervalMs)
-            return false;
+    public bool TryPersistLocationIfMoved(long nowMs, long minIntervalMs = 10_000) =>
+        _persistence.TryPersistLocationIfMoved(Phase, nowMs, minIntervalMs);
 
-        bool changed = CurrentZoneId != Player.LastSavedZoneId
-            || float.IsNaN(Player.LastSavedX)
-            || MathF.Abs(X - Player.LastSavedX) > 25f
-            || MathF.Abs(Y - Player.LastSavedY) > 25f
-            || MathF.Abs(Z - Player.LastSavedZ) > 25f;
-        if (!changed)
-            return false;
+    public bool AddExp(long gainedExp, out int levelsGained) =>
+        _persistence.AddExp(gainedExp, out levelsGained);
 
-        _characters.UpdateLocation(character.Id, CurrentZoneId, X, Y, Z, Heading);
-        Player.LastSavedZoneId = CurrentZoneId;
-        Player.LastSavedX = X;
-        Player.LastSavedY = Y;
-        Player.LastSavedZ = Z;
-        Player.LastLocationSaveMs = nowMs;
-        return true;
-    }
+    public void SetLevel(int newLevel) => _persistence.SetLevel(newLevel);
 
-    public bool AddExp(long gainedExp, out int levelsGained)
-    {
-        var state = CalculateReward(gainedExp, 0, out levelsGained);
-        SaveProgression(state);
-        return levelsGained > 0;
-    }
+    public void AddMoney(long delta) => _persistence.AddMoney(delta);
 
-    public void SetLevel(int newLevel)
-    {
-        int level = Math.Clamp(newLevel, 1, 70);
-        SaveProgression(new CharacterProgression(level, 0, PlayerState.MaxHpAt(level), PlayerState.MaxMpAt(level), Money));
-    }
-
-    public void AddMoney(long delta) => SaveProgression(CalculateReward(0, delta, out _));
-
-    public void PersistProgression() => SaveProgression(new CharacterProgression(Level, Exp, CurrentHp, CurrentMp, Money));
-
-    private void SaveProgression(CharacterProgression state)
-    {
-        if (ActiveCharacter is { } character)
-            _characters.UpdateProgression(character.Id, state.Level, state.Exp, state.Hp, state.Mp, state.Money);
-
-        ApplyPersistedProgression(state);
-    }
+    public void PersistProgression() => _persistence.PersistProgression();
 
     internal void ApplyPersistedProgression(CharacterProgression state) => Player.ApplyProgression(state);
 
@@ -214,8 +179,7 @@ public sealed class ClientSession
         try
         {
             await _world.HideAsync(this, CancellationToken.None);
-            var progression = new CharacterProgression(Level, Exp, CurrentHp, CurrentMp, Money);
-            _characters.SaveWorldState(character.Id, CurrentZoneId, X, Y, Z, Heading, progression);
+            _persistence.SaveWorldState(character);
         }
         finally
         {

@@ -34,25 +34,40 @@ internal sealed class GameServer
         _characters = new SqliteCharacterStore(db);
         var questStore = new SqliteQuestStore(db);
         var settingsStore = new SqliteCharacterSettingsStore(db);
-        var services = _services = new ClientServiceHandlers(catalog, questStore);
+        var hooks = new WorldHooks();
+        var services = _services = new ClientServiceHandlers(catalog, questStore, World, hooks);
         var parties = new PartyManager(World);
-        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services, config.Gameplay, parties, settingsStore);
+        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services, config.Gameplay, parties, settingsStore, hooks);
         var inventoryStore = new SqliteInventoryStore(db);
-        var inventory = new InventoryHandlers(inventoryStore, World, world, catalog);
+        var inventory = new InventoryHandlers(inventoryStore, World, world, catalog, inventoryStore, hooks);
         _quests = new QuestHandlers(world, World, catalog, questStore, inventory, services);
         _social = new SocialHandlers(World, parties, new SqliteFriendStore(db), world);
-        Gm = new GmCommandService(World, world, catalog);
-        world.AttachGmService(Gm);
-        world.AttachInventoryHandlers(inventory);
-        world.AttachQuestHandlers(_quests);
-        world.AttachSocialHandlers(_social);
-        inventory.AttachQuestHandlers(_quests);
-        Gm.AttachInventoryHandlers(inventory);
-        Gm.AttachSocialHandlers(_social);
-        services.AttachSocial(World, _social);
-
+        Gm = new GmCommandService(World, world, catalog, inventory, _social);
         var combat = _combat = new CombatHandlers(World, world, catalog, settingsStore, parties, _quests);
-        world.AttachCombatHandlers(combat);
+
+        hooks.SyncEquippedStats = inventory.SyncEquippedStats;
+        hooks.GetAppearance = inventory.GetAppearance;
+        hooks.OnWorldEntered.Add((session, ct) => inventory.SendInventoryAsync(session, ct));
+        hooks.OnWorldEntered.Add(inventory.SendItemLevelInfoAsync);
+        hooks.OnWorldEntered.Add(combat.SendCrestInfoAsync);
+        hooks.OnWorldEntered.Add(_social.SendBlockListAsync);
+        hooks.OnWorldQuestsSync = _quests.SendWorldQuestsAsync;
+        hooks.OnMovieEnded = _quests.OnMovieEndedAsync;
+        hooks.OnPlayerMoved = _quests.OnPlayerMovedAsync;
+        hooks.TryHandleServiceCommand = inventory.TryHandleServiceCommandAsync;
+        hooks.ExecuteGmCommand = Gm.ExecuteAsync;
+        hooks.OnClearTransientState = session =>
+        {
+            _quests.ClearDialog(session);
+            _quests.ClearQuestObjects(session);
+        };
+        hooks.IsNpcVisible = _quests.IsNpcVisible;
+        hooks.CreateNpcVisibilityFilter = _quests.CreateNpcVisibilityFilter;
+        hooks.GetNpcQuestMarkers = _quests.GetNpcQuestMarkers;
+        hooks.OnQuestItemUsed = _quests.OnQuestItemUsedAsync;
+        hooks.IsBlockedBy = _social.IsBlockedBy;
+        hooks.InviteToParty = _social.InviteToPartyAsync;
+
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);
         _dispatcher.RegisterModule(new SystemHandlers());

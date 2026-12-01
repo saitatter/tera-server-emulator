@@ -20,19 +20,18 @@ public sealed partial class InventoryHandlers
     private readonly WorldManager _world;
     private readonly WorldHandlers _worldHandlers;
     private readonly GameDataCatalog _catalog;
-    private QuestHandlers? _questHandlers;
+    private readonly WorldHooks _hooks;
 
-    public InventoryHandlers(IInventoryStore inventory, WorldManager world, WorldHandlers worldHandlers,
-        GameDataCatalog? catalog = null, IPlayerServicesStore? services = null)
+    internal InventoryHandlers(IInventoryStore inventory, WorldManager world, WorldHandlers worldHandlers,
+        GameDataCatalog? catalog = null, IPlayerServicesStore? services = null, WorldHooks? hooks = null)
     {
         _inventory = inventory;
         _services = services ?? inventory as IPlayerServicesStore;
         _world = world;
         _worldHandlers = worldHandlers;
         _catalog = catalog ?? GameDataCatalog.Empty;
+        _hooks = hooks ?? new WorldHooks();
     }
-
-    internal void AttachQuestHandlers(QuestHandlers quests) => _questHandlers = quests;
 
     public async Task SendInventoryAsync(ClientSession session, CancellationToken ct, bool open = false,
         bool requested = false, uint? requestedContainer = null)
@@ -197,8 +196,8 @@ public sealed partial class InventoryHandlers
             return;
         }
 
-        if (_questHandlers is not null
-            && await _questHandlers.OnQuestItemUsedAsync(session, item.ItemId, ct))
+        if (_hooks.OnQuestItemUsed is not null
+            && await _hooks.OnQuestItemUsed(session, item.ItemId, ct))
             return;
 
         if (Array.Exists(session.Config.Gameplay.Companions, rule => rule.ItemId == item.ItemId)

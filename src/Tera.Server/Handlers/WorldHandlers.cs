@@ -20,16 +20,12 @@ public sealed partial class WorldHandlers
     private readonly ClientServiceHandlers _services;
     private readonly PartyManager _parties;
     private readonly ICharacterSettingsStore? _settings;
+    private readonly WorldHooks _hooks;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, (WorldSpace Space, long ExpiresAtMs)> _activeBonfires = new();
     private long _nextBonfireGameId = 0x0000B000_00000001L;
-    private GmCommandService? _gm;
-    private InventoryHandlers? _inventoryHandlers;
-    private QuestHandlers? _questHandlers;
-    private CombatHandlers? _combatHandlers;
-    private SocialHandlers? _socialHandlers;
 
     internal WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog, ClientServiceHandlers services,
-        GameplayRules rules, PartyManager parties, ICharacterSettingsStore? settings = null)
+        GameplayRules rules, PartyManager parties, ICharacterSettingsStore? settings = null, WorldHooks? hooks = null)
     {
         _characters = characters;
         _world = world;
@@ -37,15 +33,10 @@ public sealed partial class WorldHandlers
         _services = services;
         _parties = parties;
         _settings = settings;
+        _hooks = hooks ?? new WorldHooks();
         _spatial = new ZoneSpatialIndex(catalog, rules);
         _navigation = new NpcNavigation(rules.NavigationBlockers);
     }
-
-    public void AttachGmService(GmCommandService gm) => _gm = gm;
-    public void AttachInventoryHandlers(InventoryHandlers inventory) => _inventoryHandlers = inventory;
-    public void AttachQuestHandlers(QuestHandlers quests) => _questHandlers = quests;
-    public void AttachCombatHandlers(CombatHandlers combat) => _combatHandlers = combat;
-    public void AttachSocialHandlers(SocialHandlers social) => _socialHandlers = social;
 
     [PacketHandler(GameOpcode.C_LOAD_TOPO_FIN, Phase = SessionPhase.LoadingWorld)]
     public async Task OnLoadTopoFin(ClientSession session, byte[] packet, CancellationToken ct)
@@ -55,7 +46,7 @@ public sealed partial class WorldHandlers
 
         Console.WriteLine($"[Session {session.SessionId}] Spawning '{session.ActiveCharacter.Name}' in zone {session.CurrentZoneId} at ({session.X:F1}, {session.Y:F1}, {session.Z:F1})");
 
-        _inventoryHandlers?.SyncEquippedStats(session);
+        _hooks.SyncEquippedStats?.Invoke(session);
         await session.SendPacketAsync(new SSpawnMePacket(session.GameId, session.X, session.Y, session.Z, session.Heading).Encode((ushort)GameOpcode.S_SPAWN_ME), ct);
         await session.SendPacketAsync(new SCurrentChannelPacket(session.CurrentZoneId).Encode((ushort)GameOpcode.S_CURRENT_CHANNEL), ct);
         var sections = BuildVisitedSections(session.ActiveCharacter);
@@ -67,20 +58,13 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(new SPlayerChangeMpPacket { Current = session.CurrentMp, Max = session.MaxMp, Target = session.GameId, Source = session.GameId }.Encode(), ct);
 
         await SendSkillListAsync(session, ct);
-        if (_inventoryHandlers is not null)
-        {
-            await _inventoryHandlers.SendInventoryAsync(session, ct);
-            await _inventoryHandlers.SendItemLevelInfoAsync(session, ct);
-        }
+        foreach (var hook in _hooks.OnWorldEntered)
+            await hook(session, ct);
         await SendSavedClientSettingsAsync(session, ct);
-        if (_combatHandlers is not null)
-            await _combatHandlers.SendCrestInfoAsync(session, ct);
-        if (_socialHandlers is not null)
-            await _socialHandlers.SendBlockListAsync(session, ct);
         await _services.SendAchievementsAsync(session, ct);
         int loadingVisit = session.ZoneVisit;
-        if (_questHandlers is not null)
-            await _questHandlers.SendWorldQuestsAsync(session, ct);
+        if (_hooks.OnWorldQuestsSync is not null)
+            await _hooks.OnWorldQuestsSync(session, ct);
         if (session.ZoneVisit != loadingVisit)
             return;
 
@@ -234,7 +218,7 @@ public sealed partial class WorldHandlers
     {
         var req = CEndMoviePacket.Decode(packet);
         Console.WriteLine($"[Session {session.SessionId}] Finished/skipped cinematic movie #{req.Movie}.");
-        if (_questHandlers is not null && await _questHandlers.OnMovieEndedAsync(session, req.Movie, ct))
+        if (_hooks.OnMovieEnded is not null && await _hooks.OnMovieEnded(session, req.Movie, ct))
             return;
         await _world.RefreshPeersAsync(session, BuildSpawnUserPacket, rebuildReceiver: true, ct);
     }
@@ -344,8 +328,8 @@ public sealed partial class WorldHandlers
         await _world.BroadcastInZoneAsync(session.Space, wire, excludeGameId: session.GameId, ct);
 
         await RefreshNpcVisibilityAsync(session, ct);
-        if (_questHandlers is not null)
-            await _questHandlers.OnPlayerMovedAsync(session, ct);
+        if (_hooks.OnPlayerMoved is not null)
+            await _hooks.OnPlayerMoved(session, ct);
     }
 
     public async Task MountAsync(ClientSession session, uint mountId, CancellationToken ct)
@@ -456,16 +440,16 @@ public sealed partial class WorldHandlers
 
         var chat = CChatPacket.Decode(packet);
         string plain = HtmlTagRegex().Replace(chat.Message, string.Empty).Trim();
-        if (plain.StartsWith('!') && _inventoryHandlers is not null
-            && await _inventoryHandlers.TryHandleServiceCommandAsync(session, plain, ct))
+        if (plain.StartsWith('!') && _hooks.TryHandleServiceCommand is not null
+            && await _hooks.TryHandleServiceCommand(session, plain, ct))
             return;
         Console.WriteLine($"[Session {session.SessionId}] Chat ({session.ActiveCharacter.Name}, ch={chat.Channel}): {plain}");
 
         if (plain.StartsWith('!') || plain.StartsWith('/'))
         {
-            if (_gm is not null)
+            if (_hooks.ExecuteGmCommand is not null)
             {
-                string result = await _gm.ExecuteAsync(session, plain, ct);
+                string result = await _hooks.ExecuteGmCommand(session, plain, ct);
                 await session.SendSystemChatAsync(result, ct);
             }
             return;
@@ -519,8 +503,7 @@ public sealed partial class WorldHandlers
             await SetCompanionAsync(session, null, CancellationToken.None);
             await RemoveInstanceAsync(previousSpace);
         }
-        _questHandlers?.ClearDialog(session);
-        _questHandlers?.ClearQuestObjects(session);
+        _hooks.OnClearTransientState?.Invoke(session);
         await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
     }
 
@@ -529,7 +512,7 @@ public sealed partial class WorldHandlers
         var ch = peer.ActiveCharacter!;
         byte[] app = new byte[8];
         Array.Copy(ch.Appearance, app, Math.Min(ch.Appearance.Length, 8));
-        var gear = _inventoryHandlers?.GetAppearance(ch.Id) ?? CharacterAppearance.Empty;
+        var gear = _hooks.GetAppearance?.Invoke(ch.Id) ?? CharacterAppearance.Empty;
 
         return new SSpawnUserPacket
         {

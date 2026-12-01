@@ -9,21 +9,13 @@ using Tera.Server.Dispatching;
 
 namespace Tera.Server.Handlers;
 
-internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore quests)
+internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore quests, WorldManager world, WorldHooks hooks)
 {
     private const int PartyInviteType = 4;
     private const int InGameShopType = 63;
     private const int StyleShopType = 77;
     private int _nextShopContract;
-    private WorldManager? _world;
-    private SocialHandlers? _social;
     private readonly ConcurrentDictionary<int, (ClientSession Sender, ClientSession Recipient, long ExpiresAtTick)> _pendingPartyInvites = new();
-
-    internal void AttachSocial(WorldManager world, SocialHandlers social)
-    {
-        _world = world;
-        _social = social;
-    }
 
     [PacketHandler(GameOpcode.C_REQUEST_ACHIEVEMENT_LIST)]
     public Task OnRequestAchievements(ClientSession session, byte[] packet, CancellationToken ct) =>
@@ -133,7 +125,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
 
     private async Task HandlePartyInviteContractAsync(ClientSession sender, byte[] packet, int nameOffset, CancellationToken ct)
     {
-        if (_world is null || sender.ActiveCharacter is not { } senderChar || nameOffset < 24 || nameOffset >= packet.Length)
+        if (sender.ActiveCharacter is not { } senderChar || nameOffset < 24 || nameOffset >= packet.Length)
             return;
 
         var nameReader = new PacketReader(packet);
@@ -142,14 +134,14 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             return;
 
         Console.WriteLine($"[Party] Invite contract from '{senderChar.Name}' to '{targetName}'.");
-        var recipient = _world.FindByCharacterName(targetName);
+        var recipient = world.FindByCharacterName(targetName);
         if (recipient is null || recipient.ActiveCharacter is not { } recipientChar || recipient.GameId == sender.GameId)
         {
             await sender.SendSystemChatAsync($"[Party] Player '{targetName}' is not online.", ct);
             return;
         }
 
-        if (_social?.IsBlockedBy(recipient, senderChar.Name) == true)
+        if (hooks.IsBlockedBy?.Invoke(recipient, senderChar.Name) == true)
         {
             await sender.SendSystemChatAsync($"[Party] Player '{recipientChar.Name}' is not accepting invitations from you.", ct);
             return;
@@ -249,7 +241,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
 
         if (accept && Environment.TickCount64 <= invite.ExpiresAtTick
             && invite.Recipient.GameId == session.GameId
-            && _social is not null && invite.Recipient.ActiveCharacter is { } recipientChar)
+            && hooks.InviteToParty is not null && invite.Recipient.ActiveCharacter is { } recipientChar)
         {
             var acceptWriter = new PacketWriter((ushort)GameOpcode.S_ACCEPT_CONTRACT, 16);
             acceptWriter.WriteInt32(PartyInviteType);
@@ -257,7 +249,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             byte[] acceptedPkt = acceptWriter.ToArray();
             await invite.Sender.SendPacketAsync(acceptedPkt, ct);
             await invite.Recipient.SendPacketAsync(acceptedPkt, ct);
-            await _social.InviteToPartyAsync(invite.Sender, recipientChar.Name, ct);
+            await hooks.InviteToParty(invite.Sender, recipientChar.Name, ct);
         }
         else
         {
@@ -278,10 +270,10 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             await SendPartyCancelAsync(invite.Sender, invite.Recipient, req.Id, ct);
             return;
         }
-        if (invite.Recipient.GameId != session.GameId || _social is null || invite.Recipient.ActiveCharacter is not { } recipientChar)
+        if (invite.Recipient.GameId != session.GameId || hooks.InviteToParty is null || invite.Recipient.ActiveCharacter is not { } recipientChar)
             return;
 
-        await _social.InviteToPartyAsync(invite.Sender, recipientChar.Name, ct);
+        await hooks.InviteToParty(invite.Sender, recipientChar.Name, ct);
     }
 
     [PacketHandler(GameOpcode.C_REJECT_CONTRACT)]
@@ -327,11 +319,8 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             Type = PartyInviteType,
             Id = contractId
         }.Encode();
-        if (_world is not null)
-        {
-            await _world.SendToOnlineAsync(sender, sender.GameId, cancelPkt, ct);
-            await _world.SendToOnlineAsync(recipient, recipient.GameId, cancelPkt, ct);
-        }
+        await world.SendToOnlineAsync(sender, sender.GameId, cancelPkt, ct);
+        await world.SendToOnlineAsync(recipient, recipient.GameId, cancelPkt, ct);
     }
 
     public Task<bool> OpenStyleShopAsync(ClientSession session, CancellationToken ct) =>

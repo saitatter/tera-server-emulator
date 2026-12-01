@@ -41,7 +41,7 @@ public sealed partial class WorldHandlers
         var npc = _spatial.FindNpc(gameId);
         return session.Alive && npc is { Alive: true, IsCompanion: false } && npc.Space == session.Space
             && npc.DistanceSqTo(session.X, session.Y, session.Z) <= InteractionRange * InteractionRange
-            && (_questHandlers?.IsNpcVisible(session, npc.Template) ?? true)
+            && (_hooks.IsNpcVisible?.Invoke(session, npc.Template) ?? true)
             ? npc : null;
     }
 
@@ -545,12 +545,12 @@ public sealed partial class WorldHandlers
         await _npcUpdates.WaitAsync(ct);
         try
         {
-            if (_questHandlers is null || _world.FindPresence(session.GameId) is not { } presence)
+            if (_hooks.GetNpcQuestMarkers is null || _world.FindPresence(session.GameId) is not { } presence)
                 return;
 
             await SyncNearbyNpcsAsync(presence, ct);
             var npcs = session.VisibleNpcIds.Select(_spatial.FindNpc).OfType<SpawnedNpc>().ToArray();
-            var markers = _questHandlers.GetNpcQuestMarkers(session, npcs);
+            var markers = _hooks.GetNpcQuestMarkers(session, npcs);
             foreach (var npc in npcs)
             {
                 short marker = npc.IsCompanion ? (short)0
@@ -678,7 +678,7 @@ public sealed partial class WorldHandlers
     {
         session.LastAoiX = session.X;
         session.LastAoiY = session.Y;
-        var isVisible = _questHandlers?.CreateNpcVisibilityFilter(session);
+        var isVisible = _hooks.CreateNpcVisibilityFilter?.Invoke(session);
         var nearby = _spatial.QueryNearby(space, session.LastAoiX, session.LastAoiY, radius: 5500f, maxCount: 65);
         if (isVisible is not null)
             nearby = nearby.Where(isVisible).ToArray();
@@ -693,7 +693,7 @@ public sealed partial class WorldHandlers
         int added = 0;
         var questVillagers = new List<WorldQuestVillagerEntry>();
         var changed = nearby.Where(npc => !session.VisibleNpcIds.Contains(npc.GameId)).ToArray();
-        var markers = changed.Length == 0 ? null : _questHandlers?.GetNpcQuestMarkers(session, changed);
+        var markers = changed.Length == 0 ? null : _hooks.GetNpcQuestMarkers?.Invoke(session, changed);
         foreach (var npc in changed)
         {
             if (!session.VisibleNpcIds.Add(npc.GameId))

@@ -18,20 +18,24 @@ public sealed class GmCommandService
     private readonly WorldManager _world;
     private readonly WorldHandlers _worldHandlers;
     private readonly GameDataCatalog _catalog;
-    private InventoryHandlers? _inventoryHandlers;
-    private SocialHandlers? _socialHandlers;
+    private readonly InventoryHandlers? _inventoryHandlers;
+    private readonly SocialHandlers? _socialHandlers;
 
-    public GmCommandService(WorldManager world, WorldHandlers worldHandlers, GameDataCatalog catalog)
+    public GmCommandService(
+        WorldManager world,
+        WorldHandlers worldHandlers,
+        GameDataCatalog catalog,
+        InventoryHandlers? inventoryHandlers = null,
+        SocialHandlers? socialHandlers = null)
     {
         _world = world;
         _worldHandlers = worldHandlers;
         _catalog = catalog;
+        _inventoryHandlers = inventoryHandlers;
+        _socialHandlers = socialHandlers;
     }
 
     public GameDataCatalog Catalog => _catalog;
-
-    public void AttachInventoryHandlers(InventoryHandlers inventory) => _inventoryHandlers = inventory;
-    public void AttachSocialHandlers(SocialHandlers social) => _socialHandlers = social;
 
     public Task<bool> DeliverShopItemAsync(ClientSession target, uint templateId, uint amount, CancellationToken ct) =>
         _inventoryHandlers is null

@@ -175,6 +175,22 @@ packet S_CLEAR_QUEST_INFO {
 packet S_CLEAR_WORLD_QUEST_VILLAGER_INFO {
 }
 
+# C_TOGGLE_TASK_INFO_WINDOW (verified against TW-100.02 WorldServer 0x14033d590, 18 bytes)
+packet C_TOGGLE_TASK_INFO_WINDOW {
+    uint32 Id;
+    bool IsGroup;
+    bool Show;
+    uint32 ShowIndex = 0;
+    uint32 QuestType = 0;
+}
+
+# S_TOGGLE_TASK_INFO_WINDOW.1 (verified against TW-100.02 WorldServer 0x140c33fc0 & tera-data, 13 bytes)
+packet S_TOGGLE_TASK_INFO_WINDOW {
+    uint32 QuestId;
+    uint32 DbId;
+    bool Show;
+}
+
 struct QuestCancelEntry {
     uint32 QuestId;
 }

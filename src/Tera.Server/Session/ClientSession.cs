@@ -73,6 +73,7 @@ public sealed class ClientSession
     internal bool InCombatStance { get => Player.InCombatStance; set => Player.InCombatStance = value; }
     internal HashSet<ulong> VisibleNpcIds => Player.VisibleNpcIds;
     internal Dictionary<ulong, short> VisibleQuestMarkers => Player.VisibleQuestMarkers;
+    internal HashSet<int> HiddenTrackedQuests => Player.HiddenTrackedQuests;
     internal float LastAoiX { get => Player.LastAoiX; set => Player.LastAoiX = value; }
     internal float LastAoiY { get => Player.LastAoiY; set => Player.LastAoiY = value; }
 

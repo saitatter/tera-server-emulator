@@ -165,7 +165,8 @@ public sealed partial class QuestHandlers
             entries.Add(new QuestInfoEntry
             {
                 Dialogs = markers, Goals = counts.Select(count => new QuestGoalEntry { Count = count }).ToArray(),
-                Id = q.QuestId, DbId = q.QuestId, Step = task.Id
+                Id = q.QuestId, DbId = q.QuestId, Step = task.Id,
+                ShowTracker = !session.HiddenTrackedQuests.Contains(q.QuestId)
             });
         }
 

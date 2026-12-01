@@ -1147,6 +1147,82 @@ public sealed record SClearWorldQuestVillagerInfoPacket
     }
 }
 
+public sealed record CToggleTaskInfoWindowPacket
+{
+    public uint Id { get; init; }
+    public bool IsGroup { get; init; }
+    public bool Show { get; init; }
+    public uint ShowIndex { get; init; } = 0;
+    public uint QuestType { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_TOGGLE_TASK_INFO_WINDOW;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Id);
+        writer.WriteBool(IsGroup);
+        writer.WriteBool(Show);
+        writer.WriteUInt32(ShowIndex);
+        writer.WriteUInt32(QuestType);
+        return writer.ToArray();
+    }
+
+    public static CToggleTaskInfoWindowPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Id = reader.ReadUInt32();
+        bool v_IsGroup = reader.ReadBool();
+        bool v_Show = reader.ReadBool();
+        uint v_ShowIndex = reader.ReadUInt32();
+        uint v_QuestType = reader.ReadUInt32();
+        return new CToggleTaskInfoWindowPacket
+        {
+            Id = v_Id,
+            IsGroup = v_IsGroup,
+            Show = v_Show,
+            ShowIndex = v_ShowIndex,
+            QuestType = v_QuestType,
+        };
+    }
+}
+
+public sealed record SToggleTaskInfoWindowPacket
+{
+    public uint QuestId { get; init; }
+    public uint DbId { get; init; }
+    public bool Show { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_TOGGLE_TASK_INFO_WINDOW;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(QuestId);
+        writer.WriteUInt32(DbId);
+        writer.WriteBool(Show);
+        return writer.ToArray();
+    }
+
+    public static SToggleTaskInfoWindowPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_QuestId = reader.ReadUInt32();
+        uint v_DbId = reader.ReadUInt32();
+        bool v_Show = reader.ReadBool();
+        return new SToggleTaskInfoWindowPacket
+        {
+            QuestId = v_QuestId,
+            DbId = v_DbId,
+            Show = v_Show,
+        };
+    }
+}
+
 public sealed record QuestCancelEntry
 {
     public uint QuestId { get; init; }

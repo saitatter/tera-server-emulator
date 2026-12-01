@@ -78,6 +78,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
     internal HashSet<ulong> VisiblePeerIds { get; } = [];
     internal bool HasWorldMovement { get; set; }
     internal Dictionary<ulong, short> VisibleQuestMarkers { get; } = [];
+    internal HashSet<int> HiddenTrackedQuests { get; } = [];
     internal float LastAoiX { get; set; } = float.NaN;
     internal float LastAoiY { get; set; } = float.NaN;
 
@@ -148,6 +149,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         InCombatStance = false;
         VisibleNpcIds.Clear();
         VisibleQuestMarkers.Clear();
+        HiddenTrackedQuests.Clear();
     }
 
     public (long NewHp, bool Died) ApplyDamage(long amount)

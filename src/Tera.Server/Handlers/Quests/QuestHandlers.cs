@@ -614,4 +614,35 @@ public sealed partial class QuestHandlers
 
     }
 
+    [PacketHandler(GameOpcode.C_TOGGLE_TASK_INFO_WINDOW)]
+    public async Task OnToggleTaskInfoWindow(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character || packet.Length < 18)
+            return;
+
+        var req = CToggleTaskInfoWindowPacket.Decode(packet);
+        var active = _quests.GetByCharacter(character.Id, includeCompleted: false);
+        if (active.Count == 0)
+            return;
+
+        var targets = req.IsGroup
+            ? active
+            : active.Where(q => (uint)q.QuestId == req.Id).ToList();
+
+        foreach (var q in targets)
+        {
+            if (req.Show)
+                session.HiddenTrackedQuests.Remove(q.QuestId);
+            else
+                session.HiddenTrackedQuests.Add(q.QuestId);
+
+            await session.SendPacketAsync(new SToggleTaskInfoWindowPacket
+            {
+                QuestId = (uint)q.QuestId,
+                DbId = (uint)q.QuestId,
+                Show = req.Show
+            }.Encode(), ct);
+        }
+    }
+
 }

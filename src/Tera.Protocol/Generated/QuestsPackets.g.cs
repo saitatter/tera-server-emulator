@@ -1070,6 +1070,28 @@ public sealed record SClearQuestInfoPacket
     }
 }
 
+public sealed record SClearWorldQuestVillagerInfoPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CLEAR_WORLD_QUEST_VILLAGER_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static SClearWorldQuestVillagerInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new SClearWorldQuestVillagerInfoPacket
+        {
+        };
+    }
+}
+
 public sealed record QuestCancelEntry
 {
     public uint QuestId { get; init; }

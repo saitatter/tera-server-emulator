@@ -301,7 +301,37 @@ public sealed partial class GameDataCatalog
                     && GetStringAttr(doc, conditions[0], "type") == "check"
                     && GetIntAttr(doc, conditions[0], "templateId") == 4012)
                     questId = GetIntAttr(doc, conditions[0], "value1");
-                yield return new AchievementTemplate(id, GetStringAttr(doc, child, "classes"), questId);
+                var rewardItems = new List<QuestRewardItem>();
+                void CollectRewardItems(DcElement elem)
+                {
+                    string elemName = doc.GetName(elem.NameIndex);
+                    if (elemName is "Reward" or "RewardItem" or "Attributes" or "Item")
+                    {
+                        int itemId = GetIntAttr(doc, elem, "templateId");
+                        if (itemId <= 0)
+                            itemId = GetIntAttr(doc, elem, "itemTemplateId");
+                        if (itemId > 0)
+                        {
+                            int amount = GetIntAttr(doc, elem, "amount");
+                            if (amount <= 0) amount = GetIntAttr(doc, elem, "itemAmount");
+                            if (amount <= 0) amount = GetIntAttr(doc, elem, "quantity");
+                            if (amount <= 0) amount = GetIntAttr(doc, elem, "count");
+                            rewardItems.Add(new QuestRewardItem((uint)itemId, (uint)Math.Max(1, amount)));
+                        }
+                    }
+                    foreach (var sub in doc.GetChildren(elem))
+                        CollectRewardItems(sub);
+                }
+                foreach (var sub in doc.GetChildren(child))
+                {
+                    string subName = doc.GetName(sub.NameIndex);
+                    if (subName is "Reward" or "Rewards" or "RewardList")
+                        CollectRewardItems(sub);
+                }
+                yield return new AchievementTemplate(id, GetStringAttr(doc, child, "classes"), questId)
+                {
+                    RewardItems = rewardItems.ToArray()
+                };
             }
         }
     }

@@ -156,6 +156,38 @@ switch (command)
         }
         break;
     }
+    case "probe-element":
+    {
+        string sheetName = args.Length > 1 ? args[1] : "";
+        string idFilter = args.Length > 2 ? args[2] : "";
+        string dcPath = ResolveDataCenterPath(args.Length > 3 ? args[3] : null, repoRoot);
+        var doc = DataCenterReader.LoadEncryptedFile(dcPath, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
+        int shown = 0;
+        void Dump(DcElement elem, int depth)
+        {
+            string indent = new(' ', depth * 2);
+            string attrs = string.Join(" ", doc.GetAttributes(elem).Select(a => $"{a.Name}={a.Value}"));
+            Console.WriteLine($"{indent}<{doc.GetName(elem.NameIndex)} {attrs}>");
+            if (depth < 4)
+                foreach (var child in doc.GetChildren(elem).Take(20))
+                    Dump(child, depth + 1);
+        }
+        void Search(DcElement elem)
+        {
+            if (shown >= 5) return;
+            if (doc.GetAttributes(elem).Any(a => (a.Name is "id" or "questId") && a.Value?.ToString() == idFilter))
+            {
+                Dump(elem, 0);
+                shown++;
+                return;
+            }
+            foreach (var child in doc.GetChildren(elem))
+                Search(child);
+        }
+        foreach (var sheet in doc.GetSheets(sheetName))
+            Search(sheet);
+        break;
+    }
     case "all":
         OpcodeGenerator.Generate(tsvPath, opcodeOut);
         PacketGenerator.GenerateAll(schemasDir, packetsOut);

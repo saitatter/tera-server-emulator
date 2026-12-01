@@ -77,6 +77,7 @@ public sealed partial class QuestHandlers
             return;
 
         await session.SendPacketAsync(new SClearQuestInfoPacket().Encode(), ct, quiet: true);
+        await session.SendPacketAsync(new SClearWorldQuestVillagerInfoPacket().Encode(), ct, quiet: true);
         var known = _quests.GetByCharacter(character.Id, includeCompleted: true);
         var completed = known.Where(q => q.Completed && _catalog.FindQuest(q.QuestId)?.IsMission == true)
             .Select(q => new CompletedMissionEntry { QuestId = q.QuestId }).ToList();
@@ -749,7 +750,14 @@ public sealed partial class QuestHandlers
             return;
 
         var reward = GetFinalReward(session, template);
-        var rewardItems = RewardItems(reward, character.Class);
+        var unlockedAchievements = _catalog.GetAchievements(character.Class)
+            .Where(a => a.QuestId == questId).ToArray();
+        QuestInventoryChange[] rewardItems =
+        [
+            ..RewardItems(reward, character.Class),
+            ..unlockedAchievements.SelectMany(a => a.RewardItems)
+                .Select(item => new QuestInventoryChange(item.ItemId, checked((int)item.Amount)))
+        ];
         var progression = session.CalculateReward(reward.Exp, reward.Money, out int levelsGained);
         var followUps = _catalog.GetAutoChainedQuests(questId)
             .Where(quest => quest.Tasks.Length > 0)
@@ -760,7 +768,7 @@ public sealed partial class QuestHandlers
 
         await SendQuestRewardAsync(session, reward.Exp, levelsGained, ct);
         await _inventoryHandlers.SendInventoryAsync(session, ct, requestedContainer: SqliteInventoryStore.ContainerInventory);
-        if (_catalog.GetAchievements(character.Class).Any(a => a.QuestId == questId))
+        if (unlockedAchievements.Length > 0)
             await _services.SendAchievementsAsync(session, ct);
         string itemSummary = rewardItems.Length > 0 ? $" and {rewardItems.Length} item(s)" : "";
         await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {reward.Exp} XP, {reward.Money} copper{itemSummary}.", ct);

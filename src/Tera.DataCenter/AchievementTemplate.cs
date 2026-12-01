@@ -4,6 +4,7 @@ namespace Tera.DataCenter;
 
 public sealed record AchievementTemplate(int Id, string Classes, int QuestId)
 {
+    public QuestRewardItem[] RewardItems { get; init; } = [];
     private static readonly string[] ClassNames =
     [
         "Warrior", "Lancer", "Slayer", "Berserker", "Sorcerer", "Archer", "Priest",

@@ -168,6 +168,9 @@ packet S_COMPLETED_MISSION_INFO {
 packet S_CLEAR_QUEST_INFO {
 }
 
+packet S_CLEAR_WORLD_QUEST_VILLAGER_INFO {
+}
+
 struct QuestCancelEntry {
     uint32 QuestId;
 }

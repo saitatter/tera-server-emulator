@@ -142,6 +142,9 @@ public sealed class CombatHandlers
             return;
         }
 
+        if (session.MountId != 0)
+            await _worldHandlers.MountAsync(session, 0, ct);
+
         var cast = _catalog.FindPlayerSkill(session.TemplateId, playerSkillId);
         int mpCost = cast?.MpCost ?? 0;
         if (mpCost > session.CurrentMp)
@@ -529,6 +532,9 @@ public sealed class CombatHandlers
     {
         if (!session.Alive || !npc.Alive)
             return;
+
+        if (session.MountId != 0)
+            await _worldHandlers.MountAsync(session, 0, ct);
 
         session.MarkCombatActivity();
         if (!session.InCombatStance)

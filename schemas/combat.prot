@@ -3,6 +3,7 @@
 struct SkillListEntry {
     uint32 Id;
     bool Active = true;
+    bool Union = false;
 }
 
 packet S_SKILL_LIST {

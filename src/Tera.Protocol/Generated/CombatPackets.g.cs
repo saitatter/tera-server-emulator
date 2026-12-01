@@ -10,6 +10,7 @@ public sealed record SkillListEntry
 {
     public uint Id { get; init; }
     public bool Active { get; init; } = true;
+    public bool Union { get; init; } = false;
 }
 
 public sealed record SSkillListPacket
@@ -35,6 +36,7 @@ public sealed record SSkillListPacket
             prev_Skills = writer.ReserveOffset();
             writer.WriteUInt32(item_Skills.Id);
             writer.WriteBool(item_Skills.Active);
+            writer.WriteBool(item_Skills.Union);
         }
         return writer.ToArray();
     }

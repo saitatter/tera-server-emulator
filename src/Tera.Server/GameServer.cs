@@ -34,11 +34,11 @@ internal sealed class GameServer
         _characters = new SqliteCharacterStore(db);
         var questStore = new SqliteQuestStore(db);
         var services = _services = new ClientServiceHandlers(catalog, questStore);
-        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services, config.Gameplay);
+        var parties = new PartyManager(World);
+        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services, config.Gameplay, parties);
         var inventoryStore = new SqliteInventoryStore(db);
         var inventory = new InventoryHandlers(inventoryStore, World, world, catalog);
         _quests = new QuestHandlers(world, World, catalog, questStore, inventory, services);
-        var parties = new PartyManager(World);
         _social = new SocialHandlers(World, parties, new SqliteFriendStore(db), world);
         Gm = new GmCommandService(World, world, catalog);
         world.AttachGmService(Gm);

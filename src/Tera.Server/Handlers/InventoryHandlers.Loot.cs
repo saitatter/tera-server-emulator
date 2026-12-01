@@ -16,6 +16,7 @@ internal sealed record DroppedLoot(
     float Y,
     float Z,
     ulong OwnerGameId,
+    WorldManager.Presence? PrivateViewer,
     long ReservedUntil);
 
 public sealed partial class InventoryHandlers
@@ -26,10 +27,6 @@ public sealed partial class InventoryHandlers
 
     public async Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct)
     {
-        uint ownerPlayerId = (uint)(killer.ActiveCharacter?.Id ?? 0);
-        string ownerName = killer.ActiveCharacter?.Name ?? string.Empty;
-        int reserveMs = Math.Clamp(killer.Config.Gameplay.LootReservationMs, 0, 60_000);
-
         if (killer.Config.Gameplay.FindNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId)?.Loot is { } entries)
         {
             foreach (var entry in entries)
@@ -38,81 +35,90 @@ public sealed partial class InventoryHandlers
                     || Random.Shared.Next(10_000) >= entry.ChanceBasisPoints)
                     continue;
                 int amount = (int)Random.Shared.NextInt64(entry.MinAmount, (long)entry.MaxAmount + 1);
-                await SpawnDropAsync(npc.Space, entry.ItemId, amount, npc.X + 20f, npc.Y, npc.Z,
-                    killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName, reserveMs);
+                await SpawnDropAsync(killer, npc, entry.ItemId, amount, npc.X + 20f, npc.Y, ct);
             }
             return;
         }
 
+        if (npc.IsAmbientCritter)
+            return;
+
         int goldAmount = Math.Max(10, npc.Template.Level * 25 + Random.Shared.Next(5, 35));
-        await SpawnDropAsync(npc.Space, GoldItemId, goldAmount, npc.X + 20f, npc.Y, npc.Z, killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName, reserveMs);
+        await SpawnDropAsync(killer, npc, GoldItemId, goldAmount, npc.X + 20f, npc.Y, ct);
 
         // 50% chance to drop a health or mana potion
         if (Random.Shared.Next(100) < 50)
         {
             uint potionId = Random.Shared.Next(2) == 0 ? HealthPotionId : ManaPotionId;
-            await SpawnDropAsync(npc.Space, potionId, 1, npc.X - 20f, npc.Y + 15f, npc.Z, killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName, reserveMs);
+            await SpawnDropAsync(killer, npc, potionId, 1, npc.X - 20f, npc.Y + 15f, ct);
         }
     }
 
     private async Task SpawnDropAsync(
-        WorldSpace space,
+        ClientSession killer,
+        SpawnedNpc npc,
         uint itemId,
         int amount,
         float x,
         float y,
-        float z,
-        ulong ownerGameId,
-        ulong sourceGameId,
-        CancellationToken ct,
-        uint ownerPlayerId = 0,
-        string ownerName = "",
-        int reserveMs = 0)
+        CancellationToken ct)
     {
+        var rules = killer.Config.Gameplay;
+        var viewer = rules.PrivateLoot ? _world.FindPresence(killer.GameId) : null;
+        if (rules.PrivateLoot && (viewer is null || viewer.Space != npc.Space))
+            return;
+
+        int reserveMs = Math.Clamp(rules.LootReservationMs, 0, 60_000);
         ulong dropId = (ulong)Interlocked.Increment(ref _nextDropGameId);
-        var drop = new DroppedLoot(dropId, space, itemId, amount, x, y, z, ownerGameId, Environment.TickCount64 + reserveMs);
+        var drop = new DroppedLoot(dropId, npc.Space, itemId, amount, x, y, npc.Z, killer.GameId, viewer,
+            Environment.TickCount64 + reserveMs);
         _drops[dropId] = drop;
 
+        var owner = rules.PrivateLoot || reserveMs > 0 ? killer.ActiveCharacter : null;
         byte[] pkt = new SSpawnDropitemPacket
         {
-            Owners = ownerPlayerId > 0 ? [new DropItemOwner { PlayerId = ownerPlayerId }] : [],
-            OwnerName = ownerName,
+            Owners = owner is not null ? [new DropItemOwner { PlayerId = (uint)owner.Id }] : [],
+            OwnerName = owner?.Name ?? string.Empty,
             GameId = dropId,
             X = x,
             Y = y,
-            Z = z,
+            Z = npc.Z,
             Item = itemId,
             Amount = amount,
             Expiry = 60000,
             Explode = true,
-            Source = sourceGameId
+            Source = npc.GameId
         }.Encode();
 
-        _ = ExpireDropAsync(drop, ct);
-        await _world.BroadcastInZoneAsync(space, pkt, excludeGameId: null, ct);
+        _ = ExpireDropAsync(drop);
+        await SendToDropViewersAsync(drop, pkt, ct);
     }
 
-    private async Task ExpireDropAsync(DroppedLoot drop, CancellationToken ct)
+    private async Task ExpireDropAsync(DroppedLoot drop)
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(60), ct);
+            await Task.Delay(TimeSpan.FromSeconds(60));
             lock (drop)
             {
                 if (!_drops.TryRemove(drop.GameId, out _))
                     return;
             }
-            await BroadcastDropDespawnAsync(drop, ct);
+            await SendDropDespawnAsync(drop, CancellationToken.None);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Console.WriteLine($"[Inventory] Drop expiry failed: {ex.Message}");
         }
     }
 
-    private Task BroadcastDropDespawnAsync(DroppedLoot drop, CancellationToken ct) =>
-        _world.BroadcastInZoneAsync(drop.Space, new SDespawnDropitemPacket { GameId = drop.GameId }.Encode(), excludeGameId: null, ct);
+    private Task SendToDropViewersAsync(DroppedLoot drop, byte[] packet, CancellationToken ct) =>
+        drop.PrivateViewer is { } viewer
+            ? _world.SendToPresenceAsync(viewer, packet, ct)
+            : _world.BroadcastInZoneAsync(drop.Space, packet, excludeGameId: null, ct);
+
+    private Task SendDropDespawnAsync(DroppedLoot drop, CancellationToken ct) =>
+        SendToDropViewersAsync(drop, new SDespawnDropitemPacket { GameId = drop.GameId }.Encode(), ct);
 
 
     [PacketHandler(GameOpcode.C_TRY_LOOT_DROPITEM)]
@@ -123,6 +129,7 @@ public sealed partial class InventoryHandlers
 
         var req = CTryLootDropitemPacket.Decode(packet);
         if (!_drops.TryGetValue(req.GameId, out var drop) || drop.Space != session.Space
+            || drop.PrivateViewer is { } viewer && (viewer.Session != session || viewer.ZoneVisit != session.ZoneVisit)
             || drop.OwnerGameId != session.GameId && Environment.TickCount64 < drop.ReservedUntil)
             return;
 
@@ -146,7 +153,7 @@ public sealed partial class InventoryHandlers
             _drops.TryRemove(drop.GameId, out _);
         }
 
-        await BroadcastDropDespawnAsync(drop, ct);
+        await SendDropDespawnAsync(drop, ct);
         await session.SendSystemChatAsync(gold
             ? $"Looted {drop.Amount} gold (Total: {session.Money})."
             : $"Looted item #{drop.ItemId} x{drop.Amount}.", ct);

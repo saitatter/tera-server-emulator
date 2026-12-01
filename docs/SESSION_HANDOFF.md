@@ -3,13 +3,20 @@
 ## Current Setup
 - **Repository:** `tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0). Machine-specific paths and local-only notes live in the gitignored `docs/LOCAL_NOTES.md`.
 - **Target Client:** GF EU `115.02` x64 (`TERA.exe`, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`), configured via `--client` / `TERA_CLIENT_EXE` and `TERA_DATACENTER_PATH`.
-- **Server Capabilities:** `Tera.Server` defaults to `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **199** routes or send sites. Cache schema 16 adds ambient critter placements and patrol points plus release-triggered skill metadata.
+- **Server Capabilities:** `Tera.Server` defaults to `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **200** routes or send sites. Cache schema 17 includes the Torn Zo-Zo quest phase.
 - **Latest Additions (2026-12-01):**
   - **DataCenter quests**: Permits configured territory starts, explicit scripted effects and prerequisite-linked follow-ups. Unknown effects remain at the active step. The later Stepstone quests still need their declared triggers and effects. [Gameplay fidelity audit](STATUS.md#gameplay-fidelity-audit)
   - **Multiplayer, Combat & Protocol Fixes**: Peer reappearance uses ordered despawn and spawn packets. Cooldown updates and rejections use packed action skill IDs. Ambient critters use terrain-relative GF territory data. The server sends completed mission history and exposes the correct NPC for the saved toy delivery.
   - **Avalonia `Tera.Launcher`**: Native Avalonia UI 11.2.5 (`net9.0`) with 1–4 client windowed multiboxing (`SCREENMODE=2`, primary-monitor clamping).
-  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 51 tests, including 42 protocol tests.
+  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 56 tests, including 47 protocol tests.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
+
+## Second Desktop Retest on 2026-12-01
+
+- Both desktop clients were connected to the previous fix and the same zone. The follow-up corrects the peer spawn transform widths, sends the full party roster with a stable party ID, and validates all linked entries in quest abandonment requests.
+- The GF catalog places the task 3 work objects away from the task header position. Quest markers now point to their actual locations. Torn Zo-Zo is visible only during task 4. A disposable encrypted session with GF DataCenter revision `387463` interacted with the object at the marker, advanced to task 4, and abandoned the active quest.
+- GF cast variants use an eight-byte prefix before their fields. The padded skill learn request now acknowledges a granted passive without charging. The real-catalog session verified the level 1 Sorcerer passive and a 5,000 ms timer with rejection of an immediate recast. The roster, spawn offsets, and private combat drops passed headless tests.
+- Capture traffic at the **Add to Quest Tracker** click. The GF journal and task tracker movies expose separate native callbacks for adding and removing tracked entries. The retained trace has no confirmed corresponding network request. Retest both peer views, the party panel, the task object, passive labels and the cooldown sweep in GF after restarting the local server. [Follow-up protocol evidence](PROTOCOL.md#desktop-follow-up-evidence)
 
 ## Desktop Regressions on 2026-12-01
 
@@ -126,7 +133,7 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Retest both desktop peer views, visible cooldown sweeps, critter ground height, completed story journal entries, and the saved toy delivery on the new build.
+1. Retest both desktop peer views, the party panel, visible cooldown sweeps, the level 1 passive label, Zo-Zo and abandon on the new build. Record the client request, if any, immediately after clicking Add to Quest Tracker.
 2. Establish the GF desktop event parameters for `59906`. The generic runtime now verifies solo isolation, event scheduling and persisted travel with original test definitions. [Roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
 3. Exercise `59903` and `59904` end to end in the GF desktop client. Retest implemented combat timing, hotbar usage, and NPC attack feedback. Continue with per-hit combat and the remaining tutorial quest effects.
 4. Confirm native Tikat Shop / Dressing Room activation and validate one category and one product before streaming the full catalog. See [First Login and Client Panels](CLIENT_UI.md).

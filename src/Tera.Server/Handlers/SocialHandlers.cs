@@ -155,6 +155,7 @@ public sealed class SocialHandlers
             {
                 byte[] leavePkt = new SLeavePartyPacket().Encode();
                 await Task.WhenAll(removed.Select(m => _world.SendToOnlineAsync(m.Session, m.GameId, leavePkt, ct)));
+                await Task.WhenAll(removed.Select(m => PublishPartyPresenceAsync(m, 0, ct)));
             }
 
             if (remaining is not null)
@@ -314,10 +315,11 @@ public sealed class SocialHandlers
             .Select((m, idx) => new PartyMemberEntry
             {
                 Name = m.Name,
-                ServerId = 1,
                 PlayerId = (uint)m.CharacterId,
                 Level = (uint)m.Session.Level,
                 Class = (uint)m.Class,
+                Race = (uint)(m.Session.ActiveCharacter?.Race ?? 0),
+                Gender = (uint)(m.Session.ActiveCharacter?.Gender ?? 0),
                 Online = _world.IsOnline(m.Session, m.GameId),
                 GameId = m.GameId,
                 Order = idx,
@@ -328,7 +330,7 @@ public sealed class SocialHandlers
         byte[] listPkt = new SPartyMemberListPacket
         {
             Members = entries,
-            LeaderServerId = 1,
+            PartyId = party.Id,
             LeaderPlayerId = (uint)leader.CharacterId
         }.Encode();
 
@@ -339,7 +341,6 @@ public sealed class SocialHandlers
             {
                 await _world.SendToOnlineAsync(m.Session, m.GameId, new SPartyMemberStatUpdatePacket
                 {
-                    ServerId = 1,
                     PlayerId = (uint)other.CharacterId,
                     CurHp = other.Session.CurrentHp,
                     CurMp = other.Session.CurrentMp,
@@ -350,5 +351,17 @@ public sealed class SocialHandlers
                 }.Encode(), ct, quiet: true);
             }
         }
+
+        await Task.WhenAll(party.Members.Select(member => PublishPartyPresenceAsync(member, party.Id, ct)));
+    }
+
+    private Task PublishPartyPresenceAsync(PartyMember member, ulong partyId, CancellationToken ct)
+    {
+        var presence = _world.FindPresence(member.GameId);
+        if (presence?.Session != member.Session)
+            return Task.CompletedTask;
+
+        byte[] packet = new SPartyInfoPacket { GameId = member.GameId, PartyId = partyId }.Encode();
+        return _world.BroadcastInZoneAsync(presence.Space, packet, excludeGameId: null, ct);
     }
 }

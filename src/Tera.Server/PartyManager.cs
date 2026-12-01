@@ -4,23 +4,31 @@ namespace Tera.Server;
 
 public sealed record PartyMember(ClientSession Session, ulong GameId, int CharacterId, string Name, int Class);
 
-public sealed record PartyGroup(ulong LeaderGameId, IReadOnlyList<PartyMember> Members);
+public sealed record PartyGroup(ulong Id, ulong LeaderGameId, IReadOnlyList<PartyMember> Members);
 
 /// <summary>
 /// Owns party membership and returns snapshots for asynchronous packet delivery.
 /// </summary>
 public sealed class PartyManager(WorldManager world)
 {
-    private sealed class Party(PartyMember leader)
+    private sealed class Party(ulong id, PartyMember leader)
     {
+        public ulong Id { get; } = id;
         public ulong LeaderGameId { get; set; } = leader.GameId;
         public List<PartyMember> Members { get; } = [leader];
 
-        public PartyGroup Snapshot() => new(LeaderGameId, Members.ToArray());
+        public PartyGroup Snapshot() => new(Id, LeaderGameId, Members.ToArray());
     }
 
     private readonly object _lock = new();
     private readonly Dictionary<ulong, Party> _byMember = new();
+    private ulong _nextPartyId;
+
+    internal ulong GetPartyId(ulong gameId)
+    {
+        lock (_lock)
+            return _byMember.TryGetValue(gameId, out var party) ? party.Id : 0;
+    }
 
     internal PartyMember[] GetMembers(ulong gameId)
     {
@@ -40,7 +48,8 @@ public sealed class PartyManager(WorldManager world)
 
             if (!_byMember.TryGetValue(leader.GameId, out var party))
             {
-                party = new Party(new PartyMember(leader, leader.GameId, leaderCharacter.Id, leaderCharacter.Name, leaderCharacter.Class));
+                party = new Party(++_nextPartyId,
+                    new PartyMember(leader, leader.GameId, leaderCharacter.Id, leaderCharacter.Name, leaderCharacter.Class));
                 _byMember.Add(leader.GameId, party);
             }
 

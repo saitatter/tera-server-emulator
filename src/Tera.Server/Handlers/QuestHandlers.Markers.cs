@@ -148,6 +148,16 @@ public sealed partial class QuestHandlers
                     X = gatheringArea.X, Y = gatheringArea.Y, Z = gatheringArea.Z, Zone = gatheringArea.ZoneId
                 });
 
+            if (!q.ReadyToTurnIn && task.Kind == QuestTaskKind.WorkObject)
+            {
+                var workplace = GetTaskWorkObjects(q.QuestId, task).SelectMany(work => work.Locations)
+                    .OrderByDescending(pos => pos.ZoneId == session.CurrentZoneId)
+                    .ThenBy(pos => (pos.X - session.X) * (pos.X - session.X) + (pos.Y - session.Y) * (pos.Y - session.Y))
+                    .Select(pos => (QuestPosition?)pos).FirstOrDefault();
+                if (workplace is { } pos)
+                    markers.Add(new QuestDialogEntry { X = pos.X, Y = pos.Y, Z = pos.Z, Zone = pos.ZoneId });
+            }
+
             var goals = new List<QuestGoalEntry>(task.Objectives.Length);
             if (task.Objectives.Length == 1)
             {

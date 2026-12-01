@@ -954,9 +954,23 @@ public sealed record SClearQuestInfoPacket
     }
 }
 
-public sealed record CCancelQuestPacket
+public sealed record QuestCancelEntry
 {
     public uint QuestId { get; init; }
+
+    internal static QuestCancelEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_QuestId = reader.ReadUInt32();
+        return new QuestCancelEntry
+        {
+            QuestId = v_QuestId,
+        };
+    }
+}
+
+public sealed record CCancelQuestPacket
+{
+    public IReadOnlyList<QuestCancelEntry> Quests { get; init; } = [];
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_CANCEL_QUEST;
 
@@ -965,17 +979,40 @@ public sealed record CCancelQuestPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt32(QuestId);
+        writer.WriteUInt16((ushort)Quests.Count);
+        int off_Quests = writer.ReserveOffset();
+        int prev_Quests = -1;
+        for (int idx_Quests = 0; idx_Quests < Quests.Count; idx_Quests++)
+        {
+            var item_Quests = Quests[idx_Quests];
+            if (idx_Quests == 0) writer.PatchOffsetHere(off_Quests); else writer.PatchOffsetHere(prev_Quests);
+            int here_Quests = writer.Position;
+            writer.WriteUInt16((ushort)here_Quests);
+            prev_Quests = writer.ReserveOffset();
+            writer.WriteUInt32(item_Quests.QuestId);
+        }
         return writer.ToArray();
     }
 
     public static CCancelQuestPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        uint v_QuestId = reader.ReadUInt32();
+        ushort cnt_Quests = reader.ReadUInt16();
+        ushort off_Quests = reader.ReadUInt16();
+        var v_Quests = new List<QuestCancelEntry>(cnt_Quests);
+        ushort cur_Quests = off_Quests;
+        for (int i_Quests = 0; i_Quests < cnt_Quests && cur_Quests >= PacketReader.HeaderSize; i_Quests++)
+        {
+            reader.Position = cur_Quests;
+            _ = reader.ReadUInt16();
+            ushort next_Quests = reader.ReadUInt16();
+            v_Quests.Add(QuestCancelEntry.DecodeFrom(ref reader));
+            if (next_Quests <= cur_Quests) break;
+            cur_Quests = next_Quests;
+        }
         return new CCancelQuestPacket
         {
-            QuestId = v_QuestId,
+            Quests = v_Quests,
         };
     }
 }

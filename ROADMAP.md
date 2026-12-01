@@ -52,7 +52,9 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Filter quest-phased tutorial NPCs (`827:100`/`105` Anya and `827:222`/`242`/`223` Edmund White) per session so overlapping variants despawn cleanly on quest transitions
 - [x] Stop resending `S_START_COOLTIME_SKILL` on rejected recasts so client cooldown sweep bars do not reset on spam clicks
 - [x] Verify ordered peer rebuilds, packed cooldown IDs, passive critter damage, completed mission history, and the saved toy delivery through encrypted loopback
-- [ ] Retest peer rendering in both desktop clients, rendered cooldown sweeps, critter ground height, completed story journal entries, and the saved toy delivery
+- [x] Verify corrected peer and party wire offsets, multi-quest abandonment, Zo-Zo task phasing, padded skill requests, and private loot through encrypted loopback
+- [ ] Retest peer rendering in both desktop clients, the party panel, cooldown sweeps, passive labels, Zo-Zo, critter ground height, completed story journal entries, and the saved toy delivery
+- [ ] Capture the GF Add to Quest Tracker toggle and verify tracker persistence after quest updates and reconnect
 - [x] Extract GF `115.02` `SkillData` stage durations and NPC attack skill IDs (Patch 74+ 64-bit `skillid` bit 32 NPC flag), play multi-stage player actions, broadcast mob attack animations, add out-of-combat HP / continuous MP regeneration, and remove invalid legacy starter item `600`
 - [x] Replace the fixed `380`-unit 360° melee combat hitbox with DataCenter `SkillData` `<Targeting>` / `<AreaList>` ranges, cones, hit timing delays, and `C_NOTIFY_LOCATION_IN_ACTION` mid-skill position updates
 - [x] Replace placeholder monster XP (`level * 120`) and linear level curve (`level * 500`) with `NpcData` XP / `level * 35` fallback, progressive level thresholds (`500 * level^2.2`), and level-difference scaling
@@ -62,7 +64,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Sync monster attack telegraph durations and impact timing to `NpcSkillData` `<StageList>` and `<Targeting time="...">` with dodgeable impact windows instead of applying instant damage at `t = 0` and ending `S_ACTION_END` after a fixed `850 ms`
 - [x] Extract and implement GF `115.02` `S_SHOW_ITEM_TOOLTIP.18` in `schemas/inventory.prot` so inventory/equipment hover tooltips (`C_SHOW_ITEM_TOOLTIP_EX`) render item details
 - [x] Apply equipped weapon/armor stat bonuses (`BonusAttack`, `BonusDefense`) to `S_PLAYER_STAT_UPDATE` and combat damage, populate `S_SKILL_LEARN_LIST` + `C_SKILL_LEARN_REQUEST`/`S_SKILL_LEARN_RESULT`, and wire native party invitation contracts (`C_REQUEST_CONTRACT` type 4 -> `C_ACCEPT_CONTRACT`/`C_REJECT_CONTRACT`)
-- [x] Fix `S_SKILL_LIST` (`bool Union = false` per `S_SKILL_LIST.2.def`) so learned Ride mount skills render in the **Ride** tab, and auto-dismount on combat cast or mob hit
+- [x] Send learned active and passive skills through `S_SKILL_LIST.2`, and auto-dismount on combat cast or mob hit
 - [ ] Live-verify inventory tooltips, hotbar item usage, learned Ride mount tab, starter weapon VFX, combat hitboxes, mob telegraphs, and native party invites in the GF `115.02` desktop client
 - [ ] Verify skill learning prerequisites, class resources and effects, item eligibility and applied stats, and native party invitation transitions
 - [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).

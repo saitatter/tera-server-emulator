@@ -79,19 +79,24 @@ public sealed record SkillLearnEntry
     public bool Active { get; init; } = true;
     public uint Cost { get; init; } = 0;
     public uint RequiredLevel { get; init; } = 1;
+    public bool Available { get; init; } = false;
 
     internal static SkillLearnEntry DecodeFrom(ref PacketReader reader)
     {
+        reader.Skip(4);
+        reader.Skip(4);
         uint v_Id = reader.ReadUInt32();
         bool v_Active = reader.ReadBool();
         uint v_Cost = reader.ReadUInt32();
         uint v_RequiredLevel = reader.ReadUInt32();
+        bool v_Available = reader.ReadBool();
         return new SkillLearnEntry
         {
             Id = v_Id,
             Active = v_Active,
             Cost = v_Cost,
             RequiredLevel = v_RequiredLevel,
+            Available = v_Available,
         };
     }
 }
@@ -117,10 +122,13 @@ public sealed record SSkillLearnListPacket
             int here_Skills = writer.Position;
             writer.WriteUInt16((ushort)here_Skills);
             prev_Skills = writer.ReserveOffset();
+            writer.WriteBytes(new byte[4]);
+            writer.WriteBytes(new byte[4]);
             writer.WriteUInt32(item_Skills.Id);
             writer.WriteBool(item_Skills.Active);
             writer.WriteUInt32(item_Skills.Cost);
             writer.WriteUInt32(item_Skills.RequiredLevel);
+            writer.WriteBool(item_Skills.Available);
         }
         return writer.ToArray();
     }
@@ -304,26 +312,32 @@ public sealed record CStartInstanceSkillPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[16]);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
         writer.WriteUInt64(SkillId);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
         writer.WriteSingle(Z);
         writer.WriteInt16(Heading);
         writer.WriteBool(Continue);
+        writer.WriteBytes(new byte[13]);
         return writer.ToArray();
     }
 
     public static CStartInstanceSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(16);
+        reader.Skip(8);
+        reader.Skip(4);
+        reader.Skip(4);
         ulong v_SkillId = reader.ReadUInt64();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
         float v_Z = reader.ReadSingle();
         short v_Heading = reader.ReadInt16();
         bool v_Continue = reader.ReadBool();
+        reader.Skip(13);
         return new CStartInstanceSkillPacket
         {
             SkillId = v_SkillId,
@@ -587,7 +601,8 @@ public sealed record CStartComboInstantSkillPacket
     {
         var writer = new PacketWriter(opcode, 128);
         writer.WriteBytes(new byte[8]);
-        writer.WriteBytes(new byte[8]);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
         writer.WriteUInt64(SkillId);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
@@ -600,7 +615,8 @@ public sealed record CStartComboInstantSkillPacket
     {
         var reader = new PacketReader(fullPacket);
         reader.Skip(8);
-        reader.Skip(8);
+        reader.Skip(4);
+        reader.Skip(4);
         ulong v_SkillId = reader.ReadUInt64();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
@@ -617,8 +633,26 @@ public sealed record CStartComboInstantSkillPacket
     }
 }
 
+public sealed record TargetedSkillTarget
+{
+    public ulong GameId { get; init; }
+    public uint HitCylinderId { get; init; } = 0;
+
+    internal static TargetedSkillTarget DecodeFrom(ref PacketReader reader)
+    {
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_HitCylinderId = reader.ReadUInt32();
+        return new TargetedSkillTarget
+        {
+            GameId = v_GameId,
+            HitCylinderId = v_HitCylinderId,
+        };
+    }
+}
+
 public sealed record CStartTargetedSkillPacket
 {
+    public IReadOnlyList<TargetedSkillTarget> Targets { get; init; } = [];
     public ulong SkillId { get; init; }
     public float X { get; init; }
     public float Y { get; init; }
@@ -636,6 +670,8 @@ public sealed record CStartTargetedSkillPacket
     {
         var writer = new PacketWriter(opcode, 128);
         writer.WriteBytes(new byte[8]);
+        writer.WriteUInt16((ushort)Targets.Count);
+        int off_Targets = writer.ReserveOffset();
         writer.WriteUInt64(SkillId);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
@@ -644,6 +680,17 @@ public sealed record CStartTargetedSkillPacket
         writer.WriteSingle(DestX);
         writer.WriteSingle(DestY);
         writer.WriteSingle(DestZ);
+        int prev_Targets = -1;
+        for (int idx_Targets = 0; idx_Targets < Targets.Count; idx_Targets++)
+        {
+            var item_Targets = Targets[idx_Targets];
+            if (idx_Targets == 0) writer.PatchOffsetHere(off_Targets); else writer.PatchOffsetHere(prev_Targets);
+            int here_Targets = writer.Position;
+            writer.WriteUInt16((ushort)here_Targets);
+            prev_Targets = writer.ReserveOffset();
+            writer.WriteUInt64(item_Targets.GameId);
+            writer.WriteUInt32(item_Targets.HitCylinderId);
+        }
         return writer.ToArray();
     }
 
@@ -651,6 +698,8 @@ public sealed record CStartTargetedSkillPacket
     {
         var reader = new PacketReader(fullPacket);
         reader.Skip(8);
+        ushort cnt_Targets = reader.ReadUInt16();
+        ushort off_Targets = reader.ReadUInt16();
         ulong v_SkillId = reader.ReadUInt64();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
@@ -659,8 +708,20 @@ public sealed record CStartTargetedSkillPacket
         float v_DestX = reader.ReadSingle();
         float v_DestY = reader.ReadSingle();
         float v_DestZ = reader.ReadSingle();
+        var v_Targets = new List<TargetedSkillTarget>(cnt_Targets);
+        ushort cur_Targets = off_Targets;
+        for (int i_Targets = 0; i_Targets < cnt_Targets && cur_Targets >= PacketReader.HeaderSize; i_Targets++)
+        {
+            reader.Position = cur_Targets;
+            _ = reader.ReadUInt16();
+            ushort next_Targets = reader.ReadUInt16();
+            v_Targets.Add(TargetedSkillTarget.DecodeFrom(ref reader));
+            if (next_Targets <= cur_Targets) break;
+            cur_Targets = next_Targets;
+        }
         return new CStartTargetedSkillPacket
         {
+            Targets = v_Targets,
             SkillId = v_SkillId,
             X = v_X,
             Y = v_Y,
@@ -982,6 +1043,7 @@ public sealed record CSkillLearnRequestPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteUInt32(Contract);
         writer.WriteUInt32(Id);
         writer.WriteBool(Active);
@@ -991,6 +1053,7 @@ public sealed record CSkillLearnRequestPacket
     public static CSkillLearnRequestPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         uint v_Contract = reader.ReadUInt32();
         uint v_Id = reader.ReadUInt32();
         bool v_Active = reader.ReadBool();
@@ -1061,6 +1124,7 @@ public sealed record CStartInstanceSkillExPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteUInt64(SkillId);
         writer.WriteUInt64(Projectile);
         writer.WriteSingle(X);
@@ -1077,6 +1141,7 @@ public sealed record CStartInstanceSkillExPacket
     public static CStartInstanceSkillExPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         ulong v_SkillId = reader.ReadUInt64();
         ulong v_Projectile = reader.ReadUInt64();
         float v_X = reader.ReadSingle();

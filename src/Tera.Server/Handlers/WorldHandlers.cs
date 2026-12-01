@@ -18,6 +18,7 @@ public sealed partial class WorldHandlers
     private readonly ZoneSpatialIndex _spatial;
     private readonly NpcNavigation _navigation;
     private readonly ClientServiceHandlers _services;
+    private readonly PartyManager _parties;
     private long _nextBonfireGameId = 0x0000B000_00000001L;
     private GmCommandService? _gm;
     private InventoryHandlers? _inventoryHandlers;
@@ -26,12 +27,13 @@ public sealed partial class WorldHandlers
     private SocialHandlers? _socialHandlers;
 
     internal WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog, ClientServiceHandlers services,
-        GameplayRules rules)
+        GameplayRules rules, PartyManager parties)
     {
         _characters = characters;
         _world = world;
         _catalog = catalog;
         _services = services;
+        _parties = parties;
         _spatial = new ZoneSpatialIndex(catalog, rules);
         _navigation = new NpcNavigation(rules.NavigationBlockers);
     }
@@ -453,7 +455,7 @@ public sealed partial class WorldHandlers
         await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
     }
 
-    private static byte[] BuildSpawnUserPacket(ClientSession peer)
+    private byte[] BuildSpawnUserPacket(ClientSession peer)
     {
         var ch = peer.ActiveCharacter!;
         byte[] app = new byte[8];
@@ -480,6 +482,7 @@ public sealed partial class WorldHandlers
             Appearance = app,
             Mount = (int)peer.MountId,
             Level = peer.Level,
+            PartyId = _parties.GetPartyId(peer.GameId),
             Appearance2 = ch.Appearance2,
             Scale = 1.0f
         }.Encode();

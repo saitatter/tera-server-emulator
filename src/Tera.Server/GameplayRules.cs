@@ -43,6 +43,7 @@ public sealed record GameplayRules
     public CompanionRule[] Companions { get; init; } = [];
     public GatheringRule[] GatheringNodes { get; init; } = [];
     public NavigationBlocker[] NavigationBlockers { get; init; } = [];
+    public bool PrivateLoot { get; init; } = true;
     public int LootReservationMs { get; init; }
     public float PartyCreditRange { get; init; }
 

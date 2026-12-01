@@ -104,7 +104,7 @@ public sealed partial class WorldSessionTests
     [Fact]
     public async Task CombatAndQuestRewardsPersistAndNearbyPlayersCanClaimLootOnce()
     {
-        await using var host = new LoopbackGame(withMonster: true);
+        await using var host = new LoopbackGame(withMonster: true, gameplay: new() { PrivateLoot = false });
         var first = await host.ConnectAsync();
         var second = await host.ConnectAsync();
         int firstId = host.CreateCharacter("First");

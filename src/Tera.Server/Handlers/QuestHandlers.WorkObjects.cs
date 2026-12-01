@@ -19,6 +19,14 @@ public sealed partial class QuestHandlers
     private readonly ConcurrentDictionary<long, List<VisibleWorkObject>> _visibleWorkObjects = new();
     private long _nextWorkObjectId = 0x0000E000_00000000;
 
+    private IEnumerable<QuestWorkObject> GetTaskWorkObjects(int questId, QuestTaskInfo task)
+    {
+        foreach (var objective in task.Objectives)
+            if (_catalog.FindWorkObject(objective.WorkObjectId) is { } work && work.QuestId == questId
+                && task.Id >= work.FirstTask && task.Id <= work.LastTask)
+                yield return work;
+    }
+
     internal void ClearQuestObjects(ClientSession session)
     {
         _visibleWorkObjects.TryRemove(session.SessionId, out _);
@@ -35,15 +43,9 @@ public sealed partial class QuestHandlers
             if (_catalog.FindQuest(quest.QuestId)?.FindTask(quest.Step) is not { Kind: QuestTaskKind.WorkObject } task)
                 continue;
 
-            foreach (var goal in task.Objectives)
-            {
-                if (_catalog.FindWorkObject(goal.WorkObjectId) is not { } work || work.QuestId != quest.QuestId
-                    || task.Id < work.FirstTask || task.Id > work.LastTask)
-                    continue;
-
+            foreach (var work in GetTaskWorkObjects(quest.QuestId, task))
                 foreach (var location in work.Locations.Where(pos => pos.ZoneId == session.CurrentZoneId))
                     desired.Add((work, location));
-            }
         }
 
         var visible = _visibleWorkObjects.GetOrAdd(session.SessionId, _ => []);

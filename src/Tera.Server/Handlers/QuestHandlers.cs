@@ -558,17 +558,58 @@ public sealed partial class QuestHandlers
     [PacketHandler(GameOpcode.C_CANCEL_QUEST)]
     public async Task OnCancelQuest(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is not { } character || !HasQuestCancelEntries(packet))
             return;
 
         var req = CCancelQuestPacket.Decode(packet);
-        if (_quests.Abandon(session.ActiveCharacter.Id, (int)req.QuestId))
+        var abandoned = new List<uint>();
+        foreach (var entry in req.Quests)
         {
-            if (session.Player.QuestMovie?.QuestId == (int)req.QuestId)
+            if (!_quests.Abandon(character.Id, (int)entry.QuestId))
+                continue;
+
+            abandoned.Add(entry.QuestId);
+            if (session.Player.QuestMovie?.QuestId == (int)entry.QuestId)
                 session.Player.QuestMovie = null;
-            await SendActiveQuestsAsync(session, ct);
-            await session.SendSystemChatAsync($"Abandoned Quest #{req.QuestId}.", ct);
         }
+
+        if (abandoned.Count > 0)
+        {
+            ClearDialog(session);
+            await SendActiveQuestsAsync(session, ct);
+            foreach (uint questId in abandoned)
+                await session.SendSystemChatAsync($"Abandoned Quest #{questId}.", ct);
+        }
+    }
+
+    private static bool HasQuestCancelEntries(ReadOnlySpan<byte> packet)
+    {
+        const int entrySize = 8;
+        var reader = new PacketReader(packet);
+        if (reader.Remaining < 4)
+            return false;
+
+        int count = reader.ReadUInt16();
+        int offset = reader.ReadUInt16();
+        if (count == 0 || count > reader.Remaining / entrySize)
+            return false;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (offset < 8 || offset > packet.Length - entrySize)
+                return false;
+
+            reader.Position = offset;
+            if (reader.ReadUInt16() != offset)
+                return false;
+            int next = reader.ReadUInt16();
+            if (i == count - 1)
+                return next == 0;
+            if (next < offset + entrySize)
+                return false;
+            offset = next;
+        }
+        return false;
     }
 
     [PacketHandler(GameOpcode.C_COMPLETE_QUEST)]

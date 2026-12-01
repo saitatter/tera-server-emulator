@@ -81,11 +81,11 @@ packet S_SPAWN_USER {
     uint32 StyleBody = 0;
     uint32 StyleFootprint = 0;
     float StyleHeadScale = 1.0f;
-    pad<30> StyleHeadTransform;
+    pad<36> StyleHeadTransform;
     float StyleFaceScale = 1.0f;
-    pad<30> StyleFaceTransform;
+    pad<36> StyleFaceTransform;
     float StyleBackScale = 1.0f;
-    pad<30> StyleBackTransform;
+    pad<36> StyleBackTransform;
     bool UsedStyleHeadTransform = false;
     uint32 StyleBodyDye = 0;
     uint64 PartyId = 0;

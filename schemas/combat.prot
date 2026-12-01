@@ -10,10 +10,13 @@ packet S_SKILL_LIST {
 }
 
 struct SkillLearnEntry {
+    pad<4> RequiredSkills;
+    pad<4> RequiredItems;
     uint32 Id;
     bool Active = true;
     uint32 Cost = 0;
     uint32 RequiredLevel = 1;
+    bool Available = false;
 }
 
 packet S_SKILL_LEARN_LIST {
@@ -51,13 +54,16 @@ packet C_START_SKILL {
 }
 
 packet C_START_INSTANCE_SKILL {
-    pad<16> HeaderFields;
+    pad<8> Prefix;
+    pad<4> TargetsHeader;
+    pad<4> EndpointsHeader;
     uint64 SkillId;
     float X;
     float Y;
     float Z;
     int16 Heading;
     bool Continue;
+    pad<13> InstanceFields;
 }
 
 struct ActionStageAnimSeq {
@@ -107,8 +113,9 @@ packet C_CANCEL_SKILL {
 }
 
 packet C_START_COMBO_INSTANT_SKILL {
-    pad<8> TargetsHeader;
-    pad<8> EndpointsHeader;
+    pad<8> Prefix;
+    pad<4> TargetsHeader;
+    pad<4> EndpointsHeader;
     uint64 SkillId;
     float X;
     float Y;
@@ -116,8 +123,14 @@ packet C_START_COMBO_INSTANT_SKILL {
     int16 Heading;
 }
 
+struct TargetedSkillTarget {
+    uint64 GameId;
+    uint32 HitCylinderId = 0;
+}
+
 packet C_START_TARGETED_SKILL {
-    pad<8> TargetsHeader;
+    pad<8> Prefix;
+    array<TargetedSkillTarget> Targets;
     uint64 SkillId;
     float X;
     float Y;
@@ -192,6 +205,7 @@ packet S_USER_STATUS {
 }
 
 packet C_SKILL_LEARN_REQUEST {
+    pad<8> Prefix;
     uint32 Contract;
     uint32 Id;
     bool Active;
@@ -206,6 +220,7 @@ packet S_SKILL_LEARN_RESULT {
 
 # Extended instance skills & user projectiles (GF 115.02 / majorPatchVersion >= 75)
 packet C_START_INSTANCE_SKILL_EX {
+    pad<8> Prefix;
     uint64 SkillId;
     uint64 Projectile;
     float X;

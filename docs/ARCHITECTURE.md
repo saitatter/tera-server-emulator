@@ -47,19 +47,22 @@ The explicit catalog in `TERA_GAME_DATA_PATH` loads the same normalized tables a
 
 Use `player_skills.json` for explicit `CooldownGroup`, `SharedCooldownMs`, `DamageMultiplier`, and `Projectile` settings. A projectile specifies `Speed`, `Range`, and `Radius` in world units. The server sends its launch, evaluates the path against visible monsters in the same world space, and sends the matching end. Impact areas and damage multipliers are also available on individual `Impacts` entries.
 
-`TERA_GAMEPLAY_RULES_PATH` accepts a JSON object with optional fields. Prices use integer game currency and times use milliseconds. An omitted configuration uses the prior gameplay defaults.
+`TERA_GAMEPLAY_RULES_PATH` accepts a JSON object with optional fields. Prices use integer game currency and times use milliseconds.
 
 | Field | Contents |
 | :--- | :--- |
 | `RequiredExperience` | Object keyed by current level with XP required for the next level. |
 | `Npcs` | Entries with a `Npc` pair of `HuntingZoneId` and `TemplateId`. `Behavior` supports aggression, attack and leash ranges, respawn time, and ordered attack choices with health, range and cooldown conditions. `Loot` accepts item IDs, amount ranges, and chance in basis points. |
-| `LootReservationMs`, `PartyCreditRange` | Time during which the killer can claim a drop and distance within which party members earn shared kill credit. |
+| `PrivateLoot`, `LootReservationMs` | Drops are visible and claimable by the killer during that zone visit by default. Set `PrivateLoot` to `false` for zone-visible drops. `LootReservationMs` controls the killer's exclusive pickup window for those public drops. |
+| `PartyCreditRange` | Distance within which party members earn shared kill credit. |
 | `NavigationBlockers` | Top-down rectangular obstacles with `ZoneId`, `MinX`, `MinY`, `MaxX`, and `MaxY`. NPC movement can route around these rectangles. |
 | `GatheringNodes` | Unique node `Id`, collection `TemplateId`, `Position`, material `Reward` (`ItemId` and `Amount`), and `RespawnMs`. The cooldown is per character. |
 | `Recipes`, `Vendors`, `Upgrades` | Recipe inputs, outputs and level requirements. Vendors pair nearby NPCs with buy and sell prices. Upgrades specify an item, material, cost, and maximum level. |
 | `Companions`, `ReviveLocations` | Maps an inventory registration item to a friendly NPC template and a zone to a configured revive destination. |
 
 Crafting, merchant, vault, upgrade, companion and broker actions use chat commands. Balances, inventory, gathering cooldowns and seller proceeds persist in SQLite.
+
+Ambient critters have no default drops. A per-template `Loot` rule can give them an explicit drop table.
 
 | Service | Commands |
 | :--- | :--- |

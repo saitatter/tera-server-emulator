@@ -130,13 +130,12 @@ public sealed partial class WorldSessionTests
     }
 
     [Fact]
-    public async Task PartyKill_UsesConfiguredExperienceAndReservesLootForKiller()
+    public async Task PartyKill_SharesProgressAndKeepsLootPrivate()
     {
         var rules = new GameplayRules
         {
             RequiredExperience = new() { [1] = 10 },
             PartyCreditRange = 400,
-            LootReservationMs = 10_000,
             Npcs = [new(new(9000, 1), Loot: [new(130010, 2, 2)])]
         };
         await using var host = new LoopbackGame(withMonster: true, gameplay: rules);
@@ -154,15 +153,17 @@ public sealed partial class WorldSessionTests
         await attacker.CastAtAsync(mob.GameId, 16260);
         var drop = SSpawnDropitemPacket.Decode((await attacker.ReadThroughAsync(GameOpcode.S_SPAWN_DROPITEM))[^1]);
         Assert.Equal(130010u, drop.Item);
-        await peer.ReadThroughAsync(GameOpcode.S_QUEST_INFO);
+        var updates = await peer.ReadThroughAsync(GameOpcode.S_QUEST_INFO);
+        Assert.DoesNotContain(updates, p => OpcodeOf(p) == GameOpcode.S_SPAWN_DROPITEM);
         Assert.Equal(9, host.Quests.Get(peerId, 9100)?.Step);
         Assert.Equal(2, host.Characters.GetById(peerId)?.Level);
         Assert.Equal(7, host.Characters.GetById(peerId)?.Exp);
         await peer.SendAsync(new CTryLootDropitemPacket { GameId = drop.GameId }.Encode());
-        await peer.BarrierAsync();
+        Assert.DoesNotContain(GameOpcode.S_SPAWN_DROPITEM, await peer.BarrierAsync());
         Assert.DoesNotContain(host.Inventory.GetByCharacter(peerId), item => item.ItemId == 130010);
         await attacker.SendAsync(new CTryLootDropitemPacket { GameId = drop.GameId }.Encode());
         await attacker.ReadThroughAsync(GameOpcode.S_DESPAWN_DROPITEM);
+        Assert.DoesNotContain(GameOpcode.S_DESPAWN_DROPITEM, await peer.BarrierAsync());
         Assert.Equal(2u, Assert.Single(host.Inventory.GetByCharacter(attackerId), item => item.ItemId == 130010).Amount);
     }
 

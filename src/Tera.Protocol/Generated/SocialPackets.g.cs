@@ -198,16 +198,18 @@ public sealed record SWhisperPacket
 public sealed record PartyMemberEntry
 {
     public string Name { get; init; } = string.Empty;
-    public uint ServerId { get; init; } = 1;
+    public uint ServerId { get; init; } = 2800;
     public uint PlayerId { get; init; }
     public uint Level { get; init; } = 1;
     public uint Class { get; init; } = 0;
+    public uint Race { get; init; } = 0;
+    public uint Gender { get; init; } = 0;
     public bool Online { get; init; } = true;
     public ulong GameId { get; init; }
     public int Order { get; init; } = 0;
     public bool CanInvite { get; init; } = true;
     public uint Laurel { get; init; } = 0;
-    public bool Awakened { get; init; } = false;
+    public int AwakeningLevel { get; init; } = 0;
 
     internal static PartyMemberEntry DecodeFrom(ref PacketReader reader)
     {
@@ -216,12 +218,14 @@ public sealed record PartyMemberEntry
         uint v_PlayerId = reader.ReadUInt32();
         uint v_Level = reader.ReadUInt32();
         uint v_Class = reader.ReadUInt32();
+        uint v_Race = reader.ReadUInt32();
+        uint v_Gender = reader.ReadUInt32();
         bool v_Online = reader.ReadBool();
         ulong v_GameId = reader.ReadUInt64();
         int v_Order = reader.ReadInt32();
         bool v_CanInvite = reader.ReadBool();
         uint v_Laurel = reader.ReadUInt32();
-        bool v_Awakened = reader.ReadBool();
+        int v_AwakeningLevel = reader.ReadInt32();
         string v_Name = reader.ReadUtf16StringAt(off_Name);
         return new PartyMemberEntry
         {
@@ -230,12 +234,14 @@ public sealed record PartyMemberEntry
             PlayerId = v_PlayerId,
             Level = v_Level,
             Class = v_Class,
+            Race = v_Race,
+            Gender = v_Gender,
             Online = v_Online,
             GameId = v_GameId,
             Order = v_Order,
             CanInvite = v_CanInvite,
             Laurel = v_Laurel,
-            Awakened = v_Awakened,
+            AwakeningLevel = v_AwakeningLevel,
         };
     }
 }
@@ -243,14 +249,20 @@ public sealed record PartyMemberEntry
 public sealed record SPartyMemberListPacket
 {
     public IReadOnlyList<PartyMemberEntry> Members { get; init; } = [];
-    public bool Im { get; init; } = false;
+    public bool InstanceMatching { get; init; } = false;
     public bool Raid { get; init; } = false;
-    public uint LeaderServerId { get; init; } = 1;
+    public uint MemberLimit { get; init; } = 5;
+    public ulong PartyId { get; init; }
+    public uint LeaderServerId { get; init; } = 2800;
     public uint LeaderPlayerId { get; init; } = 0;
     public uint LootMethod { get; init; } = 0;
     public uint LootRarity { get; init; } = 0;
-    public bool LootCombat { get; init; } = false;
-    public bool LootRoll { get; init; } = false;
+    public bool DistributeAllEquipment { get; init; } = false;
+    public bool DistributeOnlyRequiredClass { get; init; } = false;
+    public uint DistributeMode { get; init; } = 0;
+    public uint DistributeModeBindOnPickup { get; init; } = 0;
+    public bool DisableCombatLooting { get; init; } = false;
+    public bool Anonymized { get; init; } = false;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_PARTY_MEMBER_LIST;
 
@@ -261,14 +273,20 @@ public sealed record SPartyMemberListPacket
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt16((ushort)Members.Count);
         int off_Members = writer.ReserveOffset();
-        writer.WriteBool(Im);
+        writer.WriteBool(InstanceMatching);
         writer.WriteBool(Raid);
+        writer.WriteUInt32(MemberLimit);
+        writer.WriteUInt64(PartyId);
         writer.WriteUInt32(LeaderServerId);
         writer.WriteUInt32(LeaderPlayerId);
         writer.WriteUInt32(LootMethod);
         writer.WriteUInt32(LootRarity);
-        writer.WriteBool(LootCombat);
-        writer.WriteBool(LootRoll);
+        writer.WriteBool(DistributeAllEquipment);
+        writer.WriteBool(DistributeOnlyRequiredClass);
+        writer.WriteUInt32(DistributeMode);
+        writer.WriteUInt32(DistributeModeBindOnPickup);
+        writer.WriteBool(DisableCombatLooting);
+        writer.WriteBool(Anonymized);
         int prev_Members = -1;
         for (int idx_Members = 0; idx_Members < Members.Count; idx_Members++)
         {
@@ -282,12 +300,14 @@ public sealed record SPartyMemberListPacket
             writer.WriteUInt32(item_Members.PlayerId);
             writer.WriteUInt32(item_Members.Level);
             writer.WriteUInt32(item_Members.Class);
+            writer.WriteUInt32(item_Members.Race);
+            writer.WriteUInt32(item_Members.Gender);
             writer.WriteBool(item_Members.Online);
             writer.WriteUInt64(item_Members.GameId);
             writer.WriteInt32(item_Members.Order);
             writer.WriteBool(item_Members.CanInvite);
             writer.WriteUInt32(item_Members.Laurel);
-            writer.WriteBool(item_Members.Awakened);
+            writer.WriteInt32(item_Members.AwakeningLevel);
             writer.PatchOffsetHere(off_Name);
             writer.WriteUtf16String(item_Members.Name);
         }
@@ -299,14 +319,20 @@ public sealed record SPartyMemberListPacket
         var reader = new PacketReader(fullPacket);
         ushort cnt_Members = reader.ReadUInt16();
         ushort off_Members = reader.ReadUInt16();
-        bool v_Im = reader.ReadBool();
+        bool v_InstanceMatching = reader.ReadBool();
         bool v_Raid = reader.ReadBool();
+        uint v_MemberLimit = reader.ReadUInt32();
+        ulong v_PartyId = reader.ReadUInt64();
         uint v_LeaderServerId = reader.ReadUInt32();
         uint v_LeaderPlayerId = reader.ReadUInt32();
         uint v_LootMethod = reader.ReadUInt32();
         uint v_LootRarity = reader.ReadUInt32();
-        bool v_LootCombat = reader.ReadBool();
-        bool v_LootRoll = reader.ReadBool();
+        bool v_DistributeAllEquipment = reader.ReadBool();
+        bool v_DistributeOnlyRequiredClass = reader.ReadBool();
+        uint v_DistributeMode = reader.ReadUInt32();
+        uint v_DistributeModeBindOnPickup = reader.ReadUInt32();
+        bool v_DisableCombatLooting = reader.ReadBool();
+        bool v_Anonymized = reader.ReadBool();
         var v_Members = new List<PartyMemberEntry>(cnt_Members);
         ushort cur_Members = off_Members;
         for (int i_Members = 0; i_Members < cnt_Members && cur_Members >= PacketReader.HeaderSize; i_Members++)
@@ -321,14 +347,54 @@ public sealed record SPartyMemberListPacket
         return new SPartyMemberListPacket
         {
             Members = v_Members,
-            Im = v_Im,
+            InstanceMatching = v_InstanceMatching,
             Raid = v_Raid,
+            MemberLimit = v_MemberLimit,
+            PartyId = v_PartyId,
             LeaderServerId = v_LeaderServerId,
             LeaderPlayerId = v_LeaderPlayerId,
             LootMethod = v_LootMethod,
             LootRarity = v_LootRarity,
-            LootCombat = v_LootCombat,
-            LootRoll = v_LootRoll,
+            DistributeAllEquipment = v_DistributeAllEquipment,
+            DistributeOnlyRequiredClass = v_DistributeOnlyRequiredClass,
+            DistributeMode = v_DistributeMode,
+            DistributeModeBindOnPickup = v_DistributeModeBindOnPickup,
+            DisableCombatLooting = v_DisableCombatLooting,
+            Anonymized = v_Anonymized,
+        };
+    }
+}
+
+public sealed record SPartyInfoPacket
+{
+    public ulong GameId { get; init; }
+    public ulong PartyId { get; init; }
+    public bool Raid { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PARTY_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt64(PartyId);
+        writer.WriteBool(Raid);
+        return writer.ToArray();
+    }
+
+    public static SPartyInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        ulong v_PartyId = reader.ReadUInt64();
+        bool v_Raid = reader.ReadBool();
+        return new SPartyInfoPacket
+        {
+            GameId = v_GameId,
+            PartyId = v_PartyId,
+            Raid = v_Raid,
         };
     }
 }
@@ -357,7 +423,7 @@ public sealed record SLeavePartyPacket
 
 public sealed record SPartyMemberStatUpdatePacket
 {
-    public uint ServerId { get; init; } = 1;
+    public uint ServerId { get; init; } = 2800;
     public uint PlayerId { get; init; }
     public long CurHp { get; init; }
     public int CurMp { get; init; }
@@ -370,6 +436,8 @@ public sealed record SPartyMemberStatUpdatePacket
     public int Stamina { get; init; } = 120;
     public int CurRe { get; init; } = 1000;
     public int MaxRe { get; init; } = 1000;
+    public int StaminaBonus { get; init; } = 0;
+    public uint AffectedByCampfire { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_PARTY_MEMBER_STAT_UPDATE;
 
@@ -391,6 +459,8 @@ public sealed record SPartyMemberStatUpdatePacket
         writer.WriteInt32(Stamina);
         writer.WriteInt32(CurRe);
         writer.WriteInt32(MaxRe);
+        writer.WriteInt32(StaminaBonus);
+        writer.WriteUInt32(AffectedByCampfire);
         return writer.ToArray();
     }
 
@@ -410,6 +480,8 @@ public sealed record SPartyMemberStatUpdatePacket
         int v_Stamina = reader.ReadInt32();
         int v_CurRe = reader.ReadInt32();
         int v_MaxRe = reader.ReadInt32();
+        int v_StaminaBonus = reader.ReadInt32();
+        uint v_AffectedByCampfire = reader.ReadUInt32();
         return new SPartyMemberStatUpdatePacket
         {
             ServerId = v_ServerId,
@@ -425,6 +497,8 @@ public sealed record SPartyMemberStatUpdatePacket
             Stamina = v_Stamina,
             CurRe = v_CurRe,
             MaxRe = v_MaxRe,
+            StaminaBonus = v_StaminaBonus,
+            AffectedByCampfire = v_AffectedByCampfire,
         };
     }
 }

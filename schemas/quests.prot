@@ -168,8 +168,12 @@ packet S_COMPLETED_MISSION_INFO {
 packet S_CLEAR_QUEST_INFO {
 }
 
-packet C_CANCEL_QUEST {
+struct QuestCancelEntry {
     uint32 QuestId;
+}
+
+packet C_CANCEL_QUEST {
+    array<QuestCancelEntry> Quests;
 }
 
 packet C_COMPLETE_QUEST {

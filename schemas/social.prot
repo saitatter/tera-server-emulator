@@ -35,35 +35,49 @@ packet S_WHISPER {
 # Party packets (GF 115.02)
 struct PartyMemberEntry {
     string Name;
-    uint32 ServerId = 1;
+    uint32 ServerId = 2800;
     uint32 PlayerId;
     uint32 Level = 1;
     uint32 Class = 0;
+    uint32 Race = 0;
+    uint32 Gender = 0;
     bool Online = true;
     uint64 GameId;
     int32 Order = 0;
     bool CanInvite = true;
     uint32 Laurel = 0;
-    bool Awakened = false;
+    int32 AwakeningLevel = 0;
 }
 
 packet S_PARTY_MEMBER_LIST {
     array<PartyMemberEntry> Members;
-    bool Im = false;
+    bool InstanceMatching = false;
     bool Raid = false;
-    uint32 LeaderServerId = 1;
+    uint32 MemberLimit = 5;
+    uint64 PartyId;
+    uint32 LeaderServerId = 2800;
     uint32 LeaderPlayerId = 0;
     uint32 LootMethod = 0;
     uint32 LootRarity = 0;
-    bool LootCombat = false;
-    bool LootRoll = false;
+    bool DistributeAllEquipment = false;
+    bool DistributeOnlyRequiredClass = false;
+    uint32 DistributeMode = 0;
+    uint32 DistributeModeBindOnPickup = 0;
+    bool DisableCombatLooting = false;
+    bool Anonymized = false;
+}
+
+packet S_PARTY_INFO {
+    uint64 GameId;
+    uint64 PartyId;
+    bool Raid = false;
 }
 
 packet S_LEAVE_PARTY {
 }
 
 packet S_PARTY_MEMBER_STAT_UPDATE {
-    uint32 ServerId = 1;
+    uint32 ServerId = 2800;
     uint32 PlayerId;
     int64 CurHp;
     int32 CurMp;
@@ -76,6 +90,8 @@ packet S_PARTY_MEMBER_STAT_UPDATE {
     int32 Stamina = 120;
     int32 CurRe = 1000;
     int32 MaxRe = 1000;
+    int32 StaminaBonus = 0;
+    uint32 AffectedByCampfire = 0;
 }
 
 packet C_LEAVE_PARTY {

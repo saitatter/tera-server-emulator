@@ -143,7 +143,11 @@ public sealed partial class WorldSessionTests
         var partyListAlpha = SPartyMemberListPacket.Decode((await alpha.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST))[^1]);
         Assert.Equal((uint)alphaId, partyListAlpha.LeaderPlayerId);
         Assert.Equal(2, partyListAlpha.Members.Count);
-        await beta.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST);
+        Assert.NotEqual(0UL, partyListAlpha.PartyId);
+        var partyListBeta = SPartyMemberListPacket.Decode((await beta.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST))[^1]);
+        Assert.Equal(partyListAlpha.PartyId, partyListBeta.PartyId);
+        var partyPresence = SPartyInfoPacket.Decode((await beta.ReadThroughAsync(GameOpcode.S_PARTY_INFO))[^1]);
+        Assert.Equal(partyListBeta.PartyId, partyPresence.PartyId);
 
         // Alpha transfers party leadership to Beta via C_CHANGE_PARTY_MANAGER
         await alpha.SendAsync(new CChangePartyManagerPacket { ServerId = 1, PlayerId = (uint)betaId }.Encode());
@@ -151,6 +155,7 @@ public sealed partial class WorldSessionTests
         var transferredBeta = SPartyMemberListPacket.Decode((await beta.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST))[^1]);
         Assert.Equal((uint)betaId, transferredAlpha.LeaderPlayerId);
         Assert.Equal((uint)betaId, transferredBeta.LeaderPlayerId);
+        Assert.Equal(partyListAlpha.PartyId, transferredAlpha.PartyId);
 
         static Task SendPartyInviteAsync(LoopbackClient sender, string targetName) =>
             sender.SendAsync(GameOpcode.C_REQUEST_CONTRACT, writer =>

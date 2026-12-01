@@ -77,7 +77,8 @@ public sealed partial class CombatHandlers
     public Task OnStartTargetedSkill(ClientSession session, byte[] packet, CancellationToken ct)
     {
         var req = CStartTargetedSkillPacket.Decode(packet);
-        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.DestX, req.DestY, req.DestZ, target: 0, ct);
+        ulong target = req.Targets.FirstOrDefault()?.GameId ?? 0;
+        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.DestX, req.DestY, req.DestZ, target, ct);
     }
 
     [PacketHandler(GameOpcode.C_PRESS_SKILL)]
@@ -302,7 +303,7 @@ public sealed partial class CombatHandlers
             destZ = z;
         }
 
-        Console.WriteLine($"[Session {session.SessionId}] Cast skill 0x{skillId:X} (id={skillId & 0xFFFFFF}) at ({x:F1}, {y:F1}, {z:F1})");
+        Console.WriteLine($"[Session {session.SessionId}] Cast skill 0x{skillId:X} (id={playerSkillId}) at ({x:F1}, {y:F1}, {z:F1})");
 
         if (session.ActiveSkill is { } previous)
             await EndActionAsync(session, previous, 4, ct);

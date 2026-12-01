@@ -82,6 +82,98 @@ public sealed partial class WorldSessionTests
         });
     }
 
+    [Theory]
+    [InlineData(GameOpcode.C_START_TARGETED_SKILL, 1, false)]
+    [InlineData(GameOpcode.C_START_INSTANCE_SKILL, 2, false)]
+    [InlineData(GameOpcode.C_START_COMBO_INSTANT_SKILL, 2, false)]
+    [InlineData(GameOpcode.C_START_INSTANCE_SKILL_EX, 0, true)]
+    public async Task PaddedSkillRequestsStartCooldowns(GameOpcode opcode, int listHeaders, bool extended)
+    {
+        const uint skillId = 12345;
+        uint template = TeraTemplateId.Compute(3, 0, 4);
+        await using var host = new LoopbackGame(playerSkills: [new(template, skillId, CooldownMs: 5000)]);
+        var client = await host.ConnectAsync();
+        await client.EnterWorldAsync(host.CreateCharacter("CooldownTester"));
+
+        await SendCastAsync();
+        var cooldown = SStartCooltimeSkillPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_START_COOLTIME_SKILL))[^1]);
+        Assert.Equal(0x10000000UL | skillId, cooldown.SkillId);
+        Assert.Equal(5000, cooldown.Milliseconds);
+        await SendCastAsync();
+        var rejection = SCannotStartSkillPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_CANNOT_START_SKILL))[^1]);
+        Assert.Equal(cooldown.SkillId, rejection.SkillId);
+
+        Task SendCastAsync() => client.SendAsync(opcode, writer =>
+        {
+            writer.WriteUInt64(0x1234567890ABCDEF);
+            for (int i = 0; i < listHeaders; i++)
+                writer.WriteUInt32(0);
+            writer.WriteUInt64(0x10000000UL | skillId);
+            if (extended)
+                writer.WriteUInt64(0);
+            WriteLocation(writer);
+            if (extended)
+                WriteLocation(writer);
+            writer.WriteInt16(0);
+            if (opcode == GameOpcode.C_START_TARGETED_SKILL)
+                WriteLocation(writer);
+            if (opcode == GameOpcode.C_START_INSTANCE_SKILL)
+            {
+                writer.WriteBool(false);
+                WriteLocation(writer);
+            }
+            if (extended || opcode == GameOpcode.C_START_INSTANCE_SKILL)
+                writer.WriteBool(false);
+        });
+
+        static void WriteLocation(PacketWriter writer)
+        {
+            writer.WriteSingle(16260);
+            writer.WriteSingle(1253);
+            writer.WriteSingle(-4410);
+        }
+    }
+
+    [Fact]
+    public async Task QuestAbandonValidatesTheEntireListAndClearsItsWorkObject()
+    {
+        await using var host = new LoopbackGame(withMonster: true, withWork: true);
+        int character = host.CreateCharacter("AbandonTester");
+        Assert.True(host.Quests.Accept(character, 9102, 2, 1));
+        Assert.True(host.Quests.Accept(character, 9101, 1, 1));
+        Assert.True(host.Quests.Accept(character, 9100, 7, 1));
+        var client = await host.ConnectAsync();
+        var entry = await client.EnterWorldAsync(character);
+        var work = SSpawnWorkobjectPacket.Decode(Assert.Single(entry, p => OpcodeOf(p) == GameOpcode.S_SPAWN_WORKOBJECT));
+        var info = SQuestInfoPacket.Decode(Assert.Single(entry, p => OpcodeOf(p) == GameOpcode.S_QUEST_INFO));
+        var marker = Assert.Single(info.Quests.Single(q => q.Id == 9102).Dialogs);
+        Assert.Equal((work.X, work.Y, work.Z, 5), (marker.X, marker.Y, marker.Z, marker.Zone));
+
+        await SendCancelAsync(23);
+        await client.BarrierAsync();
+        Assert.NotNull(host.Quests.Get(character, 9102));
+        Assert.NotNull(host.Quests.Get(character, 9101));
+
+        await SendCancelAsync(16);
+        var updates = await client.ReadThroughAsync(GameOpcode.S_DESPAWN_WORKOBJECT);
+        Assert.Equal(work.GameId, SDespawnWorkobjectPacket.Decode(updates[^1]).GameId);
+        Assert.Null(host.Quests.Get(character, 9102));
+        Assert.Null(host.Quests.Get(character, 9101));
+        Assert.NotNull(host.Quests.Get(character, 9100));
+
+        Task SendCancelAsync(ushort secondSelf) => client.SendAsync(GameOpcode.C_CANCEL_QUEST, writer =>
+        {
+            writer.WriteUInt16(2);
+            writer.WriteUInt16(8);
+            writer.WriteUInt16(8);
+            writer.WriteUInt16(16);
+            writer.WriteUInt32(9102);
+            writer.WriteUInt16(secondSelf);
+            writer.WriteUInt16(0);
+            writer.WriteUInt32(9101);
+        });
+    }
+
     [Fact]
     public async Task GroundedAmbientNpcCanBeAttackedWithoutAggro()
     {
@@ -97,6 +189,7 @@ public sealed partial class WorldSessionTests
         var damage = SEachSkillResultPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_EACH_SKILL_RESULT))[^1]);
         Assert.Equal(critter.GameId, damage.Target);
         Assert.Equal(critter.GameId, SDespawnNpcPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_DESPAWN_NPC))[^1]).GameId);
+        Assert.DoesNotContain(GameOpcode.S_SPAWN_DROPITEM, await client.BarrierAsync());
     }
 
     [Fact]

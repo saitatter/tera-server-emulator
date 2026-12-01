@@ -65,7 +65,10 @@ public sealed class GameplayAndPersistenceTests
             Heading = 1234,
             TemplateId = 10705,
             Appearance = [1, 2, 3, 4, 5, 6, 7, 8],
-            Level = 65
+            Level = 65,
+            PartyId = 0x1020304050607080,
+            Appearance2 = 19,
+            Scale = 1.125f
         }.Encode();
 
         var userDecoded = SSpawnUserPacket.Decode(userWire);
@@ -73,6 +76,11 @@ public sealed class GameplayAndPersistenceTests
         Assert.Equal("TeraEmu", userDecoded.GuildName);
         Assert.Equal(65, userDecoded.Level);
         Assert.Equal(889f, userDecoded.X);
+        var peerReader = new PacketReader(userWire) { Position = 361 };
+        Assert.Equal(0x1020304050607080UL, peerReader.ReadUInt64());
+        peerReader.Position = 379;
+        Assert.Equal(19, peerReader.ReadInt32());
+        Assert.Equal(1.125f, peerReader.ReadSingle());
 
         byte[] questWire = new SQuestInfoPacket
         {
@@ -120,6 +128,7 @@ public sealed class GameplayAndPersistenceTests
                 new PartyMemberEntry { Name = "Alice", PlayerId = 1, Level = 10, GameId = 0x80000001UL },
                 new PartyMemberEntry { Name = "Bob", PlayerId = 2, Level = 12, GameId = 0x80000002UL }
             ],
+            PartyId = 15,
             LeaderPlayerId = 1
         }.Encode();
 
@@ -127,7 +136,14 @@ public sealed class GameplayAndPersistenceTests
         Assert.Equal(partyWire.Length, partyReader.Length);
         Assert.Equal((ushort)GameOpcode.S_PARTY_MEMBER_LIST, partyReader.Opcode);
         Assert.Equal(2, partyReader.ReadUInt16()); // Members count
-        Assert.True(partyReader.ReadUInt16() >= 8); // Members offset
+        Assert.Equal(50, partyReader.ReadUInt16());
+        partyReader.Position = 10;
+        Assert.Equal(5u, partyReader.ReadUInt32());
+        Assert.Equal(15UL, partyReader.ReadUInt64());
+        Assert.Equal(2800u, partyReader.ReadUInt32());
+        Assert.Equal(1u, partyReader.ReadUInt32());
+        partyReader.Position = 81;
+        Assert.Equal(0x80000001UL, partyReader.ReadUInt64());
 
         byte[] dropWire = new SSpawnDropitemPacket
         {

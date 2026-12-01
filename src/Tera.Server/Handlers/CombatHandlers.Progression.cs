@@ -33,47 +33,35 @@ public sealed partial class CombatHandlers
     [PacketHandler(GameOpcode.C_SKILL_LEARN_REQUEST)]
     public async Task OnSkillLearnRequest(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character || packet.Length < 13)
+        if (session.ActiveCharacter is not { } character || packet.Length < 21)
             return;
 
         var req = CSkillLearnRequestPacket.Decode(packet);
         if (req.Id == 0)
             return;
 
-        var classSkills = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId);
-        if (classSkills.Count > 0)
+        var match = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId)
+            .FirstOrDefault(s => s.SkillId == req.Id);
+        if (match is not null)
         {
-            var match = classSkills.FirstOrDefault(s => s.SkillId == req.Id);
-            if (match is not null)
-            {
-                long cost = match.RequiredLevel * 100L;
-                if (session.Level < match.RequiredLevel || session.Money < cost)
-                {
-                    await session.SendPacketAsync(new SSkillLearnResultPacket
-                    {
-                        Success = false,
-                        Forced = false,
-                        OldSkill = 0,
-                        NewSkill = req.Id
-                    }.Encode(), ct);
-                    return;
-                }
-
-                if (cost > 0)
-                {
-                    session.AddMoney(-cost);
-                    if (_inventoryHandlers is not null)
-                        await _inventoryHandlers.SendInventoryAsync(session, ct);
-                }
-            }
+            bool available = session.Level >= match.RequiredLevel && match.IsActive == req.Active;
+            if (available)
+                await _worldHandlers.SendSkillListAsync(session, ct);
+            await SendLearnResultAsync(available);
+            return;
         }
 
-        await _worldHandlers.LearnSkillAsync(session, req.Id, ct);
-        await session.SendPacketAsync(new SSkillLearnResultPacket
+        if (!req.Active)
         {
-            Success = true,
-            Forced = false,
-            OldSkill = 0,
+            await SendLearnResultAsync(false);
+            return;
+        }
+        await _worldHandlers.LearnSkillAsync(session, req.Id, ct);
+        await SendLearnResultAsync(true);
+
+        Task SendLearnResultAsync(bool success) => session.SendPacketAsync(new SSkillLearnResultPacket
+        {
+            Success = success,
             NewSkill = req.Id
         }.Encode(), ct);
     }

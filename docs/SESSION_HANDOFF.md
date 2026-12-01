@@ -11,6 +11,12 @@
   - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 58 tests, including 49 protocol tests.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
 
+## Projectile and World Mapping Audit on 2026-12-01
+
+- The GF instance and combo cast schemas have separate linked lists for target and endpoint data. Their handlers currently consume the fixed cast fields and aim along the heading. The direct and extended cast paths already use a destination. Decode the first valid endpoint and target through the existing projectile resolver, then exercise the GF cast variants. [Projectile mapping gaps](PROTOCOL.md#projectile-mapping-gaps)
+- The latest desktop process started with cache schema 18. The earlier smoke confirmed packet flow and quest travel. Desktop projectile visuals, actual dash reports, and the repaired doll remain open for observation.
+- Local mapping notes record the work-object dispatch, explicit teleport effect, independent NPC quest phase, and ambient spawn settings. Explicit catalog entries can supply effects and phases omitted from the GF client data.
+
 ## Fireball, Backstep and Anya's Doll on 2026-12-01
 
 - Both desktop characters had reached quest `59902` task 9. Work object `81813` uses a transparent mesh in GF. The visible repaired doll is NPC `599:202`. A configurable work-object visual binding phases the NPC by the work object's task window and routes contact to the same interaction as the transparent object.

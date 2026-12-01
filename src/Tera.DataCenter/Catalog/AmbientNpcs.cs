@@ -22,11 +22,14 @@ public sealed partial class GameDataCatalog
                     continue;
 
                 var children = document.GetChildren(territory).ToArray();
-                var critters = children.Where(child => document.GetName(child.NameIndex) == "Npc")
+                var placed = children.Where(child => document.GetName(child.NameIndex) == "Npc"
+                        && !GetBoolAttr(document, child, "conditionalSpawn"))
                     .Select(child => (Template: GetIntAttr(document, child, "npcTemplateId"), Heading: GetIntAttr(document, child, "dir")))
-                    .Where(npc => _npcs.TryGetValue((huntingZone, npc.Template), out var template) && IsAmbientCritterTemplate(template))
+                    .Where(npc => _npcs.TryGetValue((huntingZone, npc.Template), out var template)
+                        && (IsAmbientCritterTemplate(template)
+                            || (IsAmbientVillagerTemplate(template) && !_spawnsByNpc.ContainsKey(new QuestNpc(huntingZone, npc.Template)))))
                     .DistinctBy(npc => npc.Template).ToArray();
-                if (critters.Length == 0)
+                if (placed.Length == 0)
                     continue;
 
                 var fence = children.Where(child => document.GetName(child.NameIndex) == "Fence")
@@ -39,19 +42,20 @@ public sealed partial class GameDataCatalog
                     continue;
 
                 var anchor = anchors[huntingZone]
-                    .Where(spawn => Vector3.DistanceSquared(center, new(spawn.X, spawn.Y, spawn.Z)) <= 3000 * 3000)
+                    .Where(spawn => Vector3.DistanceSquared(center, new(spawn.X, spawn.Y, spawn.Z)) <= 5000 * 5000)
                     .MinBy(spawn => Vector3.DistanceSquared(center, new(spawn.X, spawn.Y, spawn.Z)));
                 if (anchor is null)
                     continue;
 
                 int zone = anchor.ContinentId;
-                var patrol = points.Select(point => Vector3.Lerp(center, point, 0.6f))
+                var critterPatrol = points.Select(point => Vector3.Lerp(center, point, 0.6f))
                     .Select(point => new QuestPosition(zone, point.X, point.Y, point.Z)).ToArray();
-                foreach (var npc in critters)
+                foreach (var npc in placed)
                 {
+                    bool isCritter = _npcs.TryGetValue((huntingZone, npc.Template), out var tmpl) && IsAmbientCritterTemplate(tmpl);
                     short heading = unchecked((short)(npc.Heading * 65536d / 360));
                     AddAmbientNpcPlacement(new(new(zone, huntingZone, npc.Template, center.X, center.Y, center.Z),
-                        heading, patrol));
+                        heading, isCritter ? critterPatrol : []));
                 }
             }
         }

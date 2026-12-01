@@ -138,7 +138,8 @@ internal sealed class ZoneSpatialIndex(GameDataCatalog catalog, GameplayRules ru
                 continue;
             if (catalog.TryGetNpc(spawn.HuntingZoneId, spawn.TemplateId, out var template) && template is { ShapeId: > 0 })
                 AddNpc(cells, space, template, spawn.X, spawn.Y, spawn.Z, placement.Heading,
-                    isAmbientCritter: true, patrol: placement.PatrolPoints);
+                    isAmbientCritter: !template.IsVillager || GameDataCatalog.IsAmbientCritterTemplate(template),
+                    patrol: placement.PatrolPoints);
         }
 
         _zones.Add(space, cells);

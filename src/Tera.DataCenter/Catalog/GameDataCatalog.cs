@@ -48,7 +48,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=28";
+    private const string CacheSchema = "schema=29";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -328,6 +328,18 @@ public sealed partial class GameDataCatalog
         npc.ShapeId > 0
         && (npc.Name is "염소" or "토끼" or "사슴"
             || !npc.IsVillager && npc.Level == 1 && npc.Name.Contains("환경몬스터", StringComparison.Ordinal));
+
+    public static bool IsAmbientVillagerTemplate(NpcTemplateInfo npc) =>
+        npc.ShapeId > 0
+        && npc.IsVillager
+        && npc.AppearQuestId == 0
+        && npc.HideQuestId == 0
+        && !IsAmbientCritterTemplate(npc)
+        && !npc.Name.Contains("마커", StringComparison.Ordinal)
+        && !npc.Name.Contains("투명", StringComparison.Ordinal)
+        && !npc.Name.Contains("더미", StringComparison.Ordinal)
+        && !npc.Name.Contains("트리거", StringComparison.Ordinal)
+        && !npc.Name.Contains("marker", StringComparison.OrdinalIgnoreCase);
 
     public IReadOnlyList<AmbientNpcPlacement> GetAmbientNpcPlacements(int zoneId) =>
         _ambientNpcsByZone.TryGetValue(zoneId, out var placements) ? placements : [];

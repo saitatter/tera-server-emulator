@@ -76,7 +76,14 @@ public sealed partial class QuestHandlers
             return;
 
         work.InUse = true;
+        int durationMs = Math.Clamp(work.Template.PrepareMs, 0, 30_000);
         await session.SendPacketAsync(new SSetWorkobjectPacket { GameId = work.GameId, State = 1 }.Encode(), ct);
+        await session.SendPacketAsync(new SCollectionPickstartPacket
+        {
+            User = session.GameId,
+            Collection = work.GameId,
+            Duration = Math.Max(durationMs, 1000)
+        }.Encode(), ct);
         if (work.Template.SocialMotionId > 0)
             await session.SendPacketAsync(new SSocialPacket { Target = session.GameId, Animation = (uint)work.Template.SocialMotionId }.Encode(), ct);
         _ = FinishWorkAsync(session, session.ZoneVisit, work, ct);
@@ -92,6 +99,12 @@ public sealed partial class QuestHandlers
                 if (FindVisibleWorkObject(session, work.GameId) != work)
                     return false;
 
+                await session.SendPacketAsync(new SCollectionPickendPacket
+                {
+                    User = session.GameId,
+                    Collection = work.GameId,
+                    Type = 3
+                }.Encode(), ct);
                 if (work.Template.SocialMotionId > 0)
                     await session.SendPacketAsync(new SSocialCancelPacket { Target = session.GameId }.Encode(), ct);
 

@@ -106,13 +106,33 @@ public sealed partial class QuestHandlers
 
     internal async Task<bool> OnQuestItemUsedAsync(ClientSession session, uint itemId, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character || !_quests.GetByCharacter(character.Id).Any(state =>
-            _catalog.FindQuest(state.QuestId)?.FindTask(state.Step) is { Kind: QuestTaskKind.UseItem } task
-                && task.Objectives.Any(goal => goal.ItemId == itemId)))
+        if (session.ActiveCharacter is not { } character)
             return false;
 
-        await CreditObjectivesAsync(session, QuestTaskKind.UseItem, goal => goal.ItemId == itemId, ct);
-        return true;
+        var active = _quests.GetByCharacter(character.Id);
+        // Match direct UseItem objective OR any consumed ingredient of an active UseItem recipe task (e.g. Sticky Grass / Damaged Zo-Zo / Needle and Thread)
+        var matchingTask = active
+            .Select(state => _catalog.FindQuest(state.QuestId)?.FindTask(state.Step))
+            .FirstOrDefault(task => task is { Kind: QuestTaskKind.UseItem }
+                && (task.Objectives.Any(goal => goal.ItemId == itemId)
+                    || task.ConsumedItems.Any(consumed => consumed.ItemId == itemId)));
+
+        if (matchingTask is not null)
+        {
+            uint targetItemId = matchingTask.Objectives.FirstOrDefault()?.ItemId ?? itemId;
+            await CreditObjectivesAsync(session, QuestTaskKind.UseItem, goal => goal.ItemId == targetItemId, ct);
+            return true;
+        }
+
+        // If player clicks a quest delivery item (e.g. Patched Zo-Zo 81253), guide them instead of trying to equip it
+        if (active.Any(state => _catalog.FindQuest(state.QuestId)?.FindTask(state.Step) is { Kind: QuestTaskKind.DeliverItem } deliver
+            && deliver.Objectives.Any(goal => goal.ItemId == itemId)))
+        {
+            await session.SendSystemChatAsync("Bring this quest item to the NPC marked on your quest tracker.", ct);
+            return true;
+        }
+
+        return false;
     }
 
     private Task CreditNpcObjectivesAsync(ClientSession session, SpawnedNpc npc, QuestTaskKind kind, CancellationToken ct)
@@ -254,9 +274,6 @@ public sealed partial class QuestHandlers
             });
         }
 
-        buttons.Add(new DialogButtonEntry { Id = (uint)choices.Count + 1, Index = (uint)choices.Count + 1, Type = 1, Text = "Goodbye" });
-        _activeDialogs[session.SessionId] = new NpcDialog(req.GameId, choices);
-
         uint type = 0;
         uint key1 = (uint)contact.TemplateId;
         uint key2 = (uint)contact.HuntingZoneId;
@@ -278,6 +295,10 @@ public sealed partial class QuestHandlers
             key2 = 0;
             textId = (uint)offered.OfferTextId;
         }
+
+        string closeLabel = type == 3 && choices.Count == 0 ? "Continue" : "Goodbye";
+        buttons.Add(new DialogButtonEntry { Id = (uint)choices.Count + 1, Index = (uint)choices.Count + 1, Type = 1, Text = closeLabel });
+        _activeDialogs[session.SessionId] = new NpcDialog(req.GameId, choices);
         await session.SendPacketAsync(new SDialogPacket
         {
             Buttons = buttons,

@@ -52,7 +52,6 @@ public sealed class SystemHandlers
 
     [PacketHandler(GameOpcode.C_HARDWARE_INFO, quiet: true)]
     [PacketHandler(GameOpcode.C_LOAD_TOPO_PROGRESS, quiet: true)]
-    [PacketHandler(GameOpcode.C_VISIT_NEW_SECTION, quiet: true)]
     [PacketHandler(GameOpcode.C_CLIENT_LOG, quiet: true)]
     [PacketHandler(GameOpcode.C_UPDATE_CONTENTS_PLAYTIME, quiet: true)]
     [PacketHandler(GameOpcode.C_LOAD_BATTLE_PASS_INFO, quiet: true)]

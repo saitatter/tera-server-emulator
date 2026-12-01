@@ -17,7 +17,9 @@ public sealed partial class CombatHandlers
         if (session.ActiveCharacter is not { } character)
             return session.SendPacketAsync(new SSkillLearnListPacket().Encode(), ct);
 
+        var learned = _inventoryHandlers?.GetLearnedSkills(character.Id).ToHashSet() ?? [];
         var entries = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId)
+            .Where(s => s.RequiredLevel > session.Level && !learned.Contains(s.SkillId))
             .Select(s => new SkillLearnEntry
             {
                 Id = s.SkillId,

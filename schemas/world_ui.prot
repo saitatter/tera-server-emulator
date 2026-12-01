@@ -154,6 +154,19 @@ packet S_LOAD_CLIENT_ACCOUNT_SETTING {
     bytes Data;
 }
 
+packet C_VISIT_NEW_SECTION {
+    uint32 MapId;
+    uint32 GuardId;
+    uint32 SectionId;
+}
+
+packet S_VISIT_NEW_SECTION {
+    bool IsFirstVisit = false;
+    uint32 MapId;
+    uint32 GuardId;
+    uint32 SectionId;
+}
+
 # Target selection, movement sync, flying, and visibility (GF 115.02)
 packet C_SET_TARGET_INFO {
     uint64 Target;

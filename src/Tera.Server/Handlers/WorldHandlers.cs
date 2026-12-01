@@ -154,6 +154,21 @@ public sealed partial class WorldHandlers
     public Task<bool> OpenNativeShopAsync(ClientSession session, CancellationToken ct) =>
         _services.OpenNativeShopAsync(session, ct);
 
+    [PacketHandler(GameOpcode.C_VISIT_NEW_SECTION, quiet: true)]
+    public Task OnVisitNewSection(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (packet.Length < 16)
+            return Task.CompletedTask;
+        var req = CVisitNewSectionPacket.Decode(packet);
+        return session.SendPacketAsync(new SVisitNewSectionPacket
+        {
+            IsFirstVisit = true,
+            MapId = req.MapId,
+            GuardId = req.GuardId,
+            SectionId = req.SectionId
+        }.Encode(), ct, quiet: true);
+    }
+
     [PacketHandler(GameOpcode.C_END_MOVIE)]
     public Task OnEndMovie(ClientSession session, byte[] packet, CancellationToken ct)
     {

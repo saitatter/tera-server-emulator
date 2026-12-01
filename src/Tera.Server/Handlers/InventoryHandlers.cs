@@ -205,7 +205,7 @@ public sealed partial class InventoryHandlers
             return;
         }
 
-        if (item.DbId == (long)dbId && item.ItemId == itemId && _questHandlers is not null
+        if (_questHandlers is not null
             && await _questHandlers.OnQuestItemUsedAsync(session, item.ItemId, ct))
             return;
 
@@ -295,8 +295,8 @@ public sealed partial class InventoryHandlers
             return;
         }
 
-        uint targetSlot = ResolveEquipmentSlot(useInfo?.Category);
-        if (item.Amount == 1 && _inventory.MoveOrSwap(charId, item.Container, item.Slot, SqliteInventoryStore.ContainerEquipment, targetSlot))
+        uint targetSlot = useInfo is null ? 1u : ResolveEquipmentSlot(useInfo.Category);
+        if (targetSlot > 0 && item.Amount == 1 && _inventory.MoveOrSwap(charId, item.Container, item.Slot, SqliteInventoryStore.ContainerEquipment, targetSlot))
         {
             await session.SendPacketAsync(new SEquipItemPacket
             {
@@ -310,24 +310,32 @@ public sealed partial class InventoryHandlers
         else
         {
             string label = useInfo?.Name ?? $"Item #{item.ItemId}";
-            await session.SendSystemChatAsync($"[Inventory] Using {label} is not supported yet.", ct);
+            await session.SendSystemChatAsync($"[Inventory] Cannot use {label} right now.", ct);
         }
     }
 
     private static uint ResolveEquipmentSlot(string? category) =>
         (category ?? string.Empty).ToLowerInvariant() switch
         {
+            "dual" or "lance" or "twohand" or "axe" or "circle" or "bow" or "staff"
+                or "rod" or "chain" or "blaster" or "gauntlet" or "shuriken" or "glaive" => 1,
             "bodycloth" or "bodyleather" or "bodymail" or "bodyrobe" => 3,
             "handcloth" or "handleather" or "handmail" or "handrobe" => 4,
             "feetcloth" or "feetleather" or "feetmail" or "feetrobe" => 5,
+            "earring" => 6,
+            "ring" => 8,
+            "necklace" => 10,
+            "belt" => 11,
             "underwear" => 12,
+            "circlet" or "head" => 12,
+            "mask" or "face" => 13,
             "style_hair" => 14,
             "style_face" => 15,
             "style_body" => 17,
             "style_back" => 18,
             "style_foot_print" => 20,
             var s when s.StartsWith("style_", StringComparison.Ordinal) => 16,
-            _ => 1
+            _ => 0
         };
 
     [PacketHandler(GameOpcode.C_UNEQUIP_ITEM)]

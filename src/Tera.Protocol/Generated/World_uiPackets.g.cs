@@ -782,6 +782,78 @@ public sealed record SLoadClientAccountSettingPacket
     }
 }
 
+public sealed record CVisitNewSectionPacket
+{
+    public uint MapId { get; init; }
+    public uint GuardId { get; init; }
+    public uint SectionId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_VISIT_NEW_SECTION;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(MapId);
+        writer.WriteUInt32(GuardId);
+        writer.WriteUInt32(SectionId);
+        return writer.ToArray();
+    }
+
+    public static CVisitNewSectionPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_MapId = reader.ReadUInt32();
+        uint v_GuardId = reader.ReadUInt32();
+        uint v_SectionId = reader.ReadUInt32();
+        return new CVisitNewSectionPacket
+        {
+            MapId = v_MapId,
+            GuardId = v_GuardId,
+            SectionId = v_SectionId,
+        };
+    }
+}
+
+public sealed record SVisitNewSectionPacket
+{
+    public bool IsFirstVisit { get; init; } = false;
+    public uint MapId { get; init; }
+    public uint GuardId { get; init; }
+    public uint SectionId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_VISIT_NEW_SECTION;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBool(IsFirstVisit);
+        writer.WriteUInt32(MapId);
+        writer.WriteUInt32(GuardId);
+        writer.WriteUInt32(SectionId);
+        return writer.ToArray();
+    }
+
+    public static SVisitNewSectionPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        bool v_IsFirstVisit = reader.ReadBool();
+        uint v_MapId = reader.ReadUInt32();
+        uint v_GuardId = reader.ReadUInt32();
+        uint v_SectionId = reader.ReadUInt32();
+        return new SVisitNewSectionPacket
+        {
+            IsFirstVisit = v_IsFirstVisit,
+            MapId = v_MapId,
+            GuardId = v_GuardId,
+            SectionId = v_SectionId,
+        };
+    }
+}
+
 public sealed record CSetTargetInfoPacket
 {
     public ulong Target { get; init; }

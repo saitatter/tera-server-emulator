@@ -48,7 +48,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=29";
+    private const string CacheSchema = "schema=30";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -58,6 +58,15 @@ public sealed partial class GameDataCatalog
     private readonly Dictionary<int, ItemUseInfo> _itemUseInfo = new();
     private readonly Dictionary<int, EquipmentStatsInfo> _equipmentStats = new();
     private readonly Dictionary<uint, AbnormalityInfo> _abnormalities = new();
+    private readonly Dictionary<QuestNpc, VillagerServiceInfo> _villagerServices = new();
+    private readonly Dictionary<int, CrestTemplateInfo> _crests = new();
+    private readonly Dictionary<int, int> _crestMaxPointsByLevel = new();
+    private readonly Dictionary<int, PassivityInfo> _passivities = new();
+    private PegasusRouteInfo[] _pegasusRoutes = [];
+    private readonly Dictionary<int, CraftingRecipeInfo> _craftingRecipes = new();
+    private readonly Dictionary<int, EnchantProfileInfo> _enchantProfiles = new();
+    private InventoryExpansionTier[] _inventoryExpansionTiers = [];
+    private readonly Dictionary<int, SkillPolishingInfo> _skillPolishing = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
     private readonly Dictionary<int, List<NpcSpawnPoint>> _spawnsByContinent = new();
     private readonly Dictionary<QuestNpc, List<NpcSpawnPoint>> _spawnsByNpc = new();
@@ -81,9 +90,39 @@ public sealed partial class GameDataCatalog
     public int QuestCount => _questsById.Count;
     public int ShopItemCount => _shopItems.Length;
     public int AbnormalityCount => _abnormalities.Count;
+    public int VillagerServiceCount => _villagerServices.Count;
+    public int CrestCount => _crests.Count;
+    public int CraftingRecipeCount => _craftingRecipes.Count;
+    public int PegasusRouteCount => _pegasusRoutes.Length;
+    public int EnchantProfileCount => _enchantProfiles.Count;
+    public int SkillPolishingCount => _skillPolishing.Count;
     public IReadOnlyList<ShopCatalogItem> ShopItems => _shopItems;
+    public IReadOnlyList<PegasusRouteInfo> PegasusRoutes => _pegasusRoutes;
+    public IReadOnlyList<InventoryExpansionTier> InventoryExpansionTiers => _inventoryExpansionTiers;
 
     public AbnormalityInfo? FindAbnormality(uint id) => _abnormalities.GetValueOrDefault(id);
+    public VillagerServiceInfo? FindVillagerService(QuestNpc npc) => _villagerServices.GetValueOrDefault(npc);
+    public CrestTemplateInfo? FindCrest(int id) => _crests.GetValueOrDefault(id);
+    public PassivityInfo? FindPassivity(int id) => _passivities.GetValueOrDefault(id);
+    public CraftingRecipeInfo? FindCraftingRecipe(int id) => _craftingRecipes.GetValueOrDefault(id);
+    public EnchantProfileInfo? FindEnchantProfile(int id) => _enchantProfiles.GetValueOrDefault(id);
+    public SkillPolishingInfo? FindSkillPolishing(int id) => _skillPolishing.GetValueOrDefault(id);
+
+    public int GetCrestMaxPoints(int level)
+    {
+        if (_crestMaxPointsByLevel.Count == 0)
+            return 55;
+        int best = 0;
+        foreach (var (lvl, pts) in _crestMaxPointsByLevel)
+        {
+            if (lvl <= level && pts > best)
+                best = pts;
+        }
+        return best > 0 ? best : 55;
+    }
+
+    public int GetCrestCost(int crestId) =>
+        _crests.TryGetValue(crestId, out var c) ? c.CostPoints : 3;
 
     public void SetAbnormalities(IEnumerable<AbnormalityInfo> items)
     {
@@ -300,6 +339,8 @@ public sealed partial class GameDataCatalog
         // Anya (827:100 vs 827:105) and Edmund White (827:222, 827:242, 827:223) never overlap.
         SetPhase(827, 100, appearQuestId: 0, appearQuestTaskId: 0, hideQuestId: 59902, hideQuestTaskId: 0);
         SetPhase(827, 105, appearQuestId: 59902, appearQuestTaskId: 0, hideQuestId: 59903, hideQuestTaskId: 1);
+        SetPhase(827, 106, appearQuestId: 59904, appearQuestTaskId: 1, hideQuestId: 59904, hideQuestTaskId: 2);
+        SetPhase(827, 109, appearQuestId: 59905, appearQuestTaskId: 4, hideQuestId: 59905, hideQuestTaskId: 4);
         SetPhase(827, 222, appearQuestId: 59903, appearQuestTaskId: 2, hideQuestId: 59904, hideQuestTaskId: 1);
         SetPhase(827, 242, appearQuestId: 59904, appearQuestTaskId: 2, hideQuestId: 59904, hideQuestTaskId: 2);
         SetPhase(827, 223, appearQuestId: 59904, appearQuestTaskId: 3, hideQuestId: 59905, hideQuestTaskId: 1);

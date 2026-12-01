@@ -169,6 +169,13 @@ public sealed partial class GameDataCatalog
         catalog.ReadItemUseInfo(doc);
         catalog.ReadEquipmentStats(doc);
         catalog.ReadAbnormalities(doc);
+        catalog.ReadVillagerServices(doc);
+        catalog.ReadCrestsAndPassivities(doc);
+        catalog.ReadPegasusRoutes(doc);
+        catalog.ReadCraftingRecipes(doc);
+        catalog.ReadEnchantProfiles(doc);
+        catalog.ReadInventoryExpansionCosts(doc);
+        catalog.ReadSkillPolishing(doc);
 
         return catalog;
     }

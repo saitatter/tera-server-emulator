@@ -55,11 +55,18 @@ public sealed partial class GameDataCatalog
                 uint vehicleId = linkSkillId > 0 ? mountVehiclesBySkill.GetValueOrDefault(linkSkillId) : 0u;
 
                 bool keep = vehicleId > 0
+                    || linkSkillId > 0
                     || _shopItemsById.ContainsKey(id)
                     || category.StartsWith("style_", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(category, "underwear", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(category, "skillbook", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(combatType, "GET_SERVANT", StringComparison.OrdinalIgnoreCase)
-                    || id is 600 or 6550 or 6552;
+                    || string.Equals(combatType, "POTION", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(combatType, "DISPEL", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(combatType, "TELEPORT", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(combatType, "SKILLBOOK", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(combatType, "BOX", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(combatType, "CAMPFIRE", StringComparison.OrdinalIgnoreCase);
                 if (!keep)
                     continue;
 

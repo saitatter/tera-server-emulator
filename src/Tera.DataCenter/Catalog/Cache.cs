@@ -96,6 +96,15 @@ public sealed partial class GameDataCatalog
         WriteJson("item_use.json", _itemUseInfo.Values.OrderBy(i => i.TemplateId));
         WriteJson("equipment_stats.json", _equipmentStats.Values.OrderBy(i => i.ItemId));
         WriteJson("abnormalities.json", _abnormalities.Values.OrderBy(a => a.Id));
+        WriteJson("villager_services.json", _villagerServices.Values.OrderBy(v => v.HuntingZoneId).ThenBy(v => v.TemplateId));
+        WriteJson("crests.json", _crests.Values.OrderBy(c => c.Id));
+        WriteJson("crest_max_points.json", _crestMaxPointsByLevel);
+        WriteJson("passivities.json", _passivities.Values.OrderBy(p => p.Id));
+        WriteJson("pegasus_routes.json", _pegasusRoutes);
+        WriteJson("crafting_recipes.json", _craftingRecipes.Values.OrderBy(r => r.Id));
+        WriteJson("enchant_profiles.json", _enchantProfiles.Values.OrderBy(e => e.Id));
+        WriteJson("inventory_expansion.json", _inventoryExpansionTiers);
+        WriteJson("skill_polishing.json", _skillPolishing.Values.OrderBy(s => s.Id));
         WriteJson("npc_skills.json", _npcAttackSkills.OrderBy(kv => kv.Key.HuntingZoneId).ThenBy(kv => kv.Key.TemplateId)
             .Select(kv => new NpcAttackSkillSet(kv.Key.HuntingZoneId, kv.Key.TemplateId, kv.Value)));
         WriteJson("ambient_npcs.json", _ambientNpcsByZone.OrderBy(zone => zone.Key).SelectMany(zone => zone.Value));
@@ -270,6 +279,40 @@ public sealed partial class GameDataCatalog
         {
             using var file = File.OpenRead(abnormalitiesPath);
             catalog.SetAbnormalities(JsonSerializer.Deserialize<AbnormalityInfo[]>(file) ?? []);
+        }
+        LoadArray<VillagerServiceInfo>("villager_services.json", v => catalog._villagerServices[new QuestNpc(v.HuntingZoneId, v.TemplateId)] = v);
+        LoadArray<CrestTemplateInfo>("crests.json", c => catalog._crests[c.Id] = c);
+        string crestPtsPath = Path.Combine(cacheDir, "crest_max_points.json");
+        if (File.Exists(crestPtsPath))
+        {
+            using var file = File.OpenRead(crestPtsPath);
+            foreach (var (lvl, pts) in JsonSerializer.Deserialize<Dictionary<int, int>>(file) ?? [])
+                catalog._crestMaxPointsByLevel[lvl] = pts;
+        }
+        LoadArray<PassivityInfo>("passivities.json", p => catalog._passivities[p.Id] = p);
+        string pegPath = Path.Combine(cacheDir, "pegasus_routes.json");
+        if (File.Exists(pegPath))
+        {
+            using var file = File.OpenRead(pegPath);
+            catalog._pegasusRoutes = JsonSerializer.Deserialize<PegasusRouteInfo[]>(file) ?? [];
+        }
+        LoadArray<CraftingRecipeInfo>("crafting_recipes.json", r => catalog._craftingRecipes[r.Id] = r);
+        LoadArray<EnchantProfileInfo>("enchant_profiles.json", e => catalog._enchantProfiles[e.Id] = e);
+        string invExpPath = Path.Combine(cacheDir, "inventory_expansion.json");
+        if (File.Exists(invExpPath))
+        {
+            using var file = File.OpenRead(invExpPath);
+            catalog._inventoryExpansionTiers = JsonSerializer.Deserialize<InventoryExpansionTier[]>(file) ?? [];
+        }
+        LoadArray<SkillPolishingInfo>("skill_polishing.json", s => catalog._skillPolishing[s.Id] = s);
+
+        void LoadArray<T>(string fileName, Action<T> add)
+        {
+            string p = Path.Combine(cacheDir, fileName);
+            if (!File.Exists(p)) return;
+            using var f = File.OpenRead(p);
+            foreach (var item in JsonSerializer.Deserialize<T[]>(f) ?? [])
+                add(item);
         }
         string npcSkillsPath = Path.Combine(cacheDir, "npc_skills.json");
         if (File.Exists(npcSkillsPath))

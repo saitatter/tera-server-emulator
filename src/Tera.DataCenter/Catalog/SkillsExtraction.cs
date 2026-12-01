@@ -179,6 +179,14 @@ public sealed partial class GameDataCatalog
             areaRange = fallbackRange;
         }
 
+        float physicalFactor = GetFloatAttr(doc, skill, "physicalFactor", 1f);
+        if (!float.IsFinite(physicalFactor) || physicalFactor < 0f)
+            physicalFactor = 1f;
+        float magicalFactor = GetFloatAttr(doc, skill, "magicalFactor", 1f);
+        if (!float.IsFinite(magicalFactor) || magicalFactor < 0f)
+            magicalFactor = 1f;
+        uint nextSkillId = (uint)Math.Max(0, GetIntAttr(doc, skill, "nextSkill"));
+
         return new PlayerSkillInfo(templateId, skillId,
             Math.Max(0, GetIntAttr(doc, condition, "coolTime")),
             Math.Max(1, GetIntAttr(doc, condition, "maxStack", 1)),
@@ -189,6 +197,9 @@ public sealed partial class GameDataCatalog
             Impacts = impacts,
             StageAnimSeqs = stageAnimSeqs,
             RootMotionDistance = float.IsFinite(rootMotionDistance) ? Math.Clamp(rootMotionDistance, -800f, 800f) : 0f,
+            PhysicalFactor = Math.Clamp(physicalFactor, 0f, 20f),
+            MagicalFactor = Math.Clamp(magicalFactor, 0f, 20f),
+            NextSkillId = nextSkillId,
             HitOnRelease = type is "charge" or "movingCharge",
             MovesCaster = type == "evade",
             Projectile = ReadProjectile(doc, skill, skillId, timeRate)

@@ -26,6 +26,9 @@ public sealed record PlayerSkillInfo(
     public int CooldownGroup { get; init; }
     public int SharedCooldownMs { get; init; }
     public float DamageMultiplier { get; init; } = 1f;
+    public float PhysicalFactor { get; init; } = 1f;
+    public float MagicalFactor { get; init; } = 1f;
+    public uint NextSkillId { get; init; }
     public int CriticalChanceBasisPoints { get; init; } = 2500;
     public bool HitOnRelease { get; init; }
     public bool MovesCaster { get; init; }

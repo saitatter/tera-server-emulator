@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Test (.NET 9)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore TeraServerEmulator.sln
+
+      - name: Build solution (zero warnings)
+        run: dotnet build TeraServerEmulator.sln --no-restore -warnaserror
+
+      - name: Run tests
+        run: dotnet test TeraServerEmulator.sln --no-build --verbosity normal
+
+  codegen-and-progress:
+    name: Codegen & Opcode Progress
+    needs: build-and-test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Run Tera.Codegen (opcodes, packets, progress)
+        run: dotnet run --project tools/Tera.Codegen -- all
+
+      - name: Check generated diff (Pull Requests)
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $status = git status --porcelain README.md docs/OPCODE_REGISTRY.md src/Tera.Protocol/Generated
+          if ($status) {
+            Write-Host "Generated files are out of date. Run 'dotnet run --project tools/Tera.Codegen -- all' and commit the changes:"
+            Write-Host $status
+            exit 1
+          }
+
+      - name: Auto-update generated progress & schemas (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $status = git status --porcelain README.md docs/OPCODE_REGISTRY.md src/Tera.Protocol/Generated
+          if (-not $status) {
+            Write-Host "All generated files and progress counters are up to date."
+            exit 0
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/OPCODE_REGISTRY.md src/Tera.Protocol/Generated
+          git commit -m "chore(ci): update generated opcodes, packets, and progress"
+          git push origin HEAD:main

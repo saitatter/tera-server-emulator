@@ -3,13 +3,21 @@
 ## Current Setup
 - **Repository:** `tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0). Machine-specific paths and local-only notes live in the gitignored `docs/LOCAL_NOTES.md`.
 - **Target Client:** GF EU `115.02` x64 (`TERA.exe`, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`), configured via `--client` / `TERA_CLIENT_EXE` and `TERA_DATACENTER_PATH`.
-- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **191** routed/sent opcodes. Cache schema 14 adds generic cross-zone WorkObject destinations (resolving across intermediate event steps and auto-chained follow-up quests), `DefaultSkillSet.passiveSkillIdList`, per-skill `<Targeting>` hit delays/ranges/angles, `NpcAttackSkillInfo`, `NpcTemplateInfo.Exp`, and `MountSkillToVehicleId` indexing.
+- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **198** routes or send sites. Cache schema 15 adds normal quest compensation groups and separate skill impact areas and times.
 - **Latest Additions (2026-12-01):**
-  - **DataCenter quest fallback (`schema=14`)**: Resolves WorkObject travel, auto-accepts prerequisite-linked quests with no start NPC, advances tasks classified `Unsupported`, and creates missing objective NPCs. Loopback verifies these shortcuts on a synthetic chain. The later Stepstone quests still need their declared triggers and effects. [Gameplay fidelity audit](STATUS.md#gameplay-fidelity-audit)
+  - **DataCenter quests**: Permits configured territory starts, explicit scripted effects and prerequisite-linked follow-ups. Unknown effects remain at the active step. The later Stepstone quests still need their declared triggers and effects. [Gameplay fidelity audit](STATUS.md#gameplay-fidelity-audit)
   - **Multiplayer, Combat & Protocol Fixes**: Fixed mutual peer visibility (`S_SPAWN_USER` re-sync after intro movie `3001`), native party invites (`S_BEGIN_THROUGH_ARBITER_CONTRACT` / `C_REPLY_THROUGH_ARBITER_CONTRACT`), `S_GET_USER_LIST.21` layout, `S_EACH_SKILL_RESULT.15` damage numbers, `S_SPAWN_DROPITEM.9` loot drops, `S_PREPARE_WORKOBJECT` progress bar, `C_PRESS_SKILL` + Backstep movement, dynamic Brawler Stamina, deterministic ambient critter spawns, and passive skill unlocks.
   - **Avalonia `Tera.Launcher`**: Native Avalonia UI 11.2.5 (`net9.0`) with 1–4 client windowed multiboxing (`SCREENMODE=2`, primary-monitor clamping).
-  - **Verification**: Build succeeds in Release with **0 warnings, 0 errors**; all **41 tests** pass (`Tera.Crypto.Tests` 7, `Tera.DataCenter.Tests` 2, `Tera.Protocol.Tests` 32).
+  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 47 tests, including 38 protocol tests.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
+
+## Gameplay Runtime Implementation on 2026-12-01
+
+- Added reusable territory starts, explicit movie and teleport steps, per-visit solo world spaces, and timed quest encounter phases with cleanup. Unknown steps stay active. Quest travel and step changes commit together, and completion commits inventory rewards and automatic follow-ups.
+- Cache schema 15 reads quest reward groups and skill impact timelines. Added server-resolved projectiles, configurable shared cooldowns, NPC aggression and ordered attacks, obstacle navigation, XP and loot rules, pickup reservations, and nearby party credit.
+- Configured services now support gathering, recipes, merchants, companion registration and follow behavior, revive destinations, upgrades, vaults, and broker settlement. Service commands and opt-in config are documented in [Local gameplay rules](ARCHITECTURE.md#local-gameplay-rules).
+- The GF DataCenter schema-15 export and reload verified 2,591 quest definitions and 1,688 normal compensation groups. The export contains multiple impact times for 15,374 player skill rows and 13,421 NPC skill rows.
+- GF custom effect parameters and native service panels still need desktop evidence. The test content is synthetic and the shipped client was not launched in this session. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)
 
 ## Gameplay Fidelity Audit on 2026-12-01
 
@@ -112,6 +120,6 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Implement explicit `59906` triggers and encounter scope. Link each quest step to its event and verify that reconnect applies required travel and that a second client cannot see or affect the solo encounter. [Roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
+1. Establish the GF desktop event parameters for `59906`. The generic runtime now verifies solo isolation, event scheduling and persisted travel with original test definitions. [Roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
 2. Exercise `59903` and `59904` end to end in the GF desktop client. Retest implemented combat timing, hotbar usage, and NPC attack feedback. Continue with per-hit combat and the remaining tutorial quest effects.
 3. Confirm native Tikat Shop / Dressing Room activation and validate one category and one product before streaming the full catalog. See [First Login and Client Panels](CLIENT_UI.md).

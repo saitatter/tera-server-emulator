@@ -21,7 +21,11 @@ public sealed record NpcTemplateInfo(
     int HideQuestTaskId = 0,
     long Exp = 0);
 
-public sealed record NpcAttackSkillInfo(int SkillId, int DurationMs, int HitDelayMs, float AttackRange);
+public sealed record NpcAttackSkillInfo(int SkillId, int DurationMs, int HitDelayMs, float AttackRange)
+{
+    public SkillImpact[] Impacts { get; init; } = [];
+    public float DamageMultiplier { get; init; } = 1f;
+}
 
 public sealed record NpcAttackSkillSet(int HuntingZoneId, int TemplateId, NpcAttackSkillInfo[] Skills);
 
@@ -40,7 +44,7 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=14";
+    private const string CacheSchema = "schema=15";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -53,6 +57,8 @@ public sealed partial class GameDataCatalog
     private readonly Dictionary<QuestNpc, List<NpcSpawnPoint>> _spawnsByNpc = new();
     private readonly Dictionary<int, QuestTemplateInfo> _questsById = new();
     private readonly Dictionary<QuestNpc, List<int>> _questsByNpc = new();
+    private readonly Dictionary<int, List<QuestTemplateInfo>> _questsByStartZone = new();
+    private readonly HashSet<(int ZoneId, QuestNpc Npc)> _encounterTemplates = [];
     private readonly Dictionary<int, QuestWorkObject> _workObjects = new();
     private readonly Dictionary<int, QuestCollection> _questCollections = new();
     private readonly Dictionary<QuestNpc, VillagerDialogue> _villagerDialogues = new();
@@ -159,6 +165,11 @@ public sealed partial class GameDataCatalog
 
     public QuestTemplateInfo? FindQuest(int questId) => _questsById.GetValueOrDefault(questId);
 
+    public IReadOnlyList<QuestTemplateInfo> GetTerritoryQuests(int zoneId) =>
+        _questsByStartZone.TryGetValue(zoneId, out var quests) ? quests : [];
+
+    public bool IsEncounterTemplate(int zoneId, QuestNpc npc) => _encounterTemplates.Contains((zoneId, npc));
+
     /// <summary>
     /// Returns all quests that automatically chain from <paramref name="completedQuestId"/>
     /// (i.e., <see cref="QuestTemplateInfo.RequiredQuestId"/> matches and no StartNpc is required).
@@ -171,7 +182,8 @@ public sealed partial class GameDataCatalog
         List<QuestTemplateInfo>? result = null;
         foreach (var quest in _questsById.Values)
         {
-            if (quest.RequiredQuestId == completedQuestId && quest.StartNpc is null)
+            if (quest.RequiredQuestId == completedQuestId && quest.StartNpc is null
+                && quest.StartArea is null && !quest.RequiresExplicitStart)
                 (result ??= []).Add(quest);
         }
 
@@ -271,6 +283,14 @@ public sealed partial class GameDataCatalog
     private void AddQuest(QuestTemplateInfo q)
     {
         _questsById[q.QuestId] = q;
+        foreach (var spawn in q.Tasks.SelectMany(task => task.EncounterSpawns))
+            _encounterTemplates.Add((spawn.Position.ZoneId, spawn.Npc));
+        if (q.StartArea is { } area)
+        {
+            if (!_questsByStartZone.TryGetValue(area.ZoneId, out var starters))
+                _questsByStartZone[area.ZoneId] = starters = [];
+            starters.Add(q);
+        }
         if (q.StartNpc is { } key)
         {
             if (!_questsByNpc.TryGetValue(key, out var list))

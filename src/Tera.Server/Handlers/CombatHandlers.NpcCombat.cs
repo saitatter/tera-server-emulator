@@ -14,9 +14,9 @@ public sealed partial class CombatHandlers
 
         short heading = (short)(MathF.Atan2(session.Y - npc.Y, session.X - npc.X) * (32768f / MathF.PI));
         var skills = _catalog.GetNpcAttackSkills(npc.Template.HuntingZoneId, npc.Template.TemplateId);
-        var chosen = skills.Count > 0
-            ? skills[Random.Shared.Next(skills.Count)]
-            : new NpcAttackSkillInfo(1101, DurationMs: 1400, HitDelayMs: 0, AttackRange: 180f);
+        var chosen = ChooseNpcAttack(session, npc, skills);
+        if (chosen is null)
+            return;
         ulong npcSkillId = EncodeNpcActionSkillId(npc.Template.HuntingZoneId, chosen.SkillId);
         uint npcActionId = Interlocked.Increment(ref _nextActionId);
         byte[] mobStage = new SActionStagePacket
@@ -39,32 +39,57 @@ public sealed partial class CombatHandlers
             DestZ = session.Z,
             Target = session.GameId
         }.Encode();
-        await _world.BroadcastInZoneAsync(npc.ZoneId, mobStage, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(npc.Space, mobStage, excludeGameId: null, ct);
         _ = EndNpcActionAfterDelayAsync(npc, npcSkillId, npcActionId, heading, chosen.DurationMs, ct);
 
-        if (chosen.HitDelayMs > 0)
+        var impacts = chosen.Impacts.Length > 0 ? chosen.Impacts : [new SkillImpact(chosen.HitDelayMs, [])];
+        foreach (var impact in impacts)
         {
-            _ = ApplyMonsterHitAfterDelayAsync(session, session.ZoneVisit, npc, npcSkillId, chosen, ct);
-            return;
+            if (impact.DelayMs > 0)
+                _ = ApplyMonsterHitAfterDelayAsync(session, session.ZoneVisit, npc, npcSkillId, chosen, impact, heading, ct);
+            else if (IsInsideNpcImpact(session, npc, chosen, impact, heading))
+                await ApplyMonsterHitAsync(session, npc, npcSkillId, chosen.DamageMultiplier * impact.DamageMultiplier, ct);
+        }
+    }
+
+    private static NpcAttackSkillInfo? ChooseNpcAttack(ClientSession target, SpawnedNpc npc, IReadOnlyList<NpcAttackSkillInfo> skills)
+    {
+        long now = Environment.TickCount64;
+        if (npc.Behavior?.Attacks is { Length: > 0 } choices)
+        {
+            double hpPercent = npc.CurrentHp * 100.0 / npc.MaxHp;
+            float distance = npc.DistanceSqTo(target.X, target.Y, target.Z);
+            foreach (var choice in choices)
+            {
+                if (hpPercent > choice.MaxHpPercent || choice.MaxRange <= 0f || distance > choice.MaxRange * choice.MaxRange)
+                    continue;
+                var skill = skills.FirstOrDefault(skill => skill.SkillId == choice.SkillId);
+                if (skill is not null && npc.TryBeginAttack(now, target.GameId, skill.SkillId, skill.DurationMs, Math.Max(0, choice.CooldownMs)))
+                    return skill;
+            }
+            return null;
         }
 
-        await ApplyMonsterHitAsync(session, npc, npcSkillId, ct);
+        var fallback = skills.Count > 0 ? skills[Random.Shared.Next(skills.Count)]
+            : new NpcAttackSkillInfo(1101, DurationMs: 1400, HitDelayMs: 0, AttackRange: 180f);
+        return npc.TryBeginAttack(now, target.GameId, fallback.SkillId, Math.Max(fallback.DurationMs, 2000), 2000)
+            ? fallback : null;
     }
 
     private async Task ApplyMonsterHitAfterDelayAsync(
-        ClientSession session, int zoneVisit, SpawnedNpc npc, ulong npcSkillId, NpcAttackSkillInfo skill, CancellationToken ct)
+        ClientSession session, int zoneVisit, SpawnedNpc npc, ulong npcSkillId, NpcAttackSkillInfo skill,
+        SkillImpact impact, short heading, CancellationToken ct)
     {
         try
         {
-            await Task.Delay(skill.HitDelayMs, ct);
+            await Task.Delay(impact.DelayMs, ct);
             await session.RunInWorldAsync(zoneVisit, async () =>
             {
-                if (!npc.Alive || !session.Alive || npc.ZoneId != session.CurrentZoneId)
+                if (!npc.Alive || !session.Alive || npc.Space != session.Space)
                     return false;
-                float hitRange = Math.Max(180f, skill.AttackRange + 90f);
-                if (npc.DistanceSqTo(session.X, session.Y, session.Z) > hitRange * hitRange)
+                if (!IsInsideNpcImpact(session, npc, skill, impact, heading))
                     return false;
-                await ApplyMonsterHitAsync(session, npc, npcSkillId, ct);
+                await ApplyMonsterHitAsync(session, npc, npcSkillId, skill.DamageMultiplier * impact.DamageMultiplier, ct);
                 return true;
             }, false, ct);
         }
@@ -75,9 +100,17 @@ public sealed partial class CombatHandlers
         }
     }
 
-    private async Task ApplyMonsterHitAsync(ClientSession session, SpawnedNpc npc, ulong npcSkillId, CancellationToken ct)
+    private static bool IsInsideNpcImpact(ClientSession session, SpawnedNpc npc, NpcAttackSkillInfo skill, SkillImpact impact, short heading)
     {
-        if (!session.Alive || !npc.Alive)
+        if (impact.Areas.Length > 0)
+            return impact.Areas.Any(area => area.Contains(npc.X, npc.Y, npc.Z, heading, session.X, session.Y, session.Z));
+        float hitRange = Math.Max(180f, skill.AttackRange + 90f);
+        return npc.DistanceSqTo(session.X, session.Y, session.Z) <= hitRange * hitRange;
+    }
+
+    private async Task ApplyMonsterHitAsync(ClientSession session, SpawnedNpc npc, ulong npcSkillId, float multiplier, CancellationToken ct)
+    {
+        if (!session.Alive || !npc.Alive || !float.IsFinite(multiplier) || multiplier <= 0f)
             return;
 
         if (session.MountId != 0)
@@ -87,11 +120,12 @@ public sealed partial class CombatHandlers
         if (!session.InCombatStance)
         {
             session.InCombatStance = true;
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId,
+            await _world.BroadcastInZoneAsync(session.Space,
                 new SUserStatusPacket { GameId = session.GameId, Status = 1, BySkill = false }.Encode(), excludeGameId: null, ct);
         }
 
-        long rawMobDamage = Math.Max(25L, npc.Template.Level * 30L + Random.Shared.Next(10, 40));
+        long rawMobDamage = (long)Math.Round(Math.Max(25L, npc.Template.Level * 30L + Random.Shared.Next(10, 40))
+            * Math.Min(100f, multiplier));
         long mobDamage = Math.Max(10L, rawMobDamage - session.BonusDefense / 4);
         long oldHp = session.CurrentHp;
         var (newHp, died) = session.ApplyDamage(mobDamage);
@@ -125,7 +159,7 @@ public sealed partial class CombatHandlers
             Crit = false
         }.Encode();
         await session.SendPacketAsync(hitResult, ct);
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, hpPkt, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(session.Space, hpPkt, excludeGameId: null, ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
 
         if (died)
@@ -140,7 +174,7 @@ public sealed partial class CombatHandlers
                 Alive = false,
                 Res = false
             }.Encode();
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId, life, excludeGameId: null, ct);
+            await _world.BroadcastInZoneAsync(session.Space, life, excludeGameId: null, ct);
             await session.SendPacketAsync(new SShowReviveUiPacket().Encode(), ct);
         }
     }
@@ -170,7 +204,7 @@ public sealed partial class CombatHandlers
                 Type = 0,
                 ActionId = actionId
             }.Encode();
-            await _world.BroadcastInZoneAsync(npc.ZoneId, end, excludeGameId: null, ct);
+            await _world.BroadcastInZoneAsync(npc.Space, end, excludeGameId: null, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)

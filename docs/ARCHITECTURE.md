@@ -38,3 +38,33 @@ tera-server-emulator/
 - Quest definitions come from the local DataCenter cache. Kill and NPC-contact events match the active task and its NPC targets. SQLite stores counts by character, quest, task, and objective index, and advances a task in the same transaction as its final credit.
 - Active quest state controls collection visibility, work objects, and checks for the tutorial village territory. The quest transaction applies the supported ingredient consumption and item grants with the final objective credit. Inventory moves and sort operations refresh the bag from persisted slots.
 - DarkBlood's composition and World ownership notes and MHServerEmu's game-loop organization informed the state ownership review. [DarkBlood architecture](https://github.com/saitatter/darkblood-server-emulator/blob/61476456632f50c6f15c16210945c256d086cc13/docs/ARCHITECTURE.md) · [MHServerEmu game loop](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L207)
+
+## Local Gameplay Rules
+
+The server keys world presence, NPCs, drops, and broadcasts by world space. A solo zone receives a fresh space on each visit. The player retains persisted quest progress and location. The space restores its current encounter phase from the active quest step and retires its NPCs when a player leaves or changes phase.
+
+The explicit catalog in `TERA_GAME_DATA_PATH` loads the same normalized tables as the cache. Use `quests.json` for original definitions. A quest can carry a `StartArea` with a polygon fence and vertical bounds. Set task `Kind` to 9 for a movie with `MovieId` or 10 for teleport with `Destination`. A `Teleport` commits the step and location together. `EncounterSpawns` entries carry an NPC pair, a position, an optional delay in milliseconds, and an optional boss flag. Mark a kill task with `ShareKills` to accept party credit within the configured range. Tasks with unknown types remain at their current step.
+
+Use `player_skills.json` for explicit `CooldownGroup`, `SharedCooldownMs`, `DamageMultiplier`, and `Projectile` settings. A projectile specifies `Speed`, `Range`, and `Radius` in world units. The server sends its launch, evaluates the path against visible monsters in the same world space, and sends the matching end. Impact areas and damage multipliers are also available on individual `Impacts` entries.
+
+`TERA_GAMEPLAY_RULES_PATH` accepts a JSON object with optional fields. Prices use integer game currency and times use milliseconds. An omitted configuration uses the prior gameplay defaults.
+
+| Field | Contents |
+| :--- | :--- |
+| `RequiredExperience` | Object keyed by current level with XP required for the next level. |
+| `Npcs` | Entries with a `Npc` pair of `HuntingZoneId` and `TemplateId`. `Behavior` supports aggression, attack and leash ranges, respawn time, and ordered attack choices with health, range and cooldown conditions. `Loot` accepts item IDs, amount ranges, and chance in basis points. |
+| `LootReservationMs`, `PartyCreditRange` | Time during which the killer can claim a drop and distance within which party members earn shared kill credit. |
+| `NavigationBlockers` | Top-down rectangular obstacles with `ZoneId`, `MinX`, `MinY`, `MaxX`, and `MaxY`. NPC movement can route around these rectangles. |
+| `GatheringNodes` | Unique node `Id`, collection `TemplateId`, `Position`, material `Reward` (`ItemId` and `Amount`), and `RespawnMs`. The cooldown is per character. |
+| `Recipes`, `Vendors`, `Upgrades` | Recipe inputs, outputs and level requirements. Vendors pair nearby NPCs with buy and sell prices. Upgrades specify an item, material, cost, and maximum level. |
+| `Companions`, `ReviveLocations` | Maps an inventory registration item to a friendly NPC template and a zone to a configured revive destination. |
+
+Crafting, merchant, vault, upgrade, companion and broker actions use chat commands. Balances, inventory, gathering cooldowns and seller proceeds persist in SQLite.
+
+| Service | Commands |
+| :--- | :--- |
+| NPC merchant | `!buy <item id> <quantity>`, `!sell <bag slot> <quantity>` near a configured vendor. |
+| Crafting and upgrade | `!craft <recipe id>`, `!upgrade <bag slot>`. |
+| Personal vault | `!vault`, `!deposit <bag slot> <vault slot>`, `!withdraw <vault slot> <bag slot>`. |
+| Companion | Use the configured registration item, then `!companion`, `!companion <item id>`, or `!companion 0`. |
+| Broker | `!broker [item id]`, `!listitem <bag slot> <quantity> <total price>`, `!purchase <listing id>`, `!unlist <listing id>`, `!collectsales`. |

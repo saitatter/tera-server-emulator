@@ -59,7 +59,9 @@ public sealed partial class QuestHandlers
             Console.WriteLine($"[Session {session.SessionId}] Started Stepstone Isle intro cinematic (3001) and storyline quest #59901.");
         }
 
-        await AdvanceEventTasksAsync(session, ct);
+        TryStartTerritoryQuests(session);
+        if ((await AdvanceEventTasksAsync(session, ct)).Teleported)
+            return;
         await SendActiveQuestsAsync(session, ct);
         await session.SendPacketAsync(new SDailyQuestCompleteCountPacket().Encode(), ct, quiet: true);
     }
@@ -86,6 +88,7 @@ public sealed partial class QuestHandlers
             _activeQuestAreas.TryRemove(session.SessionId, out _);
 
         var spawnRequests = new List<WorldHandlers.QuestSpawnRequest>();
+        var encounterPhases = new Dictionary<(int QuestId, int TaskId), QuestEncounterSpawn[]>();
         foreach (var quest in active)
         {
             if (_catalog.FindQuest(quest.QuestId) is not { } template)
@@ -100,6 +103,8 @@ public sealed partial class QuestHandlers
 
             if (template.FindTask(quest.Step) is not { } task)
                 continue;
+            if (task.EncounterSpawns.Length > 0)
+                encounterPhases[(quest.QuestId, task.Id)] = task.EncounterSpawns;
 
             if (task.Kind == QuestTaskKind.Kill)
             {
@@ -117,94 +122,118 @@ public sealed partial class QuestHandlers
             }
         }
 
+        await _worldHandlers.SyncEncounterPhasesAsync(session, encounterPhases, ct);
         await _worldHandlers.EnsureQuestTargetsSpawnedAsync(session, spawnRequests, ct);
         await SyncWorkObjectsAsync(session, active, ct);
         await SyncCollectionsAsync(session, active, ct);
         await _worldHandlers.RefreshQuestMarkersAsync(session, ct);
     }
 
-    private async Task<(bool Changed, QuestPosition? TeleportTarget)> AdvanceEventTasksAsync(ClientSession session, CancellationToken ct)
+    private async Task<(bool Changed, bool Teleported)> AdvanceEventTasksAsync(ClientSession session, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character)
-            return (false, null);
+        if (session.ActiveCharacter is not { } character || !session.Alive)
+            return (false, false);
 
         bool anyChanged = false;
-        QuestPosition? teleportTarget = null;
-
-        for (int pass = 0; pass < 4; pass++)
+        foreach (var state in _quests.GetByCharacter(character.Id))
         {
-            var active = _quests.GetByCharacter(character.Id, includeCompleted: false);
-            var autoCompleteIds = new List<int>();
-
-            foreach (var q in active)
+            if (_catalog.FindQuest(state.QuestId) is not { } template)
+                continue;
+            if (state.ReadyToTurnIn && template.TurnInNpc is null)
             {
-                if (_catalog.FindQuest(q.QuestId) is not { } template)
-                    continue;
-
-                var current = q;
-                if (current.ReadyToTurnIn)
-                {
-                    if (template.TurnInNpc is null)
-                        autoCompleteIds.Add(q.QuestId);
-                    continue;
-                }
-
-                while (template.FindTask(current.Step) is { Kind: QuestTaskKind.Unsupported } task)
-                {
-                    if (task.Position is { } stepPos && stepPos.ZoneId != session.CurrentZoneId)
-                        teleportTarget ??= stepPos;
-
-                    var nextTask = task.NextId is { } nextId && nextId > task.Id ? template.FindTask(nextId) : null;
-                    var next = _quests.AdvanceStep(character.Id, q.QuestId, current.Step, nextTask?.Id ?? 0, nextTask?.TargetCount ?? 0);
-                    if (next is null)
-                        break;
-
-                    Console.WriteLine($"[Session {session.SessionId}] Auto-advanced event step {task.Id} -> {next.Step} for quest #{q.QuestId}.");
-                    current = next;
-                    anyChanged = true;
-
-                    if (current.ReadyToTurnIn)
-                    {
-                        if (template.TurnInNpc is null)
-                            autoCompleteIds.Add(q.QuestId);
-                        break;
-                    }
-
-                    if (nextTask is { Kind: not QuestTaskKind.Unsupported, Position: { } nextPos }
-                        && nextPos.ZoneId != session.CurrentZoneId)
-                    {
-                        teleportTarget ??= nextPos;
-                    }
-                }
-            }
-
-            if (autoCompleteIds.Count == 0)
-                break;
-
-            foreach (int questId in autoCompleteIds)
-            {
-                await CompleteQuestAndRewardAsync(session, questId, ct, suppressRefresh: true);
+                await CompleteQuestAndRewardAsync(session, state.QuestId, ct, suppressRefresh: true);
                 anyChanged = true;
+                continue;
+            }
+            if (template.FindTask(state.Step) is not { } task)
+                continue;
+            if (task is { Kind: QuestTaskKind.Movie, MovieId: > 0 } && session.Player.QuestMovie is null)
+            {
+                session.Player.QuestMovie = (state.QuestId, task.Id, task.MovieId);
+                await session.SendPacketAsync(new SPlayMoviePacket { Movie = task.MovieId }.Encode(), ct);
+                break;
+            }
+            if (task is { Kind: QuestTaskKind.Teleport, Destination: { ZoneId: > 0 } position }
+                && ClientSession.IsWorldPosition(position.X, position.Y, position.Z))
+            {
+                var travel = new QuestTravel(position.ZoneId, position.X, position.Y, position.Z, session.Heading);
+                if (AdvanceQuestEvent(character.Id, template, task, travel))
+                {
+                    await _worldHandlers.LoadPersistedLocationAsync(session, position.ZoneId, position.X, position.Y, position.Z, ct);
+                    return (true, true);
+                }
             }
         }
-
-        return (anyChanged, teleportTarget);
+        return (anyChanged, false);
     }
 
-    internal Task OnPlayerMovedAsync(ClientSession session, CancellationToken ct)
+    internal async Task<bool> OnMovieEndedAsync(ClientSession session, uint movieId, CancellationToken ct)
     {
-        if (!session.Alive || !_activeQuestAreas.TryGetValue(session.SessionId, out var areas)
-            || !areas.Any(IsInside))
-            return Task.CompletedTask;
+        if (session.ActiveCharacter is not { } character || !session.Alive
+            || session.Player.QuestMovie is not { } pending || pending.MovieId != movieId)
+            return false;
 
-        return CreditObjectivesAsync(session, QuestTaskKind.ReachArea,
-            goal => areas.Any(area => area.TerritoryId == goal.TerritoryId && IsInside(area)), ct);
+        session.Player.QuestMovie = null;
+        if (_catalog.FindQuest(pending.QuestId) is { } template
+            && template.FindTask(pending.Step) is { Kind: QuestTaskKind.Movie } task
+            && AdvanceQuestEvent(character.Id, template, task))
+        {
+            if ((await AdvanceEventTasksAsync(session, ct)).Teleported)
+                return true;
+            await SendActiveQuestsAsync(session, ct);
+        }
+        return false;
+    }
+
+    private bool AdvanceQuestEvent(int characterId, QuestTemplateInfo template, QuestTaskInfo task, QuestTravel? travel = null)
+    {
+        var next = task.NextId is { } nextId ? template.FindTask(nextId) : null;
+        if (task.NextId is { } link && (link <= task.Id || next is null))
+            return false;
+        return _quests.AdvanceStep(characterId, template.QuestId, task.Id, next?.Id ?? 0, next?.TargetCount ?? 0, travel) is not null;
+    }
+
+    private bool TryStartTerritoryQuests(ClientSession session)
+    {
+        var candidates = _catalog.GetTerritoryQuests(session.CurrentZoneId)
+            .Where(quest => quest.StartArea!.Contains(session.CurrentZoneId, session.X, session.Y, session.Z)).ToArray();
+        if (candidates.Length == 0 || !session.Alive || session.ActiveCharacter is not { } character)
+            return false;
+        var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(q => q.QuestId);
+        bool accepted = false;
+        foreach (var quest in candidates)
+        {
+            if (CanOffer(quest.QuestId, known) && quest.Tasks.FirstOrDefault() is { } first)
+                accepted |= _quests.Accept(character.Id, quest.QuestId, first.Id, first.TargetCount);
+        }
+        return accepted;
+    }
+
+    internal async Task OnPlayerMovedAsync(ClientSession session, CancellationToken ct)
+    {
+        if (!session.Alive)
+            return;
+        if (TryStartTerritoryQuests(session))
+        {
+            if ((await AdvanceEventTasksAsync(session, ct)).Teleported)
+                return;
+            await SendActiveQuestsAsync(session, ct);
+        }
+        if (_activeQuestAreas.TryGetValue(session.SessionId, out var areas) && areas.Any(IsInside))
+            await CreditObjectivesAsync(session, QuestTaskKind.ReachArea,
+                goal => areas.Any(area => area.TerritoryId == goal.TerritoryId && IsInside(area)), ct);
 
         bool IsInside(QuestArea area) => area.Contains(session.CurrentZoneId, session.X, session.Y, session.Z);
     }
 
     public Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct) =>
         CreditNpcObjectivesAsync(killer, npc, QuestTaskKind.Kill, ct);
+
+    internal Task OnPartyMonsterKilledAsync(ClientSession session, SpawnedNpc npc, CancellationToken ct)
+    {
+        var target = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
+        return CreditObjectivesAsync(session, QuestTaskKind.Kill, goal => goal.Targets.Contains(target), ct, sharedKill: true);
+    }
 
     internal async Task<bool> OnQuestItemUsedAsync(ClientSession session, uint itemId, CancellationToken ct)
     {
@@ -244,7 +273,7 @@ public sealed partial class QuestHandlers
     }
 
     private async Task<bool> CreditObjectivesAsync(ClientSession session, QuestTaskKind kind, Func<QuestObjective, bool> matches,
-        CancellationToken ct, ulong collectedGameId = 0, QuestPosition? destination = null)
+        CancellationToken ct, ulong collectedGameId = 0, QuestPosition? destination = null, bool sharedKill = false)
     {
         if (session.ActiveCharacter is not { } character)
             return false;
@@ -253,10 +282,12 @@ public sealed partial class QuestHandlers
         var active = _quests.GetByCharacter(charId, includeCompleted: false);
         var updated = new List<CharacterQuestRecord>();
         bool inventoryChanged = false;
+        QuestTravel? travel = destination is { ZoneId: > 0 } pos && ClientSession.IsWorldPosition(pos.X, pos.Y, pos.Z)
+            ? new QuestTravel(pos.ZoneId, pos.X, pos.Y, pos.Z, session.Heading) : null;
         foreach (var q in active)
         {
             if (_catalog.FindQuest(q.QuestId) is not { } template
-                || template.FindTask(q.Step) is not { } task || task.Kind != kind)
+                || template.FindTask(q.Step) is not { } task || task.Kind != kind || (sharedKill && !task.ShareKills))
                 continue;
 
             var nextTask = task.NextId is { } nextId ? template.FindTask(nextId) : null;
@@ -271,19 +302,37 @@ public sealed partial class QuestHandlers
                     credits.Add(new QuestObjectiveCredit(i, objective.RequiredCount));
             }
 
+            var stepReward = nextTask is null ? null : template.RewardFor(task);
+            int levelsGained = 0;
+            CharacterProgression? progression = stepReward is null ? null
+                : session.CalculateReward(stepReward.Exp, stepReward.Money, out levelsGained);
             QuestInventoryChange[] changes =
             [
                 ..task.ConsumedItems.Select(item => new QuestInventoryChange(item.ItemId, -(int)item.Amount)),
                 ..task.GrantedItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount)),
-                ..task.RestoredItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount, RestoreMissing: true))
+                ..task.RestoredItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount, RestoreMissing: true)),
+                ..RewardItems(stepReward, character.Class)
             ];
             var next = _quests.RecordObjectives(charId, q.QuestId, task.Id, task.TargetCount, credits,
-                nextTask?.Id ?? 0, nextTask?.TargetCount ?? 0, changes.Length == 0 ? null : changes);
+                nextTask?.Id ?? 0, nextTask?.TargetCount ?? 0, changes.Length == 0 ? null : changes, progression, travel);
             if (next is null)
                 continue;
 
+            if (next.Step != task.Id && travel is { } exit)
+            {
+                if (progression is { } earnedState)
+                    session.ApplyPersistedProgression(earnedState);
+                await _worldHandlers.LoadPersistedLocationAsync(session, exit.ZoneId, exit.X, exit.Y, exit.Z, ct);
+                return true;
+            }
+
             updated.Add(next);
             inventoryChanged |= changes.Length > 0 && next.Step != task.Id;
+            if (next.Step != task.Id && progression is { } earned && stepReward is not null)
+            {
+                session.ApplyPersistedProgression(earned);
+                await SendQuestRewardAsync(session, stepReward.Exp, levelsGained, ct);
+            }
             if (kind == QuestTaskKind.WorkObject && nextTask is { Kind: QuestTaskKind.DeliverWorkSample, SampleName: { } sampleName }
                 && next.Step == nextTask.Id)
                 await session.SendSystemChatAsync($"Collected {sampleName}.", ct);
@@ -301,9 +350,8 @@ public sealed partial class QuestHandlers
 
         if (updated.Count > 0)
         {
-            var (eventChanged, eventTeleport) = await AdvanceEventTasksAsync(session, ct);
-            if ((destination ?? eventTeleport) is { } exit
-                && await _worldHandlers.TeleportAsync(session, exit.ZoneId, exit.X, exit.Y, exit.Z, ct))
+            var (eventChanged, teleported) = await AdvanceEventTasksAsync(session, ct);
+            if (teleported)
                 return true;
 
             if (inventoryChanged)
@@ -411,14 +459,18 @@ public sealed partial class QuestHandlers
         buttons.Add(new DialogButtonEntry { Id = (uint)choices.Count + 1, Index = (uint)choices.Count + 1, Type = 1, Text = closeLabel });
         _activeDialogs[session.SessionId] = new NpcDialog(req.GameId, choices);
         var rewards = new List<DialogRewardEntry>();
-        if (type == 2 || choices.Any(c => c.IsTurnIn))
+        var rewardChoice = choices.FirstOrDefault(c => c.IsTurnIn) ?? (type == 2 ? choices.FirstOrDefault() : null);
+        if (rewardChoice is not null && _catalog.FindQuest(rewardChoice.QuestId) is { } rewardQuest)
         {
+            var reward = GetFinalReward(session, rewardQuest);
             rewards.Add(new DialogRewardEntry
             {
                 Mode = 0,
                 Type = 0,
-                Exp = (ulong)(350L + session.Level * 150L),
-                Money = (ulong)(500L + session.Level * 100L)
+                Exp = (ulong)reward.Exp,
+                Money = (ulong)reward.Money,
+                Items = reward.ItemsForClass(session.ActiveCharacter!.Class)
+                    .Select(item => new DialogRewardItem { Id = item.ItemId, Amount = item.Amount }).ToList()
             });
         }
 
@@ -469,9 +521,8 @@ public sealed partial class QuestHandlers
                 && _catalog.FindQuest(choice.QuestId)?.Tasks.FirstOrDefault() is { } first
                 && _quests.Accept(charId, choice.QuestId, first.Id, first.TargetCount))
             {
-                var (eventChanged, eventTeleport) = await AdvanceEventTasksAsync(session, ct);
-                if (eventTeleport is { } exit
-                    && await _worldHandlers.TeleportAsync(session, exit.ZoneId, exit.X, exit.Y, exit.Z, ct))
+                var (eventChanged, teleported) = await AdvanceEventTasksAsync(session, ct);
+                if (teleported)
                 {
                     await session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
                     return;
@@ -509,6 +560,8 @@ public sealed partial class QuestHandlers
         var req = CCancelQuestPacket.Decode(packet);
         if (_quests.Abandon(session.ActiveCharacter.Id, (int)req.QuestId))
         {
+            if (session.Player.QuestMovie?.QuestId == (int)req.QuestId)
+                session.Player.QuestMovie = null;
             await SendActiveQuestsAsync(session, ct);
             await session.SendSystemChatAsync($"Abandoned Quest #{req.QuestId}.", ct);
         }
@@ -557,12 +610,12 @@ public sealed partial class QuestHandlers
 
         var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(q => q.QuestId);
         if (CanOffer(req.QuestId, known)
-            && _catalog.FindQuest(req.QuestId)?.Tasks.FirstOrDefault() is { } first
+            && _catalog.FindQuest(req.QuestId) is { StartArea: null, RequiresExplicitStart: false } template
+            && template.Tasks.FirstOrDefault() is { } first
             && _quests.Accept(character.Id, req.QuestId, first.Id, first.TargetCount))
         {
-            var (eventChanged, eventTeleport) = await AdvanceEventTasksAsync(session, ct);
-            if (eventTeleport is { } exit
-                && await _worldHandlers.TeleportAsync(session, exit.ZoneId, exit.X, exit.Y, exit.Z, ct))
+            var (eventChanged, teleported) = await AdvanceEventTasksAsync(session, ct);
+            if (teleported)
                 return;
 
             if (eventChanged)
@@ -579,56 +632,65 @@ public sealed partial class QuestHandlers
 
     private async Task CompleteQuestAndRewardAsync(ClientSession session, int questId, CancellationToken ct, bool suppressRefresh = false)
     {
-        if (session.ActiveCharacter is not { } character || !session.Alive)
+        if (session.ActiveCharacter is not { } character || !session.Alive
+            || _catalog.FindQuest(questId) is not { } template)
             return;
 
-        long xpReward = 350L + session.Level * 150L;
-        long goldReward = 500L + session.Level * 100L;
-        var progression = session.CalculateReward(xpReward, goldReward, out int levelsGained);
-        if (!_quests.Complete(character.Id, questId, progression))
+        var reward = GetFinalReward(session, template);
+        var progression = session.CalculateReward(reward.Exp, reward.Money, out int levelsGained);
+        var followUps = _catalog.GetAutoChainedQuests(questId)
+            .Where(quest => quest.Tasks.Length > 0)
+            .Select(quest => new QuestStart(quest.QuestId, quest.Tasks[0].Id, quest.Tasks[0].TargetCount)).ToArray();
+        if (!_quests.Complete(character.Id, questId, progression, RewardItems(reward, character.Class), followUps))
             return;
         session.ApplyPersistedProgression(progression);
 
-        // Automatically accept any DataCenter follow-up quests that chain directly from this quest without a StartNpc.
-        var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(q => q.QuestId);
-        foreach (var followUp in _catalog.GetAutoChainedQuests(questId))
-        {
-            if (known.ContainsKey(followUp.QuestId) || followUp.Tasks.FirstOrDefault() is not { } first)
-                continue;
-            if (_quests.Accept(character.Id, followUp.QuestId, first.Id, first.TargetCount))
-                Console.WriteLine($"[Session {session.SessionId}] Auto-chained quest #{followUp.QuestId} ('{followUp.Title}') after completing #{questId}.");
-        }
+        await SendQuestRewardAsync(session, reward.Exp, levelsGained, ct);
+        await _inventoryHandlers.SendInventoryAsync(session, ct);
+        await _services.SendAchievementsAsync(session, ct);
+        await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {reward.Exp} XP and {reward.Money} gold.", ct);
 
+        if (!suppressRefresh)
+        {
+            if ((await AdvanceEventTasksAsync(session, ct)).Teleported)
+                return;
+
+            await SendActiveQuestsAsync(session, ct);
+        }
+    }
+
+    private static QuestInventoryChange[] RewardItems(QuestReward? reward, int characterClass) =>
+        reward?.ItemsForClass(characterClass).Select(item => new QuestInventoryChange(item.ItemId, checked((int)item.Amount))).ToArray() ?? [];
+
+    private static QuestReward GetFinalReward(ClientSession session, QuestTemplateInfo template)
+    {
+        if (template.Rewards.Length == 0)
+            return new QuestReward(350L + session.Level * 150L, 500L + session.Level * 100L, []);
+        var finalReward = template.FinalTask is { } task ? template.RewardFor(task) : null;
+        if (finalReward is null && template.Rewards.Length == 1 && template.Tasks.All(task => task.RewardGroup == 0))
+            finalReward = template.Rewards[0];
+        return finalReward ?? new QuestReward(0, 0, []);
+    }
+
+    private async Task SendQuestRewardAsync(ClientSession session, long xpReward, int levelsGained, CancellationToken ct)
+    {
         await session.SendPacketAsync(new SPlayerChangeExpPacket
         {
             TotalExp = session.Exp,
             GainedTotalExp = xpReward,
             LevelExp = session.Exp,
-            NextLevelExp = ClientSession.ExpRequiredForLevel(session.Level)
+            NextLevelExp = session.Player.ExperienceThreshold(session.Level)
         }.Encode(), ct);
 
         if (levelsGained > 0)
         {
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId,
+            await _world.BroadcastInZoneAsync(session.Space,
                 new SUserLevelupPacket { GameId = session.GameId, Level = session.Level }.Encode(),
                 excludeGameId: null, ct);
             await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
             await _worldHandlers.SendSkillListAsync(session, ct);
         }
 
-        await _inventoryHandlers.SendInventoryAsync(session, ct);
-        await _services.SendAchievementsAsync(session, ct);
-        await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {xpReward} XP and {goldReward} gold.", ct);
-
-        if (!suppressRefresh)
-        {
-            var (_, eventTeleport) = await AdvanceEventTasksAsync(session, ct);
-            if (eventTeleport is { } exit
-                && await _worldHandlers.TeleportAsync(session, exit.ZoneId, exit.X, exit.Y, exit.Z, ct))
-                return;
-
-            await SendActiveQuestsAsync(session, ct);
-        }
     }
 
 }

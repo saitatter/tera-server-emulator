@@ -11,7 +11,7 @@ namespace Tera.Server;
 /// </summary>
 public sealed class WorldManager
 {
-    internal sealed record Presence(ClientSession Session, ulong GameId, string Name, int ZoneId, int ZoneVisit);
+    internal sealed record Presence(ClientSession Session, ulong GameId, string Name, WorldSpace Space, int ZoneVisit);
 
     private readonly ConcurrentDictionary<ulong, ClientSession> _reserved = new();
     private readonly ConcurrentDictionary<ulong, Presence> _visible = new();
@@ -29,8 +29,8 @@ public sealed class WorldManager
         {
             var character = session.ActiveCharacter ?? throw new InvalidOperationException("No selected character.");
             session.Player.VisiblePeerIds.Clear();
-            var presence = new Presence(session, session.GameId, character.Name, session.CurrentZoneId, session.ZoneVisit);
-            var peers = GetZone(presence.ZoneId, presence.GameId);
+            var presence = new Presence(session, session.GameId, character.Name, session.Space, session.ZoneVisit);
+            var peers = GetZone(presence.Space, presence.GameId);
             _visible.TryAdd(presence.GameId, presence);
             session.CompleteWorldLoad();
 
@@ -63,10 +63,10 @@ public sealed class WorldManager
 
             _visible.TryRemove(presence.GameId, out _);
             session.Player.VisiblePeerIds.Clear();
-            foreach (var peer in GetZone(presence.ZoneId, presence.GameId))
+            foreach (var peer in GetZone(presence.Space, presence.GameId))
                 peer.Session.Player.VisiblePeerIds.Remove(presence.GameId);
             byte[] despawn = new SDespawnUserPacket { GameId = presence.GameId, Type = 1 }.Encode();
-            await BroadcastInZoneAsync(presence.ZoneId, despawn, presence.GameId, ct);
+            await BroadcastInZoneAsync(presence.Space, despawn, presence.GameId, ct);
         }
         finally
         {
@@ -91,8 +91,8 @@ public sealed class WorldManager
     public Task BroadcastAllAsync(byte[] packet, CancellationToken ct) =>
         Task.WhenAll(_visible.Values.Select(p => SendToPresenceAsync(p, packet, ct)));
 
-    public Task BroadcastInZoneAsync(int zoneId, byte[] packet, ulong? excludeGameId, CancellationToken ct) =>
-        Task.WhenAll(GetZone(zoneId, excludeGameId).Select(p => SendToPresenceAsync(p, packet, ct)));
+    internal Task BroadcastInZoneAsync(WorldSpace space, byte[] packet, ulong? excludeGameId, CancellationToken ct) =>
+        Task.WhenAll(GetZone(space, excludeGameId).Select(p => SendToPresenceAsync(p, packet, ct)));
 
     internal Task SendToOnlineAsync(ClientSession session, ulong gameId, byte[] packet, CancellationToken ct, bool quiet = false) =>
         _visible.TryGetValue(gameId, out var presence) && presence.Session == session
@@ -101,8 +101,8 @@ public sealed class WorldManager
 
     internal Presence? FindPresence(ulong gameId) => _visible.GetValueOrDefault(gameId);
 
-    internal Presence[] GetZone(int zoneId, ulong? excludeGameId = null) =>
-        _visible.Values.Where(p => p.ZoneId == zoneId && p.GameId != excludeGameId).ToArray();
+    internal Presence[] GetZone(WorldSpace space, ulong? excludeGameId = null) =>
+        _visible.Values.Where(p => p.Space == space && p.GameId != excludeGameId).ToArray();
 
     internal async Task SendToPresenceAsync(Presence presence, byte[] packet, CancellationToken ct, bool quiet = false)
     {

@@ -7,15 +7,16 @@ using Tera.Server.Dispatching;
 
 namespace Tera.Server.Handlers;
 
-public sealed record DroppedLoot(
+internal sealed record DroppedLoot(
     ulong GameId,
-    int ZoneId,
+    WorldSpace Space,
     uint ItemId,
     int Amount,
     float X,
     float Y,
     float Z,
-    ulong OwnerGameId);
+    ulong OwnerGameId,
+    long ReservedUntil);
 
 public sealed partial class InventoryHandlers
 {
@@ -27,20 +28,35 @@ public sealed partial class InventoryHandlers
     {
         uint ownerPlayerId = (uint)(killer.ActiveCharacter?.Id ?? 0);
         string ownerName = killer.ActiveCharacter?.Name ?? string.Empty;
+        int reserveMs = Math.Clamp(killer.Config.Gameplay.LootReservationMs, 0, 60_000);
+
+        if (killer.Config.Gameplay.FindNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId)?.Loot is { } entries)
+        {
+            foreach (var entry in entries)
+            {
+                if (entry.ItemId == 0 || entry.MinAmount <= 0 || entry.MaxAmount < entry.MinAmount
+                    || Random.Shared.Next(10_000) >= entry.ChanceBasisPoints)
+                    continue;
+                int amount = (int)Random.Shared.NextInt64(entry.MinAmount, (long)entry.MaxAmount + 1);
+                await SpawnDropAsync(npc.Space, entry.ItemId, amount, npc.X + 20f, npc.Y, npc.Z,
+                    killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName, reserveMs);
+            }
+            return;
+        }
 
         int goldAmount = Math.Max(10, npc.Template.Level * 25 + Random.Shared.Next(5, 35));
-        await SpawnDropAsync(npc.ZoneId, GoldItemId, goldAmount, npc.X + 20f, npc.Y, npc.Z, killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName);
+        await SpawnDropAsync(npc.Space, GoldItemId, goldAmount, npc.X + 20f, npc.Y, npc.Z, killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName, reserveMs);
 
         // 50% chance to drop a health or mana potion
         if (Random.Shared.Next(100) < 50)
         {
             uint potionId = Random.Shared.Next(2) == 0 ? HealthPotionId : ManaPotionId;
-            await SpawnDropAsync(npc.ZoneId, potionId, 1, npc.X - 20f, npc.Y + 15f, npc.Z, killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName);
+            await SpawnDropAsync(npc.Space, potionId, 1, npc.X - 20f, npc.Y + 15f, npc.Z, killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName, reserveMs);
         }
     }
 
-    public async Task SpawnDropAsync(
-        int zoneId,
+    private async Task SpawnDropAsync(
+        WorldSpace space,
         uint itemId,
         int amount,
         float x,
@@ -50,10 +66,11 @@ public sealed partial class InventoryHandlers
         ulong sourceGameId,
         CancellationToken ct,
         uint ownerPlayerId = 0,
-        string ownerName = "")
+        string ownerName = "",
+        int reserveMs = 0)
     {
         ulong dropId = (ulong)Interlocked.Increment(ref _nextDropGameId);
-        var drop = new DroppedLoot(dropId, zoneId, itemId, amount, x, y, z, ownerGameId);
+        var drop = new DroppedLoot(dropId, space, itemId, amount, x, y, z, ownerGameId, Environment.TickCount64 + reserveMs);
         _drops[dropId] = drop;
 
         byte[] pkt = new SSpawnDropitemPacket
@@ -72,7 +89,7 @@ public sealed partial class InventoryHandlers
         }.Encode();
 
         _ = ExpireDropAsync(drop, ct);
-        await _world.BroadcastInZoneAsync(zoneId, pkt, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(space, pkt, excludeGameId: null, ct);
     }
 
     private async Task ExpireDropAsync(DroppedLoot drop, CancellationToken ct)
@@ -95,7 +112,7 @@ public sealed partial class InventoryHandlers
     }
 
     private Task BroadcastDropDespawnAsync(DroppedLoot drop, CancellationToken ct) =>
-        _world.BroadcastInZoneAsync(drop.ZoneId, new SDespawnDropitemPacket { GameId = drop.GameId }.Encode(), excludeGameId: null, ct);
+        _world.BroadcastInZoneAsync(drop.Space, new SDespawnDropitemPacket { GameId = drop.GameId }.Encode(), excludeGameId: null, ct);
 
 
     [PacketHandler(GameOpcode.C_TRY_LOOT_DROPITEM)]
@@ -105,7 +122,8 @@ public sealed partial class InventoryHandlers
             return;
 
         var req = CTryLootDropitemPacket.Decode(packet);
-        if (!_drops.TryGetValue(req.GameId, out var drop) || drop.ZoneId != session.CurrentZoneId)
+        if (!_drops.TryGetValue(req.GameId, out var drop) || drop.Space != session.Space
+            || drop.OwnerGameId != session.GameId && Environment.TickCount64 < drop.ReservedUntil)
             return;
 
         float dx = drop.X - session.X;

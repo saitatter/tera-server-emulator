@@ -55,7 +55,7 @@ public sealed partial class WorldSessionTests
 
         public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100,
             int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null,
-            bool withCollection = false, bool withEventChain = false)
+            bool withCollection = false, bool withEventChain = false, GameplayRules? gameplay = null)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
@@ -73,7 +73,7 @@ public sealed partial class WorldSessionTests
                 [
                     new(9100, null,
                     [
-                        new(7, 9, QuestTaskKind.Kill, [new([new QuestNpc(9000, 1)], 1)], null),
+                        new(7, 9, QuestTaskKind.Kill, [new([new QuestNpc(9000, 1)], 1)], null) { ShareKills = true },
                         new(9, null, QuestTaskKind.VisitNpc, [new([guide], 1)], new QuestPosition(5, 16350f, 1253f, -4410f))
                     ]),
                     new(9101, null, [new(1, null, QuestTaskKind.Kill, [new([new QuestNpc(9000, 2)], 1)], null)])
@@ -134,13 +134,34 @@ public sealed partial class WorldSessionTests
                     quests.Add(new(9200, guide,
                     [
                         new(1, null, QuestTaskKind.VisitNpc, [new([guide], 1)], new(5, 16350f, 1253f, -4410f))
-                    ]) { Title = "Event Chain Starter" });
+                    ])
+                    {
+                        Title = "Event Chain Starter",
+                        Rewards = [new(31, 57, [new(130001, 2), new(130002, 1, CharacterClass: 999)])]
+                    });
                     quests.Add(new(9201, null,
                     [
-                        new(1, 2, QuestTaskKind.Unsupported, [], null),
-                        new(2, 3, QuestTaskKind.Kill, [new([dynamicMob], 1)], new(5, 16400f, 1253f, -4410f)),
-                        new(3, null, QuestTaskKind.Unsupported, [], null)
+                        new(1, 2, QuestTaskKind.Movie, [], null) { MovieId = 80001 },
+                        new(2, 3, QuestTaskKind.Teleport, [], null) { Destination = new(5, 16400f, 1253f, -4410f) },
+                        new(3, 4, QuestTaskKind.Kill, [new([dynamicMob], 1)], new(5, 16400f, 1253f, -4410f))
+                        {
+                            EncounterSpawns =
+                            [
+                                new(dynamicMob, new(5, 16400f, 1253f, -4410f), DelayMs: 250, Boss: true),
+                                new(dynamicMob, new(5, 16500f, 1253f, -4410f), DelayMs: 250)
+                            ]
+                        },
+                        new(4, null, QuestTaskKind.Unsupported, [], null)
                     ]) { RequiredQuestId = 9200, Title = "Auto-Chained Event Quest" });
+                    quests.Add(new(9202, null, [new(1, null, QuestTaskKind.VisitNpc, [new([guide], 1)], null)])
+                    {
+                        RequiredQuestId = 9200,
+                        StartArea = new(5, 987654,
+                        [
+                            new(5, 16650, 1210, -4410), new(5, 16750, 1210, -4410),
+                            new(5, 16750, 1290, -4410), new(5, 16650, 1290, -4410)
+                        ], -4450, -4350)
+                    });
                 }
                 File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);
@@ -163,7 +184,12 @@ public sealed partial class WorldSessionTests
                     """);
             }
             _opcodes = withOpcodeOverrides ? OpcodeMap.LoadFromFile(mapPath) : OpcodeMap.CreateDefault();
-            Game = new GameServer(new ServerConfig { DatabasePath = _databasePath, NpcRespawnDelayMs = respawnDelayMs }, _opcodes, catalog);
+            Game = new GameServer(new ServerConfig
+            {
+                DatabasePath = _databasePath, NpcRespawnDelayMs = respawnDelayMs,
+                SoloZoneIds = withEventChain ? new HashSet<int> { 5 } : new HashSet<int>(),
+                Gameplay = gameplay ?? GameplayRules.Default
+            }, _opcodes, catalog);
             Characters = new SqliteCharacterStore(_databasePath);
             Quests = new SqliteQuestStore(_databasePath);
             Inventory = new SqliteInventoryStore(_databasePath);

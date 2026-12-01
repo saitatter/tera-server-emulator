@@ -7,7 +7,7 @@ namespace Tera.Database;
 /// <summary>
 /// SQLite-backed character inventory and equipment store.
 /// </summary>
-public sealed class SqliteInventoryStore : IInventoryStore
+public sealed partial class SqliteInventoryStore : IInventoryStore
 {
     public const uint ContainerInventory = 0;
     public const uint ContainerEquipment = 14;
@@ -48,6 +48,28 @@ public sealed class SqliteInventoryStore : IInventoryStore
             CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
             CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS character_companions (
+                character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+                item_id INTEGER NOT NULL,
+                PRIMARY KEY (character_id, item_id)
+            );
+            CREATE TABLE IF NOT EXISTS character_gathering (
+                character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+                node_id INTEGER NOT NULL,
+                ready_at INTEGER NOT NULL,
+                PRIMARY KEY (character_id, node_id)
+            );
+            CREATE TABLE IF NOT EXISTS broker_listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                seller INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+                item_id INTEGER NOT NULL,
+                amount INTEGER NOT NULL,
+                price INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS broker_proceeds (
+                seller INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+                amount INTEGER NOT NULL
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -446,6 +468,7 @@ public sealed class SqliteInventoryStore : IInventoryStore
     {
         ContainerInventory => MaxInventorySlots,
         ContainerEquipment => MaxEquipmentSlots,
+        ContainerVault => 100,
         _ => 0
     };
 

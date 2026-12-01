@@ -13,6 +13,12 @@ var config = new ServerConfig
     ServerName = Environment.GetEnvironmentVariable("TERA_SERVER_NAME") ?? "TeraEmu-115.02",
     OpcodeMapPath = Environment.GetEnvironmentVariable("TERA_OPCODE_MAP"),
     DatabasePath = Environment.GetEnvironmentVariable("TERA_DB_PATH") ?? "data/tera.db",
+    SoloZoneIds = (Environment.GetEnvironmentVariable("TERA_SOLO_ZONES") ?? "")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(value => int.Parse(value, System.Globalization.CultureInfo.InvariantCulture)).ToHashSet(),
+    Gameplay = Environment.GetEnvironmentVariable("TERA_GAMEPLAY_RULES_PATH") is { Length: > 0 } rulesPath
+        ? GameplayRules.Load(rulesPath)
+        : GameplayRules.Default,
     DataCenterPath = Environment.GetEnvironmentVariable("TERA_DATACENTER_PATH")
         ?? Path.Combine("client", "S1Game", "S1Data", "DataCenter_Final_EUR.dat")
 };
@@ -23,7 +29,13 @@ OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exi
 
 GameDataCatalog catalog = GameDataCatalog.Empty;
 string gameDataCacheDir = Path.Combine("data", "game_data");
-if (Directory.Exists(gameDataCacheDir) || File.Exists(config.DataCenterPath))
+if (Environment.GetEnvironmentVariable("TERA_GAME_DATA_PATH") is { Length: > 0 } catalogPath)
+{
+    if (!Directory.Exists(catalogPath))
+        throw new DirectoryNotFoundException(catalogPath);
+    catalog = GameDataCatalog.LoadFromDirectory(catalogPath);
+}
+else if (Directory.Exists(gameDataCacheDir) || File.Exists(config.DataCenterPath))
 {
     var sw = System.Diagnostics.Stopwatch.StartNew();
     catalog = GameDataCatalog.LoadOrBuildCache(config.DataCenterPath, gameDataCacheDir);

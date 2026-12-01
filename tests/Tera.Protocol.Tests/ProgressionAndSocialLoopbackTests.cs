@@ -168,14 +168,19 @@ public sealed partial class WorldSessionTests
     }
 
     [Fact]
-    public async Task EventDrivenQuestChain_AutoChainsAdvancesEventStepsAndSpawnsDynamicTargets()
+    public async Task EventDrivenQuestChain_WaitsForMovieAndPersistsTravelBeforeSpawningTargets()
     {
         await using var host = new LoopbackGame(withMonster: true, withEventChain: true);
         int charId = host.CreateCharacter("EventRunner");
+        int observerId = host.CreateCharacter("Observer");
         Assert.True(host.Quests.Accept(charId, 9200, step: 1, targetCount: 1));
 
+        var observer = await host.ConnectAsync();
+        var observerEntry = await observer.EnterWorldAsync(observerId);
         var client = await host.ConnectAsync();
         var entryPackets = await client.EnterWorldAsync(charId);
+        Assert.DoesNotContain(entryPackets, p => OpcodeOf(p) == GameOpcode.S_SPAWN_USER);
+        Assert.DoesNotContain(await observer.BarrierAsync(), opcode => opcode == GameOpcode.S_SPAWN_USER);
 
         // Locate Test guide (9000:3) and ensure dynamic mob (9000:99) is NOT spawned yet.
         var initialSpawns = entryPackets
@@ -183,29 +188,80 @@ public sealed partial class WorldSessionTests
             .Select(p => SSpawnNpcPacket.Decode(p))
             .ToArray();
         var guide = Assert.Single(initialSpawns, s => s.HuntingZoneId == 9000 && s.TemplateId == 3u);
+        Assert.DoesNotContain(observerEntry.Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC),
+            p => SSpawnNpcPacket.Decode(p).GameId == guide.GameId);
         Assert.DoesNotContain(initialSpawns, s => s.HuntingZoneId == 9000 && s.TemplateId == 99u);
 
         // Talk to guide -> credits VisitNpc on 9200 -> 9200 ready to turn in.
         await client.SendAsync(new CNpcContactPacket { GameId = guide.GameId }.Encode());
         await client.ReadThroughAsync(GameOpcode.S_DIALOG);
 
-        // Turn in 9200 (choice index 1) -> auto-chains 9201, skips event step 1 -> step 2, dynamically spawns 9000:99!
+        // Turning in the first quest starts the movie for the follow-up.
         await client.SendAsync(new CDialogPacket { Id = 1, Index = 1 }.Encode());
         var chainPackets = await client.ReadThroughAsync(GameOpcode.S_DIALOG_CLOSE);
 
         var q9200 = host.Quests.Get(charId, 9200);
         Assert.NotNull(q9200);
         Assert.True(q9200.Completed);
+        Assert.Equal(31, host.Characters.GetById(charId)?.Exp);
+        Assert.Equal(2u, Assert.Single(host.Inventory.GetByCharacter(charId), i => i.ItemId == 130001).Amount);
+        Assert.DoesNotContain(host.Inventory.GetByCharacter(charId), i => i.ItemId == 130002);
 
         var q9201 = host.Quests.Get(charId, 9201);
         Assert.NotNull(q9201);
         Assert.False(q9201.Completed);
-        Assert.Equal(2, q9201.Step); // Step 1 (Unsupported event) was skipped automatically!
+        Assert.Equal(1, q9201.Step);
+        Assert.Contains(chainPackets, p => OpcodeOf(p) == GameOpcode.S_PLAY_MOVIE && SPlayMoviePacket.Decode(p).Movie == 80001);
+        await client.SendAsync(new CEndMoviePacket { Movie = 80002 }.Encode());
+        await client.SendAsync(GameOpcode.C_REQUEST_GAMESTAT_PING);
+        await client.ReadThroughAsync(GameOpcode.S_RESPONSE_GAMESTAT_PONG);
+        Assert.Equal(1, host.Quests.Get(charId, 9201)?.Step);
 
-        var dynamicSpawn = chainPackets
-            .Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC)
-            .Select(p => SSpawnNpcPacket.Decode(p))
-            .FirstOrDefault(s => s.HuntingZoneId == 9000 && s.TemplateId == 99u);
-        Assert.NotNull(dynamicSpawn);
+        await client.SendAsync(new CEndMoviePacket { Movie = 80001 }.Encode());
+        await client.ReadThroughAsync(GameOpcode.S_LOAD_TOPO);
+        Assert.Equal(3, host.Quests.Get(charId, 9201)?.Step);
+        Assert.Equal(16400f, host.Characters.GetById(charId)?.X);
+
+        await client.FinishLoadingAsync();
+        var boss = SSpawnNpcPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SPAWN_NPC))[^1]);
+        var add = SSpawnNpcPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SPAWN_NPC))[^1]);
+        Assert.Equal(99u, boss.TemplateId);
+        Assert.Equal(99u, add.TemplateId);
+        Assert.DoesNotContain(await observer.BarrierAsync(), opcode => opcode == GameOpcode.S_SPAWN_NPC);
+
+        await client.CastAtAsync(boss.GameId, 16400f);
+        var phaseEnd = await client.ReadThroughAsync(GameOpcode.S_QUEST_INFO);
+        var after = await client.ReadThroughAsync(GameOpcode.S_DESPAWN_NPC);
+        Assert.Contains(phaseEnd, p => OpcodeOf(p) == GameOpcode.S_BOSS_GAGE_INFO);
+        Assert.Equal(add.GameId, SDespawnNpcPacket.Decode(after[^1]).GameId);
+        Assert.Equal(4, host.Quests.Get(charId, 9201)?.Step);
+        Assert.DoesNotContain(await observer.BarrierAsync(), opcode => opcode == GameOpcode.S_DESPAWN_NPC);
+    }
+
+    [Fact]
+    public async Task QuestLogin_ResumesPendingTravelAndChecksTerritoryStart()
+    {
+        await using var host = new LoopbackGame(withMonster: true, withEventChain: true);
+        int character = host.CreateCharacter("TravelResume");
+        Assert.True(host.Quests.Accept(character, 9200, 1, 1));
+        Assert.NotNull(host.Quests.AdvanceStep(character, 9200, 1, 0, 0));
+        Assert.True(host.Quests.Complete(character, 9200));
+        Assert.True(host.Quests.Accept(character, 9201, 2, 0));
+        var client = await host.ConnectAsync();
+        await client.LoginAsync();
+        await client.SelectAsync(character);
+        await client.ReadThroughAsync(GameOpcode.S_LOAD_TOPO);
+        await client.SendAsync(GameOpcode.C_LOAD_TOPO_FIN);
+        await client.ReadThroughAsync(GameOpcode.S_LOAD_TOPO);
+        Assert.Equal(16400f, host.Characters.GetById(character)?.X);
+        Assert.Equal(3, host.Quests.Get(character, 9201)?.Step);
+        await client.FinishLoadingAsync();
+        Assert.Null(host.Quests.Get(character, 9202));
+        await client.SendLocationAsync(16700, z: -4500);
+        await client.BarrierAsync();
+        Assert.Null(host.Quests.Get(character, 9202));
+        await client.SendLocationAsync(16700);
+        await client.BarrierAsync();
+        Assert.Equal(1, host.Quests.Get(character, 9202)?.Step);
     }
 }

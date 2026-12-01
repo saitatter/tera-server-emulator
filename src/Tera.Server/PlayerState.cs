@@ -10,7 +10,7 @@ namespace Tera.Server;
 /// Holds the in-world gameplay state for an active character (vitals, progression,
 /// combat status, skill cooldowns, coordinates, and AOI visibility), decoupled from TCP transport.
 /// </summary>
-public sealed class PlayerState
+public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresholds = null)
 {
     public CharacterRecord? ActiveCharacter { get; private set; }
     public ulong GameId { get; private set; }
@@ -37,7 +37,10 @@ public sealed class PlayerState
     public int BonusDefense { get; set; }
 
     internal (uint ActionId, ulong SkillId)? ActiveSkill { get; set; }
+    internal (int QuestId, int Step, uint MovieId)? QuestMovie { get; set; }
+    internal long CollectionRefreshAt { get; set; }
     internal Dictionary<uint, Queue<long>> SkillCooldowns { get; } = [];
+    internal Dictionary<int, long> SharedCooldowns { get; } = [];
     internal long SkillInvincibleUntil { get; set; }
     internal (int Type, int Id)? ShopContract { get; set; }
     internal long LastCombatTimeMs { get; private set; }
@@ -55,6 +58,9 @@ public sealed class PlayerState
 
     public static long ExpRequiredForLevel(int level) =>
         level <= 1 ? 500L : (long)Math.Round(500.0 * Math.Pow(level, 2.2));
+
+    internal long ExperienceThreshold(int level) =>
+        experienceThresholds?.GetValueOrDefault(level) is > 0 and var threshold ? threshold : ExpRequiredForLevel(level);
 
     public static long MaxHpAt(int level) => 4500L + level * 500L;
     public static int MaxMpAt(int level) => 1900 + level * 100;
@@ -81,6 +87,8 @@ public sealed class PlayerState
     {
         ZoneVisit++;
         ActiveSkill = null;
+        QuestMovie = null;
+        CollectionRefreshAt = 0;
         SkillInvincibleUntil = 0;
         ShopContract = null;
         CurrentZoneId = zoneId;
@@ -98,7 +106,9 @@ public sealed class PlayerState
         BonusAttack = 0;
         BonusDefense = 0;
         ActiveSkill = null;
+        QuestMovie = null;
         SkillCooldowns.Clear();
+        SharedCooldowns.Clear();
         SkillInvincibleUntil = 0;
         ShopContract = null;
         InCombatStance = false;
@@ -173,9 +183,9 @@ public sealed class PlayerState
         if (gainedExp > 0 && level < 70)
         {
             exp = gainedExp > long.MaxValue - exp ? long.MaxValue : exp + gainedExp;
-            while (level < 70 && exp >= ExpRequiredForLevel(level))
+            while (level < 70 && exp >= ExperienceThreshold(level))
             {
-                exp -= ExpRequiredForLevel(level);
+                exp -= ExperienceThreshold(level);
                 level++;
             }
 

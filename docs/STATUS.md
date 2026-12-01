@@ -22,7 +22,7 @@
 | `Tera.Server` (Transport & Lobby) | Verified (Live) | Encrypted handshake, `C_CHECK_VERSION`, `C_LOGIN_ARBITER`, character creation/selection/deletion, and world entry (`S_LOGIN`, `S_LOAD_TOPO`, `S_SPAWN_ME`). |
 | `Tera.DataCenter` | Verified (Local Artifact) | Decrypts `DataCenter_Final_EUR.dat` v387463 and caches 102 skill sets, 25,979 NPCs, 42,002 spawns, 2,591 quests, and 1,337 curated shop items (`VIPShop` + `StyleShopItemList`). The task reader recognized 3,082 single-NPC visit tasks and 980 kill tasks without unsupported conditions. |
 | `Tera.Database` | Verified (Unit + Headless) | Tests cover account slot limits, logout snapshots, inventory capacity, persisted equipment, per-objective quest counters, and atomic quest turn-in rewards. Existing local SQLite data loaded at startup. |
-| `Tera.Protocol` | Verified (Unit + Live) | 2,156 GF `115.02` opcodes registered and 191 with routes/send sites. Live traces confirm NPC contact, dialog events and selections, bag drag, collection, and the web shop request. Headless coverage includes inventory sort, shop contract replies, skill cooldowns, per-NPC marker updates, crests, tooltips, item level, blocklist enforcement, and native party contracts/leader transfer. |
+| `Tera.Protocol` | Verified (Unit + Live) | 2,156 GF `115.02` opcodes registered and 198 with routes/send sites. Live traces confirm NPC contact, dialog events and selections, bag drag, collection, and the web shop request. Headless coverage includes inventory sort, shop contract replies, skill cooldowns, per-NPC marker updates, crests, tooltips, item level, blocklist enforcement, and native party contracts/leader transfer. |
 | World Session Lifecycle | Verified (Headless) | Single character reservation, visibility after topology acknowledgement, same-zone reload, position validation, lobby return, party cleanup, and disconnect persistence. |
 | Gameplay Systems (Combat, Loot, Quests, Social) | Verified (Partial Headless) | Encrypted loopback tests cover damage, NPC chase, viewer-scoped death/respawn, player death and revive, equipment persistence, contested loot, objective-specific quest progression, and quest marker coordinates. Official-client gameplay verification is pending. |
 | `Tera.Portal` | Scaffolded | Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`. |
@@ -31,7 +31,7 @@
 
 The audit compares emulator commit `62d640f` with the installed GF client and DataCenter. Both hashes matched the table above. A fresh export of DataCenter revision `387463` with cache schema 14 classified **2,822 of 7,094 tasks** as unsupported across 1,619 quests. That count measures the parser's coverage. Encrypted loopback verifies the simplified quest path, and the live desktop evidence covers the tutorial through `59902`. The quest, combat and service gaps below still apply after the party, visibility and critter updates in `1af4a4f`.
 
-| Area | GF evidence | Current emulator behavior |
+| Area | GF evidence | Emulator behavior at the audit baseline |
 | :--- | :--- | :--- |
 | Stepstone story progression | Quest `59906` declares a territory-entry start condition `828:82800128`, a separate movement objective `828:82800127`, then dialogue, kills, a movie, and a teleport. The client data identifies the task types and later tracker destination. The movie ID and exact arrival pose for these task effects still need GF confirmation. | Accepts a no-NPC follow-up on prerequisite completion. It advances all `Unsupported` tasks, including movement, movie, and teleport steps. Its travel fallback infers a destination from a later tracker position. Login quest synchronization can advance a step without applying the inferred travel. |
 | Encounter scope | The catalog contains one boss placement (`828:5000`), seven `828:5006` placements, and ten `828:5011` placements in zone `9828`. Quest goals refer to these templates at different steps. | Loads these placements with the ordinary shared zone population. Players in the same zone share NPC state. The generic quest spawn fallback only adds templates missing from the static index and has no encounter wave or cleanup state. |
@@ -40,6 +40,15 @@ The audit compares emulator commit `62d640f` with the installed GF client and Da
 | Player services | The GF registry maps merchant basket and commit requests, companion lifecycle requests, and equipment progression requests. GF DataCenter includes companion and equipment progression sheets. | The embedded web shop grants items locally, while native shop contracts stream empty catalogs. NPC merchant transactions, pets and partners, enchanting, and broker transactions have no gameplay implementation. Revive supports type 0 in place. |
 
 The [roadmap](../ROADMAP.md#phase-6--gameplay-fidelity) gives the implementation order. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence) records the current wire and test boundaries.
+
+## Configurable Gameplay Runtime
+
+- Original quest definitions can use territory triggers, acknowledgement-gated movies, durable teleport steps, and private encounters with delayed spawns and phase cleanup. Unknown steps remain active. The shipped GF data still needs confirmed effect parameters for the later Stepstone quests.
+- Player and NPC skills resolve separate hit timings and areas. Configured player skills can share cooldowns, launch server-resolved projectiles, and set damage and critical behavior. NPCs can use configured perception, leash, respawn and attack rules, plus top-down obstacle navigation.
+- The runtime reads GF normal and class-filtered quest compensation groups. Stage and final rewards commit with quest and inventory changes. Local rules can set XP requirements, loot tables, pickup reservations, and nearby party credit.
+- The schema-15 export and reload verified 1,688 normal reward groups and multiple impact times for 15,374 player skill rows and 13,421 NPC skill rows in the local GF DataCenter.
+- Configured gathering, crafting, merchant, companion, revive, upgrade, vault and broker flows use the [local rules and commands](ARCHITECTURE.md#local-gameplay-rules). Native GF merchant, companion, crafting, enchanting, storage and broker panels remain open for protocol and desktop verification.
+- The Release build succeeded with zero warnings and errors. All 47 tests passed. New encrypted cases exercise teleport resumption, separate territory starts, gathering and cooldown, multi-impact combat, projectile launch and expiry, party rewards, pickup reservations, services, and configured revive.
 
 ## Verification on 2026-12-01
 

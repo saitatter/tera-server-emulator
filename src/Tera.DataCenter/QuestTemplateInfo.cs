@@ -18,7 +18,9 @@ public enum QuestTaskKind
     Gather,
     UseItem,
     DeliverItem,
-    ReachArea
+    ReachArea,
+    Movie,
+    Teleport
 }
 
 public sealed record QuestObjective(QuestNpc[] Targets, int RequiredCount, int WorkObjectId = 0,
@@ -27,6 +29,16 @@ public sealed record QuestObjective(QuestNpc[] Targets, int RequiredCount, int W
 public sealed record QuestCollection(int TemplateId, QuestPosition[] Locations);
 
 public readonly record struct QuestItemAmount(uint ItemId, uint Amount);
+
+public sealed record QuestRewardItem(uint ItemId, uint Amount, int? CharacterClass = null);
+
+public sealed record QuestReward(long Exp, long Money, QuestRewardItem[] Items)
+{
+    public IEnumerable<QuestRewardItem> ItemsForClass(int characterClass) =>
+        Items.Where(item => item.CharacterClass is null || item.CharacterClass == characterClass);
+}
+
+public sealed record QuestEncounterSpawn(QuestNpc Npc, QuestPosition Position, int DelayMs = 0, bool Boss = false);
 
 public readonly record struct VillagerDialogue(int HuntingZoneId, int TemplateId, int TextId);
 
@@ -61,6 +73,11 @@ public sealed record QuestTaskInfo(int Id, int? NextId, QuestTaskKind Kind, Ques
     public string? SampleName { get; init; }
     public int DialogTextId { get; init; }
     public QuestArea? Area { get; init; }
+    public uint MovieId { get; init; }
+    public QuestPosition? Destination { get; init; }
+    public QuestEncounterSpawn[] EncounterSpawns { get; init; } = [];
+    public int RewardGroup { get; init; }
+    public bool ShareKills { get; init; }
     public QuestItemAmount[] ConsumedItems { get; init; } = [];
     public QuestItemAmount[] GrantedItems { get; init; } = [];
     public QuestItemAmount[] RestoredItems { get; init; } = [];
@@ -74,6 +91,12 @@ public sealed record QuestTemplateInfo(int QuestId, QuestNpc? StartNpc, QuestTas
     public int RequiredQuestId { get; init; }
     public bool IsMission { get; init; }
     public int OfferTextId { get; init; }
+    public QuestArea? StartArea { get; init; }
+    public bool RequiresExplicitStart { get; init; }
+    public QuestReward?[] Rewards { get; init; } = [];
+
+    public QuestReward? RewardFor(QuestTaskInfo task) =>
+        task.RewardGroup > 0 && task.RewardGroup <= Rewards.Length ? Rewards[task.RewardGroup - 1] : null;
 
     public QuestTaskInfo? FindTask(int taskId) => Array.Find(Tasks, task => task.Id == taskId);
 

@@ -145,7 +145,8 @@ public sealed class SqliteQuestStore : IQuestStore
 
     public CharacterQuestRecord? RecordObjectives(int characterId, int questId, int step, int targetCount,
         IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount,
-        IReadOnlyList<QuestInventoryChange>? completionItems = null)
+        IReadOnlyList<QuestInventoryChange>? completionItems = null, CharacterProgression? stepReward = null,
+        QuestTravel? travel = null)
     {
         if (credits.Count == 0 || step <= 0 || targetCount <= 0)
             return null;
@@ -188,6 +189,11 @@ public sealed class SqliteQuestStore : IQuestStore
         if (advanced && completionItems is not null
             && !SqliteInventoryStore.ApplyQuestItems(conn, tx, characterId, completionItems))
             return null;
+        if (advanced && stepReward is { } progression
+            && !SqliteCharacterStore.WriteProgression(conn, tx, characterId, progression))
+            return null;
+        if (advanced)
+            WriteTravel(conn, tx, characterId, travel);
 
         using var update = CreateQuestCommand(conn, tx, characterId, questId);
         update.CommandText = """
@@ -209,7 +215,8 @@ public sealed class SqliteQuestStore : IQuestStore
         return result;
     }
 
-    public CharacterQuestRecord? AdvanceStep(int characterId, int questId, int expectedStep, int nextStep, int nextTargetCount)
+    public CharacterQuestRecord? AdvanceStep(int characterId, int questId, int expectedStep, int nextStep, int nextTargetCount,
+        QuestTravel? travel = null)
     {
         if (expectedStep <= 0)
             return null;
@@ -235,11 +242,13 @@ public sealed class SqliteQuestStore : IQuestStore
 
         var result = ReadRecord(reader);
         reader.Close();
+        WriteTravel(conn, tx, characterId, travel);
         tx.Commit();
         return result;
     }
 
-    public bool Complete(int characterId, int questId, CharacterProgression? reward = null)
+    public bool Complete(int characterId, int questId, CharacterProgression? reward = null,
+        IReadOnlyList<QuestInventoryChange>? rewardItems = null, IReadOnlyList<QuestStart>? followUps = null)
     {
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
@@ -258,14 +267,37 @@ public sealed class SqliteQuestStore : IQuestStore
             return false;
         if (reward is { } progression && !SqliteCharacterStore.WriteProgression(conn, tx, characterId, progression))
             return false;
+        if (rewardItems is { Count: > 0 } && !SqliteInventoryStore.ApplyQuestItems(conn, tx, characterId, rewardItems))
+            return false;
 
         cmd.CommandText = """
             INSERT INTO quest_completion_times (character_id, quest_id, completion_time)
             VALUES ($charId, $questId, unixepoch());
             """;
         cmd.ExecuteNonQuery();
+        if (followUps is not null)
+        {
+            foreach (var next in followUps)
+            {
+                using var start = CreateQuestCommand(conn, tx, characterId, next.QuestId);
+                start.CommandText = """
+                    INSERT OR IGNORE INTO character_quests (character_id, quest_id, step, progress, target_count, completed)
+                    VALUES ($charId, $questId, $step, 0, $goal, 0);
+                    """;
+                start.Parameters.AddWithValue("$step", next.Step);
+                start.Parameters.AddWithValue("$goal", next.TargetCount);
+                start.ExecuteNonQuery();
+            }
+        }
         tx.Commit();
         return true;
+    }
+
+    private static void WriteTravel(SqliteConnection conn, SqliteTransaction tx, int characterId, QuestTravel? travel)
+    {
+        if (travel is { } destination)
+            SqliteCharacterStore.WriteLocation(conn, tx, characterId, destination.ZoneId, destination.X, destination.Y,
+                destination.Z, destination.Heading, logoutTime: null);
     }
 
     public bool Abandon(int characterId, int questId)

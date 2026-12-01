@@ -34,7 +34,7 @@ public sealed class ClientSession
 
     private TeraSessionCrypto? _crypto;
 
-    public PlayerState Player { get; } = new();
+    public PlayerState Player { get; }
     public long SessionId { get; }
     public ServerConfig Config { get; }
     internal bool IsLoopback => _tcp.Client.RemoteEndPoint is IPEndPoint endpoint && IPAddress.IsLoopback(endpoint.Address);
@@ -50,6 +50,9 @@ public sealed class ClientSession
     public ulong GameId => Player.GameId;
     public uint TemplateId => Player.TemplateId;
     public int CurrentZoneId => Player.CurrentZoneId;
+    internal WorldSpace Space => Config.SoloZoneIds.Contains(CurrentZoneId)
+        ? new(CurrentZoneId, SessionId, ZoneVisit)
+        : new(CurrentZoneId);
     public float X => Player.X;
     public float Y => Player.Y;
     public float Z => Player.Z;
@@ -90,6 +93,7 @@ public sealed class ClientSession
         _stream = tcp.GetStream();
         _opcodes = opcodes;
         Config = config;
+        Player = new PlayerState(config.Gameplay.RequiredExperience);
         _characters = characters;
         _world = world;
         _dispatcher = dispatcher;

@@ -13,7 +13,8 @@ public sealed class SpawnedNpc
     private readonly object _lock = new();
 
     public ulong GameId { get; }
-    public int ZoneId { get; }
+    public int ZoneId => Space.ZoneId;
+    internal WorldSpace Space { get; }
     public NpcTemplateInfo Template { get; }
     public float SpawnX { get; }
     public float SpawnY { get; }
@@ -29,7 +30,8 @@ public sealed class SpawnedNpc
     public long CurrentHp { get; private set; }
     public bool Alive { get; private set; } = true;
     public ulong AggroTargetGameId { get; private set; }
-    public long LastRetaliationMs { get; private set; }
+    private long _nextAttackAt;
+    private readonly Dictionary<int, long> _attackCooldowns = [];
     internal long RespawnAtMs { get; set; }
     internal long NextRoamCheckMs { get; set; }
     internal float RoamDestX { get; set; }
@@ -38,11 +40,37 @@ public sealed class SpawnedNpc
 
     public bool IsHostile => !Template.IsVillager;
     public bool IsAmbientCritter { get; }
-    public bool IsBoss => MaxHp >= 50_000;
+    internal bool IsEncounterNpc { get; set; }
+    internal bool IsEncounterBoss { get; set; }
+    internal bool IsCompanion { get; set; }
+    internal NpcBehavior? Behavior { get; init; }
+    internal float AttackRange => Math.Clamp(Behavior?.AttackRange ?? 180f, 20f, 10_000f);
+    public bool IsBoss => IsEncounterBoss || MaxHp >= 50_000;
 
-    public SpawnedNpc(
+    internal void Retire()
+    {
+        lock (_lock)
+        {
+            Alive = false;
+            CurrentHp = 0;
+            AggroTargetGameId = 0;
+        }
+    }
+
+    internal bool TryAggro(ulong target)
+    {
+        lock (_lock)
+        {
+            if (!Alive || AggroTargetGameId != 0)
+                return false;
+            AggroTargetGameId = target;
+            return true;
+        }
+    }
+
+    internal SpawnedNpc(
         ulong gameId,
-        int zoneId,
+        WorldSpace space,
         NpcTemplateInfo template,
         float x,
         float y,
@@ -51,7 +79,7 @@ public sealed class SpawnedNpc
         bool isAmbientCritter = false)
     {
         GameId = gameId;
-        ZoneId = zoneId;
+        Space = space;
         Template = template;
         IsAmbientCritter = isAmbientCritter;
         SpawnX = X = RoamDestX = x;
@@ -81,13 +109,15 @@ public sealed class SpawnedNpc
         }
     }
 
-    public bool TryConsumeRetaliationCooldown(long nowMs, ulong target, long cooldownMs = 2000)
+    internal bool TryBeginAttack(long nowMs, ulong target, int skill, int durationMs, int cooldownMs)
     {
         lock (_lock)
         {
-            if (!Alive || AggroTargetGameId != target || nowMs - LastRetaliationMs < cooldownMs)
+            if (!Alive || AggroTargetGameId != target || nowMs < _nextAttackAt
+                || nowMs < _attackCooldowns.GetValueOrDefault(skill))
                 return false;
-            LastRetaliationMs = nowMs;
+            _nextAttackAt = nowMs + durationMs;
+            _attackCooldowns[skill] = nowMs + cooldownMs;
             return true;
         }
     }
@@ -107,7 +137,8 @@ public sealed class SpawnedNpc
             CurrentHp = MaxHp;
             Alive = true;
             AggroTargetGameId = 0;
-            LastRetaliationMs = 0;
+            _nextAttackAt = 0;
+            _attackCooldowns.Clear();
         }
     }
 

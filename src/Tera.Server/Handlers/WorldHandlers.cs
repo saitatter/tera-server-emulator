@@ -16,6 +16,7 @@ public sealed partial class WorldHandlers
     private readonly WorldManager _world;
     private readonly GameDataCatalog _catalog;
     private readonly ZoneSpatialIndex _spatial;
+    private readonly NpcNavigation _navigation;
     private readonly ClientServiceHandlers _services;
     private long _nextBonfireGameId = 0x0000B000_00000001L;
     private GmCommandService? _gm;
@@ -24,13 +25,15 @@ public sealed partial class WorldHandlers
     private CombatHandlers? _combatHandlers;
     private SocialHandlers? _socialHandlers;
 
-    internal WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog, ClientServiceHandlers services)
+    internal WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog, ClientServiceHandlers services,
+        GameplayRules rules)
     {
         _characters = characters;
         _world = world;
         _catalog = catalog;
         _services = services;
-        _spatial = new ZoneSpatialIndex(catalog);
+        _spatial = new ZoneSpatialIndex(catalog, rules);
+        _navigation = new NpcNavigation(rules.NavigationBlockers);
     }
 
     public void AttachGmService(GmCommandService gm) => _gm = gm;
@@ -76,8 +79,11 @@ public sealed partial class WorldHandlers
         if (_socialHandlers is not null)
             await _socialHandlers.SendBlockListAsync(session, ct);
         await _services.SendAchievementsAsync(session, ct);
+        int loadingVisit = session.ZoneVisit;
         if (_questHandlers is not null)
             await _questHandlers.SendWorldQuestsAsync(session, ct);
+        if (session.ZoneVisit != loadingVisit)
+            return;
 
         int spawnedCount = await EnterNpcVisibilityAsync(session, ct);
 
@@ -184,6 +190,8 @@ public sealed partial class WorldHandlers
     {
         var req = CEndMoviePacket.Decode(packet);
         Console.WriteLine($"[Session {session.SessionId}] Finished/skipped cinematic movie #{req.Movie}.");
+        if (_questHandlers is not null && await _questHandlers.OnMovieEndedAsync(session, req.Movie, ct))
+            return;
         // Force-resend S_SPAWN_USER for all peers in the zone after a cinematic movie
         session.Player.VisiblePeerIds.Clear();
         await SyncPeersInZoneAsync(session, ct, forceResend: true);
@@ -194,7 +202,7 @@ public sealed partial class WorldHandlers
         if (session.ActiveCharacter is null)
             return;
 
-        var peers = _world.GetZone(session.CurrentZoneId, session.GameId);
+        var peers = _world.GetZone(session.Space, session.GameId);
         byte[]? selfSpawn = null;
         foreach (var peer in peers)
         {
@@ -218,7 +226,8 @@ public sealed partial class WorldHandlers
             return Task.CompletedTask;
         var req = CSetTargetInfoPacket.Decode(packet);
         var npc = _spatial.FindNpc(req.Target);
-        if (npc is { Alive: true, IsBoss: true } && npc.ZoneId == session.CurrentZoneId)
+        if (npc is { Alive: true, IsBoss: true } && npc.Space == session.Space
+            && session.VisibleNpcIds.Contains(npc.GameId))
         {
             return session.SendPacketAsync(new SBossGageInfoPacket
             {
@@ -278,7 +287,7 @@ public sealed partial class WorldHandlers
             Speed = 280.0f,
             RotateSpeed = 1.0f
         }.Encode();
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, flyWire, excludeGameId: session.GameId, ct);
+        await _world.BroadcastInZoneAsync(session.Space, flyWire, excludeGameId: session.GameId, ct);
         await RefreshNpcVisibilityAsync(session, ct);
     }
 
@@ -304,7 +313,7 @@ public sealed partial class WorldHandlers
             .Encode((ushort)GameOpcode.S_USER_LOCATION);
 
         await SyncPeersInZoneAsync(session, ct);
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: session.GameId, ct);
+        await _world.BroadcastInZoneAsync(session.Space, wire, excludeGameId: session.GameId, ct);
 
         await RefreshNpcVisibilityAsync(session, ct);
         if (_questHandlers is not null)
@@ -324,7 +333,7 @@ public sealed partial class WorldHandlers
 
         session.MountId = mountId;
         byte[] pkt = new SMountVehiclePacket { GameId = session.GameId, Id = mountId, Skill = 0 }.Encode();
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, pkt, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(session.Space, pkt, excludeGameId: null, ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
     }
 
@@ -335,7 +344,7 @@ public sealed partial class WorldHandlers
 
         session.MountId = 0;
         byte[] pkt = new SUnmountVehiclePacket { GameId = session.GameId, Skill = 0 }.Encode();
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, pkt, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(session.Space, pkt, excludeGameId: null, ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
     }
 
@@ -344,23 +353,28 @@ public sealed partial class WorldHandlers
         if (session.ActiveCharacter is null)
             return;
 
+        ulong gameId = session.GameId;
+        int visit = session.ZoneVisit;
+        WorldSpace space = session.Space;
         byte[] begin = new SAbnormalityBeginPacket
         {
-            Target = session.GameId,
-            Source = session.GameId,
+            Target = gameId,
+            Source = gameId,
             Id = abnormalityId,
             Duration = durationMs,
             Stacks = 1
         }.Encode();
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, begin, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(space, begin, excludeGameId: null, ct);
 
         _ = Task.Run(async () =>
         {
             try
             {
                 await Task.Delay((int)Math.Clamp(durationMs, 1000, 600_000), CancellationToken.None);
-                byte[] end = new SAbnormalityEndPacket { Target = session.GameId, Id = abnormalityId }.Encode();
-                await _world.BroadcastInZoneAsync(session.CurrentZoneId, end, excludeGameId: null, CancellationToken.None);
+                if (_world.FindPresence(gameId) is not { } current || current.Session != session || current.ZoneVisit != visit)
+                    return;
+                byte[] end = new SAbnormalityEndPacket { Target = gameId, Id = abnormalityId }.Encode();
+                await _world.BroadcastInZoneAsync(space, end, excludeGameId: null, CancellationToken.None);
             }
             catch
             {
@@ -375,7 +389,7 @@ public sealed partial class WorldHandlers
             return;
 
         ulong fireId = (ulong)Interlocked.Increment(ref _nextBonfireGameId);
-        int zoneId = session.CurrentZoneId;
+        WorldSpace space = session.Space;
         byte[] spawn = new SSpawnBonfirePacket
         {
             GameId = fireId,
@@ -385,7 +399,7 @@ public sealed partial class WorldHandlers
             Z = session.Z,
             Status = 1
         }.Encode();
-        await _world.BroadcastInZoneAsync(zoneId, spawn, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(space, spawn, excludeGameId: null, ct);
 
         // Apply campfire warmth buff & restore HP/MP
         session.Heal(hpAmount: session.MaxHp / 2, mpAmount: session.MaxMp / 2);
@@ -398,7 +412,7 @@ public sealed partial class WorldHandlers
             {
                 await Task.Delay(TimeSpan.FromSeconds(60), CancellationToken.None);
                 byte[] despawn = new SDespawnBonfirePacket { GameId = fireId }.Encode();
-                await _world.BroadcastInZoneAsync(zoneId, despawn, excludeGameId: null, CancellationToken.None);
+                await _world.BroadcastInZoneAsync(space, despawn, excludeGameId: null, CancellationToken.None);
             }
             catch
             {
@@ -415,6 +429,9 @@ public sealed partial class WorldHandlers
 
         var chat = CChatPacket.Decode(packet);
         string plain = HtmlTagRegex().Replace(chat.Message, string.Empty).Trim();
+        if (plain.StartsWith('!') && _inventoryHandlers is not null
+            && await _inventoryHandlers.TryHandleServiceCommandAsync(session, plain, ct))
+            return;
         Console.WriteLine($"[Session {session.SessionId}] Chat ({session.ActiveCharacter.Name}, ch={chat.Channel}): {plain}");
 
         if (plain.StartsWith('!') || plain.StartsWith('/'))
@@ -429,7 +446,7 @@ public sealed partial class WorldHandlers
 
         byte[] wire = new SChatPacket(chat.Channel, session.GameId, session.ActiveCharacter.Name, chat.Message)
             .Encode((ushort)GameOpcode.S_CHAT);
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(session.Space, wire, excludeGameId: null, ct);
     }
 
     public async Task<bool> TeleportAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)
@@ -439,12 +456,26 @@ public sealed partial class WorldHandlers
             return false;
 
         _characters.UpdateLocation(character.Id, zone, x, y, z, session.Heading);
-        await _world.HideAsync(session, ct);
+        await LoadPersistedLocationAsync(session, zone, x, y, z, ct);
+        return true;
+    }
+
+    internal async Task LoadPersistedLocationAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)
+    {
+        var previousSpace = session.Space;
         session.BeginWorldLoad(zone, x, y, z);
+        try
+        {
+            await _world.HideAsync(session, ct);
+        }
+        finally
+        {
+            await SetCompanionAsync(session, null, CancellationToken.None);
+            await RemoveInstanceAsync(previousSpace);
+        }
         _questHandlers?.ClearDialog(session);
         _questHandlers?.ClearQuestObjects(session);
         await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
-        return true;
     }
 
     private static byte[] BuildSpawnUserPacket(ClientSession peer)

@@ -195,7 +195,9 @@ public sealed partial class GameDataCatalog
             return false;
 
         int totalDuration = Math.Clamp(stageDurations.Sum(), 700, 4500);
-        ReadTargetingTiming(doc, skill, timeRate, out int hitDelayMs, out float areaRange, out _, out _);
+        var impacts = ReadSkillImpacts(doc, skill, timeRate);
+        int hitDelayMs = impacts.FirstOrDefault()?.DelayMs ?? 0;
+        float areaRange = impacts.SelectMany(impact => impact.Areas).Select(area => area.Radius).DefaultIfEmpty().Max();
         float skillRange = GetFloatAttr(doc, skill, "attackRange", 0f);
         if (skillRange <= 0f && float.TryParse(GetStringAttr(doc, skill, "attackRange"), CultureInfo.InvariantCulture, out float parsedRange))
             skillRange = parsedRange;
@@ -204,7 +206,9 @@ public sealed partial class GameDataCatalog
             ? Math.Clamp(hitDelayMs, 250, Math.Max(300, totalDuration - 100))
             : Math.Clamp(totalDuration * 55 / 100, 350, Math.Max(400, totalDuration - 150));
 
-        info = new NpcAttackSkillInfo(skillId, totalDuration, effectiveHitDelay, range);
+        if (impacts.Length > 0)
+            totalDuration = Math.Max(totalDuration, impacts[^1].DelayMs + 80);
+        info = new NpcAttackSkillInfo(skillId, totalDuration, effectiveHitDelay, range) { Impacts = impacts };
         return true;
     }
 
@@ -241,51 +245,34 @@ public sealed partial class GameDataCatalog
         return durations.Count > 0 ? durations.ToArray() : null;
     }
 
-    private static void ReadTargetingTiming(DataCenterDocument doc, DcElement skill, float timeRate,
-        out int hitDelayMs, out float attackRange, out float attackAngle, out float offsetDistance)
+    private static SkillImpact[] ReadSkillImpacts(DataCenterDocument doc, DcElement skill, float timeRate)
     {
-        hitDelayMs = 0;
-        attackRange = 0f;
-        attackAngle = 360f;
-        offsetDistance = 0f;
+        DcElement Child(DcElement parent, string name) =>
+            doc.GetChildren(parent).FirstOrDefault(element => doc.GetName(element.NameIndex) == name);
 
-        var targetingList = doc.GetChildren(skill).FirstOrDefault(e => doc.GetName(e.NameIndex) == "TargetingList");
-        if (targetingList.NameIndex == 0)
-            return;
-
-        foreach (var targeting in doc.GetChildren(targetingList))
+        var timings = new SortedDictionary<int, List<SkillArea>>();
+        foreach (var targeting in doc.GetChildren(Child(skill, "TargetingList")))
         {
             if (doc.GetName(targeting.NameIndex) != "Targeting")
                 continue;
-            int rawTime = GetIntAttr(doc, targeting, "time");
-            if (rawTime > 0 && hitDelayMs == 0)
-                hitDelayMs = Math.Clamp((int)MathF.Round(rawTime / timeRate), 80, 2500);
-
-            var areaList = doc.GetChildren(targeting).FirstOrDefault(e => doc.GetName(e.NameIndex) == "AreaList");
-            if (areaList.NameIndex == 0)
-                continue;
-            foreach (var area in doc.GetChildren(areaList))
+            int delay = Math.Clamp((int)MathF.Round(GetIntAttr(doc, targeting, "time") / timeRate), 0, 30_000);
+            foreach (var area in doc.GetChildren(Child(targeting, "AreaList")))
             {
                 if (doc.GetName(area.NameIndex) != "Area")
                     continue;
-                float maxRadius = GetFloatAttr(doc, area, "maxRadius", 0f);
-                if (maxRadius <= 0f && float.TryParse(GetStringAttr(doc, area, "maxRadius"), CultureInfo.InvariantCulture, out float pr))
-                    maxRadius = pr;
-                if (maxRadius > attackRange)
-                {
-                    attackRange = maxRadius;
-                    float angle = GetFloatAttr(doc, area, "rangeAngle", 360f);
-                    if (angle <= 0f && float.TryParse(GetStringAttr(doc, area, "rangeAngle"), CultureInfo.InvariantCulture, out float pa))
-                        angle = pa;
-                    attackAngle = angle > 0f && angle <= 360f ? angle : 360f;
-
-                    float offset = GetFloatAttr(doc, area, "offsetDistance", 0f);
-                    if (offset == 0f && float.TryParse(GetStringAttr(doc, area, "offsetDistance"), CultureInfo.InvariantCulture, out float po))
-                        offset = po;
-                    offsetDistance = offset;
-                }
+                float radius = GetFloatAttr(doc, area, "maxRadius", 0f);
+                if (!float.IsFinite(radius) || radius <= 0f || radius > 10_000f)
+                    continue;
+                float angle = GetFloatAttr(doc, area, "rangeAngle", 360f);
+                float offset = GetFloatAttr(doc, area, "offsetDistance", 0f);
+                if (!timings.TryGetValue(delay, out var areas))
+                    timings.Add(delay, areas = []);
+                areas.Add(new SkillArea(radius, angle is > 0f and <= 360f ? angle : 360f,
+                    float.IsFinite(offset) ? Math.Clamp(offset, -10_000f, 10_000f) : 0f));
             }
         }
+
+        return timings.Select(pair => new SkillImpact(pair.Key, pair.Value.Distinct().ToArray())).ToArray();
     }
 
     private static PlayerSkillInfo ReadPlayerSkill(DataCenterDocument doc, DcElement skill, uint templateId, uint skillId)
@@ -308,7 +295,10 @@ public sealed partial class GameDataCatalog
         if (timeRate <= 0.05f || !float.IsFinite(timeRate))
             timeRate = 1.0f;
         int[]? stageDurations = ReadStageDurations(doc, action, timeRate);
-        ReadTargetingTiming(doc, skill, timeRate, out int hitDelayMs, out float areaRange, out float attackAngle, out float offsetDistance);
+        var impacts = ReadSkillImpacts(doc, skill, timeRate);
+        var largestArea = impacts.SelectMany(impact => impact.Areas).OrderByDescending(area => area.Radius).FirstOrDefault();
+        int hitDelayMs = impacts.FirstOrDefault()?.DelayMs ?? 0;
+        float areaRange = largestArea.Radius;
         if (areaRange <= 0f)
         {
             float fallbackRange = GetFloatAttr(doc, skill, "attackRange", 0f);
@@ -322,10 +312,13 @@ public sealed partial class GameDataCatalog
             Math.Max(1, GetIntAttr(doc, condition, "maxStack", 1)),
             Math.Max(0, GetIntAttr(doc, Child(condition, "Cost"), "mp")),
             redirect, invincibleMs, isNonDamaging, stageDurations,
-            hitDelayMs, areaRange, attackAngle, offsetDistance);
+            hitDelayMs, areaRange, largestArea.Angle > 0 ? largestArea.Angle : 360f, largestArea.Offset)
+        {
+            Impacts = impacts
+        };
     }
 
-    private static bool TryParseClassId(string className, out int classId)
+    internal static bool TryParseClassId(string className, out int classId)
     {
         classId = className.Trim().ToLowerInvariant() switch
         {

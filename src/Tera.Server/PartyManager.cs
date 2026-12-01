@@ -22,6 +22,12 @@ public sealed class PartyManager(WorldManager world)
     private readonly object _lock = new();
     private readonly Dictionary<ulong, Party> _byMember = new();
 
+    internal PartyMember[] GetMembers(ulong gameId)
+    {
+        lock (_lock)
+            return _byMember.TryGetValue(gameId, out var party) ? party.Members.ToArray() : [];
+    }
+
     public PartyGroup? TryAddMember(ClientSession leader, ClientSession invitee, ulong inviteeGameId)
     {
         lock (_lock)

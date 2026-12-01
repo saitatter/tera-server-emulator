@@ -223,7 +223,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
         tx.Commit();
     }
 
-    private static void WriteLocation(SqliteConnection conn, SqliteTransaction? tx,
+    internal static void WriteLocation(SqliteConnection conn, SqliteTransaction? tx,
         int id, int zoneId, float x, float y, float z, short heading, long? logoutTime)
     {
         using var cmd = conn.CreateCommand();

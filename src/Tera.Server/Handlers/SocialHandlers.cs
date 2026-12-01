@@ -12,13 +12,15 @@ public sealed class SocialHandlers
     private readonly WorldManager _world;
     private readonly PartyManager _parties;
     private readonly IFriendStore _friends;
+    private readonly WorldHandlers _worldHandlers;
     private readonly SemaphoreSlim _partyUpdates = new(1, 1);
 
-    public SocialHandlers(WorldManager world, PartyManager parties, IFriendStore friends)
+    public SocialHandlers(WorldManager world, PartyManager parties, IFriendStore friends, WorldHandlers worldHandlers)
     {
         _world = world;
         _parties = parties;
         _friends = friends;
+        _worldHandlers = worldHandlers;
     }
 
     [PacketHandler(GameOpcode.C_SOCIAL)]
@@ -30,7 +32,7 @@ public sealed class SocialHandlers
         var req = CSocialPacket.Decode(packet);
         Console.WriteLine($"[Session {session.SessionId}] Emote {req.Emote} by '{session.ActiveCharacter.Name}'");
         byte[] wire = new SSocialPacket { Target = session.GameId, Animation = req.Emote }.Encode();
-        return _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: null, ct);
+        return _world.BroadcastInZoneAsync(session.Space, wire, excludeGameId: null, ct);
     }
 
     [PacketHandler(GameOpcode.C_REVIVE_NOW)]
@@ -45,6 +47,10 @@ public sealed class SocialHandlers
 
         session.RestoreFullVitals();
         session.PersistProgression();
+        if (Array.Find(session.Config.Gameplay.ReviveLocations, rule => rule.ZoneId == session.CurrentZoneId) is { } revive
+            && await _worldHandlers.TeleportAsync(session, revive.Destination.ZoneId,
+                revive.Destination.X, revive.Destination.Y, revive.Destination.Z, ct))
+            return;
 
         byte[] life = new SCreatureLifePacket
         {
@@ -56,7 +62,7 @@ public sealed class SocialHandlers
             Res = true
         }.Encode();
 
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, life, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(session.Space, life, excludeGameId: null, ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
     }
 

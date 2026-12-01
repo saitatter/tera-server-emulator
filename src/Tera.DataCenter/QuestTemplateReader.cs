@@ -9,6 +9,8 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
     private readonly Dictionary<int, string> _strings = ReadStrings(document);
     private readonly ILookup<(int Zone, int Id), DcElement> _dialogs = document.GetSheets("QuestDialog")
         .ToLookup(sheet => (AttributeInt(document, sheet, "huntingZoneId"), AttributeInt(document, sheet, "id")));
+    private readonly ILookup<int, DcElement> _compensation = document.GetSheets("QuestCompensationData")
+        .SelectMany(document.GetChildren).ToLookup(row => AttributeInt(document, row, "questId"));
 
     private static int AttributeInt(DataCenterDocument doc, DcElement element, string name) =>
         int.TryParse(doc.GetAttributes(element).FirstOrDefault(attr => attr.Name == name).Value?.ToString(), out int value)
@@ -75,7 +77,11 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
                 Title = ReadQuestString(Child(header, "Quest제목")),
                 RequiredQuestId = ReadPrerequisite(Child(header, "수행조건")),
                 IsMission = Value(Child(header, "퀘스트종류")) == "미션",
-                OfferTextId = dialogue.Any(row => ReadInt(row, "id") == 1) ? 1 : 0
+                OfferTextId = dialogue.Any(row => ReadInt(row, "id") == 1) ? 1 : 0,
+                Rewards = _compensation[questId.Value].SelectMany(document.GetChildren)
+                    .Where(node => Name(node) == "Compensation").Select(ReadReward).ToArray(),
+                RequiresExplicitStart = document.GetChildren(startConditions)
+                    .Any(node => Name(node) != "NPC대화" && (node.ChildCount > 0 || Value(node).Length > 0))
             };
         }
     }
@@ -126,9 +132,36 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
         return new QuestTaskInfo(taskId, nextId, kind, objectives, location)
         {
             SampleName = kind == QuestTaskKind.DeliverWorkSample ? ReadQuestString(Child(body, "Flag아이템이름")) : null,
+            RewardGroup = ReadInt(Child(body, "보상")) ?? 0,
             Area = area,
             GrantedItems = kind == QuestTaskKind.Gather ? [new QuestItemAmount(objectives[0].ItemId, 1)] : []
         };
+    }
+
+    private QuestReward? ReadReward(DcElement compensation)
+    {
+        var reward = document.GetChildren(compensation)
+            .FirstOrDefault(node => Name(node) == "CompensationType" && Value(node, "type") == "normal");
+        if (reward.NameIndex == 0)
+            return null;
+        var items = new List<QuestRewardItem>();
+        if (Value(reward, "itemBag") is "" or "class")
+        {
+            foreach (var node in document.GetChildren(reward).Where(node => Name(node) == "Item"))
+            {
+                var item = ReadItemAmount(node, "templateId", "quantity");
+                if (item.ItemId == 0)
+                    continue;
+                string className = Value(node, "class");
+                if (className is "" or "all")
+                    items.Add(new(item.ItemId, item.Amount));
+                else if (GameDataCatalog.TryParseClassId(className, out int classId))
+                    items.Add(new(item.ItemId, item.Amount, classId));
+            }
+        }
+        long exp = long.TryParse(Value(reward, "exp"), out long xp) ? Math.Max(0, xp) : 0;
+        long money = long.TryParse(Value(reward, "gold"), out long gold) ? Math.Max(0, gold) : 0;
+        return new QuestReward(exp, money, items.ToArray());
     }
 
     private QuestArea? ReadTutorialArea(DcElement body, int zone)

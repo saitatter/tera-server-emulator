@@ -11,8 +11,14 @@ public interface IQuestStore
     bool Accept(int characterId, int questId, int step, int targetCount);
     CharacterQuestRecord? RecordObjectives(int characterId, int questId, int step, int targetCount,
         IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount,
-        IReadOnlyList<QuestInventoryChange>? completionItems = null);
-    CharacterQuestRecord? AdvanceStep(int characterId, int questId, int expectedStep, int nextStep, int nextTargetCount);
-    bool Complete(int characterId, int questId, CharacterProgression? reward = null);
+        IReadOnlyList<QuestInventoryChange>? completionItems = null, CharacterProgression? stepReward = null,
+        QuestTravel? travel = null);
+    CharacterQuestRecord? AdvanceStep(int characterId, int questId, int expectedStep, int nextStep, int nextTargetCount,
+        QuestTravel? travel = null);
+    bool Complete(int characterId, int questId, CharacterProgression? reward = null,
+        IReadOnlyList<QuestInventoryChange>? rewardItems = null, IReadOnlyList<QuestStart>? followUps = null);
     bool Abandon(int characterId, int questId);
 }
+
+public readonly record struct QuestTravel(int ZoneId, float X, float Y, float Z, short Heading);
+public readonly record struct QuestStart(int QuestId, int Step, int TargetCount);

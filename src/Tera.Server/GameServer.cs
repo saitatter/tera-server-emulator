@@ -34,11 +34,12 @@ internal sealed class GameServer
         _characters = new SqliteCharacterStore(db);
         var questStore = new SqliteQuestStore(db);
         var services = _services = new ClientServiceHandlers(catalog, questStore);
-        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services);
+        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services, config.Gameplay);
         var inventoryStore = new SqliteInventoryStore(db);
         var inventory = new InventoryHandlers(inventoryStore, World, world, catalog);
         _quests = new QuestHandlers(world, World, catalog, questStore, inventory, services);
-        _social = new SocialHandlers(World, new PartyManager(World), new SqliteFriendStore(db));
+        var parties = new PartyManager(World);
+        _social = new SocialHandlers(World, parties, new SqliteFriendStore(db), world);
         Gm = new GmCommandService(World, world, catalog);
         world.AttachGmService(Gm);
         world.AttachInventoryHandlers(inventory);
@@ -49,7 +50,7 @@ internal sealed class GameServer
         Gm.AttachSocialHandlers(_social);
         services.AttachSocial(World, _social);
 
-        var combat = _combat = new CombatHandlers(World, world, catalog, inventoryStore, inventory);
+        var combat = _combat = new CombatHandlers(World, world, catalog, inventoryStore, inventory, parties, _quests);
         world.AttachCombatHandlers(combat);
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);
@@ -73,6 +74,8 @@ internal sealed class GameServer
     {
         _quests.ClearDialog(session);
         _quests.ClearQuestObjects(session);
+        await _worldHandlers.SetCompanionAsync(session, null, CancellationToken.None);
+        await _worldHandlers.RemoveInstanceAsync(session.Space);
         await _services.CancelPendingInvitesAsync(session, ct);
         await _social.RemoveDepartingMemberAsync(session, ct);
     }

@@ -77,9 +77,13 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 
 The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes the behavior behind these milestones.
 
+- [x] Implement reusable territory triggers, acknowledged movies, atomic quest travel, and private encounter phases with delayed spawn and cleanup. Exercise isolation and travel resumption through encrypted loopback.
+- [x] Resolve multi-impact skills and server-tracked projectile launches. Support configured shared cooldowns, NPC behavior, respawn rules and obstacle-aware movement.
+- [x] Read GF normal and class-filtered quest payouts. Support configured XP requirements, party credit, per-template loot and pickup reservations.
+- [x] Provide configurable gathering, crafting, NPC merchant transactions, companion registration and summon state, revive destinations, upgrades, a personal vault and broker settlement.
 - [ ] **Stepstone quest `59906`.** Evaluate the start and objective territories separately. Run the encounter in a solo instance with scripted spawn phases, cleanup, and a boss event. Confirm the cinematic and teleport through GF desktop traces. Check with two simultaneous players and resume at the correct step after reconnect.
 - [ ] **Quest event coverage.** Dispatch supported movement, movie, teleport, item-use, and delivery tasks by type. Preserve unknown objectives for investigation, and persist quest transitions with their required effects. Verify the later Stepstone quests through Velika.
-- [ ] **Combat and NPC behavior.** Use server-tracked projectile launches and impacts, per-hit targeting, shared cooldown categories where supported by GF evidence, and skill-specific effects. Apply NPC-specific aggression, attack selection, spawn and respawn rules, and navigation.
-- [ ] **Progression and loot.** Use GF quest reward data for both previews and atomic payouts, including item choices. Establish GF XP thresholds, per-template loot and pickup rights, and party credit rules.
-- [ ] **NPC and item services.** Implement merchant baskets with atomic buy/sell settlement, general gathering and crafting, companion registration and summon state, and supported revive destinations.
+- [ ] **GF combat and NPC behavior.** Establish live projectile behavior, shared cooldown categories, skill effects, encounter-specific AI and map collision.
+- [ ] **GF progression and loot.** Verify reward-choice UI, XP thresholds, per-template loot rules, pickup rights, and party credit.
+- [ ] **Native GF services.** Verify the merchant basket, companion manager, crafting, equipment upgrades, vault, and broker panels against the configured server flows.
 - [ ] **Later gameplay.** Implement the persistent equipment progression, storage, trade, broker and guild flows exercised by GF. Extend encounter instances to party dungeons, with eligibility, completion, and reset rules.

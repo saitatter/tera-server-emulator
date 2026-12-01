@@ -15,6 +15,8 @@ public sealed partial class CombatHandlers
     private readonly GameDataCatalog _catalog;
     private readonly IInventoryStore? _inventoryStore;
     private readonly InventoryHandlers? _inventoryHandlers;
+    private readonly PartyManager? _parties;
+    private readonly QuestHandlers? _quests;
     private readonly List<Func<ClientSession, SpawnedNpc, CancellationToken, Task>> _onMonsterKilled = [];
     private uint _nextActionId = 1;
     private uint _nextHitId = 1;
@@ -24,13 +26,17 @@ public sealed partial class CombatHandlers
         WorldHandlers worldHandlers,
         GameDataCatalog catalog,
         IInventoryStore? inventoryStore = null,
-        InventoryHandlers? inventoryHandlers = null)
+        InventoryHandlers? inventoryHandlers = null,
+        PartyManager? parties = null,
+        QuestHandlers? quests = null)
     {
         _world = world;
         _worldHandlers = worldHandlers;
         _catalog = catalog;
         _inventoryStore = inventoryStore;
         _inventoryHandlers = inventoryHandlers;
+        _parties = parties;
+        _quests = quests;
     }
 
     public void RegisterMonsterKilledHook(Func<ClientSession, SpawnedNpc, CancellationToken, Task> hook) =>
@@ -57,50 +63,8 @@ public sealed partial class CombatHandlers
         return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.DestX, req.DestY, req.DestZ, target: 0, ct);
     }
 
-    [PacketHandler(GameOpcode.C_HIT_USER_PROJECTILE)]
-    public async Task OnHitUserProjectile(ClientSession session, byte[] packet, CancellationToken ct)
-    {
-        if (session.ActiveCharacter is null || !session.Alive || packet.Length < 29)
-            return;
-
-        var req = CHitUserProjectilePacket.Decode(packet);
-        var reader = new PacketReader(packet);
-        ushort count = reader.ReadUInt16();
-        ushort offset = reader.ReadUInt16();
-        var targets = new List<ulong>(Math.Min(count, (ushort)16));
-        for (int i = 0; i < count && offset >= 29 && offset + 12 <= packet.Length; i++)
-        {
-            var entryReader = new PacketReader(packet) { Position = offset };
-            _ = entryReader.ReadUInt16(); // here
-            ushort next = entryReader.ReadUInt16();
-            ulong targetGameId = entryReader.ReadUInt64();
-            if (targetGameId != 0)
-                targets.Add(targetGameId);
-            if (next <= offset)
-                break;
-            offset = next;
-        }
-
-        ulong skillId = session.ActiveSkill?.SkillId ?? 0x10002774UL;
-        foreach (ulong targetGameId in targets)
-        {
-            var hits = _worldHandlers.FindCombatTargets(session, req.X, req.Y, req.Z, targetGameId);
-            if (hits.Count > 0)
-                await ResolveSkillHitsAsync(session, skillId, hits, ct);
-        }
-
-        if (req.End)
-        {
-            byte[] endPkt = new SEndUserProjectilePacket
-            {
-                Id = req.Id,
-                Unk1 = false,
-                Unk2 = true,
-                Target = targets.FirstOrDefault()
-            }.Encode();
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId, endPkt, excludeGameId: null, ct);
-        }
-    }
+    [PacketHandler(GameOpcode.C_HIT_USER_PROJECTILE, quiet: true)]
+    public Task OnIgnoredTelemetry(ClientSession session, byte[] packet, CancellationToken ct) => Task.CompletedTask;
 
     [PacketHandler(GameOpcode.C_START_COMBO_INSTANT_SKILL)]
     public Task OnStartComboInstantSkill(ClientSession session, byte[] packet, CancellationToken ct)
@@ -254,7 +218,7 @@ public sealed partial class CombatHandlers
             Type = type,
             ActionId = action.ActionId
         }.Encode();
-        return _world.BroadcastInZoneAsync(session.CurrentZoneId, end, excludeGameId: null, ct);
+        return _world.BroadcastInZoneAsync(session.Space, end, excludeGameId: null, ct);
     }
 
     private async Task PlaySkillActionAsync(
@@ -290,9 +254,17 @@ public sealed partial class CombatHandlers
             return;
         }
 
-        if (_catalog.FindSkillCooldown(session.TemplateId, playerSkillId) is { CooldownMs: > 0 } cooldown
-            && !await TryStartCooldownAsync(session, playerSkillId, cooldown, ct))
+        var cooldown = _catalog.FindSkillCooldown(session.TemplateId, playerSkillId);
+        long now = Environment.TickCount64;
+        if (cooldown is { CooldownGroup: > 0 } && session.Player.SharedCooldowns.GetValueOrDefault(cooldown.CooldownGroup) > now)
+        {
+            await RejectSkillAsync(session, playerSkillId, ct);
             return;
+        }
+        if (cooldown is { CooldownMs: > 0 } && !await TryStartCooldownAsync(session, playerSkillId, cooldown, ct))
+            return;
+        if (cooldown is { CooldownGroup: > 0, SharedCooldownMs: > 0 })
+            session.Player.SharedCooldowns[cooldown.CooldownGroup] = now + cooldown.SharedCooldownMs;
 
         if (mpCost > 0)
         {
@@ -334,7 +306,7 @@ public sealed partial class CombatHandlers
         if (!session.InCombatStance)
         {
             session.InCombatStance = true;
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId,
+            await _world.BroadcastInZoneAsync(session.Space,
                 new SUserStatusPacket { GameId = session.GameId, Status = 1, BySkill = true }.Encode(), excludeGameId: null, ct);
         }
 
@@ -359,20 +331,36 @@ public sealed partial class CombatHandlers
             : [Math.Max(700, invincibleMs)];
 
         byte[] stage = BuildPlayerActionStage(session, x, y, z, heading, skillId, stage: 0, actionId, moving, destX, destY, destZ, target);
-        await _world.BroadcastInZoneAsync(session.CurrentZoneId, stage, excludeGameId: null, ct);
+        await _world.BroadcastInZoneAsync(session.Space, stage, excludeGameId: null, ct);
 
         if (cast?.IsNonDamaging != true)
         {
-            int hitDelayMs = cast?.HitDelayMs ?? 0;
-            if (hitDelayMs > 0)
-            {
-                _ = ResolveSkillHitsAfterDelayAsync(session, session.ZoneVisit, actionId, skillId, cast, target, hitDelayMs, ct);
-            }
+            if (cast?.Projectile is { } projectile)
+                await LaunchProjectileAsync(session, skillId, projectile, x, y, z, heading, destX, destY, destZ, ct);
             else
             {
-                var hitTargets = _worldHandlers.FindCombatTargets(session, x, y, z, target, cast, heading);
-                if (hitTargets.Count > 0)
-                    await ResolveSkillHitsAsync(session, skillId, hitTargets, ct);
+                var impacts = cast?.Impacts is { Length: > 0 } configuredImpacts
+                    ? configuredImpacts
+                    : [new SkillImpact(cast?.HitDelayMs ?? 0, [])];
+                int lastImpact = impacts.Max(impact => impact.DelayMs);
+                if (lastImpact >= stageDurations.Sum())
+                {
+                    stageDurations = (int[])stageDurations.Clone();
+                    stageDurations[^1] += lastImpact - stageDurations.Sum() + 80;
+                }
+                foreach (var impact in impacts)
+                {
+                    if (impact.DelayMs > 0)
+                    {
+                        _ = ResolveSkillHitsAfterDelayAsync(session, session.ZoneVisit, actionId, skillId, cast, target, impact, ct);
+                    }
+                    else
+                    {
+                        var hitTargets = _worldHandlers.FindCombatTargets(session, x, y, z, target, cast, heading, impact.Areas);
+                        if (hitTargets.Count > 0)
+                            await ResolveSkillHitsAsync(session, skillId, hitTargets, ct, impact.DamageMultiplier);
+                    }
+                }
             }
         }
 
@@ -381,18 +369,18 @@ public sealed partial class CombatHandlers
 
     private async Task ResolveSkillHitsAfterDelayAsync(
         ClientSession session, int zoneVisit, uint actionId, ulong skillId,
-        PlayerSkillInfo? cast, ulong target, int delayMs, CancellationToken ct)
+        PlayerSkillInfo? cast, ulong target, SkillImpact impact, CancellationToken ct)
     {
         try
         {
-            await Task.Delay(delayMs, ct);
+            await Task.Delay(impact.DelayMs, ct);
             await session.RunInWorldAsync(zoneVisit, async () =>
             {
                 if (!session.Alive || session.ActiveSkill is not { } active || active.ActionId != actionId)
                     return false;
-                var hitTargets = _worldHandlers.FindCombatTargets(session, session.X, session.Y, session.Z, target, cast, session.Heading);
+                var hitTargets = _worldHandlers.FindCombatTargets(session, session.X, session.Y, session.Z, target, cast, session.Heading, impact.Areas);
                 if (hitTargets.Count > 0)
-                    await ResolveSkillHitsAsync(session, skillId, hitTargets, ct);
+                    await ResolveSkillHitsAsync(session, skillId, hitTargets, ct, impact.DamageMultiplier);
                 return true;
             }, false, ct);
         }
@@ -489,7 +477,7 @@ public sealed partial class CombatHandlers
                     {
                         byte[] nextStage = BuildPlayerActionStage(session, session.X, session.Y, session.Z, session.Heading,
                             skillId, stage: (uint)(i + 1), actionId, moving, destX, destY, destZ, target);
-                        await _world.BroadcastInZoneAsync(session.CurrentZoneId, nextStage, excludeGameId: null, ct);
+                        await _world.BroadcastInZoneAsync(session.Space, nextStage, excludeGameId: null, ct);
                         return true;
                     }
 

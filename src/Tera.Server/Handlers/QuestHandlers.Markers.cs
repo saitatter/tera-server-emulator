@@ -21,7 +21,7 @@ public sealed partial class QuestHandlers
             return static _ => true;
 
         var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(quest => quest.QuestId);
-        return npc => IsNpcVisible(npc.Template, known);
+        return npc => npc.IsCompanion || IsNpcVisible(npc.Template, known);
     }
 
     internal bool IsNpcVisible(ClientSession session, NpcTemplateInfo template)

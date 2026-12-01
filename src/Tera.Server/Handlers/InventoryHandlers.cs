@@ -209,6 +209,17 @@ public sealed partial class InventoryHandlers
             && await _questHandlers.OnQuestItemUsedAsync(session, item.ItemId, ct))
             return;
 
+        if (Array.Exists(session.Config.Gameplay.Companions, rule => rule.ItemId == item.ItemId)
+            && _inventory is SqliteInventoryStore companionStore)
+        {
+            bool learned = companionStore.RegisterCompanion(charId, item.ItemId);
+            if (learned)
+                await SendInventoryAsync(session, ct);
+            await session.SendSystemChatAsync(learned ? $"Registered companion #{item.ItemId}. Use !companion {item.ItemId}."
+                : "This companion could not be registered.", ct);
+            return;
+        }
+
         if (item.ItemId == CampfireItemId)
         {
             if (!_inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1))
@@ -269,7 +280,7 @@ public sealed partial class InventoryHandlers
 
             if (session.CurrentHp > beforeHp)
             {
-                await _world.BroadcastInZoneAsync(session.CurrentZoneId, new SCreatureChangeHpPacket
+                await _world.BroadcastInZoneAsync(session.Space, new SCreatureChangeHpPacket
                 {
                     CurHp = session.CurrentHp,
                     MaxHp = session.MaxHp,

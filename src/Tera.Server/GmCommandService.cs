@@ -134,7 +134,7 @@ public sealed class GmCommandService
             case "level" when parts.Length >= 2 && int.TryParse(parts[1], out int newLevel):
             {
                 target.SetLevel(newLevel);
-                await _world.BroadcastInZoneAsync(target.CurrentZoneId,
+                await _world.BroadcastInZoneAsync(target.Space,
                     new SUserLevelupPacket { GameId = target.GameId, Level = target.Level }.Encode(),
                     excludeGameId: null, ct);
                 await target.SendPacketAsync(target.BuildStatUpdatePacket().Encode(), ct);

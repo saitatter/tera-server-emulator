@@ -194,13 +194,18 @@ public sealed partial class CombatHandlers
         ClientSession session,
         ulong skillId,
         IReadOnlyList<SpawnedNpc> targets,
-        CancellationToken ct)
+        CancellationToken ct,
+        float impactMultiplier = 1f)
     {
+        var cast = _catalog.FindPlayerSkill(session.TemplateId, (uint)(skillId & 0x0FFFFFFF));
+        float multiplier = Math.Clamp((cast?.DamageMultiplier ?? 1f) * impactMultiplier, 0f, 100f);
+        if (!float.IsFinite(multiplier) || multiplier <= 0f)
+            return;
         foreach (var npc in targets)
         {
-            bool isCrit = Random.Shared.Next(100) < 25;
+            bool isCrit = Random.Shared.Next(10_000) < (cast?.CriticalChanceBasisPoints ?? 2500);
             long baseDamage = 150L + session.Level * 85L + session.BonusAttack + Random.Shared.Next(0, 80 + session.Level * 15);
-            long damage = isCrit ? baseDamage * 2 : baseDamage;
+            long damage = (long)Math.Round(baseDamage * multiplier * (isCrit ? 2 : 1));
 
             var hit = await _worldHandlers.HitNpcAsync(session, npc, damage,
                 result => BuildNpcHitPackets(session, npc, result, skillId, isCrit), ct);
@@ -248,6 +253,55 @@ public sealed partial class CombatHandlers
         Console.WriteLine($"[Session {session.SessionId}] Killed '{npc.Template.Name}' (hz={npc.Template.HuntingZoneId}, tid={npc.Template.TemplateId}, lv={npc.Template.Level})");
 
         long baseXp = npc.Template.Exp > 0 ? npc.Template.Exp : Math.Max(20L, npc.Template.Level * 35L);
+        float partyRange = session.Config.Gameplay.PartyCreditRange;
+        var peers = _parties is not null && partyRange > 0f
+            ? _parties.GetMembers(session.GameId).Where(member => member.GameId != session.GameId
+                && _world.FindPresence(member.GameId) is { } presence && presence.Space == npc.Space
+                && member.Session.Alive && npc.DistanceSqTo(member.Session.X, member.Session.Y, member.Session.Z) <= partyRange * partyRange)
+                .ToArray()
+            : [];
+        long share = Math.Max(1L, baseXp / (peers.Length + 1));
+        foreach (var member in peers)
+            _ = CreditPartyKillAsync(member, member.Session.ZoneVisit, npc, share, ct);
+
+        await AwardKillExperienceAsync(session, npc, share, ct);
+
+        foreach (var hook in _onMonsterKilled)
+        {
+            try
+            {
+                await hook(session, npc, ct);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Combat] Post-kill hook error: {ex.Message}");
+            }
+        }
+    }
+
+    private async Task CreditPartyKillAsync(PartyMember member, int zoneVisit, SpawnedNpc npc, long baseXp, CancellationToken ct)
+    {
+        try
+        {
+            await member.Session.RunInWorldAsync(zoneVisit, async () =>
+            {
+                if (!member.Session.Alive || member.Session.GameId != member.GameId || member.Session.Space != npc.Space)
+                    return false;
+                await AwardKillExperienceAsync(member.Session, npc, baseXp, ct);
+                if (_quests is not null)
+                    await _quests.OnPartyMonsterKilledAsync(member.Session, npc, ct);
+                return true;
+            }, false, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Combat] Party kill credit failed for {member.CharacterId}: {ex.Message}");
+        }
+    }
+
+    private async Task AwardKillExperienceAsync(ClientSession session, SpawnedNpc npc, long baseXp, CancellationToken ct)
+    {
         int levelDiff = session.Level - npc.Template.Level;
         double scale = levelDiff switch
         {
@@ -264,12 +318,12 @@ public sealed partial class CombatHandlers
             TotalExp = session.Exp,
             GainedTotalExp = xpGain,
             LevelExp = session.Exp,
-            NextLevelExp = ClientSession.ExpRequiredForLevel(session.Level)
+            NextLevelExp = session.Player.ExperienceThreshold(session.Level)
         }.Encode(), ct);
 
         if (leveledUp)
         {
-            await _world.BroadcastInZoneAsync(session.CurrentZoneId,
+            await _world.BroadcastInZoneAsync(session.Space,
                 new SUserLevelupPacket { GameId = session.GameId, Level = session.Level }.Encode(),
                 excludeGameId: null, ct);
             await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
@@ -277,17 +331,5 @@ public sealed partial class CombatHandlers
             await session.SendSystemChatAsync($"Level Up! You are now level {session.Level}.", ct);
         }
 
-        // Notify loot drop & quest progression hooks
-        foreach (var hook in _onMonsterKilled)
-        {
-            try
-            {
-                await hook(session, npc, ct);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[Combat] Post-kill hook error: {ex.Message}");
-            }
-        }
     }
 }

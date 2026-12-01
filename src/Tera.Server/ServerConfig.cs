@@ -11,5 +11,7 @@ public sealed record ServerConfig
     public string DatabasePath { get; init; } = "data/tera.db";
     public string DataCenterPath { get; init; } = Path.Combine("client", "S1Game", "S1Data", "DataCenter_Final_EUR.dat");
     public int MaxCharactersPerAccount { get; init; } = 8;
+    public IReadOnlySet<int> SoloZoneIds { get; init; } = new HashSet<int>();
+    public GameplayRules Gameplay { get; init; } = GameplayRules.Default;
     internal int NpcRespawnDelayMs { get; init; } = 15_000;
 }

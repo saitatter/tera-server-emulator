@@ -203,3 +203,105 @@ packet S_SKILL_LEARN_RESULT {
     uint32 OldSkill = 0;
     uint32 NewSkill = 0;
 }
+
+# Extended instance skills & user projectiles (GF 115.02 / majorPatchVersion >= 75)
+packet C_START_INSTANCE_SKILL_EX {
+    uint64 SkillId;
+    uint64 Projectile;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    int16 Heading;
+    bool Unk = false;
+}
+
+packet C_HIT_USER_PROJECTILE {
+    pad<4> Targets;
+    uint64 Id;
+    bool End;
+    float X;
+    float Y;
+    float Z;
+}
+
+packet S_START_USER_PROJECTILE {
+    uint64 GameId;
+    int32 TemplateId;
+    int32 Unk1 = 0;
+    uint64 Id;
+    uint64 SkillId;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    float Speed = 1000.0f;
+    float Distance = 1000.0f;
+    bool Curve = false;
+    float ProjectileSpeed = 1.0f;
+}
+
+packet S_END_USER_PROJECTILE {
+    uint64 Id;
+    bool Unk1 = false;
+    bool Unk2 = true;
+    uint64 Target = 0;
+    int32 Unk3 = 0;
+    int32 Unk4 = 0;
+    int32 Unk5 = 0;
+}
+
+# Glyphs / Crests (GF 115.02)
+struct CrestEntry {
+    int32 Id;
+    bool Enable = true;
+}
+
+packet S_CREST_INFO {
+    array<CrestEntry> Crests;
+    int32 Points = 55;
+    int32 PointsActive = 0;
+}
+
+packet C_CREST_APPLY {
+    int32 Id;
+    bool Enable;
+}
+
+packet S_CREST_APPLY {
+    int32 Id;
+    bool Enable;
+}
+
+packet C_CREST_APPLY_LIST {
+    pad<4> Glyphs;
+    bool UseResetItem = false;
+}
+
+packet C_CREST_DISAPPLY_ALL {
+}
+
+# Combat feedback, cooldown reduction, and category toggles (GF 115.02)
+packet S_DEFEND_SUCCESS {
+    uint64 GameId;
+    uint64 SkillId;
+    uint32 Unk4 = 0;
+    bool Perfect = false;
+}
+
+packet S_DECREASE_COOLTIME_SKILL {
+    uint64 SkillId;
+    uint32 Cooldown;
+    uint32 UsedStacks = 0;
+    int32 NextStackCooldown = 0;
+}
+
+packet S_SKILL_CATEGORY {
+    uint32 Category;
+    bool Enabled = true;
+    float Unk = 0.0f;
+}

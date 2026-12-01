@@ -844,3 +844,186 @@ public sealed record SDespawnWorkobjectPacket
         };
     }
 }
+
+public sealed record SQuestBalloonPacket
+{
+    public string Message { get; init; } = "";
+    public ulong Source { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_QUEST_BALLOON;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Message = writer.ReserveOffset();
+        writer.WriteUInt64(Source);
+        writer.PatchOffsetHere(off_Message);
+        writer.WriteUtf16String(Message);
+        return writer.ToArray();
+    }
+
+    public static SQuestBalloonPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Message = reader.ReadUInt16();
+        ulong v_Source = reader.ReadUInt64();
+        string v_Message = reader.ReadUtf16StringAt(off_Message);
+        return new SQuestBalloonPacket
+        {
+            Message = v_Message,
+            Source = v_Source,
+        };
+    }
+}
+
+public sealed record SDailyQuestCompleteCountPacket
+{
+    public ushort Unk1 { get; init; } = 0;
+    public ushort Unk2 { get; init; } = 0;
+    public byte Unk3 { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DAILY_QUEST_COMPLETE_COUNT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16(Unk1);
+        writer.WriteUInt16(Unk2);
+        writer.WriteByte(Unk3);
+        return writer.ToArray();
+    }
+
+    public static SDailyQuestCompleteCountPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort v_Unk1 = reader.ReadUInt16();
+        ushort v_Unk2 = reader.ReadUInt16();
+        byte v_Unk3 = reader.ReadByte();
+        return new SDailyQuestCompleteCountPacket
+        {
+            Unk1 = v_Unk1,
+            Unk2 = v_Unk2,
+            Unk3 = v_Unk3,
+        };
+    }
+}
+
+public sealed record CRequestPlaytimePacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REQUEST_PLAYTIME;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static CRequestPlaytimePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new CRequestPlaytimePacket
+        {
+        };
+    }
+}
+
+public sealed record CRequestSerenGuidePacket
+{
+    public uint Unk1 { get; init; } = 0;
+    public uint Unk2 { get; init; } = 0;
+    public uint Unk3 { get; init; } = 0;
+    public uint Unk4 { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REQUEST_SEREN_GUIDE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Unk1);
+        writer.WriteUInt32(Unk2);
+        writer.WriteUInt32(Unk3);
+        writer.WriteUInt32(Unk4);
+        return writer.ToArray();
+    }
+
+    public static CRequestSerenGuidePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Unk1 = reader.ReadUInt32();
+        uint v_Unk2 = reader.ReadUInt32();
+        uint v_Unk3 = reader.ReadUInt32();
+        uint v_Unk4 = reader.ReadUInt32();
+        return new CRequestSerenGuidePacket
+        {
+            Unk1 = v_Unk1,
+            Unk2 = v_Unk2,
+            Unk3 = v_Unk3,
+            Unk4 = v_Unk4,
+        };
+    }
+}
+
+public sealed record CRequestShareQuestPacket
+{
+    public int QuestId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REQUEST_SHARE_QUEST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(QuestId);
+        return writer.ToArray();
+    }
+
+    public static CRequestShareQuestPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_QuestId = reader.ReadInt32();
+        return new CRequestShareQuestPacket
+        {
+            QuestId = v_QuestId,
+        };
+    }
+}
+
+public sealed record CAnsQuestSharePacket
+{
+    public int QuestId { get; init; }
+    public bool Accept { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_ANS_QUEST_SHARE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(QuestId);
+        writer.WriteBool(Accept);
+        return writer.ToArray();
+    }
+
+    public static CAnsQuestSharePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_QuestId = reader.ReadInt32();
+        bool v_Accept = reader.ReadBool();
+        return new CAnsQuestSharePacket
+        {
+            QuestId = v_QuestId,
+            Accept = v_Accept,
+        };
+    }
+}

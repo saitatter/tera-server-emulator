@@ -899,3 +899,499 @@ public sealed record SSkillLearnResultPacket
         };
     }
 }
+
+public sealed record CStartInstanceSkillExPacket
+{
+    public ulong SkillId { get; init; }
+    public ulong Projectile { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public float DestX { get; init; }
+    public float DestY { get; init; }
+    public float DestZ { get; init; }
+    public short Heading { get; init; }
+    public bool Unk { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_START_INSTANCE_SKILL_EX;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SkillId);
+        writer.WriteUInt64(Projectile);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteSingle(DestX);
+        writer.WriteSingle(DestY);
+        writer.WriteSingle(DestZ);
+        writer.WriteInt16(Heading);
+        writer.WriteBool(Unk);
+        return writer.ToArray();
+    }
+
+    public static CStartInstanceSkillExPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SkillId = reader.ReadUInt64();
+        ulong v_Projectile = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        float v_DestX = reader.ReadSingle();
+        float v_DestY = reader.ReadSingle();
+        float v_DestZ = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        bool v_Unk = reader.ReadBool();
+        return new CStartInstanceSkillExPacket
+        {
+            SkillId = v_SkillId,
+            Projectile = v_Projectile,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            DestX = v_DestX,
+            DestY = v_DestY,
+            DestZ = v_DestZ,
+            Heading = v_Heading,
+            Unk = v_Unk,
+        };
+    }
+}
+
+public sealed record CHitUserProjectilePacket
+{
+    public ulong Id { get; init; }
+    public bool End { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_HIT_USER_PROJECTILE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt64(Id);
+        writer.WriteBool(End);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        return writer.ToArray();
+    }
+
+    public static CHitUserProjectilePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(4);
+        ulong v_Id = reader.ReadUInt64();
+        bool v_End = reader.ReadBool();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        return new CHitUserProjectilePacket
+        {
+            Id = v_Id,
+            End = v_End,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+        };
+    }
+}
+
+public sealed record SStartUserProjectilePacket
+{
+    public ulong GameId { get; init; }
+    public int TemplateId { get; init; }
+    public int Unk1 { get; init; } = 0;
+    public ulong Id { get; init; }
+    public ulong SkillId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public float DestX { get; init; }
+    public float DestY { get; init; }
+    public float DestZ { get; init; }
+    public float Speed { get; init; } = 1000.0f;
+    public float Distance { get; init; } = 1000.0f;
+    public bool Curve { get; init; } = false;
+    public float ProjectileSpeed { get; init; } = 1.0f;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_START_USER_PROJECTILE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(TemplateId);
+        writer.WriteInt32(Unk1);
+        writer.WriteUInt64(Id);
+        writer.WriteUInt64(SkillId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteSingle(DestX);
+        writer.WriteSingle(DestY);
+        writer.WriteSingle(DestZ);
+        writer.WriteSingle(Speed);
+        writer.WriteSingle(Distance);
+        writer.WriteBool(Curve);
+        writer.WriteSingle(ProjectileSpeed);
+        return writer.ToArray();
+    }
+
+    public static SStartUserProjectilePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_TemplateId = reader.ReadInt32();
+        int v_Unk1 = reader.ReadInt32();
+        ulong v_Id = reader.ReadUInt64();
+        ulong v_SkillId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        float v_DestX = reader.ReadSingle();
+        float v_DestY = reader.ReadSingle();
+        float v_DestZ = reader.ReadSingle();
+        float v_Speed = reader.ReadSingle();
+        float v_Distance = reader.ReadSingle();
+        bool v_Curve = reader.ReadBool();
+        float v_ProjectileSpeed = reader.ReadSingle();
+        return new SStartUserProjectilePacket
+        {
+            GameId = v_GameId,
+            TemplateId = v_TemplateId,
+            Unk1 = v_Unk1,
+            Id = v_Id,
+            SkillId = v_SkillId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            DestX = v_DestX,
+            DestY = v_DestY,
+            DestZ = v_DestZ,
+            Speed = v_Speed,
+            Distance = v_Distance,
+            Curve = v_Curve,
+            ProjectileSpeed = v_ProjectileSpeed,
+        };
+    }
+}
+
+public sealed record SEndUserProjectilePacket
+{
+    public ulong Id { get; init; }
+    public bool Unk1 { get; init; } = false;
+    public bool Unk2 { get; init; } = true;
+    public ulong Target { get; init; } = 0;
+    public int Unk3 { get; init; } = 0;
+    public int Unk4 { get; init; } = 0;
+    public int Unk5 { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_END_USER_PROJECTILE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Id);
+        writer.WriteBool(Unk1);
+        writer.WriteBool(Unk2);
+        writer.WriteUInt64(Target);
+        writer.WriteInt32(Unk3);
+        writer.WriteInt32(Unk4);
+        writer.WriteInt32(Unk5);
+        return writer.ToArray();
+    }
+
+    public static SEndUserProjectilePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_Id = reader.ReadUInt64();
+        bool v_Unk1 = reader.ReadBool();
+        bool v_Unk2 = reader.ReadBool();
+        ulong v_Target = reader.ReadUInt64();
+        int v_Unk3 = reader.ReadInt32();
+        int v_Unk4 = reader.ReadInt32();
+        int v_Unk5 = reader.ReadInt32();
+        return new SEndUserProjectilePacket
+        {
+            Id = v_Id,
+            Unk1 = v_Unk1,
+            Unk2 = v_Unk2,
+            Target = v_Target,
+            Unk3 = v_Unk3,
+            Unk4 = v_Unk4,
+            Unk5 = v_Unk5,
+        };
+    }
+}
+
+public sealed record CrestEntry
+{
+    public int Id { get; init; }
+    public bool Enable { get; init; } = true;
+}
+
+public sealed record SCrestInfoPacket
+{
+    public IReadOnlyList<CrestEntry> Crests { get; init; } = [];
+    public int Points { get; init; } = 55;
+    public int PointsActive { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CREST_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Crests.Count);
+        int off_Crests = writer.ReserveOffset();
+        writer.WriteInt32(Points);
+        writer.WriteInt32(PointsActive);
+        int prev_Crests = -1;
+        for (int idx_Crests = 0; idx_Crests < Crests.Count; idx_Crests++)
+        {
+            var item_Crests = Crests[idx_Crests];
+            if (idx_Crests == 0) writer.PatchOffsetHere(off_Crests); else writer.PatchOffsetHere(prev_Crests);
+            int here_Crests = writer.Position;
+            writer.WriteUInt16((ushort)here_Crests);
+            prev_Crests = writer.ReserveOffset();
+            writer.WriteInt32(item_Crests.Id);
+            writer.WriteBool(item_Crests.Enable);
+        }
+        return writer.ToArray();
+    }
+}
+
+public sealed record CCrestApplyPacket
+{
+    public int Id { get; init; }
+    public bool Enable { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_CREST_APPLY;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Id);
+        writer.WriteBool(Enable);
+        return writer.ToArray();
+    }
+
+    public static CCrestApplyPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Id = reader.ReadInt32();
+        bool v_Enable = reader.ReadBool();
+        return new CCrestApplyPacket
+        {
+            Id = v_Id,
+            Enable = v_Enable,
+        };
+    }
+}
+
+public sealed record SCrestApplyPacket
+{
+    public int Id { get; init; }
+    public bool Enable { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CREST_APPLY;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Id);
+        writer.WriteBool(Enable);
+        return writer.ToArray();
+    }
+
+    public static SCrestApplyPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Id = reader.ReadInt32();
+        bool v_Enable = reader.ReadBool();
+        return new SCrestApplyPacket
+        {
+            Id = v_Id,
+            Enable = v_Enable,
+        };
+    }
+}
+
+public sealed record CCrestApplyListPacket
+{
+    public bool UseResetItem { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_CREST_APPLY_LIST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBool(UseResetItem);
+        return writer.ToArray();
+    }
+
+    public static CCrestApplyListPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(4);
+        bool v_UseResetItem = reader.ReadBool();
+        return new CCrestApplyListPacket
+        {
+            UseResetItem = v_UseResetItem,
+        };
+    }
+}
+
+public sealed record CCrestDisapplyAllPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_CREST_DISAPPLY_ALL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static CCrestDisapplyAllPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new CCrestDisapplyAllPacket
+        {
+        };
+    }
+}
+
+public sealed record SDefendSuccessPacket
+{
+    public ulong GameId { get; init; }
+    public ulong SkillId { get; init; }
+    public uint Unk4 { get; init; } = 0;
+    public bool Perfect { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DEFEND_SUCCESS;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt64(SkillId);
+        writer.WriteUInt32(Unk4);
+        writer.WriteBool(Perfect);
+        return writer.ToArray();
+    }
+
+    public static SDefendSuccessPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        ulong v_SkillId = reader.ReadUInt64();
+        uint v_Unk4 = reader.ReadUInt32();
+        bool v_Perfect = reader.ReadBool();
+        return new SDefendSuccessPacket
+        {
+            GameId = v_GameId,
+            SkillId = v_SkillId,
+            Unk4 = v_Unk4,
+            Perfect = v_Perfect,
+        };
+    }
+}
+
+public sealed record SDecreaseCooltimeSkillPacket
+{
+    public ulong SkillId { get; init; }
+    public uint Cooldown { get; init; }
+    public uint UsedStacks { get; init; } = 0;
+    public int NextStackCooldown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DECREASE_COOLTIME_SKILL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SkillId);
+        writer.WriteUInt32(Cooldown);
+        writer.WriteUInt32(UsedStacks);
+        writer.WriteInt32(NextStackCooldown);
+        return writer.ToArray();
+    }
+
+    public static SDecreaseCooltimeSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SkillId = reader.ReadUInt64();
+        uint v_Cooldown = reader.ReadUInt32();
+        uint v_UsedStacks = reader.ReadUInt32();
+        int v_NextStackCooldown = reader.ReadInt32();
+        return new SDecreaseCooltimeSkillPacket
+        {
+            SkillId = v_SkillId,
+            Cooldown = v_Cooldown,
+            UsedStacks = v_UsedStacks,
+            NextStackCooldown = v_NextStackCooldown,
+        };
+    }
+}
+
+public sealed record SSkillCategoryPacket
+{
+    public uint Category { get; init; }
+    public bool Enabled { get; init; } = true;
+    public float Unk { get; init; } = 0.0f;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SKILL_CATEGORY;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Category);
+        writer.WriteBool(Enabled);
+        writer.WriteSingle(Unk);
+        return writer.ToArray();
+    }
+
+    public static SSkillCategoryPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Category = reader.ReadUInt32();
+        bool v_Enabled = reader.ReadBool();
+        float v_Unk = reader.ReadSingle();
+        return new SSkillCategoryPacket
+        {
+            Category = v_Category,
+            Enabled = v_Enabled,
+            Unk = v_Unk,
+        };
+    }
+}

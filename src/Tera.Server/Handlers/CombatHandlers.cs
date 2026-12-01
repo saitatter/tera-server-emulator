@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
@@ -13,6 +14,7 @@ public sealed class CombatHandlers
     private readonly WorldHandlers _worldHandlers;
     private readonly GameDataCatalog _catalog;
     private readonly List<Func<ClientSession, SpawnedNpc, CancellationToken, Task>> _onMonsterKilled = [];
+    private readonly ConcurrentDictionary<int, HashSet<int>> _activeCrests = new();
     private uint _nextActionId = 1;
     private uint _nextHitId = 1;
 
@@ -76,6 +78,107 @@ public sealed class CombatHandlers
         var req = CStartInstanceSkillPacket.Decode(packet);
         return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
     }
+
+    [PacketHandler(GameOpcode.C_START_INSTANCE_SKILL_EX)]
+    public Task OnStartInstanceSkillEx(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = CStartInstanceSkillExPacket.Decode(packet);
+        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.DestX, req.DestY, req.DestZ, target: 0, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_HIT_USER_PROJECTILE)]
+    public async Task OnHitUserProjectile(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null || !session.Alive || packet.Length < 29)
+            return;
+
+        var req = CHitUserProjectilePacket.Decode(packet);
+        var reader = new PacketReader(packet);
+        ushort count = reader.ReadUInt16();
+        ushort offset = reader.ReadUInt16();
+        var targets = new List<ulong>(Math.Min(count, (ushort)16));
+        for (int i = 0; i < count && offset >= 29 && offset + 12 <= packet.Length; i++)
+        {
+            var entryReader = new PacketReader(packet) { Position = offset };
+            _ = entryReader.ReadUInt16(); // here
+            ushort next = entryReader.ReadUInt16();
+            ulong targetGameId = entryReader.ReadUInt64();
+            if (targetGameId != 0)
+                targets.Add(targetGameId);
+            if (next <= offset)
+                break;
+            offset = next;
+        }
+
+        ulong skillId = session.ActiveSkill?.SkillId ?? 0x10002774UL;
+        foreach (ulong targetGameId in targets)
+        {
+            var hits = _worldHandlers.FindCombatTargets(session, req.X, req.Y, req.Z, targetGameId);
+            if (hits.Count > 0)
+                await ResolveSkillHitsAsync(session, skillId, hits, ct);
+        }
+
+        if (req.End)
+        {
+            byte[] endPkt = new SEndUserProjectilePacket
+            {
+                Id = req.Id,
+                Unk1 = false,
+                Unk2 = true,
+                Target = targets.FirstOrDefault()
+            }.Encode();
+            await _world.BroadcastInZoneAsync(session.CurrentZoneId, endPkt, excludeGameId: null, ct);
+        }
+    }
+
+    [PacketHandler(GameOpcode.C_CREST_APPLY)]
+    public Task OnCrestApply(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+
+        var req = CCrestApplyPacket.Decode(packet);
+        var set = _activeCrests.GetOrAdd(character.Id, _ => []);
+        lock (set)
+        {
+            if (req.Enable) set.Add(req.Id);
+            else set.Remove(req.Id);
+        }
+        return session.SendPacketAsync(new SCrestApplyPacket { Id = req.Id, Enable = req.Enable }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CREST_APPLY_LIST)]
+    public Task OnCrestApplyList(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+
+        var set = _activeCrests.GetOrAdd(character.Id, _ => []);
+        int[] active;
+        lock (set)
+            active = set.ToArray();
+        return SendCrestInfoAsync(session, active, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CREST_DISAPPLY_ALL)]
+    public Task OnCrestDisapplyAll(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+
+        var set = _activeCrests.GetOrAdd(character.Id, _ => []);
+        lock (set)
+            set.Clear();
+        return SendCrestInfoAsync(session, [], ct);
+    }
+
+    private static Task SendCrestInfoAsync(ClientSession session, int[] activeIds, CancellationToken ct) =>
+        session.SendPacketAsync(new SCrestInfoPacket
+        {
+            Points = 55,
+            PointsActive = activeIds.Length * 3,
+            Crests = activeIds.Select(id => new CrestEntry { Id = id, Enable = true }).ToArray()
+        }.Encode(), ct);
 
     [PacketHandler(GameOpcode.C_START_COMBO_INSTANT_SKILL)]
     public Task OnStartComboInstantSkill(ClientSession session, byte[] packet, CancellationToken ct)

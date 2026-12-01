@@ -5,6 +5,7 @@ using Tera.Database;
 using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
+using Tera.Protocol.Packets;
 using Tera.Server.Dispatching;
 
 namespace Tera.Server.Handlers;
@@ -153,6 +154,7 @@ public sealed partial class QuestHandlers
         }
 
         await SendActiveQuestsAsync(session, ct);
+        await session.SendPacketAsync(new SDailyQuestCompleteCountPacket().Encode(), ct, quiet: true);
     }
 
     private async Task SendActiveQuestsAsync(ClientSession session, CancellationToken ct)
@@ -461,6 +463,45 @@ public sealed partial class QuestHandlers
             return;
 
         await CompleteQuestAndRewardAsync(session, (int)req.QuestId, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_REQUEST_SEREN_GUIDE, quiet: true)]
+    public Task OnRequestSerenGuide(ClientSession session, byte[] packet, CancellationToken ct) =>
+        Task.CompletedTask;
+
+    [PacketHandler(GameOpcode.C_REQUEST_PLAYTIME, quiet: true)]
+    public Task OnRequestPlaytime(ClientSession session, byte[] packet, CancellationToken ct) =>
+        session.SendPacketAsync(new SRemainPlayTimePacket().Encode((ushort)GameOpcode.S_REMAIN_PLAY_TIME), ct, quiet: true);
+
+    [PacketHandler(GameOpcode.C_REQUEST_SHARE_QUEST)]
+    public Task OnRequestShareQuest(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+        var req = CRequestShareQuestPacket.Decode(packet);
+        if (_quests.Get(character.Id, req.QuestId) is null)
+            return Task.CompletedTask;
+        return session.SendSystemChatAsync($"Shared Quest #{req.QuestId} with party.", ct);
+    }
+
+    [PacketHandler(GameOpcode.C_ANS_QUEST_SHARE)]
+    public async Task OnAnsQuestShare(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return;
+        var req = CAnsQuestSharePacket.Decode(packet);
+        if (!req.Accept)
+            return;
+
+        var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(q => q.QuestId);
+        if (CanOffer(req.QuestId, known)
+            && _catalog.FindQuest(req.QuestId)?.Tasks.FirstOrDefault() is { } first
+            && _quests.Accept(character.Id, req.QuestId, first.Id, first.TargetCount)
+            && _quests.Get(character.Id, req.QuestId) is { } rec)
+        {
+            await SendQuestInfoAsync(session, [rec], ct);
+            await SyncQuestTargetsAsync(session, _quests.GetByCharacter(character.Id), ct);
+        }
     }
 
     private async Task CompleteQuestAndRewardAsync(ClientSession session, int questId, CancellationToken ct)

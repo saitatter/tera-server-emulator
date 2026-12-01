@@ -193,3 +193,33 @@ packet S_DESPAWN_WORKOBJECT {
     uint64 GameId;
     byte Unknown = 0;
 }
+
+packet S_QUEST_BALLOON {
+    string Message = "";
+    uint64 Source;
+}
+
+packet S_DAILY_QUEST_COMPLETE_COUNT {
+    uint16 Unk1 = 0;
+    uint16 Unk2 = 0;
+    byte Unk3 = 0;
+}
+
+packet C_REQUEST_PLAYTIME {
+}
+
+packet C_REQUEST_SEREN_GUIDE {
+    uint32 Unk1 = 0;
+    uint32 Unk2 = 0;
+    uint32 Unk3 = 0;
+    uint32 Unk4 = 0;
+}
+
+packet C_REQUEST_SHARE_QUEST {
+    int32 QuestId;
+}
+
+packet C_ANS_QUEST_SHARE {
+    int32 QuestId;
+    bool Accept;
+}

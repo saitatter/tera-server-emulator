@@ -1993,3 +1993,73 @@ public sealed record SViewWareExPacket
         };
     }
 }
+
+public sealed record CRegisterEnchantItemPacket
+{
+    public int ContractId { get; init; }
+    public ulong DbId { get; init; }
+    public int ItemId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REGISTER_ENCHANT_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteInt32(ContractId);
+        writer.WriteUInt64(DbId);
+        writer.WriteInt32(ItemId);
+        return writer.ToArray();
+    }
+
+    public static CRegisterEnchantItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        int v_ContractId = reader.ReadInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        int v_ItemId = reader.ReadInt32();
+        return new CRegisterEnchantItemPacket
+        {
+            ContractId = v_ContractId,
+            DbId = v_DbId,
+            ItemId = v_ItemId,
+        };
+    }
+}
+
+public sealed record CRequestEnchantPacket
+{
+    public int ContractId { get; init; }
+    public ulong DbId { get; init; }
+    public int ItemId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REQUEST_ENCHANT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(ContractId);
+        writer.WriteUInt64(DbId);
+        writer.WriteInt32(ItemId);
+        return writer.ToArray();
+    }
+
+    public static CRequestEnchantPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_ContractId = reader.ReadInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        int v_ItemId = reader.ReadInt32();
+        return new CRequestEnchantPacket
+        {
+            ContractId = v_ContractId,
+            DbId = v_DbId,
+            ItemId = v_ItemId,
+        };
+    }
+}

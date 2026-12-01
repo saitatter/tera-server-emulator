@@ -16,6 +16,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     private const int WarehouseType = 26;
     private const int InGameShopType = 63;
     private const int StyleShopType = 77;
+    private const int EnchantType = 88;
     private int _nextShopContract;
     private readonly ConcurrentDictionary<int, (ClientSession Sender, ClientSession Recipient, long ExpiresAtTick)> _pendingPartyInvites = new();
 
@@ -147,6 +148,11 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         if (req.Type == WarehouseType && hooks.OpenWarehouseContract is not null)
         {
             await hooks.OpenWarehouseContract(session, ct);
+            return;
+        }
+        if (req.Type == EnchantType && hooks.OpenEnchantContract is not null)
+        {
+            await hooks.OpenEnchantContract(session, ct);
             return;
         }
         if (req.Type is not (InGameShopType or StyleShopType))

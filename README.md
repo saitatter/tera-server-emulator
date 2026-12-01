@@ -75,7 +75,7 @@ See the [full opcode registry](docs/OPCODE_REGISTRY.md).
 ## Current Status & Implemented Features
 
 * **Transport & Cryptography (`Tera.Crypto`)**: Clean-room SHA-0 (FIPS 180) key expansion, 4×128-byte TCP handshake key derivation, and Bluehole/Pike 3-register stream cipher verified against known-answer keystream vectors.
-* **Custom Native Launcher (`Tera.Launcher`)**: Hidden Win32 `LAUNCHER_CLASS` window implementing `WM_COPYDATA` IPC (`account_name`, `ticket`, `server_list`, `enter_lobby`) and a dependency-free Protobuf `ServerList` encoder for unmodified `TERA.exe`.
+* **Custom Native Launcher (`Tera.Launcher`)**: Native **Avalonia UI** desktop launcher (TERA Arborea dark theme) with paginated release changelog, server probe & local server toggle, **1–4 client multiboxing** (per-PID `WM_COPYDATA` IPC, automatic single-instance mutex release, and window tiling), Protobuf `ServerList` encoder, GM Console, and live IPC logs.
 * **Protocol & Framing (`Tera.Protocol`)**: Little-endian `PacketReader` / `PacketWriter` supporting TERA's absolute-offset UTF-16LE strings and linked arrays, `OpcodeMap` loader with built-in GF `115.02` login/lobby/world opcodes, and typed handshake/login packets.
 * **Async TCP Game Server (`Tera.Server`)**: Accepts live connections from `TERA.exe`, completes the encrypted handshake, and dispatches packets by opcode name.
 * **Portal HTTP Endpoint (`Tera.Portal`)**: Minimal ASP.NET Core endpoint serving `/serverlist.xml` and `/health`.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -8,6 +9,7 @@ namespace Tera.Launcher;
 /// <summary>
 /// Hidden Win32 message window ("LAUNCHER_CLASS" / "LAUNCHER_WINDOW") that answers
 /// TERA.exe's WM_COPYDATA IPC requests for account name, session ticket, and server list.
+/// Supports multiboxing by resolving the sender window's PID and serving per-PID credentials.
 /// </summary>
 public sealed class LauncherWindow
 {
@@ -18,26 +20,59 @@ public sealed class LauncherWindow
     private const string ClassName = "LAUNCHER_CLASS";
     private const string WindowName = "LAUNCHER_WINDOW";
 
-    private readonly string _accountName;
-    private readonly string _sessionTicket;
-    private readonly byte[] _serverListPayload;
     private readonly Action<string> _log;
     private readonly WndProcDelegate _wndProc;
+    private readonly ConcurrentDictionary<uint, (string Account, string Ticket)> _pidAccounts = new();
+
+    private volatile string _defaultAccountName;
+    private volatile string _defaultSessionTicket;
+    private volatile byte[] _serverListPayload;
 
     private IntPtr _hwnd;
     private uint _threadId;
+    private bool _started;
+
+    public bool IsRunning => _started && _hwnd != IntPtr.Zero;
 
     public LauncherWindow(string accountName, string sessionTicket, byte[] serverListPayload, Action<string>? log = null)
     {
-        _accountName = accountName;
-        _sessionTicket = sessionTicket;
+        _defaultAccountName = accountName;
+        _defaultSessionTicket = sessionTicket;
         _serverListPayload = serverListPayload;
         _log = log ?? Console.WriteLine;
         _wndProc = WndProc; // Keep delegate alive for unmanaged callback
     }
 
+    public void UpdateDefaults(string accountName, string sessionTicket, byte[] serverListPayload)
+    {
+        _defaultAccountName = accountName;
+        _defaultSessionTicket = sessionTicket;
+        _serverListPayload = serverListPayload;
+    }
+
+    public void RegisterClientProcess(int pid, string accountName, string sessionTicket)
+    {
+        if (pid > 0)
+            _pidAccounts[(uint)pid] = (accountName, sessionTicket);
+    }
+
+    public void UnregisterClientProcess(int pid)
+    {
+        if (pid > 0)
+            _pidAccounts.TryRemove((uint)pid, out _);
+    }
+
     public Task StartAsync(CancellationToken ct)
     {
+        if (_started)
+            return Task.CompletedTask;
+
+        if (!OperatingSystem.IsWindows())
+        {
+            _log("[IPC] Skipping Win32 LAUNCHER_CLASS window on non-Windows platform.");
+            return Task.CompletedTask;
+        }
+
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var thread = new Thread(() =>
@@ -56,8 +91,13 @@ public sealed class LauncherWindow
             ushort atom = RegisterClassExW(ref wc);
             if (atom == 0)
             {
-                ready.TrySetException(new InvalidOperationException($"RegisterClassExW failed: {Marshal.GetLastWin32Error()}"));
-                return;
+                int err = Marshal.GetLastWin32Error();
+                // ERROR_CLASS_ALREADY_EXISTS (1410) can happen if a prior window wasn't unregistered yet
+                if (err != 1410)
+                {
+                    ready.TrySetException(new InvalidOperationException($"RegisterClassExW failed: {err}"));
+                    return;
+                }
             }
 
             _hwnd = CreateWindowExW(0, ClassName, WindowName, 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
@@ -68,6 +108,7 @@ public sealed class LauncherWindow
                 return;
             }
 
+            _started = true;
             ready.TrySetResult();
 
             using var reg = ct.Register(Stop);
@@ -78,7 +119,9 @@ public sealed class LauncherWindow
                 DispatchMessageW(ref msg);
             }
 
+            _started = false;
             DestroyWindow(_hwnd);
+            _hwnd = IntPtr.Zero;
             UnregisterClassW(ClassName, hInstance);
         })
         {
@@ -100,6 +143,16 @@ public sealed class LauncherWindow
         {
             PostThreadMessageW(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         }
+        _started = false;
+    }
+
+    private (string Account, string Ticket, uint Pid) ResolveSenderCredentials(IntPtr senderHwnd)
+    {
+        _ = GetWindowThreadProcessId(senderHwnd, out uint pid);
+        if (pid != 0 && _pidAccounts.TryGetValue(pid, out var assigned))
+            return (assigned.Account, assigned.Ticket, pid);
+
+        return (_defaultAccountName, _defaultSessionTicket, pid);
     }
 
     private IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -108,28 +161,30 @@ public sealed class LauncherWindow
         {
             var cds = Marshal.PtrToStructure<COPYDATASTRUCT>(lParam);
             long eventId = cds.dwData.ToInt64();
-            _log($"[IPC] WM_COPYDATA event={eventId}, size={cds.cbData}, from=0x{wParam:X}");
+            var (account, ticket, pid) = ResolveSenderCredentials(wParam);
+            _log($"[IPC] WM_COPYDATA event={eventId}, size={cds.cbData}, pid={pid}, hwnd=0x{wParam:X}");
 
             switch (eventId)
             {
                 case 1:
                 {
-                    byte[] payload = Encoding.Unicode.GetBytes(_accountName);
+                    byte[] payload = Encoding.Unicode.GetBytes(account);
                     SendCopyData(wParam, hwnd, 2, payload);
-                    _log($"[IPC] Sent account name '{_accountName}'");
+                    _log($"[IPC] Sent account name '{account}' to pid={pid}");
                     break;
                 }
                 case 3:
                 {
-                    byte[] payload = Encoding.UTF8.GetBytes(_sessionTicket);
+                    byte[] payload = Encoding.UTF8.GetBytes(ticket);
                     SendCopyData(wParam, hwnd, 4, payload);
-                    _log($"[IPC] Sent session ticket ({payload.Length} bytes)");
+                    _log($"[IPC] Sent session ticket ({payload.Length} bytes) to pid={pid}");
                     break;
                 }
                 case 5:
                 {
-                    SendCopyData(wParam, hwnd, 6, _serverListPayload);
-                    _log($"[IPC] Sent server list ({_serverListPayload.Length} bytes)");
+                    byte[] serverList = _serverListPayload;
+                    SendCopyData(wParam, hwnd, 6, serverList);
+                    _log($"[IPC] Sent server list ({serverList.Length} bytes) to pid={pid}");
                     break;
                 }
                 case 7:
@@ -141,12 +196,12 @@ public sealed class LauncherWindow
                         Marshal.Copy(cds.lpData, echo, 0, cds.cbData);
                     }
                     SendCopyData(wParam, hwnd, 8, echo);
-                    _log($"[IPC] Acknowledged lobby/world entry ({echo.Length} bytes)");
+                    _log($"[IPC] Acknowledged lobby/world entry ({echo.Length} bytes) for pid={pid}");
                     break;
                 }
                 case 1000:
                 {
-                    _log("[IPC] Client announced startup (event 1000).");
+                    _log($"[IPC] Client pid={pid} announced startup (event 1000).");
                     break;
                 }
             }
@@ -235,6 +290,9 @@ public sealed class LauncherWindow
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern ushort RegisterClassExW(ref WNDCLASSEXW lpwcx);

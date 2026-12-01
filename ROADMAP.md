@@ -5,7 +5,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*
 - [x] .NET 9 solution scaffold under AGPL-3.0 (`Tera.Crypto`, `Tera.Protocol`, `Tera.Server`, `Tera.Portal`, `Tera.Launcher`)
 - [x] Clean-room SHA-0 + Bluehole/Pike stream cipher (`Tera.Crypto`) verified against FIPS 180 and Pike keystream vectors
-- [x] Native Windows WebView2 launcher (`Tera.Launcher`) using `WM_COPYDATA` IPC (`LAUNCHER_CLASS`) and Protobuf `ServerList`
+- [x] Native Avalonia UI desktop launcher (`Tera.Launcher`) using `WM_COPYDATA` IPC (`LAUNCHER_CLASS`), Protobuf `ServerList`, release changelog, GM Console, and 1–4 client multiboxing
 - [x] Unmodified `TERA.exe` (GF `115.02`) displays `TeraEmu-115.02` in Server Select and completes TCP + 4×128-byte key exchange
 - [x] Live `C_CHECK_VERSION` → `S_CHECK_VERSION` and `C_LOGIN_ARBITER` → `S_LOGIN_ARBITER` verified
 

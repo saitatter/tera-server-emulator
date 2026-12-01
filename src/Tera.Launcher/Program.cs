@@ -1,24 +1,45 @@
 ﻿// SPDX-License-Identifier: AGPL-3.0-only
 
+using Avalonia;
+using Tera.Launcher.Services;
+
 namespace Tera.Launcher;
+
+public sealed record LauncherStartupOptions(
+    string? ClientExeOverride,
+    string? AccountOverride,
+    string? HostOverride,
+    int? PortOverride,
+    string? LanguageOverride,
+    int? ClientCountOverride);
 
 internal static class Program
 {
-    [STAThread]
-    private static int Main(string[] args)
-    {
-        string clientExe = GetArg(args, "--client")
-            ?? Environment.GetEnvironmentVariable("TERA_CLIENT_EXE")
-            ?? Path.Combine("client", "Binaries", "TERA.exe");
-        string account = GetArg(args, "--account") ?? "dev";
-        string host = GetArg(args, "--host") ?? "127.0.0.1";
-        uint port = uint.TryParse(GetArg(args, "--port"), out uint p) ? p : 7801u;
-        string lang = GetArg(args, "--lang") ?? "EUR";
+    internal static LauncherStartupOptions StartupOptions { get; private set; } =
+        new(null, null, null, null, null, null);
 
-        ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm(clientExe, account, host, port, lang));
-        return 0;
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        string? clientExe = GetArg(args, "--client") ?? Environment.GetEnvironmentVariable("TERA_CLIENT_EXE");
+        string? account = GetArg(args, "--account");
+        string? host = GetArg(args, "--host");
+        int? port = int.TryParse(GetArg(args, "--port"), out int parsedPort) ? parsedPort : null;
+        string? lang = GetArg(args, "--lang");
+        int? clients = int.TryParse(GetArg(args, "--clients"), out int parsedClients)
+            ? Math.Clamp(parsedClients, MultiboxManager.MinClients, MultiboxManager.MaxClients)
+            : null;
+
+        StartupOptions = new LauncherStartupOptions(clientExe, account, host, port, lang, clients);
+
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
+
+    public static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<App>()
+            .UsePlatformDetect()
+            .WithInterFont()
+            .LogToTrace();
 
     private static string? GetArg(string[] arguments, string flag)
     {

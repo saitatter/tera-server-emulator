@@ -1,0 +1,185 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Tera.Launcher.App"
+             RequestedThemeVariant="Dark">
+
+  <Application.Resources>
+    <!-- TERA Online (Arborea / Valkyon) Dark Theme Palette -->
+    <Color x:Key="TeraBgDark">#0C1018</Color>
+    <Color x:Key="TeraBgHeader">#111722</Color>
+    <Color x:Key="TeraBgCard">#161E2E</Color>
+    <Color x:Key="TeraBgCardAlt">#1C263B</Color>
+    <Color x:Key="TeraBgInput">#212D45</Color>
+    <Color x:Key="TeraBorder">#2A3954</Color>
+    <Color x:Key="TeraAccent">#0EA5E9</Color>
+    <Color x:Key="TeraAccentHover">#38BDF8</Color>
+    <Color x:Key="TeraAccentDark">#0284C7</Color>
+    <Color x:Key="TeraGold">#E2B765</Color>
+    <Color x:Key="TeraTextMain">#EDF2FA</Color>
+    <Color x:Key="TeraTextDim">#97A7C2</Color>
+    <Color x:Key="TeraTextMuted">#657694</Color>
+    <Color x:Key="TeraOkGreen">#3DDC84</Color>
+    <Color x:Key="TeraWarnAmber">#F5B041</Color>
+    <Color x:Key="TeraErrRed">#FF5C5C</Color>
+    <Color x:Key="TeraLinkBlue">#58C4FF</Color>
+
+    <SolidColorBrush x:Key="BgDarkBrush" Color="{StaticResource TeraBgDark}" />
+    <SolidColorBrush x:Key="BgHeaderBrush" Color="{StaticResource TeraBgHeader}" />
+    <SolidColorBrush x:Key="BgCardBrush" Color="{StaticResource TeraBgCard}" />
+    <SolidColorBrush x:Key="BgCardAltBrush" Color="{StaticResource TeraBgCardAlt}" />
+    <SolidColorBrush x:Key="BgInputBrush" Color="{StaticResource TeraBgInput}" />
+    <SolidColorBrush x:Key="BorderBrushTera" Color="{StaticResource TeraBorder}" />
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource TeraAccent}" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource TeraAccentHover}" />
+    <SolidColorBrush x:Key="AccentDarkBrush" Color="{StaticResource TeraAccentDark}" />
+    <SolidColorBrush x:Key="GoldBrush" Color="{StaticResource TeraGold}" />
+    <SolidColorBrush x:Key="TextMainBrush" Color="{StaticResource TeraTextMain}" />
+    <SolidColorBrush x:Key="TextDimBrush" Color="{StaticResource TeraTextDim}" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TeraTextMuted}" />
+    <SolidColorBrush x:Key="OkGreenBrush" Color="{StaticResource TeraOkGreen}" />
+    <SolidColorBrush x:Key="WarnAmberBrush" Color="{StaticResource TeraWarnAmber}" />
+    <SolidColorBrush x:Key="ErrRedBrush" Color="{StaticResource TeraErrRed}" />
+    <SolidColorBrush x:Key="LinkBlueBrush" Color="{StaticResource TeraLinkBlue}" />
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{StaticResource BgDarkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextMainBrush}" />
+      <Setter Property="FontFamily" Value="Inter, Segoe UI, sans-serif" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="{StaticResource BgInputBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextMainBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderBrushTera}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="9,6" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <Style Selector="NumericUpDown">
+      <Setter Property="Background" Value="{StaticResource BgInputBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextMainBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderBrushTera}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="{StaticResource BgInputBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextMainBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderBrushTera}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="#212B40" />
+      <Setter Property="Foreground" Value="{StaticResource TextMainBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderBrushTera}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="14,7" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#2B3854" />
+      <Setter Property="BorderBrush" Value="#3E547A" />
+    </Style>
+
+    <Style Selector="Button.play">
+      <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+      <Setter Property="Foreground" Value="#07131E" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="22,9" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.play:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AccentHoverBrush}" />
+      <Setter Property="Foreground" Value="#04101A" />
+    </Style>
+
+    <Style Selector="Button.navtab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TextDimBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="18,0" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.navtab:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#182235" />
+      <Setter Property="Foreground" Value="{StaticResource TextMainBrush}" />
+    </Style>
+    <Style Selector="Button.navtab.active">
+      <Setter Property="Background" Value="#1B273D" />
+      <Setter Property="Foreground" Value="{StaticResource TextMainBrush}" />
+    </Style>
+
+    <Style Selector="Button.pagebtn">
+      <Setter Property="Background" Value="#1F293D" />
+      <Setter Property="Foreground" Value="{StaticResource TextDimBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderBrushTera}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="MinWidth" Value="28" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.pagebtn.active">
+      <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+      <Setter Property="Foreground" Value="#06121C" />
+      <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    </Style>
+
+    <Style Selector="Button.chip">
+      <Setter Property="Background" Value="#1B2538" />
+      <Setter Property="Foreground" Value="{StaticResource LinkBlueBrush}" />
+      <Setter Property="BorderBrush" Value="#2A3C5A" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.chip:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#25344E" />
+    </Style>
+
+    <Style Selector="TextBlock.sectionTitle">
+      <Setter Property="Foreground" Value="{StaticResource GoldBrush}" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="LetterSpacing" Value="0.8" />
+    </Style>
+
+    <Style Selector="TextBlock.fieldLabel">
+      <Setter Property="Foreground" Value="{StaticResource TextDimBrush}" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+  </Application.Styles>
+</Application>

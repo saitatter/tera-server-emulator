@@ -46,7 +46,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=18";
+    private const string CacheSchema = "schema=19";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -256,6 +256,7 @@ public sealed partial class GameDataCatalog
         SetPhase(827, 242, appearQuestId: 59904, appearQuestTaskId: 2, hideQuestId: 59904, hideQuestTaskId: 2);
         SetPhase(827, 223, appearQuestId: 59904, appearQuestTaskId: 3, hideQuestId: 59905, hideQuestTaskId: 1);
         SetPhase(599, 201, appearQuestId: 59902, appearQuestTaskId: 4, hideQuestId: 59902, hideQuestTaskId: 4);
+        SetPhase(599, 123, appearQuestId: 0, appearQuestTaskId: 0, hideQuestId: 59902, hideQuestTaskId: 10);
 
         void SetPhase(int hz, int tid, int appearQuestId, int appearQuestTaskId, int hideQuestId, int hideQuestTaskId)
         {
@@ -276,7 +277,7 @@ public sealed partial class GameDataCatalog
         _spawnsByNpc.TryGetValue(npc, out var points) ? points : [];
 
     public static bool IsAmbientCritterTemplate(NpcTemplateInfo npc) =>
-        npc.ShapeId > 0 && npc.AppearQuestId == 0 && npc.HideQuestId == 0
+        npc.ShapeId > 0
         && (npc.Name is "염소" or "토끼" or "사슴"
             || !npc.IsVillager && npc.Level == 1 && npc.Name.Contains("환경몬스터", StringComparison.Ordinal));
 

@@ -708,31 +708,60 @@ public sealed partial class GameDataCatalog
     private void ReadWorkObjects(DataCenterDocument doc)
     {
         var positions = ReadObjectPositions(doc, "StrSheet_WorkObjectLoc");
+        var teleports = doc.GetSheets("TeleportData").SelectMany(doc.GetChildren).SelectMany(doc.GetChildren)
+            .ToLookup(element => GetIntAttr(doc, element, "uniqueId"));
         foreach (var item in doc.GetSheets("WorkObjectData").SelectMany(doc.GetChildren))
         {
             int id = GetIntAttr(doc, item, "templateId");
             int quest = GetIntAttr(doc, item, "isForQuestId");
             if (quest <= 0 || !positions.TryGetValue(id, out var locations) || locations.Count == 0)
                 continue;
-            // Generically resolve cross-zone WorkObject teleport destinations from the next task
-            // (or from an auto-chained follow-up quest when the WorkObject is the final step).
-            QuestPosition? destination = ResolveWorkObjectDestination(quest, GetIntAttr(doc, item, "firstTaskId"),
-                GetIntAttr(doc, item, "lastTaskId"), locations);
-            AddWorkObject(new QuestWorkObject(id, quest, GetIntAttr(doc, item, "firstTaskId"),
-                GetIntAttr(doc, item, "lastTaskId"), GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray())
+            int first = GetIntAttr(doc, item, "firstTaskId");
+            int last = GetIntAttr(doc, item, "lastTaskId");
+            var binding = WorkObjectBindings.GetValueOrDefault(id);
+            int teleportId = doc.GetChildren(item).Where(child => doc.GetName(child.NameIndex) == "WorkGroup")
+                .SelectMany(doc.GetChildren).Where(effect => GetStringAttr(doc, effect, "type") == "teleport")
+                .Select(effect => GetIntAttr(doc, effect, "teleportId")).FirstOrDefault();
+            if (teleportId == 0)
+                teleportId = binding.TeleportId;
+            var nextTaskPosition = ResolveWorkObjectDestination(quest, first, last, locations);
+            QuestPosition? destination = teleportId > 0
+                ? ResolveWorkTeleport(doc, teleports[teleportId].FirstOrDefault(), nextTaskPosition)
+                : nextTaskPosition;
+            var script = doc.GetChildren(item).FirstOrDefault(child => doc.GetName(child.NameIndex) == "ActionScript");
+            AddWorkObject(new QuestWorkObject(id, quest, first, last,
+                GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray())
             {
                 SocialMotionId = GetIntAttr(doc, item, "socialMotionId"),
-                VisualNpc = WorkObjectVisuals.TryGetValue(id, out var actor) ? actor : null,
+                VisualNpc = binding.VisualNpc,
+                StartScriptId = (uint)Math.Max(0, GetIntAttr(doc, script, "start")),
+                EndScriptId = (uint)Math.Max(0, GetIntAttr(doc, script, "end")),
                 Destination = destination
             });
         }
     }
 
-    // Client work-object templates and separate visual NPCs have independent IDs.
-    private static readonly Dictionary<int, QuestNpc> WorkObjectVisuals = new()
+    // GF exports the visual NPC and teleport records separately from the work effect.
+    private static readonly Dictionary<int, (QuestNpc? VisualNpc, int TeleportId)> WorkObjectBindings = new()
     {
-        [81813] = new(599, 202)
+        [81813] = (new(599, 202), 5990200)
     };
+
+    private static QuestPosition? ResolveWorkTeleport(DataCenterDocument doc, DcElement teleport, QuestPosition? nextTaskPosition)
+    {
+        int zone = GetIntAttr(doc, teleport, "continentId");
+        if (zone <= 0)
+            return null;
+
+        string[] fields = GetStringAttr(doc, teleport, "pos").Split(',');
+        if (fields.Length == 3 && float.TryParse(fields[0], CultureInfo.InvariantCulture, out float x)
+            && float.TryParse(fields[1], CultureInfo.InvariantCulture, out float y)
+            && float.TryParse(fields[2], CultureInfo.InvariantCulture, out float z)
+            && float.IsFinite(x) && float.IsFinite(y) && float.IsFinite(z))
+            return new QuestPosition(zone, x, y, z);
+
+        return nextTaskPosition?.ZoneId == zone ? nextTaskPosition : null;
+    }
 
     private QuestPosition? ResolveWorkObjectDestination(int questId, int firstTaskId, int lastTaskId, List<QuestPosition> locations)
     {

@@ -112,9 +112,14 @@ public sealed partial class QuestHandlers
 
             if (task.Kind == QuestTaskKind.Kill)
             {
-                foreach (var objective in task.Objectives)
+                var counts = GetObjectiveCounts(quest, task);
+                for (int i = 0; i < task.Objectives.Length; i++)
                 {
-                    int desired = Math.Clamp(objective.RequiredCount, 1, 5);
+                    var objective = task.Objectives[i];
+                    int remaining = objective.RequiredCount - counts[i];
+                    if (remaining <= 0)
+                        continue;
+                    int desired = Math.Clamp(remaining, 1, 5);
                     foreach (var target in objective.Targets)
                         spawnRequests.Add(new WorldHandlers.QuestSpawnRequest(target, desired, task.Position));
                 }
@@ -286,6 +291,7 @@ public sealed partial class QuestHandlers
         var active = _quests.GetByCharacter(charId, includeCompleted: false);
         var updated = new List<CharacterQuestRecord>();
         bool inventoryChanged = false;
+        bool rebuildQuestMarkers = false;
         QuestTravel? travel = destination is { ZoneId: > 0 } pos && ClientSession.IsWorldPosition(pos.X, pos.Y, pos.Z)
             ? new QuestTravel(pos.ZoneId, pos.X, pos.Y, pos.Z, session.Heading) : null;
         foreach (var q in active)
@@ -305,6 +311,11 @@ public sealed partial class QuestHandlers
                 if (matches(objective))
                     credits.Add(new QuestObjectiveCredit(i, objective.RequiredCount));
             }
+            if (credits.Count == 0)
+                continue;
+
+            var previousKillCounts = kind == QuestTaskKind.Kill && task.Objectives.Length > 1
+                ? GetObjectiveCounts(q, task) : [];
 
             var stepReward = nextTask is null ? null : template.RewardFor(task);
             int levelsGained = 0;
@@ -321,6 +332,11 @@ public sealed partial class QuestHandlers
                 nextTask?.Id ?? 0, nextTask?.TargetCount ?? 0, changes.Length == 0 ? null : changes, progression, travel);
             if (next is null)
                 continue;
+
+            if (kind == QuestTaskKind.Kill)
+                rebuildQuestMarkers |= next.Step != task.Id
+                    || credits.Any(credit => previousKillCounts.Length > 0
+                        && previousKillCounts[credit.Index] == credit.RequiredCount - 1);
 
             if (next.Step != task.Id && travel is { } exit)
             {
@@ -360,7 +376,7 @@ public sealed partial class QuestHandlers
 
             if (inventoryChanged)
                 await _inventoryHandlers.SendInventoryAsync(session, ct, requestedContainer: SqliteInventoryStore.ContainerInventory);
-            if (eventChanged)
+            if (eventChanged || rebuildQuestMarkers)
             {
                 await SendActiveQuestsAsync(session, ct);
             }

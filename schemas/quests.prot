@@ -211,6 +211,12 @@ packet S_SPAWN_WORKOBJECT {
     int32 SpawnType = 0;
 }
 
+packet S_START_ACTION_SCRIPT {
+    uint64 GameId;
+    uint32 ScriptId;
+    byte Unk = 0;
+}
+
 packet S_SET_WORKOBJECT {
     uint64 GameId;
     uint32 State;

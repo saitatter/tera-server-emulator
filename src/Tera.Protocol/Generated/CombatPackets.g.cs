@@ -296,8 +296,50 @@ public sealed record CStartSkillPacket
     }
 }
 
+public sealed record InstanceSkillTarget
+{
+    public uint ArrowId { get; init; } = 0;
+    public ulong GameId { get; init; }
+    public uint HitCylinderId { get; init; } = 0;
+
+    internal static InstanceSkillTarget DecodeFrom(ref PacketReader reader)
+    {
+        uint v_ArrowId = reader.ReadUInt32();
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_HitCylinderId = reader.ReadUInt32();
+        return new InstanceSkillTarget
+        {
+            ArrowId = v_ArrowId,
+            GameId = v_GameId,
+            HitCylinderId = v_HitCylinderId,
+        };
+    }
+}
+
+public sealed record SkillEndpoint
+{
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+
+    internal static SkillEndpoint DecodeFrom(ref PacketReader reader)
+    {
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        return new SkillEndpoint
+        {
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+        };
+    }
+}
+
 public sealed record CStartInstanceSkillPacket
 {
+    public IReadOnlyList<InstanceSkillTarget> Targets { get; init; } = [];
+    public IReadOnlyList<SkillEndpoint> Endpoints { get; init; } = [];
     public ulong SkillId { get; init; }
     public float X { get; init; }
     public float Y { get; init; }
@@ -313,8 +355,10 @@ public sealed record CStartInstanceSkillPacket
     {
         var writer = new PacketWriter(opcode, 128);
         writer.WriteBytes(new byte[8]);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Targets.Count);
+        int off_Targets = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Endpoints.Count);
+        int off_Endpoints = writer.ReserveOffset();
         writer.WriteUInt64(SkillId);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
@@ -322,6 +366,30 @@ public sealed record CStartInstanceSkillPacket
         writer.WriteInt16(Heading);
         writer.WriteBool(Continue);
         writer.WriteBytes(new byte[13]);
+        int prev_Targets = -1;
+        for (int idx_Targets = 0; idx_Targets < Targets.Count; idx_Targets++)
+        {
+            var item_Targets = Targets[idx_Targets];
+            if (idx_Targets == 0) writer.PatchOffsetHere(off_Targets); else writer.PatchOffsetHere(prev_Targets);
+            int here_Targets = writer.Position;
+            writer.WriteUInt16((ushort)here_Targets);
+            prev_Targets = writer.ReserveOffset();
+            writer.WriteUInt32(item_Targets.ArrowId);
+            writer.WriteUInt64(item_Targets.GameId);
+            writer.WriteUInt32(item_Targets.HitCylinderId);
+        }
+        int prev_Endpoints = -1;
+        for (int idx_Endpoints = 0; idx_Endpoints < Endpoints.Count; idx_Endpoints++)
+        {
+            var item_Endpoints = Endpoints[idx_Endpoints];
+            if (idx_Endpoints == 0) writer.PatchOffsetHere(off_Endpoints); else writer.PatchOffsetHere(prev_Endpoints);
+            int here_Endpoints = writer.Position;
+            writer.WriteUInt16((ushort)here_Endpoints);
+            prev_Endpoints = writer.ReserveOffset();
+            writer.WriteSingle(item_Endpoints.X);
+            writer.WriteSingle(item_Endpoints.Y);
+            writer.WriteSingle(item_Endpoints.Z);
+        }
         return writer.ToArray();
     }
 
@@ -329,8 +397,10 @@ public sealed record CStartInstanceSkillPacket
     {
         var reader = new PacketReader(fullPacket);
         reader.Skip(8);
-        reader.Skip(4);
-        reader.Skip(4);
+        ushort cnt_Targets = reader.ReadUInt16();
+        ushort off_Targets = reader.ReadUInt16();
+        ushort cnt_Endpoints = reader.ReadUInt16();
+        ushort off_Endpoints = reader.ReadUInt16();
         ulong v_SkillId = reader.ReadUInt64();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
@@ -338,8 +408,32 @@ public sealed record CStartInstanceSkillPacket
         short v_Heading = reader.ReadInt16();
         bool v_Continue = reader.ReadBool();
         reader.Skip(13);
+        var v_Targets = new List<InstanceSkillTarget>(cnt_Targets);
+        ushort cur_Targets = off_Targets;
+        for (int i_Targets = 0; i_Targets < cnt_Targets && cur_Targets >= PacketReader.HeaderSize; i_Targets++)
+        {
+            reader.Position = cur_Targets;
+            _ = reader.ReadUInt16();
+            ushort next_Targets = reader.ReadUInt16();
+            v_Targets.Add(InstanceSkillTarget.DecodeFrom(ref reader));
+            if (next_Targets <= cur_Targets) break;
+            cur_Targets = next_Targets;
+        }
+        var v_Endpoints = new List<SkillEndpoint>(cnt_Endpoints);
+        ushort cur_Endpoints = off_Endpoints;
+        for (int i_Endpoints = 0; i_Endpoints < cnt_Endpoints && cur_Endpoints >= PacketReader.HeaderSize; i_Endpoints++)
+        {
+            reader.Position = cur_Endpoints;
+            _ = reader.ReadUInt16();
+            ushort next_Endpoints = reader.ReadUInt16();
+            v_Endpoints.Add(SkillEndpoint.DecodeFrom(ref reader));
+            if (next_Endpoints <= cur_Endpoints) break;
+            cur_Endpoints = next_Endpoints;
+        }
         return new CStartInstanceSkillPacket
         {
+            Targets = v_Targets,
+            Endpoints = v_Endpoints,
             SkillId = v_SkillId,
             X = v_X,
             Y = v_Y,
@@ -587,6 +681,8 @@ public sealed record CCancelSkillPacket
 
 public sealed record CStartComboInstantSkillPacket
 {
+    public IReadOnlyList<InstanceSkillTarget> Targets { get; init; } = [];
+    public IReadOnlyList<SkillEndpoint> Endpoints { get; init; } = [];
     public ulong SkillId { get; init; }
     public float X { get; init; }
     public float Y { get; init; }
@@ -601,13 +697,39 @@ public sealed record CStartComboInstantSkillPacket
     {
         var writer = new PacketWriter(opcode, 128);
         writer.WriteBytes(new byte[8]);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Targets.Count);
+        int off_Targets = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Endpoints.Count);
+        int off_Endpoints = writer.ReserveOffset();
         writer.WriteUInt64(SkillId);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
         writer.WriteSingle(Z);
         writer.WriteInt16(Heading);
+        int prev_Targets = -1;
+        for (int idx_Targets = 0; idx_Targets < Targets.Count; idx_Targets++)
+        {
+            var item_Targets = Targets[idx_Targets];
+            if (idx_Targets == 0) writer.PatchOffsetHere(off_Targets); else writer.PatchOffsetHere(prev_Targets);
+            int here_Targets = writer.Position;
+            writer.WriteUInt16((ushort)here_Targets);
+            prev_Targets = writer.ReserveOffset();
+            writer.WriteUInt32(item_Targets.ArrowId);
+            writer.WriteUInt64(item_Targets.GameId);
+            writer.WriteUInt32(item_Targets.HitCylinderId);
+        }
+        int prev_Endpoints = -1;
+        for (int idx_Endpoints = 0; idx_Endpoints < Endpoints.Count; idx_Endpoints++)
+        {
+            var item_Endpoints = Endpoints[idx_Endpoints];
+            if (idx_Endpoints == 0) writer.PatchOffsetHere(off_Endpoints); else writer.PatchOffsetHere(prev_Endpoints);
+            int here_Endpoints = writer.Position;
+            writer.WriteUInt16((ushort)here_Endpoints);
+            prev_Endpoints = writer.ReserveOffset();
+            writer.WriteSingle(item_Endpoints.X);
+            writer.WriteSingle(item_Endpoints.Y);
+            writer.WriteSingle(item_Endpoints.Z);
+        }
         return writer.ToArray();
     }
 
@@ -615,15 +737,41 @@ public sealed record CStartComboInstantSkillPacket
     {
         var reader = new PacketReader(fullPacket);
         reader.Skip(8);
-        reader.Skip(4);
-        reader.Skip(4);
+        ushort cnt_Targets = reader.ReadUInt16();
+        ushort off_Targets = reader.ReadUInt16();
+        ushort cnt_Endpoints = reader.ReadUInt16();
+        ushort off_Endpoints = reader.ReadUInt16();
         ulong v_SkillId = reader.ReadUInt64();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
         float v_Z = reader.ReadSingle();
         short v_Heading = reader.ReadInt16();
+        var v_Targets = new List<InstanceSkillTarget>(cnt_Targets);
+        ushort cur_Targets = off_Targets;
+        for (int i_Targets = 0; i_Targets < cnt_Targets && cur_Targets >= PacketReader.HeaderSize; i_Targets++)
+        {
+            reader.Position = cur_Targets;
+            _ = reader.ReadUInt16();
+            ushort next_Targets = reader.ReadUInt16();
+            v_Targets.Add(InstanceSkillTarget.DecodeFrom(ref reader));
+            if (next_Targets <= cur_Targets) break;
+            cur_Targets = next_Targets;
+        }
+        var v_Endpoints = new List<SkillEndpoint>(cnt_Endpoints);
+        ushort cur_Endpoints = off_Endpoints;
+        for (int i_Endpoints = 0; i_Endpoints < cnt_Endpoints && cur_Endpoints >= PacketReader.HeaderSize; i_Endpoints++)
+        {
+            reader.Position = cur_Endpoints;
+            _ = reader.ReadUInt16();
+            ushort next_Endpoints = reader.ReadUInt16();
+            v_Endpoints.Add(SkillEndpoint.DecodeFrom(ref reader));
+            if (next_Endpoints <= cur_Endpoints) break;
+            cur_Endpoints = next_Endpoints;
+        }
         return new CStartComboInstantSkillPacket
         {
+            Targets = v_Targets,
+            Endpoints = v_Endpoints,
             SkillId = v_SkillId,
             X = v_X,
             Y = v_Y,
@@ -1210,8 +1358,26 @@ public sealed record CStartInstanceSkillExPacket
     }
 }
 
+public sealed record ProjectileHitTarget
+{
+    public ulong GameId { get; init; }
+    public uint HitCylinderId { get; init; } = 0;
+
+    internal static ProjectileHitTarget DecodeFrom(ref PacketReader reader)
+    {
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_HitCylinderId = reader.ReadUInt32();
+        return new ProjectileHitTarget
+        {
+            GameId = v_GameId,
+            HitCylinderId = v_HitCylinderId,
+        };
+    }
+}
+
 public sealed record CHitUserProjectilePacket
 {
+    public IReadOnlyList<ProjectileHitTarget> Targets { get; init; } = [];
     public ulong Id { get; init; }
     public bool End { get; init; }
     public float X { get; init; }
@@ -1225,26 +1391,53 @@ public sealed record CHitUserProjectilePacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt16((ushort)Targets.Count);
+        int off_Targets = writer.ReserveOffset();
         writer.WriteUInt64(Id);
         writer.WriteBool(End);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
         writer.WriteSingle(Z);
+        int prev_Targets = -1;
+        for (int idx_Targets = 0; idx_Targets < Targets.Count; idx_Targets++)
+        {
+            var item_Targets = Targets[idx_Targets];
+            if (idx_Targets == 0) writer.PatchOffsetHere(off_Targets); else writer.PatchOffsetHere(prev_Targets);
+            int here_Targets = writer.Position;
+            writer.WriteUInt16((ushort)here_Targets);
+            prev_Targets = writer.ReserveOffset();
+            writer.WriteUInt64(item_Targets.GameId);
+            writer.WriteUInt32(item_Targets.HitCylinderId);
+        }
         return writer.ToArray();
     }
 
     public static CHitUserProjectilePacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
+        reader.Skip(8);
+        ushort cnt_Targets = reader.ReadUInt16();
+        ushort off_Targets = reader.ReadUInt16();
         ulong v_Id = reader.ReadUInt64();
         bool v_End = reader.ReadBool();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
         float v_Z = reader.ReadSingle();
+        var v_Targets = new List<ProjectileHitTarget>(cnt_Targets);
+        ushort cur_Targets = off_Targets;
+        for (int i_Targets = 0; i_Targets < cnt_Targets && cur_Targets >= PacketReader.HeaderSize; i_Targets++)
+        {
+            reader.Position = cur_Targets;
+            _ = reader.ReadUInt16();
+            ushort next_Targets = reader.ReadUInt16();
+            v_Targets.Add(ProjectileHitTarget.DecodeFrom(ref reader));
+            if (next_Targets <= cur_Targets) break;
+            cur_Targets = next_Targets;
+        }
         return new CHitUserProjectilePacket
         {
+            Targets = v_Targets,
             Id = v_Id,
             End = v_End,
             X = v_X,

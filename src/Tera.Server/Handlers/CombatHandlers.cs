@@ -53,8 +53,10 @@ public sealed partial class CombatHandlers
     [PacketHandler(GameOpcode.C_START_INSTANCE_SKILL)]
     public Task OnStartInstanceSkill(ClientSession session, byte[] packet, CancellationToken ct)
     {
+        if (!HasValidInstanceCastLists(packet, payloadStart: 56))
+            return Task.CompletedTask;
         var req = CStartInstanceSkillPacket.Decode(packet);
-        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
+        return PlayInstanceActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, req.Targets, req.Endpoints, ct);
     }
 
     [PacketHandler(GameOpcode.C_START_INSTANCE_SKILL_EX)]
@@ -64,14 +66,29 @@ public sealed partial class CombatHandlers
         return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.DestX, req.DestY, req.DestZ, target: 0, ct);
     }
 
-    [PacketHandler(GameOpcode.C_HIT_USER_PROJECTILE, quiet: true)]
-    public Task OnIgnoredTelemetry(ClientSession session, byte[] packet, CancellationToken ct) => Task.CompletedTask;
-
     [PacketHandler(GameOpcode.C_START_COMBO_INSTANT_SKILL)]
     public Task OnStartComboInstantSkill(ClientSession session, byte[] packet, CancellationToken ct)
     {
+        if (!HasValidInstanceCastLists(packet, payloadStart: 42))
+            return Task.CompletedTask;
         var req = CStartComboInstantSkillPacket.Decode(packet);
-        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
+        return PlayInstanceActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, req.Targets, req.Endpoints, ct);
+    }
+
+    private static bool HasValidInstanceCastLists(byte[] packet, int payloadStart)
+    {
+        var reader = new PacketReader(packet);
+        return reader.HasValidLinkedArray(headerOffset: 12, payloadStart, elementSize: 20)
+            && reader.HasValidLinkedArray(headerOffset: 16, payloadStart, elementSize: 16);
+    }
+
+    private Task PlayInstanceActionAsync(ClientSession session, ulong skillId, float x, float y, float z, short heading,
+        IReadOnlyList<InstanceSkillTarget> targets, IReadOnlyList<SkillEndpoint> endpoints, CancellationToken ct)
+    {
+        var aim = endpoints.FirstOrDefault(point => ClientSession.IsWorldPosition(point.X, point.Y, point.Z)
+            && (point.X != 0 || point.Y != 0 || point.Z != 0));
+        ulong target = targets.FirstOrDefault(entry => entry.GameId != 0 && entry.GameId != session.GameId)?.GameId ?? 0;
+        return PlaySkillActionAsync(session, skillId, x, y, z, heading, moving: false, aim?.X ?? x, aim?.Y ?? y, aim?.Z ?? z, target, ct);
     }
 
     [PacketHandler(GameOpcode.C_START_TARGETED_SKILL)]
@@ -190,7 +207,7 @@ public sealed partial class CombatHandlers
         short heading = reader.ReadInt16();
 
         if (!(Vector3.DistanceSquared(action.Origin, new(x, y, z)) <= 800f * 800f)
-            || !session.UpdatePosition(x, y, z, heading))
+            || !_worldHandlers.TryUpdateActionPosition(session, x, y, z, heading))
             return Task.CompletedTask;
 
         return _world.BroadcastInZoneAsync(session.Space, new SUserLocationInActionPacket
@@ -500,7 +517,7 @@ public sealed partial class CombatHandlers
                     float destDistSq = Vector3.DistanceSquared(action.Origin, new(destX, destY, destZ));
                     if (movesCaster && movedSq < 25f && destDistSq is >= 100f and <= 800f * 800f
                         && ClientSession.IsWorldPosition(destX, destY, destZ))
-                        session.UpdatePosition(destX, destY, destZ, session.Heading);
+                        _worldHandlers.TryUpdateActionPosition(session, destX, destY, destZ, session.Heading);
 
                     await EndActionAsync(session, action, 0, ct);
                     return false;

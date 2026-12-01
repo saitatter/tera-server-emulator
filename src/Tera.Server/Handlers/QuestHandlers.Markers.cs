@@ -123,9 +123,13 @@ public sealed partial class QuestHandlers
             if (task is null)
                 continue;
 
+            var counts = GetObjectiveCounts(q, task);
+            var objectives = task.Kind == QuestTaskKind.Kill
+                ? task.Objectives.Where((goal, index) => counts[index] < goal.RequiredCount)
+                : task.Objectives;
             var targets = q.ReadyToTurnIn
                 ? quest.TurnInNpc is { } npc ? [npc] : Array.Empty<QuestNpc>()
-                : task.Objectives.SelectMany(objective => objective.Targets).Distinct().Take(8).ToArray();
+                : objectives.SelectMany(objective => objective.Targets).Distinct().Take(8).ToArray();
             var markers = new List<QuestDialogEntry>(targets.Length);
             foreach (var target in targets)
             {
@@ -158,25 +162,26 @@ public sealed partial class QuestHandlers
                     markers.Add(new QuestDialogEntry { X = pos.X, Y = pos.Y, Z = pos.Z, Zone = pos.ZoneId });
             }
 
-            var goals = new List<QuestGoalEntry>(task.Objectives.Length);
-            if (task.Objectives.Length == 1)
+            entries.Add(new QuestInfoEntry
             {
-                int count = task.Kind == QuestTaskKind.DeliverWorkSample ? 1 : q.Progress;
-                goals.Add(new QuestGoalEntry { Count = count });
-            }
-            else if (task.Objectives.Length > 1)
-            {
-                var counts = _quests.GetObjectiveProgress(q.CharacterId, q.QuestId, task.Id);
-                for (int i = 0; i < task.Objectives.Length; i++)
-                    goals.Add(new QuestGoalEntry { Count = counts.GetValueOrDefault(i) });
-            }
-            entries.Add(new QuestInfoEntry { Dialogs = markers, Goals = goals, Id = q.QuestId, DbId = q.QuestId, Step = task.Id });
+                Dialogs = markers, Goals = counts.Select(count => new QuestGoalEntry { Count = count }).ToArray(),
+                Id = q.QuestId, DbId = q.QuestId, Step = task.Id
+            });
         }
 
         return session.SendPacketAsync(new SQuestInfoPacket
         {
             Quests = entries
         }.Encode(), ct);
+    }
+
+    private int[] GetObjectiveCounts(CharacterQuestRecord record, QuestTaskInfo task)
+    {
+        if (task.Objectives.Length <= 1)
+            return task.Objectives.Length == 0 ? [] : [task.Kind == QuestTaskKind.DeliverWorkSample ? 1 : record.Progress];
+
+        var counts = _quests.GetObjectiveProgress(record.CharacterId, record.QuestId, task.Id);
+        return task.Objectives.Select((_, index) => counts.GetValueOrDefault(index)).ToArray();
     }
 
     private QuestPosition? FindNpcPosition(ClientSession session, QuestNpc npc)

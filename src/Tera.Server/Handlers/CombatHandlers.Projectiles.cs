@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Numerics;
 using Tera.DataCenter;
+using Tera.Protocol;
 using Tera.Protocol.Generated;
+using Tera.Server.Dispatching;
 
 namespace Tera.Server.Handlers;
 
 public sealed partial class CombatHandlers
 {
+    private sealed record ActiveProjectile(ulong Id, ClientSession Owner, int ZoneVisit, WorldSpace Space, ulong SkillId,
+        Vector3 Origin, Vector3 Destination, float Radius, float Speed, long LaunchedAt);
+
     private long _nextProjectileId;
+    private readonly ConcurrentDictionary<ulong, ActiveProjectile> _projectiles = new();
 
     private async Task LaunchProjectileAfterDelayAsync(ClientSession session, int visit, uint actionId, ulong skillId,
         ProjectileSpec projectile, short heading, float destX, float destY, float destZ, ulong target, CancellationToken ct)
@@ -58,9 +65,11 @@ public sealed partial class CombatHandlers
             return;
 
         ulong id = (ulong)Interlocked.Increment(ref _nextProjectileId);
-        int visit = session.ZoneVisit;
-        WorldSpace space = session.Space;
-        await _world.BroadcastInZoneAsync(space, new SStartUserProjectilePacket
+        var launch = new ActiveProjectile(id, session, session.ZoneVisit, session.Space, skillId,
+            origin, destination, projectile.Radius, projectile.Speed, Environment.TickCount64);
+        _projectiles[id] = launch;
+        _ = ResolveProjectileAsync(launch, duration, ct);
+        await _world.BroadcastInZoneAsync(launch.Space, new SStartUserProjectilePacket
         {
             GameId = session.GameId, TemplateId = (int)session.TemplateId, Id = id,
             SkillId = projectile.VisualSkillId == 0 ? skillId & SkillTemplateMask : projectile.VisualSkillId & SkillTemplateMask,
@@ -68,30 +77,67 @@ public sealed partial class CombatHandlers
             Speed = projectile.Speed, Distance = projectile.Range
         }.Encode(), excludeGameId: null, ct);
 
-        _ = ResolveProjectileAsync(session, visit, space, id, skillId, origin, destination, projectile.Radius, duration, ct);
     }
 
-    private async Task ResolveProjectileAsync(ClientSession session, int visit, WorldSpace space, ulong id, ulong skillId,
-        Vector3 origin, Vector3 destination, float radius, int duration, CancellationToken ct)
+    [PacketHandler(GameOpcode.C_HIT_USER_PROJECTILE, quiet: true)]
+    public Task OnProjectileHitReport(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var reader = new PacketReader(packet);
+        if (!reader.HasValidLinkedArray(headerOffset: 12, payloadStart: 37, elementSize: 16))
+            return Task.CompletedTask;
+
+        var report = CHitUserProjectilePacket.Decode(packet);
+        if (!session.Alive || !_projectiles.TryGetValue(report.Id, out var launch)
+            || launch.Owner != session || launch.ZoneVisit != session.ZoneVisit || report.Targets.Count == 0
+            || !ClientSession.IsWorldPosition(report.X, report.Y, report.Z))
+            return Task.CompletedTask;
+
+        var hit = _worldHandlers.FindProjectileTarget(session, launch.Origin, launch.Destination, launch.Radius);
+        if (hit is null || !report.Targets.Any(target => target.GameId == hit.GameId))
+            return Task.CompletedTask;
+
+        // Confirm that the projectile could already have reached the server-selected target.
+        var position = new Vector3(hit.X, hit.Y, hit.Z);
+        float distanceAlongPath = Vector3.Dot(position - launch.Origin, Vector3.Normalize(launch.Destination - launch.Origin));
+        float traveled = launch.Speed * (Environment.TickCount64 - launch.LaunchedAt + 50) / 1000f;
+        return distanceAlongPath <= traveled + launch.Radius
+            ? FinishProjectileAsync(launch, hit, ct)
+            : Task.CompletedTask;
+    }
+
+    private async Task ResolveProjectileAsync(ActiveProjectile launch, int duration, CancellationToken ct)
     {
         try
         {
             await Task.Delay(duration, ct);
-            ulong target = await session.RunInWorldAsync(visit, async () =>
+            await launch.Owner.RunInWorldAsync(launch.ZoneVisit, async () =>
             {
-                var hit = session.Alive ? _worldHandlers.FindProjectileTarget(session, origin, destination, radius) : null;
-                if (hit is null)
-                    return 0UL;
-                await ResolveSkillHitsAsync(session, skillId, [hit], ct);
-                return hit.GameId;
-            }, 0UL, ct);
-            await _world.BroadcastInZoneAsync(space,
-                new SEndUserProjectilePacket { Id = id, Target = target }.Encode(), excludeGameId: null, ct);
+                var hit = launch.Owner.Alive
+                    ? _worldHandlers.FindProjectileTarget(launch.Owner, launch.Origin, launch.Destination, launch.Radius) : null;
+                await FinishProjectileAsync(launch, hit, ct);
+                return true;
+            }, false, ct);
+            await FinishProjectileAsync(launch, null, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            Console.WriteLine($"[Combat] Projectile {id} failed to resolve: {ex.Message}");
+            Console.WriteLine($"[Combat] Projectile {launch.Id} failed to resolve: {ex.Message}");
         }
+        finally
+        {
+            _projectiles.TryRemove(launch.Id, out _);
+        }
+    }
+
+    private async Task FinishProjectileAsync(ActiveProjectile launch, SpawnedNpc? hit, CancellationToken ct)
+    {
+        if (!_projectiles.TryRemove(launch.Id, out _))
+            return;
+
+        ulong target = hit is not null && await ResolveSkillHitsAsync(launch.Owner, launch.SkillId, [hit], ct)
+            ? hit.GameId : 0;
+        await _world.BroadcastInZoneAsync(launch.Space,
+            new SEndUserProjectilePacket { Id = launch.Id, Target = target }.Encode(), excludeGameId: null, ct);
     }
 }

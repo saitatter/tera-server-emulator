@@ -90,6 +90,8 @@ public sealed partial class QuestHandlers
             User = session.GameId,
             WorkObject = work.GameId
         }.Encode(), ct);
+        if (work.Template.StartScriptId > 0)
+            await session.SendPacketAsync(new SStartActionScriptPacket { GameId = work.GameId, ScriptId = work.Template.StartScriptId }.Encode(), ct);
         if (work.Template.SocialMotionId > 0)
             await session.SendPacketAsync(new SSocialPacket { Target = session.GameId, Animation = (uint)work.Template.SocialMotionId }.Encode(), ct);
         _ = FinishWorkAsync(session, session.ZoneVisit, work, ct);
@@ -105,19 +107,24 @@ public sealed partial class QuestHandlers
                 if (FindVisibleWorkObject(session, work.GameId) != work)
                     return false;
 
+                bool inRange = CanUseWorkObject(session, work);
                 await session.SendPacketAsync(new SPrepareDoneWorkobjectPacket
                 {
                     User = session.GameId,
                     WorkObject = work.GameId,
-                    Success = true
+                    Success = inRange
                 }.Encode(), ct);
                 if (work.Template.SocialMotionId > 0)
                     await session.SendPacketAsync(new SSocialCancelPacket { Target = session.GameId }.Encode(), ct);
 
-                if (CanUseWorkObject(session, work))
+                if (inRange)
+                {
+                    if (work.Template.EndScriptId > 0)
+                        await session.SendPacketAsync(new SStartActionScriptPacket { GameId = work.GameId, ScriptId = work.Template.EndScriptId }.Encode(), ct);
                     await CreditObjectivesAsync(session, QuestTaskKind.WorkObject,
                         objective => objective.WorkObjectId == work.Template.TemplateId, ct,
                         destination: work.Template.Destination);
+                }
 
                 work.InUse = false;
                 if (FindVisibleWorkObject(session, work.GameId) == work)

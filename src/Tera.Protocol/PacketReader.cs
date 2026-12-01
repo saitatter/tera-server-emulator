@@ -104,6 +104,30 @@ public ref struct PacketReader
 
     public void Skip(int count) => _position += count;
 
+    public readonly bool HasValidLinkedArray(int headerOffset, int payloadStart, int elementSize)
+    {
+        if (headerOffset < HeaderSize || headerOffset > _packet.Length - 4 || payloadStart < headerOffset + 4
+            || payloadStart > _packet.Length || elementSize < 4)
+            return false;
+
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(_packet.Slice(headerOffset, 2));
+        int offset = BinaryPrimitives.ReadUInt16LittleEndian(_packet.Slice(headerOffset + 2, 2));
+        if (count > (_packet.Length - payloadStart) / elementSize)
+            return false;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (offset < payloadStart || offset > _packet.Length - elementSize)
+                return false;
+            int self = BinaryPrimitives.ReadUInt16LittleEndian(_packet.Slice(offset, 2));
+            int next = BinaryPrimitives.ReadUInt16LittleEndian(_packet.Slice(offset + 2, 2));
+            if (self != offset || (i == count - 1 ? next != 0 : next < offset + elementSize))
+                return false;
+            offset = next;
+        }
+        return true;
+    }
+
     /// <summary>
     /// Reads a null-terminated UTF-16LE string starting at an absolute packet offset.
     /// </summary>

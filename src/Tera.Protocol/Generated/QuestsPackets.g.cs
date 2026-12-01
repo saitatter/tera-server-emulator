@@ -1218,6 +1218,40 @@ public sealed record SSpawnWorkobjectPacket
     }
 }
 
+public sealed record SStartActionScriptPacket
+{
+    public ulong GameId { get; init; }
+    public uint ScriptId { get; init; }
+    public byte Unk { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_START_ACTION_SCRIPT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(ScriptId);
+        writer.WriteByte(Unk);
+        return writer.ToArray();
+    }
+
+    public static SStartActionScriptPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_ScriptId = reader.ReadUInt32();
+        byte v_Unk = reader.ReadByte();
+        return new SStartActionScriptPacket
+        {
+            GameId = v_GameId,
+            ScriptId = v_ScriptId,
+            Unk = v_Unk,
+        };
+    }
+}
+
 public sealed record SSetWorkobjectPacket
 {
     public ulong GameId { get; init; }

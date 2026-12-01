@@ -84,7 +84,9 @@ The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes 
 - [x] Implement reusable territory triggers, acknowledged movies, atomic quest travel, and private encounter phases with delayed spawn and cleanup. Exercise isolation and travel resumption through encrypted loopback.
 - [x] Resolve multi-impact skills and server-tracked projectile launches. Support configured shared cooldowns, NPC behavior, respawn rules and obstacle-aware movement.
 - [x] Use catalog projectile timing and visual skill IDs for Fireball, apply per-area target caps, reconcile dash movement, and link phased NPC visuals to work objects.
-- [ ] Resolve the linked endpoint and target lists of instance and combo casts. Capture GF launch and hit telemetry before reconciling client-reported hits.
+- [x] Decode linked endpoint and target lists, validate projectile reports against active launches, and reject dash updates through configured blockers.
+- [x] Dispatch work-object scripts, use explicit work teleport bindings, and clear kill markers when their objectives finish.
+- [ ] Observe GF launch and hit timing, quest markers, and work-object effects on desktop with cache schema 19.
 - [x] Read GF normal and class-filtered quest payouts. Support configured XP requirements, party credit, per-template loot and pickup reservations.
 - [x] Provide configurable gathering, crafting, NPC merchant transactions, companion registration and summon state, revive destinations, upgrades, a personal vault and broker settlement.
 - [ ] **Stepstone quest `59906`.** Evaluate the start and objective territories separately. Run the encounter in a solo instance with scripted spawn phases, cleanup, and a boss event. Confirm the cinematic and teleport through GF desktop traces. Check with two simultaneous players and resume at the correct step after reconnect.

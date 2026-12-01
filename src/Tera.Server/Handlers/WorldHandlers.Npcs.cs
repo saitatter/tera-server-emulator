@@ -113,6 +113,11 @@ public sealed partial class WorldHandlers
             ? npc : null;
     }
 
+    internal bool TryUpdateActionPosition(ClientSession session, float x, float y, float z, short heading) =>
+        ClientSession.IsWorldPosition(x, y, z)
+        && _navigation.CanTravelDirectly(session.CurrentZoneId, new(session.X, session.Y), new(x, y))
+        && session.UpdatePosition(x, y, z, heading);
+
     internal SpawnedNpc? FindProjectileTarget(ClientSession caster, System.Numerics.Vector3 origin,
         System.Numerics.Vector3 destination, float radius)
     {

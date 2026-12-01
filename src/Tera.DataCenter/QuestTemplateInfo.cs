@@ -66,6 +66,8 @@ public sealed record QuestWorkObject(int TemplateId, int QuestId, int FirstTask,
 {
     public int SocialMotionId { get; init; }
     public QuestNpc? VisualNpc { get; init; }
+    public uint StartScriptId { get; init; }
+    public uint EndScriptId { get; init; }
     public QuestPosition? Destination { get; init; }
 }
 

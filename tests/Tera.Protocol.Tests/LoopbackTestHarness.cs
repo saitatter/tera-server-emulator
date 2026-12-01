@@ -56,7 +56,7 @@ public sealed partial class WorldSessionTests
         public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100,
             int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null,
             bool withCollection = false, bool withEventChain = false, GameplayRules? gameplay = null,
-            bool withAmbientCritter = false, bool withDeliveryPhase = false)
+            bool withAmbientCritter = false, bool withDeliveryPhase = false, bool withCompoundKill = false)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
@@ -67,6 +67,8 @@ public sealed partial class WorldSessionTests
                     : "";
                 if (withAmbientCritter)
                     extraNpcs += "9000\t20\t1\t1\t100\t1\t0\tPassive critter\n9000\t21\t1\t1\t100\t1\t1\tAmbient villager\n";
+                if (withCompoundKill)
+                    extraNpcs += "9000\t2\t1\t1\t100\t1\t0\tOther monster\n";
                 if (withWork)
                     extraNpcs += "9000\t22\t1\t1\t100\t1\t1\tWork object visual\n";
                 if (withDeliveryPhase)
@@ -75,6 +77,7 @@ public sealed partial class WorldSessionTests
                     $"hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n9000\t1\t1\t1\t{monsterHp}\t1\t0\tTest monster\n9000\t3\t1\t1\t100\t1\t1\tTest guide\n{extraNpcs}");
                 File.WriteAllText(Path.Combine(_data.FullName, "spawns.tsv"),
                     "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9000\t1\t16300\t1253\t-4410\n5\t9000\t3\t16350\t1253\t-4410\n"
+                    + (withCompoundKill ? "5\t9000\t1\t16370\t1253\t-4410\n5\t9000\t2\t16420\t1253\t-4410\n" : "")
                     + (withDeliveryPhase ? "5\t599\t116\t16340\t1253\t-4410\n5\t599\t122\t16310\t1253\t-4410\n" : ""));
                 if (withAmbientCritter)
                 {
@@ -95,6 +98,15 @@ public sealed partial class WorldSessionTests
                     ]),
                     new(9101, null, [new(1, null, QuestTaskKind.Kill, [new([new QuestNpc(9000, 2)], 1)], null)])
                 ];
+                if (withCompoundKill)
+                    quests.Add(new(9105, guide,
+                    [
+                        new(1, null, QuestTaskKind.Kill,
+                        [
+                            new([new QuestNpc(9000, 1)], 1),
+                            new([new QuestNpc(9000, 2)], 1)
+                        ], null)
+                    ]));
                 if (withDeliveryPhase)
                 {
                     QuestNpc receiver = new(599, 116);
@@ -117,7 +129,9 @@ public sealed partial class WorldSessionTests
                     [
                         new(81234, 9102, 2, 2, 10, [new QuestPosition(5, 17000f, 1253f, -4410f)])
                         {
-                            VisualNpc = new(9000, 22)
+                            VisualNpc = new(9000, 22),
+                            StartScriptId = 900001,
+                            EndScriptId = 900002
                         }
                     ];
                     File.WriteAllText(Path.Combine(_data.FullName, "work_objects.json"), JsonSerializer.Serialize(work));

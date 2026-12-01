@@ -3,17 +3,24 @@
 ## Current Setup
 - **Repository:** `tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0). Machine-specific paths and local-only notes live in the gitignored `docs/LOCAL_NOTES.md`.
 - **Target Client:** GF EU `115.02` x64 (`TERA.exe`, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`), configured via `--client` / `TERA_CLIENT_EXE` and `TERA_DATACENTER_PATH`.
-- **Server Capabilities:** `Tera.Server` defaults to `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **202** routes or send sites. Cache schema 18 includes native bullet timing, impact target caps, and work-object visual actors.
+- **Server Capabilities:** `Tera.Server` defaults to `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **204** routes or send sites. Cache schema 19 includes work-object scripts, explicit teleport bindings, and the goat quest phase.
 - **Latest Additions (2026-12-01):**
   - **DataCenter quests**: Permits configured territory starts, explicit scripted effects and prerequisite-linked follow-ups. Unknown effects remain at the active step. The later Stepstone quests still need their declared triggers and effects. [Gameplay fidelity audit](STATUS.md#gameplay-fidelity-audit)
   - **Multiplayer, Combat & Protocol Fixes**: Peer reappearance uses ordered despawn and spawn packets. Cooldown updates and rejections use packed action skill IDs. Ambient critters use terrain-relative GF territory data. The server sends completed mission history and exposes the correct NPC for the saved toy delivery.
   - **Avalonia `Tera.Launcher`**: Native Avalonia UI 11.2.5 (`net9.0`) with 1–4 client windowed multiboxing (`SCREENMODE=2`, primary-monitor clamping).
-  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 58 tests, including 49 protocol tests.
+  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 61 tests, including 52 protocol tests.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
+
+## Native Mapping Follow-up on 2026-12-01
+
+- Instance and combo casts validate their linked endpoint and target lists. The projectile resolver associates launch IDs with the caster and zone visit. It accepts a hit report only for the reachable collision selected by the server, with a timed fallback and one terminal result per launch. Dash corrections respect configured world blockers.
+- Quest journal snapshots clear old kill markers when an objective completes. Compound objectives keep unfinished targets and active quests for the same player. Surviving NPCs and other players' progress remain independent.
+- Quest work objects dispatch their GF action scripts and resolve explicit teleport IDs when available. `81813` resolves the GF teleport zone through `5990200` and takes its coordinates from the matching next task. The goats have per-character visibility through the task window. GF catalog smokes verified the doll script and zone transition and confirmed the goats disappear after completion while the moles remain.
+- The headless tests cover the updated wire and quest state. Retest rendered markers, projectile reports, action scripts, and phase changes on desktop after restarting onto schema 19. [Protocol evidence](PROTOCOL.md#native-mapping-follow-up)
 
 ## Projectile and World Mapping Audit on 2026-12-01
 
-- The GF instance and combo cast schemas have separate linked lists for target and endpoint data. Their handlers currently consume the fixed cast fields and aim along the heading. The direct and extended cast paths already use a destination. Decode the first valid endpoint and target through the existing projectile resolver, then exercise the GF cast variants. [Projectile mapping gaps](PROTOCOL.md#projectile-mapping-gaps)
+- The GF instance and combo cast schemas have separate linked lists for target and endpoint data. Before the follow-up, their handlers used the fixed cast origin and heading. The direct and extended cast paths already used a destination.
 - The latest desktop process started with cache schema 18. The earlier smoke confirmed packet flow and quest travel. Desktop projectile visuals, actual dash reports, and the repaired doll remain open for observation.
 - Local mapping notes record the work-object dispatch, explicit teleport effect, independent NPC quest phase, and ambient spawn settings. Explicit catalog entries can supply effects and phases omitted from the GF client data.
 
@@ -146,7 +153,7 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Retest the Fireball effect, Backstep end position and the visible doll on the new build. Continue the two-client checks for peers, party, visible cooldowns and passive labels. Record any client request at the Add to Quest Tracker click.
+1. Retest kill markers on surviving NPCs, Fireball, Backstep, and the doll work script on schema 19. Continue the two-client checks for peers, party, visible cooldowns and passive labels. Record any client request at the Add to Quest Tracker click.
 2. Establish the GF desktop event parameters for `59906`. The generic runtime now verifies solo isolation, event scheduling and persisted travel with original test definitions. [Roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
 3. Exercise `59903` and `59904` end to end in the GF desktop client. Retest implemented combat timing, hotbar usage, and NPC attack feedback. Continue with per-hit combat and the remaining tutorial quest effects.
 4. Confirm native Tikat Shop / Dressing Room activation and validate one category and one product before streaming the full catalog. See [First Login and Client Panels](CLIENT_UI.md).

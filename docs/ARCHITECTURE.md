@@ -47,7 +47,7 @@ The explicit catalog in `TERA_GAME_DATA_PATH` loads the same normalized tables a
 
 Use `player_skills.json` for explicit `CooldownGroup`, `SharedCooldownMs`, `DamageMultiplier`, and `Projectile` settings. A projectile specifies `Speed`, `Range`, and `Radius` in world units, with optional `LaunchDelayMs` and `VisualSkillId`. The server sends its launch, evaluates the path against visible monsters in the same world space, and sends the matching end. Impact areas support `MaxTargets`. Individual `Impacts` have their own damage multipliers.
 
-A `work_objects.json` record may bind a dedicated NPC template through `VisualNpc` with `HuntingZoneId` and `TemplateId`. The NPC inherits the work object's quest window when it has no explicit phase. The server uses authored NPC placements when available and the work-object positions otherwise. Contact with the visual NPC starts the same range-checked work interaction.
+A `work_objects.json` record may bind a dedicated NPC template through `VisualNpc` with `HuntingZoneId` and `TemplateId`. The NPC inherits the work object's quest window when it has no explicit phase. The server uses authored NPC placements when available and the work-object positions otherwise. Contact with the visual NPC starts the same range-checked work interaction. Use `StartScriptId` and `EndScriptId` for client action scripts and `Destination` for an explicit world transition.
 
 `TERA_GAMEPLAY_RULES_PATH` accepts a JSON object with optional fields. Prices use integer game currency and times use milliseconds.
 

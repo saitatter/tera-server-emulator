@@ -53,10 +53,22 @@ packet C_START_SKILL {
     bool Unk2 = false;
 }
 
+struct InstanceSkillTarget {
+    uint32 ArrowId = 0;
+    uint64 GameId;
+    uint32 HitCylinderId = 0;
+}
+
+struct SkillEndpoint {
+    float X;
+    float Y;
+    float Z;
+}
+
 packet C_START_INSTANCE_SKILL {
     pad<8> Prefix;
-    pad<4> TargetsHeader;
-    pad<4> EndpointsHeader;
+    array<InstanceSkillTarget> Targets;
+    array<SkillEndpoint> Endpoints;
     uint64 SkillId;
     float X;
     float Y;
@@ -114,8 +126,8 @@ packet C_CANCEL_SKILL {
 
 packet C_START_COMBO_INSTANT_SKILL {
     pad<8> Prefix;
-    pad<4> TargetsHeader;
-    pad<4> EndpointsHeader;
+    array<InstanceSkillTarget> Targets;
+    array<SkillEndpoint> Endpoints;
     uint64 SkillId;
     float X;
     float Y;
@@ -241,8 +253,14 @@ packet C_START_INSTANCE_SKILL_EX {
     bool Unk = false;
 }
 
+struct ProjectileHitTarget {
+    uint64 GameId;
+    uint32 HitCylinderId = 0;
+}
+
 packet C_HIT_USER_PROJECTILE {
-    pad<4> Targets;
+    pad<8> Prefix;
+    array<ProjectileHitTarget> Targets;
     uint64 Id;
     bool End;
     float X;

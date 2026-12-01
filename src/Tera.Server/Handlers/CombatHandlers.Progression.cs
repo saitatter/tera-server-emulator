@@ -178,7 +178,7 @@ public sealed partial class CombatHandlers
         }
     }
 
-    private async Task ResolveSkillHitsAsync(
+    private async Task<bool> ResolveSkillHitsAsync(
         ClientSession session,
         ulong skillId,
         IReadOnlyList<SpawnedNpc> targets,
@@ -188,7 +188,8 @@ public sealed partial class CombatHandlers
         var cast = _catalog.FindPlayerSkill(session.TemplateId, (uint)(skillId & 0x0FFFFFFF));
         float multiplier = Math.Clamp((cast?.DamageMultiplier ?? 1f) * impactMultiplier, 0f, 100f);
         if (!float.IsFinite(multiplier) || multiplier <= 0f)
-            return;
+            return false;
+        bool applied = false;
         foreach (var npc in targets)
         {
             bool isCrit = Random.Shared.Next(10_000) < (cast?.CriticalChanceBasisPoints ?? 2500);
@@ -197,9 +198,11 @@ public sealed partial class CombatHandlers
 
             var hit = await _worldHandlers.HitNpcAsync(session, npc, damage,
                 result => BuildNpcHitPackets(session, npc, result, skillId, isCrit), ct);
+            applied |= hit is not null;
             if (hit is { Killed: true })
                 await HandleMonsterDeathAsync(session, npc, ct);
         }
+        return applied;
     }
 
     private IReadOnlyList<byte[]> BuildNpcHitPackets(ClientSession session, SpawnedNpc npc, WorldHandlers.NpcHit hit, ulong skillId, bool crit)

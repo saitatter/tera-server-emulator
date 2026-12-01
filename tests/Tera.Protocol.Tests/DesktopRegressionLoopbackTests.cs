@@ -174,6 +174,84 @@ public sealed partial class WorldSessionTests
         });
     }
 
+    [Theory]
+    [InlineData(GameOpcode.C_START_INSTANCE_SKILL)]
+    [InlineData(GameOpcode.C_START_COMBO_INSTANT_SKILL)]
+    public async Task ProjectileUsesInstanceEndpointAndReconcilesOnlyItsOwnersReport(GameOpcode opcode)
+    {
+        const uint skillId = 12345;
+        PlayerSkillInfo[] skills = [new(10705, skillId) { Projectile = new(1000, 1200, 35) }];
+        await using var host = new LoopbackGame(withMonster: true, monsterHp: 24_000, playerSkills: skills);
+        var client = await host.ConnectAsync();
+        var observer = await host.ConnectAsync();
+        var entry = await client.EnterWorldAsync(host.CreateCharacter("ProjectileOwner"));
+        await observer.EnterWorldAsync(host.CreateCharacter("ProjectileObserver"));
+        var mob = entry.Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC).Select(p => SSpawnNpcPacket.Decode(p))
+            .Single(p => p.TemplateId == 1);
+        await SendCastAsync(malformed: true);
+        Assert.DoesNotContain(GameOpcode.S_START_USER_PROJECTILE, await client.BarrierAsync());
+
+        await SendCastAsync(malformed: false);
+        var launch = SStartUserProjectilePacket.Decode((await client.ReadThroughAsync(GameOpcode.S_START_USER_PROJECTILE))[^1]);
+        Assert.Equal(16300f, launch.DestX);
+        Assert.Equal(2300f, launch.DestY);
+        await Task.Delay(175);
+
+        var report = new CHitUserProjectilePacket
+        {
+            Id = launch.Id,
+            End = true,
+            X = mob.X, Y = mob.Y, Z = mob.Z,
+            Targets = [new ProjectileHitTarget { GameId = mob.GameId }, new ProjectileHitTarget { GameId = mob.GameId }]
+        };
+        await observer.SendAsync(report.Encode());
+        Assert.DoesNotContain(GameOpcode.S_END_USER_PROJECTILE, await observer.BarrierAsync());
+        await client.SendAsync((report with { Targets = [new ProjectileHitTarget { GameId = ulong.MaxValue }] }).Encode());
+        Assert.DoesNotContain(GameOpcode.S_EACH_SKILL_RESULT, await client.BarrierAsync());
+        await client.SendAsync(report.Encode());
+        var resolved = await client.ReadThroughAsync(GameOpcode.S_END_USER_PROJECTILE);
+        Assert.Single(resolved, p => OpcodeOf(p) == GameOpcode.S_EACH_SKILL_RESULT);
+        var finished = SEndUserProjectilePacket.Decode(resolved[^1]);
+        Assert.Equal((launch.Id, mob.GameId), (finished.Id, finished.Target));
+        await client.SendAsync(report.Encode());
+        Assert.DoesNotContain(GameOpcode.S_END_USER_PROJECTILE, await client.BarrierAsync());
+
+        Task SendCastAsync(bool malformed) => client.SendAsync(opcode, writer =>
+        {
+            writer.WriteUInt64(0x1);
+            writer.WriteUInt16(1);
+            int targetOffset = writer.ReserveOffset();
+            writer.WriteUInt16(1);
+            int endpointOffset = writer.ReserveOffset();
+            writer.WriteUInt64(0x10000000UL | skillId);
+            writer.WriteSingle(16300);
+            writer.WriteSingle(1100);
+            writer.WriteSingle(-4410);
+            writer.WriteInt16(0);
+            if (opcode == GameOpcode.C_START_INSTANCE_SKILL)
+            {
+                writer.WriteBool(false);
+                writer.WriteSingle(0);
+                writer.WriteSingle(0);
+                writer.WriteSingle(0);
+                writer.WriteBool(false);
+            }
+
+            writer.PatchOffsetHere(endpointOffset);
+            writer.WriteUInt16(malformed ? (ushort)12 : (ushort)writer.Position);
+            writer.WriteUInt16(0);
+            writer.WriteSingle(mob.X);
+            writer.WriteSingle(mob.Y);
+            writer.WriteSingle(mob.Z);
+            writer.PatchOffsetHere(targetOffset);
+            writer.WriteUInt16((ushort)writer.Position);
+            writer.WriteUInt16(0);
+            writer.WriteUInt32(0);
+            writer.WriteUInt64(mob.GameId);
+            writer.WriteUInt32(0);
+        });
+    }
+
     [Fact]
     public async Task WorkObjectVisualFollowsTheTaskAndStartsItsInteraction()
     {
@@ -196,7 +274,11 @@ public sealed partial class WorldSessionTests
         await client.SendAsync(new CNpcContactPacket { GameId = prop.GameId }.Encode());
         var preparation = SPrepareWorkobjectPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_PREPARE_WORKOBJECT))[^1]);
         Assert.Equal(work.GameId, preparation.WorkObject);
+        var start = SStartActionScriptPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_START_ACTION_SCRIPT))[^1]);
+        Assert.Equal((work.GameId, 900001u), (start.GameId, start.ScriptId));
         await client.ReadThroughAsync(GameOpcode.S_PREPARE_DONE_WORKOBJECT);
+        var end = SStartActionScriptPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_START_ACTION_SCRIPT))[^1]);
+        Assert.Equal((work.GameId, 900002u), (end.GameId, end.ScriptId));
         await client.BarrierAsync();
         Assert.Equal(3, host.Quests.Get(character, 9102)?.Step);
     }
@@ -206,7 +288,10 @@ public sealed partial class WorldSessionTests
     {
         const ulong skill = 0x10000000 | 70100;
         PlayerSkillInfo[] skills = [new(10705, 70100, StageDurationsMs: [700], IsNonDamaging: true) { MovesCaster = true }];
-        await using var host = new LoopbackGame(playerSkills: skills);
+        await using var host = new LoopbackGame(playerSkills: skills, gameplay: new()
+        {
+            NavigationBlockers = [new(5, 16300, 1200, 16320, 1300)]
+        });
         var client = await host.ConnectAsync();
         var other = await host.ConnectAsync();
         await client.EnterWorldAsync(host.CreateCharacter("DashCaster"));
@@ -216,6 +301,7 @@ public sealed partial class WorldSessionTests
         await client.ReadThroughAsync(GameOpcode.S_ACTION_STAGE);
         await SendDashAsync(stage: 1, x: 16100);
         await SendDashAsync(stage: 0, x: 15000);
+        await SendDashAsync(stage: 0, x: 16450);
         await SendDashAsync(stage: 0, x: 15960);
         var peerPackets = await other.ReadThroughAsync(GameOpcode.S_USER_LOCATION_IN_ACTION);
         var peerLocation = SUserLocationInActionPacket.Decode(peerPackets[^1]);
@@ -232,6 +318,47 @@ public sealed partial class WorldSessionTests
             writer.WriteSingle(-4410);
             writer.WriteInt16(0);
         });
+    }
+
+    [Fact]
+    public async Task KillObjectiveRemovesMarkersFromSurvivingTemplatesForTheCreditedPlayer()
+    {
+        await using var host = new LoopbackGame(withMonster: true, withCompoundKill: true);
+        int character = host.CreateCharacter("KillMarkers");
+        int other = host.CreateCharacter("OtherTracker");
+        Assert.True(host.Quests.Accept(character, 9105, 1, 2));
+        Assert.True(host.Quests.Accept(other, 9105, 1, 2));
+        var client = await host.ConnectAsync();
+        var entry = await client.EnterWorldAsync(character);
+        var observer = await host.ConnectAsync();
+        var observerEntry = await observer.EnterWorldAsync(other);
+        Assert.Equal([1, 2], GetTargets(observerEntry));
+        Assert.Equal([1, 2], GetTargets(entry));
+        var npcs = entry.Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC).Select(p => SSpawnNpcPacket.Decode(p)).ToArray();
+        var sameTemplate = npcs.Where(npc => npc.TemplateId == 1).ToArray();
+        Assert.Equal(2, sameTemplate.Length);
+        await client.CastAtAsync(sameTemplate[0].GameId, 16260);
+        var partial = await client.ReadThroughAsync(GameOpcode.S_QUEST_INFO);
+        Assert.Contains(partial, p => OpcodeOf(p) == GameOpcode.S_CLEAR_QUEST_INFO);
+        Assert.Equal([2], GetTargets(partial));
+        Assert.DoesNotContain(partial, p => OpcodeOf(p) == GameOpcode.S_DESPAWN_NPC
+            && SDespawnNpcPacket.Decode(p).GameId == sameTemplate[1].GameId);
+        Assert.DoesNotContain(GameOpcode.S_CLEAR_QUEST_INFO, await observer.BarrierAsync());
+
+        await client.CastAtAsync(npcs.Single(npc => npc.TemplateId == 2).GameId, 16260);
+        var finished = await client.ReadThroughAsync(GameOpcode.S_QUEST_INFO);
+        Assert.Contains(finished, p => OpcodeOf(p) == GameOpcode.S_CLEAR_QUEST_INFO);
+        Assert.Equal([3], GetTargets(finished));
+        Assert.True(host.Quests.Get(character, 9105)?.ReadyToTurnIn);
+        Assert.Equal(0, host.Quests.Get(other, 9105)?.Progress);
+        await client.SendAsync(new CCompleteQuestPacket { QuestId = 9105 }.Encode());
+        await client.ReadThroughAsync(GameOpcode.S_CLEAR_QUEST_INFO);
+        Assert.DoesNotContain(GameOpcode.S_QUEST_INFO, await client.BarrierAsync());
+        Assert.True(host.Quests.Get(character, 9105)?.Completed);
+
+        static int[] GetTargets(IReadOnlyList<byte[]> packets) =>
+            SQuestInfoPacket.Decode(packets.Last(p => OpcodeOf(p) == GameOpcode.S_QUEST_INFO))
+                .Quests.Single(q => q.Id == 9105).Dialogs.Select(marker => marker.TemplateId).ToArray();
     }
 
     [Fact]

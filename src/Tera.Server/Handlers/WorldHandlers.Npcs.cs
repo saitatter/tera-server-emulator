@@ -23,6 +23,7 @@ public sealed partial class WorldHandlers
         var npc = _spatial.FindNpc(gameId);
         return session.Alive && npc is { Alive: true } && npc.ZoneId == session.CurrentZoneId
             && npc.DistanceSqTo(session.X, session.Y, session.Z) <= InteractionRange * InteractionRange
+            && (_questHandlers?.IsNpcVisible(session, npc.Template) ?? true)
             ? npc : null;
     }
 
@@ -74,6 +75,7 @@ public sealed partial class WorldHandlers
     internal async Task RunNpcSimulationAsync(Func<ClientSession, SpawnedNpc, CancellationToken, Task> attack, CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(NpcTickMs));
+        int tickCount = 0;
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
@@ -90,9 +92,66 @@ public sealed partial class WorldHandlers
                 }
 
                 await Task.WhenAll(attacks.Select(hit => RunNpcAttackAsync(hit.Target, hit.Npc, attack, ct)));
+
+                if (++tickCount % 10 == 0)
+                    await RegenerateOnlinePlayersAsync(ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task RegenerateOnlinePlayersAsync(CancellationToken ct)
+    {
+        long now = Environment.TickCount64;
+        foreach (var session in _world.GetOnlineSessions())
+        {
+            if (!session.Alive || (session.CurrentHp >= session.MaxHp && session.CurrentMp >= session.MaxMp))
+                continue;
+
+            try
+            {
+                await session.RunInWorldAsync(session.ZoneVisit, async () =>
+                {
+                    if (!session.RegenerateVitals(now, out long hpDiff, out int mpDiff))
+                        return false;
+
+                    if (hpDiff > 0)
+                    {
+                        byte[] hpPkt = new SCreatureChangeHpPacket
+                        {
+                            CurHp = session.CurrentHp,
+                            MaxHp = session.MaxHp,
+                            Diff = hpDiff,
+                            Type = 1,
+                            Target = session.GameId,
+                            Source = session.GameId
+                        }.Encode();
+                        await _world.BroadcastInZoneAsync(session.CurrentZoneId, hpPkt, excludeGameId: null, ct);
+                    }
+
+                    if (mpDiff > 0)
+                    {
+                        byte[] mpPkt = new SPlayerChangeMpPacket
+                        {
+                            Current = session.CurrentMp,
+                            Max = session.MaxMp,
+                            Diff = mpDiff,
+                            Type = 1,
+                            Target = session.GameId,
+                            Source = session.GameId
+                        }.Encode();
+                        await session.SendPacketAsync(mpPkt, ct, quiet: true);
+                    }
+
+                    await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct, quiet: true);
+                    return true;
+                }, false, ct);
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
+                || ex is OperationCanceledException && !ct.IsCancellationRequested)
+            {
+            }
+        }
     }
 
     private static async Task RunNpcAttackAsync(WorldManager.Presence presence, SpawnedNpc npc,
@@ -230,6 +289,7 @@ public sealed partial class WorldHandlers
             if (_questHandlers is null || _world.FindPresence(session.GameId) is not { } presence)
                 return;
 
+            await SyncNearbyNpcsAsync(presence, ct);
             var npcs = session.VisibleNpcIds.Select(_spatial.FindNpc).OfType<SpawnedNpc>().ToArray();
             var markers = _questHandlers.GetNpcQuestMarkers(session, npcs);
             foreach (var npc in npcs)
@@ -284,7 +344,10 @@ public sealed partial class WorldHandlers
     {
         session.LastAoiX = session.X;
         session.LastAoiY = session.Y;
+        var isVisible = _questHandlers?.CreateNpcVisibilityFilter(session);
         var nearby = _spatial.QueryNearby(zoneId, session.LastAoiX, session.LastAoiY, radius: 5500f, maxCount: 65);
+        if (isVisible is not null)
+            nearby = nearby.Where(isVisible).ToArray();
         var desired = nearby.Select(npc => npc.GameId).ToHashSet();
         foreach (ulong gameId in session.VisibleNpcIds.Where(id => !desired.Contains(id)).ToArray())
         {

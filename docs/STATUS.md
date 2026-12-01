@@ -29,8 +29,10 @@
 
 ## Verification on 2026-12-01
 
-- The solution built with zero warnings and errors. All 34 tests passed. The deployed release rebuilt the schema 8 cache from GF DataCenter and passed all three localhost HTTP checks.
-- The GF desktop client completed Sticky Grass, used the quest recipe, interacted with the work object, entered zone `9827`, and turned in `59902`. The client sent nine 44-byte bag drags and received snapshots. SQLite confirmed the quest completion. [Dialogue, collection, and inventory evidence](PROTOCOL.md#npc-dialogue-collection-and-inventory-movement)
+- The solution built with zero warnings and errors. All **36 tests** passed (`Tera.Crypto.Tests` 7, `Tera.DataCenter.Tests` 2, `Tera.Protocol.Tests` 27). The deployed release (`20261201-110440`) rebuilt cache schema 11 from GF DataCenter and answered HTTP 200 on `/api/status`.
+- Live GF `115.02` desktop testing verified per-session NPC phasing (`827:100` vs `827:105` Anya), non-resetting cooldown bars on rejected recasts, Patch 74+ 64-bit NPC attack `S_ACTION_STAGE` encoding (fixing the bit-30 crash), out-of-combat HP / continuous MP regeneration, and removal of invalid starter item `600`.
+- Follow-up live testing cataloged six remaining combat/XP/persistence/hotbar fidelity items (now tracked in [Roadmap](../ROADMAP.md)): DataCenter skill range/timing, official XP curve, periodic position saves, hotbar item usage/settings, incoming/outgoing hit VFX (`S_EACH_SKILL_RESULT` + `S_USER_STATUS` + starter weapons), and `NpcSkillData`-driven mob telegraph durations.
+- Earlier on 2026-12-01: The GF desktop client completed Sticky Grass, used the quest recipe, interacted with the work object, entered zone `9827`, and turned in `59902`. The client sent nine 44-byte bag drags and received snapshots. SQLite confirmed the quest completion. [Dialogue, collection, and inventory evidence](PROTOCOL.md#npc-dialogue-collection-and-inventory-movement)
 - Encrypted tests verify the saved collection step, recipe and delivery, teleport, and rejection of a territory visit outside its height bounds. A separate run with the real GF catalog and a disposable database completed `59902`, `59903`, and `59904` in sequence.
 
 ## Verification on 2026-11-30

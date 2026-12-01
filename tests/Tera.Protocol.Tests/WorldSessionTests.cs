@@ -304,6 +304,7 @@ public sealed class WorldSessionTests
         Assert.Equal(skillId, SCannotStartSkillPacket.Decode(rejection[^1]).SkillId);
         var afterRejection = await client.BarrierAsync();
         Assert.DoesNotContain(GameOpcode.S_ACTION_STAGE, afterRejection);
+        Assert.DoesNotContain(GameOpcode.S_START_COOLTIME_SKILL, afterRejection);
         Assert.DoesNotContain(GameOpcode.S_PLAYER_CHANGE_MP, afterRejection);
         Assert.DoesNotContain(GameOpcode.S_EACH_SKILL_RESULT, afterRejection);
 

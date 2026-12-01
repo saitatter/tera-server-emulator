@@ -14,7 +14,13 @@ public sealed record NpcTemplateInfo(
     int Level,
     long MaxHp,
     float Scale,
-    bool IsVillager);
+    bool IsVillager,
+    int AppearQuestId = 0,
+    int AppearQuestTaskId = 0,
+    int HideQuestId = 0,
+    int HideQuestTaskId = 0);
+
+public sealed record NpcAttackSkillSet(int HuntingZoneId, int TemplateId, int[] SkillIds);
 
 public sealed record NpcSpawnPoint(
     int ContinentId,
@@ -31,10 +37,11 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed class GameDataCatalog
 {
-    private const string CacheSchema = "schema=8";
+    private const string CacheSchema = "schema=11";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
+    private readonly Dictionary<(int HuntingZoneId, int TemplateId), int[]> _npcAttackSkills = new();
     private readonly Dictionary<int, List<ClassSkillGrant>> _classSkills = new();
     private readonly Dictionary<int, ItemUseInfo> _itemUseInfo = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
@@ -84,12 +91,13 @@ public sealed class GameDataCatalog
         string shopItemsPath = Path.Combine(cacheDir, "shop_items.json");
         string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
         string itemUsePath = Path.Combine(cacheDir, "item_use.json");
+        string npcSkillsPath = Path.Combine(cacheDir, "npc_skills.json");
 
         if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(playerSkillsPath) && File.Exists(npcsPath)
             && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath)
             && File.Exists(questCollectionsPath) && File.Exists(villagerDialoguesPath)
             && File.Exists(achievementsPath) && File.Exists(shopItemsPath)
-            && File.Exists(classSkillsPath) && File.Exists(itemUsePath)
+            && File.Exists(classSkillsPath) && File.Exists(itemUsePath) && File.Exists(npcSkillsPath)
             && File.ReadLines(metaPath).Contains(CacheSchema))
         {
             return LoadFromDirectory(cacheDir);
@@ -118,12 +126,12 @@ public sealed class GameDataCatalog
 
         using (var sw = new StreamWriter(Path.Combine(cacheDir, "npcs.tsv"), false, Encoding.UTF8))
         {
-            sw.WriteLine("hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname");
+            sw.WriteLine("hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id");
             foreach (var n in _npcs.Values.OrderBy(x => x.HuntingZoneId).ThenBy(x => x.TemplateId))
             {
                 string safeName = n.Name.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
                 sw.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"{n.HuntingZoneId}\t{n.TemplateId}\t{n.ShapeId}\t{n.Level}\t{n.MaxHp}\t{n.Scale:F3}\t{(n.IsVillager ? 1 : 0)}\t{safeName}"));
+                    $"{n.HuntingZoneId}\t{n.TemplateId}\t{n.ShapeId}\t{n.Level}\t{n.MaxHp}\t{n.Scale:F3}\t{(n.IsVillager ? 1 : 0)}\t{safeName}\t{n.AppearQuestId}\t{n.AppearQuestTaskId}\t{n.HideQuestId}\t{n.HideQuestTaskId}"));
             }
         }
 
@@ -149,6 +157,8 @@ public sealed class GameDataCatalog
         WriteJson("class_skills.json", _classSkills);
         WriteJson("player_skills.json", _playerSkills.Values.OrderBy(skill => skill.TemplateId).ThenBy(skill => skill.SkillId));
         WriteJson("item_use.json", _itemUseInfo.Values.OrderBy(i => i.TemplateId));
+        WriteJson("npc_skills.json", _npcAttackSkills.OrderBy(kv => kv.Key.HuntingZoneId).ThenBy(kv => kv.Key.TemplateId)
+            .Select(kv => new NpcAttackSkillSet(kv.Key.HuntingZoneId, kv.Key.TemplateId, kv.Value)));
         File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n{CacheSchema}\n");
 
         void WriteJson<T>(string name, T value)
@@ -206,7 +216,12 @@ public sealed class GameDataCatalog
                     || !float.TryParse(parts[5], CultureInfo.InvariantCulture, out float scale))
                     continue;
                 bool villager = parts[6] == "1";
-                catalog._npcs[(hz, tid)] = new NpcTemplateInfo(hz, tid, shape, parts[7], lv, hp, scale, villager);
+                int appearQuest = parts.Length > 8 && int.TryParse(parts[8], out int aq) ? aq : 0;
+                int appearTask = parts.Length > 9 && int.TryParse(parts[9], out int aqt) ? aqt : 0;
+                int hideQuest = parts.Length > 10 && int.TryParse(parts[10], out int hq) ? hq : 0;
+                int hideTask = parts.Length > 11 && int.TryParse(parts[11], out int hqt) ? hqt : 0;
+                catalog._npcs[(hz, tid)] = new NpcTemplateInfo(hz, tid, shape, parts[7], lv, hp, scale, villager,
+                    appearQuest, appearTask, hideQuest, hideTask);
             }
         }
 
@@ -296,6 +311,16 @@ public sealed class GameDataCatalog
             foreach (var info in JsonSerializer.Deserialize<ItemUseInfo[]>(file) ?? [])
                 catalog._itemUseInfo[info.TemplateId] = info;
         }
+        string npcSkillsPath = Path.Combine(cacheDir, "npc_skills.json");
+        if (File.Exists(npcSkillsPath))
+        {
+            using var file = File.OpenRead(npcSkillsPath);
+            foreach (var entry in JsonSerializer.Deserialize<NpcAttackSkillSet[]>(file) ?? [])
+            {
+                if (entry.SkillIds.Length > 0)
+                    catalog._npcAttackSkills[(entry.HuntingZoneId, entry.TemplateId)] = entry.SkillIds;
+            }
+        }
         return catalog;
     }
 
@@ -348,24 +373,49 @@ public sealed class GameDataCatalog
                     }
                 }
 
+                int appearQuestId = GetIntAttr(doc, tmpl, "appearQuestId");
+                int appearQuestTaskId = GetIntAttr(doc, tmpl, "appearQuestTaskId");
+                int hideQuestId = GetIntAttr(doc, tmpl, "hideQuestId");
+                int hideQuestTaskId = GetIntAttr(doc, tmpl, "hideQuestTaskId");
+
                 string displayName = npcNames.TryGetValue((hzId, tid), out string? en)
                     ? en
                     : GetStringAttr(doc, tmpl, "name");
 
-                catalog._npcs[(hzId, tid)] = new NpcTemplateInfo(hzId, tid, shapeId, displayName, level, maxHp, scale, villager);
+                catalog._npcs[(hzId, tid)] = new NpcTemplateInfo(hzId, tid, shapeId, displayName, level, maxHp, scale, villager,
+                    appearQuestId, appearQuestTaskId, hideQuestId, hideQuestTaskId);
             }
         }
+        catalog.ApplyTutorialNpcPhasing();
 
-        // 3. Index SkillData by player templateId (base rank skills: id % 100 == 0)
+        // 3. Index SkillData by player templateId (base rank skills: id % 100 == 0) and NPC attack skills
         var seenPerTemplate = new Dictionary<uint, HashSet<uint>>();
         var playerSkills = new List<PlayerSkillInfo>();
+        var npcSkillSets = new Dictionary<(int HuntingZoneId, int TemplateId), List<int>>();
         foreach (var sheet in doc.GetSheets("SkillData"))
         {
+            int sheetHz = GetIntAttr(doc, sheet, "huntingZoneId");
             foreach (var skill in doc.GetChildren(sheet))
             {
                 uint templateId = (uint)GetIntAttr(doc, skill, "templateId");
                 uint skillId = (uint)GetIntAttr(doc, skill, "id");
-                if (templateId < 10000 || templateId > 20000 || skillId == 0)
+                if (skillId == 0)
+                    continue;
+
+                if (sheetHz > 0)
+                {
+                    if (templateId > 0 && skillId <= ushort.MaxValue && IsNpcAttackSkill(doc, skill))
+                    {
+                        var key = (sheetHz, (int)templateId);
+                        if (!npcSkillSets.TryGetValue(key, out var list))
+                            npcSkillSets[key] = list = [];
+                        if (list.Count < 8 && !list.Contains((int)skillId))
+                            list.Add((int)skillId);
+                    }
+                    continue;
+                }
+
+                if (templateId < 10000 || templateId > 20000)
                     continue;
 
                 playerSkills.Add(ReadPlayerSkill(doc, skill, templateId, skillId));
@@ -384,6 +434,9 @@ public sealed class GameDataCatalog
                     catalog._skillsByTemplate[templateId].Add(skillId);
             }
         }
+
+        foreach (var (key, list) in npcSkillSets)
+            catalog._npcAttackSkills[key] = list.ToArray();
 
         foreach (var list in catalog._skillsByTemplate.Values)
             list.Sort();
@@ -465,6 +518,9 @@ public sealed class GameDataCatalog
     public PlayerSkillInfo? FindSkillCooldown(uint templateId, uint skillId) =>
         _cooldownRedirects.GetValueOrDefault((templateId, skillId)) ?? FindPlayerSkill(templateId, skillId);
 
+    public IReadOnlyList<int> GetNpcAttackSkills(int huntingZoneId, int templateId) =>
+        _npcAttackSkills.TryGetValue((huntingZoneId, templateId), out var list) ? list : [];
+
     public void SetPlayerSkills(IEnumerable<PlayerSkillInfo> skills)
     {
         _playerSkills.Clear();
@@ -480,13 +536,32 @@ public sealed class GameDataCatalog
         }
     }
 
+    private static bool IsNpcAttackSkill(DataCenterDocument doc, DcElement skill)
+    {
+        string type = GetStringAttr(doc, skill, "type");
+        if (type is not ("normal" or "movingSkill" or "dash" or "combo" or "combo_instance"))
+            return false;
+
+        string atkStr = GetStringAttr(doc, skill, "totalAtk");
+        if (float.TryParse(atkStr, CultureInfo.InvariantCulture, out float atk) && atk <= 0f)
+            return false;
+
+        var action = doc.GetChildren(skill).FirstOrDefault(e => doc.GetName(e.NameIndex) == "Action");
+        if (action.NameIndex == 0)
+            return false;
+
+        var stageList = doc.GetChildren(action).FirstOrDefault(e => doc.GetName(e.NameIndex) == "StageList");
+        return stageList.NameIndex != 0 && doc.GetChildren(stageList).Any(e => doc.GetName(e.NameIndex) == "Stage");
+    }
+
     private static PlayerSkillInfo ReadPlayerSkill(DataCenterDocument doc, DcElement skill, uint templateId, uint skillId)
     {
         DcElement Child(DcElement parent, string name) =>
             doc.GetChildren(parent).FirstOrDefault(element => doc.GetName(element.NameIndex) == name);
 
         var condition = Child(skill, "Precondition");
-        var invincibility = Child(Child(skill, "Action"), "MoveInvincible");
+        var action = Child(skill, "Action");
+        var invincibility = Child(action, "MoveInvincible");
         int invincibleMs = GetIntAttr(doc, invincibility, "startTime") == 0
             ? Math.Clamp(GetIntAttr(doc, invincibility, "endTime"), 0, 30_000) : 0;
         string type = GetStringAttr(doc, skill, "type");
@@ -494,11 +569,47 @@ public sealed class GameDataCatalog
         bool isNonDamaging = type == "counter"
             && float.TryParse(GetStringAttr(doc, skill, "totalAtk"), CultureInfo.InvariantCulture, out float attack)
             && attack == 0f;
+
+        float timeRate = GetFloatAttr(doc, skill, "timeRate", 1.0f);
+        if (timeRate <= 0.05f || !float.IsFinite(timeRate))
+            timeRate = 1.0f;
+        int[]? stageDurations = null;
+        var stageList = Child(action, "StageList");
+        if (stageList.NameIndex != 0)
+        {
+            var durations = new List<int>();
+            foreach (var stage in doc.GetChildren(stageList))
+            {
+                if (doc.GetName(stage.NameIndex) != "Stage")
+                    continue;
+                int maxReadOnly = 0;
+                int sumExplicit = 0;
+                foreach (var seq in doc.GetChildren(stage))
+                {
+                    if (doc.GetName(seq.NameIndex) != "AnimSeq")
+                        continue;
+                    int explicitDur = GetIntAttr(doc, seq, "duration");
+                    if (explicitDur > 0)
+                        sumExplicit += explicitDur;
+                    float ro = GetFloatAttr(doc, seq, "readOnlyDuration", 0f);
+                    if (ro <= 0f && float.TryParse(GetStringAttr(doc, seq, "readOnlyDuration"), CultureInfo.InvariantCulture, out float parsedRo))
+                        ro = parsedRo;
+                    if (ro > maxReadOnly)
+                        maxReadOnly = (int)MathF.Round(ro);
+                }
+                int rawMs = sumExplicit > 0 ? sumExplicit : maxReadOnly;
+                int scaledMs = rawMs > 0 ? Math.Clamp((int)MathF.Round(rawMs / timeRate), 250, 4000) : 650;
+                durations.Add(scaledMs);
+            }
+            if (durations.Count > 0)
+                stageDurations = durations.ToArray();
+        }
+
         return new PlayerSkillInfo(templateId, skillId,
             Math.Max(0, GetIntAttr(doc, condition, "coolTime")),
             Math.Max(1, GetIntAttr(doc, condition, "maxStack", 1)),
             Math.Max(0, GetIntAttr(doc, Child(condition, "Cost"), "mp")),
-            redirect, invincibleMs, isNonDamaging);
+            redirect, invincibleMs, isNonDamaging, stageDurations);
     }
 
     public void SetItemUseInfo(IEnumerable<ItemUseInfo> items)
@@ -944,6 +1055,32 @@ public sealed class GameDataCatalog
                 && GetIntAttr(doc, row, "id") == 1 && row.ChildCount > 0);
             if (first.NameIndex != 0)
                 _villagerDialogues.TryAdd(new QuestNpc(zone, template), new VillagerDialogue(zone, template, 1));
+        }
+    }
+
+    private void ApplyTutorialNpcPhasing()
+    {
+        // Client DataCenter strips server-only appearQuestId/hideQuestId attributes from NpcData.
+        // Apply the verified zone 9827 (Stepstone tutorial) phasing windows so phased variants of
+        // Anya (827:100 vs 827:105) and Edmund White (827:222, 827:242, 827:223) never overlap.
+        SetPhase(827, 100, appearQuestId: 0, appearQuestTaskId: 0, hideQuestId: 59902, hideQuestTaskId: 0);
+        SetPhase(827, 105, appearQuestId: 59902, appearQuestTaskId: 0, hideQuestId: 59903, hideQuestTaskId: 1);
+        SetPhase(827, 222, appearQuestId: 59903, appearQuestTaskId: 2, hideQuestId: 59904, hideQuestTaskId: 1);
+        SetPhase(827, 242, appearQuestId: 59904, appearQuestTaskId: 2, hideQuestId: 59904, hideQuestTaskId: 2);
+        SetPhase(827, 223, appearQuestId: 59904, appearQuestTaskId: 3, hideQuestId: 59905, hideQuestTaskId: 1);
+
+        void SetPhase(int hz, int tid, int appearQuestId, int appearQuestTaskId, int hideQuestId, int hideQuestTaskId)
+        {
+            if (_npcs.TryGetValue((hz, tid), out var npc) && npc.AppearQuestId == 0 && npc.HideQuestId == 0)
+            {
+                _npcs[(hz, tid)] = npc with
+                {
+                    AppearQuestId = appearQuestId,
+                    AppearQuestTaskId = appearQuestTaskId,
+                    HideQuestId = hideQuestId,
+                    HideQuestTaskId = hideQuestTaskId
+                };
+            }
         }
     }
 

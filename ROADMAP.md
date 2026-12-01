@@ -49,8 +49,16 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Enforce individual skill cooldowns and charges from GF DataCenter and verify cast rejection and recharge through encrypted loopback
 - [x] Send per-NPC quest markers on spawn and refresh them when quest progress changes
 - [x] Handle DataCenter skill redirects and MP consumption, apply immediate dodge invulnerability, and use the mission marker values
-- [ ] Retest Glaiver cooldown overlays and MP costs and Anya's overhead mission marker in the GF desktop client
-- [ ] Resolve shared cooldown categories, skill learning, targeting, projectiles, class resources and effects, item eligibility and applied stats, and native party invitation transitions
+- [x] Filter quest-phased tutorial NPCs (`827:100`/`105` Anya and `827:222`/`242`/`223` Edmund White) per session so overlapping variants despawn cleanly on quest transitions
+- [x] Stop resending `S_START_COOLTIME_SKILL` on rejected recasts so client cooldown sweep bars do not reset on spam clicks
+- [x] Extract GF `115.02` `SkillData` stage durations and NPC attack skill IDs (Patch 74+ 64-bit `skillid` bit 32 NPC flag), play multi-stage player actions, broadcast mob attack animations, add out-of-combat HP / continuous MP regeneration, and remove invalid legacy starter item `600`
+- [ ] Replace the fixed `380`-unit 360° melee combat hitbox with DataCenter `SkillData` `<Targeting>` / `<AreaList>` ranges, cones, hit timing delays, and `C_NOTIFY_LOCATION_IN_ACTION` mid-skill position updates
+- [ ] Replace placeholder monster XP (`level * 120`) and linear level curve (`level * 500`) with GF `115.02` `NpcData` XP values, `UserExpData` level thresholds, and level-difference scaling
+- [ ] Persist player world coordinates periodically during movement and flush all online sessions on server shutdown so reconnects and restarts resume at the exact last location
+- [ ] Investigate and fix hotbar item activation (`C_USE_ITEM` hotbar payload/cooltime `S_START_COOLTIME_ITEM`, plus `C_SAVE_CLIENT_USER_SETTING` / `S_LOAD_CLIENT_USER_SETTING` hotbar persistence)
+- [ ] Improve combat feedback & VFX: emit `S_EACH_SKILL_RESULT` on monster-to-player hits (damage numbers, hit flash, flinch), synchronize player hit results to `<Targeting time="...">`, send `S_USER_STATUS` combat stance, and seed/equip starter class weapons
+- [ ] Sync monster attack telegraph durations and impact timing to `NpcSkillData` `<StageList>` and `<Targeting time="...">` instead of applying instant damage at `t = 0` and ending `S_ACTION_END` after a fixed `850 ms`
+- [ ] Resolve shared cooldown categories, skill learning, projectiles, class resources and effects, item eligibility and applied stats, and native party invitation transitions
 - [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [x] Verify the empty native store category and product streams through encrypted loopback
 - [x] Verify the native store and Dressing Room contract responses and cancellation through encrypted loopback

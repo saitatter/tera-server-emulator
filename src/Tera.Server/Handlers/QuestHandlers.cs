@@ -32,6 +32,51 @@ public sealed partial class QuestHandlers
     private const short ActiveMissionMarker = 11;
     private const short TurnInMissionMarker = 2;
 
+    internal Func<SpawnedNpc, bool> CreateNpcVisibilityFilter(ClientSession session)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return static _ => true;
+
+        var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(quest => quest.QuestId);
+        return npc => IsNpcVisible(npc.Template, known);
+    }
+
+    internal bool IsNpcVisible(ClientSession session, NpcTemplateInfo template)
+    {
+        if (template.AppearQuestId == 0 && template.HideQuestId == 0)
+            return true;
+        if (session.ActiveCharacter is not { } character)
+            return true;
+
+        var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(quest => quest.QuestId);
+        return IsNpcVisible(template, known);
+    }
+
+    internal static bool IsNpcVisible(NpcTemplateInfo template, IReadOnlyDictionary<int, CharacterQuestRecord> known)
+    {
+        if (template.AppearQuestId > 0)
+        {
+            if (!known.TryGetValue(template.AppearQuestId, out var appear))
+                return false;
+            bool appeared = template.AppearQuestTaskId > 0
+                ? appear.Completed || appear.ReadyToTurnIn || appear.Step >= template.AppearQuestTaskId
+                : appear.Completed;
+            if (!appeared)
+                return false;
+        }
+
+        if (template.HideQuestId > 0 && known.TryGetValue(template.HideQuestId, out var hide))
+        {
+            bool hidden = template.HideQuestTaskId > 0
+                ? hide.Completed || hide.ReadyToTurnIn || hide.Step > template.HideQuestTaskId
+                : hide.Completed;
+            if (hidden)
+                return false;
+        }
+
+        return true;
+    }
+
     internal Dictionary<QuestNpc, short> GetNpcQuestMarkers(ClientSession session, IReadOnlyList<SpawnedNpc> nearby)
     {
         if (session.ActiveCharacter is not { } character)

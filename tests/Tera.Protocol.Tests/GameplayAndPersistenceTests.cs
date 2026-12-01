@@ -2,7 +2,9 @@
 
 using Microsoft.Data.Sqlite;
 using Tera.Database;
+using Tera.DataCenter;
 using Tera.Protocol.Generated;
+using Tera.Server.Handlers;
 
 namespace Tera.Protocol.Tests;
 
@@ -194,14 +196,14 @@ public sealed class GameplayAndPersistenceTests
 
             var inv = new SqliteInventoryStore(tempDb);
             inv.EnsureStarterItems(charId);
-            Assert.Equal(3, inv.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory).Count);
+            Assert.Equal(2, inv.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory).Count);
 
             // Stacking Health Potions (6550) should increment existing slot 0 from 10 -> 15
             inv.AddItem(charId, 6550, 5);
             Assert.Equal(15u, inv.GetBySlot(charId, SqliteInventoryStore.ContainerInventory, 0)!.Amount);
 
             // Equipping/moving to equipment container and consuming
-            Assert.True(inv.MoveOrSwap(charId, SqliteInventoryStore.ContainerInventory, 2, SqliteInventoryStore.ContainerEquipment, 1));
+            Assert.True(inv.MoveOrSwap(charId, SqliteInventoryStore.ContainerInventory, 1, SqliteInventoryStore.ContainerEquipment, 1));
             Assert.NotNull(inv.GetBySlot(charId, SqliteInventoryStore.ContainerEquipment, 1));
             Assert.True(inv.ConsumeOrDelete(charId, SqliteInventoryStore.ContainerInventory, 0, 5));
             Assert.Equal(10u, inv.GetBySlot(charId, SqliteInventoryStore.ContainerInventory, 0)!.Amount);
@@ -248,5 +250,68 @@ public sealed class GameplayAndPersistenceTests
             if (File.Exists(tempDb))
                 File.Delete(tempDb);
         }
+    }
+
+    [Fact]
+    public void QuestPhasedNpcVisibility_MatchesAppearAndHideConditions()
+    {
+        var anyaBefore = new NpcTemplateInfo(827, 100, 400020, "Anya", 40, 10000, 1f, true,
+            AppearQuestId: 0, AppearQuestTaskId: 0, HideQuestId: 59902, HideQuestTaskId: 0);
+        var anyaAfter = new NpcTemplateInfo(827, 105, 400020, "Anya", 40, 10000, 1f, true,
+            AppearQuestId: 59902, AppearQuestTaskId: 0, HideQuestId: 59903, HideQuestTaskId: 1);
+        var singleStepMarker = new NpcTemplateInfo(827, 244, 611412, "Marker", 1, 1000, 1f, true,
+            AppearQuestId: 59905, AppearQuestTaskId: 4, HideQuestId: 59905, HideQuestTaskId: 4);
+
+        var during59902 = new Dictionary<int, CharacterQuestRecord>
+        {
+            [59902] = new() { CharacterId = 1, QuestId = 59902, Step = 10, TargetCount = 1 }
+        };
+        Assert.True(QuestHandlers.IsNpcVisible(anyaBefore, during59902));
+        Assert.False(QuestHandlers.IsNpcVisible(anyaAfter, during59902));
+
+        var after59902 = new Dictionary<int, CharacterQuestRecord>
+        {
+            [59902] = new() { CharacterId = 1, QuestId = 59902, Step = 0, Progress = 1, TargetCount = 1, Completed = true }
+        };
+        Assert.False(QuestHandlers.IsNpcVisible(anyaBefore, after59902));
+        Assert.True(QuestHandlers.IsNpcVisible(anyaAfter, after59902));
+
+        var during59903Step1 = new Dictionary<int, CharacterQuestRecord>(after59902)
+        {
+            [59903] = new() { CharacterId = 1, QuestId = 59903, Step = 1, TargetCount = 1 }
+        };
+        Assert.True(QuestHandlers.IsNpcVisible(anyaAfter, during59903Step1));
+
+        var during59903Step2 = new Dictionary<int, CharacterQuestRecord>(after59902)
+        {
+            [59903] = new() { CharacterId = 1, QuestId = 59903, Step = 2, TargetCount = 4 }
+        };
+        Assert.False(QuestHandlers.IsNpcVisible(anyaAfter, during59903Step2));
+
+        var ready59903 = new Dictionary<int, CharacterQuestRecord>(after59902)
+        {
+            [59903] = new() { CharacterId = 1, QuestId = 59903, Step = 0, Progress = 1, TargetCount = 1, Completed = false }
+        };
+        Assert.False(QuestHandlers.IsNpcVisible(anyaAfter, ready59903));
+
+        Assert.False(QuestHandlers.IsNpcVisible(singleStepMarker, new Dictionary<int, CharacterQuestRecord>
+        {
+            [59905] = new() { CharacterId = 1, QuestId = 59905, Step = 3, TargetCount = 1 }
+        }));
+        Assert.True(QuestHandlers.IsNpcVisible(singleStepMarker, new Dictionary<int, CharacterQuestRecord>
+        {
+            [59905] = new() { CharacterId = 1, QuestId = 59905, Step = 4, TargetCount = 1 }
+        }));
+        Assert.False(QuestHandlers.IsNpcVisible(singleStepMarker, new Dictionary<int, CharacterQuestRecord>
+        {
+            [59905] = new() { CharacterId = 1, QuestId = 59905, Step = 5, TargetCount = 1 }
+        }));
+    }
+
+    [Fact]
+    public void NpcActionSkillId_UsesPatch74BitLayout()
+    {
+        ulong encoded = CombatHandlers.EncodeNpcActionSkillId(827, 3101);
+        Assert.Equal(0x0000_0001_133B_0C1DUL, encoded);
     }
 }

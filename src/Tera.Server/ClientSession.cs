@@ -62,6 +62,7 @@ public sealed class ClientSession
     public long Money { get; private set; } = 100000;
     public bool Alive { get; private set; } = true;
     public uint MountId { get; set; }
+    internal long LastCombatTimeMs { get; private set; }
     internal HashSet<ulong> VisibleNpcIds { get; } = [];
     internal Dictionary<ulong, short> VisibleQuestMarkers { get; } = [];
     internal float LastAoiX { get; set; } = float.NaN;
@@ -177,6 +178,35 @@ public sealed class ClientSession
         Alive = true;
         CurrentHp = MaxHp;
         CurrentMp = MaxMp;
+    }
+
+    public void MarkCombatActivity() => LastCombatTimeMs = Environment.TickCount64;
+
+    public bool RegenerateVitals(long nowMs, out long hpDiff, out int mpDiff)
+    {
+        hpDiff = 0;
+        mpDiff = 0;
+        if (!Alive || ActiveCharacter is null)
+            return false;
+
+        bool inCombat = nowMs - LastCombatTimeMs < 5_000;
+        if (!inCombat && CurrentHp < MaxHp)
+        {
+            long rate = Math.Max(50L, MaxHp / 20);
+            long nextHp = Math.Min(MaxHp, CurrentHp + rate);
+            hpDiff = nextHp - CurrentHp;
+            CurrentHp = nextHp;
+        }
+
+        if (CurrentMp < MaxMp)
+        {
+            int rate = inCombat ? Math.Max(15, MaxMp / 50) : Math.Max(40, MaxMp / 16);
+            int nextMp = Math.Min(MaxMp, CurrentMp + rate);
+            mpDiff = nextMp - CurrentMp;
+            CurrentMp = nextMp;
+        }
+
+        return hpDiff > 0 || mpDiff > 0;
     }
 
     public void ConsumeMp(int amount)

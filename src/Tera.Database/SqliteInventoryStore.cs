@@ -380,7 +380,7 @@ public sealed class SqliteInventoryStore : IInventoryStore
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            WITH starter(item_id, slot, amount) AS (VALUES (6550, 0, 10), (6552, 1, 10), (600, 2, 5))
+            WITH starter(item_id, slot, amount) AS (VALUES (6550, 0, 10), (6552, 1, 10))
             INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
             SELECT $charId, item_id, 0, slot, amount FROM starter
             WHERE NOT EXISTS (SELECT 1 FROM inventory_seeded WHERE character_id = $charId)

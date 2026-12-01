@@ -10,4 +10,5 @@ public sealed record PlayerSkillInfo(
     int MpCost = 0,
     uint RedirectSkillId = 0,
     int InvincibleMs = 0,
-    bool IsNonDamaging = false);
+    bool IsNonDamaging = false,
+    int[]? StageDurationsMs = null);

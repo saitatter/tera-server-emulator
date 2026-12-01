@@ -439,9 +439,29 @@ public sealed record DialogRewardItem
     }
 }
 
+public sealed record DialogRewardSkill
+{
+    public uint Id { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+    }
+
+    internal static DialogRewardSkill DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        return new DialogRewardSkill
+        {
+            Id = v_Id,
+        };
+    }
+}
+
 public sealed record DialogRewardEntry
 {
     public IReadOnlyList<DialogRewardItem> Items { get; init; } = [];
+    public IReadOnlyList<DialogRewardSkill> Skills { get; init; } = [];
     public uint Mode { get; init; } = 0;
     public uint Type { get; init; } = 0;
     public ulong Exp { get; init; } = 0;
@@ -456,7 +476,8 @@ public sealed record DialogRewardEntry
     {
         writer.WriteUInt16((ushort)Items.Count);
         int off_Items = writer.ReserveOffset();
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Skills.Count);
+        int off_Skills = writer.ReserveOffset();
         writer.WriteUInt32(Mode);
         writer.WriteUInt32(Type);
         writer.WriteUInt64(Exp);
@@ -477,13 +498,24 @@ public sealed record DialogRewardEntry
             writer.WriteUInt32(item_Items.Id);
             writer.WriteUInt32(item_Items.Amount);
         }
+        int prev_Skills = -1;
+        for (int idx_Skills = 0; idx_Skills < Skills.Count; idx_Skills++)
+        {
+            var item_Skills = Skills[idx_Skills];
+            if (idx_Skills == 0) writer.PatchOffsetHere(off_Skills); else writer.PatchOffsetHere(prev_Skills);
+            int here_Skills = writer.Position;
+            writer.WriteUInt16((ushort)here_Skills);
+            prev_Skills = writer.ReserveOffset();
+            writer.WriteUInt32(item_Skills.Id);
+        }
     }
 
     internal static DialogRewardEntry DecodeFrom(ref PacketReader reader)
     {
         ushort cnt_Items = reader.ReadUInt16();
         ushort off_Items = reader.ReadUInt16();
-        reader.Skip(4);
+        ushort cnt_Skills = reader.ReadUInt16();
+        ushort off_Skills = reader.ReadUInt16();
         uint v_Mode = reader.ReadUInt32();
         uint v_Type = reader.ReadUInt32();
         ulong v_Exp = reader.ReadUInt64();
@@ -504,9 +536,21 @@ public sealed record DialogRewardEntry
             if (next_Items <= cur_Items) break;
             cur_Items = next_Items;
         }
+        var v_Skills = new List<DialogRewardSkill>(cnt_Skills);
+        ushort cur_Skills = off_Skills;
+        for (int i_Skills = 0; i_Skills < cnt_Skills && cur_Skills >= PacketReader.HeaderSize; i_Skills++)
+        {
+            reader.Position = cur_Skills;
+            _ = reader.ReadUInt16();
+            ushort next_Skills = reader.ReadUInt16();
+            v_Skills.Add(DialogRewardSkill.DecodeFrom(ref reader));
+            if (next_Skills <= cur_Skills) break;
+            cur_Skills = next_Skills;
+        }
         return new DialogRewardEntry
         {
             Items = v_Items,
+            Skills = v_Skills,
             Mode = v_Mode,
             Type = v_Type,
             Exp = v_Exp,
@@ -600,7 +644,8 @@ public sealed record SDialogPacket
             prev_QuestRewards = writer.ReserveOffset();
             writer.WriteUInt16((ushort)item_QuestRewards.Items.Count);
             int off_Items = writer.ReserveOffset();
-            writer.WriteBytes(new byte[4]);
+            writer.WriteUInt16((ushort)item_QuestRewards.Skills.Count);
+            int off_Skills = writer.ReserveOffset();
             writer.WriteUInt32(item_QuestRewards.Mode);
             writer.WriteUInt32(item_QuestRewards.Type);
             writer.WriteUInt64(item_QuestRewards.Exp);
@@ -620,6 +665,16 @@ public sealed record SDialogPacket
                 prev_Items = writer.ReserveOffset();
                 writer.WriteUInt32(item_Items.Id);
                 writer.WriteUInt32(item_Items.Amount);
+            }
+            int prev_Skills = -1;
+            for (int idx_Skills = 0; idx_Skills < item_QuestRewards.Skills.Count; idx_Skills++)
+            {
+                var item_Skills = item_QuestRewards.Skills[idx_Skills];
+                if (idx_Skills == 0) writer.PatchOffsetHere(off_Skills); else writer.PatchOffsetHere(prev_Skills);
+                int here_Skills = writer.Position;
+                writer.WriteUInt16((ushort)here_Skills);
+                prev_Skills = writer.ReserveOffset();
+                writer.WriteUInt32(item_Skills.Id);
             }
         }
         return writer.ToArray();

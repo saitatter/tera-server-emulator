@@ -26,10 +26,18 @@ struct StyleTransform {
     float DebugZ = 0.0f;
 }
 
+struct SpawnUserIcon {
+    uint32 Id;
+}
+
+struct SpawnUserBenefit {
+    uint32 Id;
+}
+
 # S_SPAWN_USER.17 (GF 115.02 / patch 99+ multiplayer visibility)
 packet S_SPAWN_USER {
-    pad<4> Icons;
-    pad<4> AccountBenefits;
+    array<SpawnUserIcon> Icons;
+    array<SpawnUserBenefit> AccountBenefits;
     string Name = "";
     string GuildName = "";
     string GuildRank = "";

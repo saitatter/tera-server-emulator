@@ -1,8 +1,20 @@
 # NPC & Monster spawning packets (GF 115.02 / S_SPAWN_NPC.12, majorPatchVersion >= 101)
 
+struct NpcSeatEntry {
+    uint32 Id;
+    uint32 Pitch = 0;
+    uint32 Yaw = 0;
+    uint64 PassengerId = 0;
+}
+
+struct NpcPartEntry {
+    uint32 Id;
+    uint32 State = 0;
+}
+
 packet S_SPAWN_NPC {
-    pad<4> Seats;
-    pad<4> Parts;
+    array<NpcSeatEntry> Seats;
+    array<NpcPartEntry> Parts;
     string NpcName = "";
     uint64 GameId;
     uint64 Target = 0;

@@ -82,9 +82,13 @@ struct DialogRewardItem {
     uint32 Amount;
 }
 
+struct DialogRewardSkill {
+    uint32 Id;
+}
+
 struct DialogRewardEntry {
     array<DialogRewardItem> Items;
-    pad<4> Skills;
+    array<DialogRewardSkill> Skills;
     uint32 Mode = 0;
     uint32 Type = 0;
     uint64 Exp = 0;

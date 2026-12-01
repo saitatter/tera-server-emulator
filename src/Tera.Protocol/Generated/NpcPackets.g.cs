@@ -6,8 +6,64 @@
 
 namespace Tera.Protocol.Generated;
 
+public sealed record NpcSeatEntry
+{
+    public uint Id { get; init; }
+    public uint Pitch { get; init; } = 0;
+    public uint Yaw { get; init; } = 0;
+    public ulong PassengerId { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(Pitch);
+        writer.WriteUInt32(Yaw);
+        writer.WriteUInt64(PassengerId);
+    }
+
+    internal static NpcSeatEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        uint v_Pitch = reader.ReadUInt32();
+        uint v_Yaw = reader.ReadUInt32();
+        ulong v_PassengerId = reader.ReadUInt64();
+        return new NpcSeatEntry
+        {
+            Id = v_Id,
+            Pitch = v_Pitch,
+            Yaw = v_Yaw,
+            PassengerId = v_PassengerId,
+        };
+    }
+}
+
+public sealed record NpcPartEntry
+{
+    public uint Id { get; init; }
+    public uint State { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(State);
+    }
+
+    internal static NpcPartEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        uint v_State = reader.ReadUInt32();
+        return new NpcPartEntry
+        {
+            Id = v_Id,
+            State = v_State,
+        };
+    }
+}
+
 public sealed record SSpawnNpcPacket
 {
+    public IReadOnlyList<NpcSeatEntry> Seats { get; init; } = [];
+    public IReadOnlyList<NpcPartEntry> Parts { get; init; } = [];
     public string NpcName { get; init; } = "";
     public ulong GameId { get; init; }
     public ulong Target { get; init; } = 0;
@@ -54,8 +110,10 @@ public sealed record SSpawnNpcPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Seats.Count);
+        int off_Seats = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Parts.Count);
+        int off_Parts = writer.ReserveOffset();
         int off_NpcName = writer.ReserveOffset();
         writer.WriteUInt64(GameId);
         writer.WriteUInt64(Target);
@@ -94,6 +152,30 @@ public sealed record SSpawnNpcPacket
         writer.WriteBool(Repairable);
         writer.WriteBool(Unkn1);
         writer.WriteUInt32(FlightInteractionType);
+        int prev_Seats = -1;
+        for (int idx_Seats = 0; idx_Seats < Seats.Count; idx_Seats++)
+        {
+            var item_Seats = Seats[idx_Seats];
+            if (idx_Seats == 0) writer.PatchOffsetHere(off_Seats); else writer.PatchOffsetHere(prev_Seats);
+            int here_Seats = writer.Position;
+            writer.WriteUInt16((ushort)here_Seats);
+            prev_Seats = writer.ReserveOffset();
+            writer.WriteUInt32(item_Seats.Id);
+            writer.WriteUInt32(item_Seats.Pitch);
+            writer.WriteUInt32(item_Seats.Yaw);
+            writer.WriteUInt64(item_Seats.PassengerId);
+        }
+        int prev_Parts = -1;
+        for (int idx_Parts = 0; idx_Parts < Parts.Count; idx_Parts++)
+        {
+            var item_Parts = Parts[idx_Parts];
+            if (idx_Parts == 0) writer.PatchOffsetHere(off_Parts); else writer.PatchOffsetHere(prev_Parts);
+            int here_Parts = writer.Position;
+            writer.WriteUInt16((ushort)here_Parts);
+            prev_Parts = writer.ReserveOffset();
+            writer.WriteUInt32(item_Parts.Id);
+            writer.WriteUInt32(item_Parts.State);
+        }
         writer.PatchOffsetHere(off_NpcName);
         writer.WriteUtf16String(NpcName);
         return writer.ToArray();
@@ -102,8 +184,10 @@ public sealed record SSpawnNpcPacket
     public static SSpawnNpcPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
-        reader.Skip(4);
+        ushort cnt_Seats = reader.ReadUInt16();
+        ushort off_Seats = reader.ReadUInt16();
+        ushort cnt_Parts = reader.ReadUInt16();
+        ushort off_Parts = reader.ReadUInt16();
         ushort off_NpcName = reader.ReadUInt16();
         ulong v_GameId = reader.ReadUInt64();
         ulong v_Target = reader.ReadUInt64();
@@ -142,9 +226,33 @@ public sealed record SSpawnNpcPacket
         bool v_Repairable = reader.ReadBool();
         bool v_Unkn1 = reader.ReadBool();
         uint v_FlightInteractionType = reader.ReadUInt32();
+        var v_Seats = new List<NpcSeatEntry>(cnt_Seats);
+        ushort cur_Seats = off_Seats;
+        for (int i_Seats = 0; i_Seats < cnt_Seats && cur_Seats >= PacketReader.HeaderSize; i_Seats++)
+        {
+            reader.Position = cur_Seats;
+            _ = reader.ReadUInt16();
+            ushort next_Seats = reader.ReadUInt16();
+            v_Seats.Add(NpcSeatEntry.DecodeFrom(ref reader));
+            if (next_Seats <= cur_Seats) break;
+            cur_Seats = next_Seats;
+        }
+        var v_Parts = new List<NpcPartEntry>(cnt_Parts);
+        ushort cur_Parts = off_Parts;
+        for (int i_Parts = 0; i_Parts < cnt_Parts && cur_Parts >= PacketReader.HeaderSize; i_Parts++)
+        {
+            reader.Position = cur_Parts;
+            _ = reader.ReadUInt16();
+            ushort next_Parts = reader.ReadUInt16();
+            v_Parts.Add(NpcPartEntry.DecodeFrom(ref reader));
+            if (next_Parts <= cur_Parts) break;
+            cur_Parts = next_Parts;
+        }
         string v_NpcName = reader.ReadUtf16StringAt(off_NpcName);
         return new SSpawnNpcPacket
         {
+            Seats = v_Seats,
+            Parts = v_Parts,
             NpcName = v_NpcName,
             GameId = v_GameId,
             Target = v_Target,

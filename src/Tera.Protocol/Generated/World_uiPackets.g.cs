@@ -143,8 +143,48 @@ public sealed record StyleTransform
     }
 }
 
+public sealed record SpawnUserIcon
+{
+    public uint Id { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+    }
+
+    internal static SpawnUserIcon DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        return new SpawnUserIcon
+        {
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record SpawnUserBenefit
+{
+    public uint Id { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+    }
+
+    internal static SpawnUserBenefit DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        return new SpawnUserBenefit
+        {
+            Id = v_Id,
+        };
+    }
+}
+
 public sealed record SSpawnUserPacket
 {
+    public IReadOnlyList<SpawnUserIcon> Icons { get; init; } = [];
+    public IReadOnlyList<SpawnUserBenefit> AccountBenefits { get; init; } = [];
     public string Name { get; init; } = "";
     public string GuildName { get; init; } = "";
     public string GuildRank { get; init; } = "";
@@ -228,8 +268,10 @@ public sealed record SSpawnUserPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Icons.Count);
+        int off_Icons = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)AccountBenefits.Count);
+        int off_AccountBenefits = writer.ReserveOffset();
         int off_Name = writer.ReserveOffset();
         int off_GuildName = writer.ReserveOffset();
         int off_GuildRank = writer.ReserveOffset();
@@ -307,6 +349,26 @@ public sealed record SSpawnUserPacket
         writer.WriteInt32(Appearance2);
         writer.WriteSingle(Scale);
         writer.WriteUInt32(HeroSkin);
+        int prev_Icons = -1;
+        for (int idx_Icons = 0; idx_Icons < Icons.Count; idx_Icons++)
+        {
+            var item_Icons = Icons[idx_Icons];
+            if (idx_Icons == 0) writer.PatchOffsetHere(off_Icons); else writer.PatchOffsetHere(prev_Icons);
+            int here_Icons = writer.Position;
+            writer.WriteUInt16((ushort)here_Icons);
+            prev_Icons = writer.ReserveOffset();
+            writer.WriteUInt32(item_Icons.Id);
+        }
+        int prev_AccountBenefits = -1;
+        for (int idx_AccountBenefits = 0; idx_AccountBenefits < AccountBenefits.Count; idx_AccountBenefits++)
+        {
+            var item_AccountBenefits = AccountBenefits[idx_AccountBenefits];
+            if (idx_AccountBenefits == 0) writer.PatchOffsetHere(off_AccountBenefits); else writer.PatchOffsetHere(prev_AccountBenefits);
+            int here_AccountBenefits = writer.Position;
+            writer.WriteUInt16((ushort)here_AccountBenefits);
+            prev_AccountBenefits = writer.ReserveOffset();
+            writer.WriteUInt32(item_AccountBenefits.Id);
+        }
         writer.PatchOffsetHere(off_Name);
         writer.WriteUtf16String(Name);
         writer.PatchOffsetHere(off_GuildName);
@@ -323,8 +385,10 @@ public sealed record SSpawnUserPacket
     public static SSpawnUserPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
-        reader.Skip(4);
+        ushort cnt_Icons = reader.ReadUInt16();
+        ushort off_Icons = reader.ReadUInt16();
+        ushort cnt_AccountBenefits = reader.ReadUInt16();
+        ushort off_AccountBenefits = reader.ReadUInt16();
         ushort off_Name = reader.ReadUInt16();
         ushort off_GuildName = reader.ReadUInt16();
         ushort off_GuildRank = reader.ReadUInt16();
@@ -402,6 +466,28 @@ public sealed record SSpawnUserPacket
         int v_Appearance2 = reader.ReadInt32();
         float v_Scale = reader.ReadSingle();
         uint v_HeroSkin = reader.ReadUInt32();
+        var v_Icons = new List<SpawnUserIcon>(cnt_Icons);
+        ushort cur_Icons = off_Icons;
+        for (int i_Icons = 0; i_Icons < cnt_Icons && cur_Icons >= PacketReader.HeaderSize; i_Icons++)
+        {
+            reader.Position = cur_Icons;
+            _ = reader.ReadUInt16();
+            ushort next_Icons = reader.ReadUInt16();
+            v_Icons.Add(SpawnUserIcon.DecodeFrom(ref reader));
+            if (next_Icons <= cur_Icons) break;
+            cur_Icons = next_Icons;
+        }
+        var v_AccountBenefits = new List<SpawnUserBenefit>(cnt_AccountBenefits);
+        ushort cur_AccountBenefits = off_AccountBenefits;
+        for (int i_AccountBenefits = 0; i_AccountBenefits < cnt_AccountBenefits && cur_AccountBenefits >= PacketReader.HeaderSize; i_AccountBenefits++)
+        {
+            reader.Position = cur_AccountBenefits;
+            _ = reader.ReadUInt16();
+            ushort next_AccountBenefits = reader.ReadUInt16();
+            v_AccountBenefits.Add(SpawnUserBenefit.DecodeFrom(ref reader));
+            if (next_AccountBenefits <= cur_AccountBenefits) break;
+            cur_AccountBenefits = next_AccountBenefits;
+        }
         string v_Name = reader.ReadUtf16StringAt(off_Name);
         string v_GuildName = reader.ReadUtf16StringAt(off_GuildName);
         string v_GuildRank = reader.ReadUtf16StringAt(off_GuildRank);
@@ -410,6 +496,8 @@ public sealed record SSpawnUserPacket
         byte[] v_Shape = reader.ReadBytesAt(off_Shape, cnt_Shape).ToArray();
         return new SSpawnUserPacket
         {
+            Icons = v_Icons,
+            AccountBenefits = v_AccountBenefits,
             Name = v_Name,
             GuildName = v_GuildName,
             GuildRank = v_GuildRank,

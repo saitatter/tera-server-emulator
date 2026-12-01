@@ -19,6 +19,7 @@ public sealed partial class WorldHandlers
     private readonly NpcNavigation _navigation;
     private readonly ClientServiceHandlers _services;
     private readonly PartyManager _parties;
+    private readonly ICharacterSettingsStore? _settings;
     private long _nextBonfireGameId = 0x0000B000_00000001L;
     private GmCommandService? _gm;
     private InventoryHandlers? _inventoryHandlers;
@@ -27,13 +28,14 @@ public sealed partial class WorldHandlers
     private SocialHandlers? _socialHandlers;
 
     internal WorldHandlers(ICharacterStore characters, WorldManager world, GameDataCatalog catalog, ClientServiceHandlers services,
-        GameplayRules rules, PartyManager parties)
+        GameplayRules rules, PartyManager parties, ICharacterSettingsStore? settings = null)
     {
         _characters = characters;
         _world = world;
         _catalog = catalog;
         _services = services;
         _parties = parties;
+        _settings = settings;
         _spatial = new ZoneSpatialIndex(catalog, rules);
         _navigation = new NpcNavigation(rules.NavigationBlockers);
     }
@@ -74,8 +76,8 @@ public sealed partial class WorldHandlers
         {
             await _inventoryHandlers.SendInventoryAsync(session, ct);
             await _inventoryHandlers.SendItemLevelInfoAsync(session, ct);
-            await SendSavedClientSettingsAsync(session, ct);
         }
+        await SendSavedClientSettingsAsync(session, ct);
         if (_combatHandlers is not null)
             await _combatHandlers.SendCrestInfoAsync(session, ct);
         if (_socialHandlers is not null)
@@ -103,10 +105,10 @@ public sealed partial class WorldHandlers
         var skills = _catalog.GetSkillsForClass(character.Class, session.Level, session.TemplateId)
             .Select(s => new SkillListEntry { Id = s.SkillId, Active = s.IsActive })
             .ToList();
-        if (_inventoryHandlers is not null)
+        if (_settings is not null)
         {
             var seen = skills.Select(s => s.Id).ToHashSet();
-            foreach (uint learned in _inventoryHandlers.GetLearnedSkills(character.Id))
+            foreach (uint learned in _settings.GetLearnedSkills(character.Id))
             {
                 if (seen.Add(learned))
                     skills.Add(new SkillListEntry { Id = learned, Active = true });
@@ -117,45 +119,45 @@ public sealed partial class WorldHandlers
 
     private async Task SendSavedClientSettingsAsync(ClientSession session, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character || _inventoryHandlers is null)
+        if (session.ActiveCharacter is not { } character || _settings is null)
             return;
 
-        if (_inventoryHandlers.GetAccountSettings(session.AccountName) is { Length: > 0 } accBlob)
+        if (_settings.GetAccountSettings(session.AccountName) is { Length: > 0 } accBlob)
             await session.SendPacketAsync(new SLoadClientAccountSettingPacket { Data = accBlob }.Encode(), ct, quiet: true);
-        if (_inventoryHandlers.GetUserSettings(character.Id) is { Length: > 0 } userBlob)
+        if (_settings.GetUserSettings(character.Id) is { Length: > 0 } userBlob)
             await session.SendPacketAsync(new SLoadClientUserSettingPacket { Data = userBlob }.Encode(), ct, quiet: true);
     }
 
     [PacketHandler(GameOpcode.C_SAVE_CLIENT_USER_SETTING, quiet: true)]
     public Task OnSaveClientUserSetting(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character || _inventoryHandlers is null || packet.Length <= 8)
+        if (session.ActiveCharacter is not { } character || _settings is null || packet.Length <= 8)
             return Task.CompletedTask;
 
         var req = CSaveClientUserSettingPacket.Decode(packet);
         if (req.Data.Length > 0)
-            _inventoryHandlers.SaveUserSettings(character.Id, req.Data);
+            _settings.SaveUserSettings(character.Id, req.Data);
         return Task.CompletedTask;
     }
 
     [PacketHandler(GameOpcode.C_SAVE_CLIENT_ACCOUNT_SETTING, quiet: true)]
     public Task OnSaveClientAccountSetting(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (_inventoryHandlers is null || packet.Length <= 8)
+        if (_settings is null || packet.Length <= 8)
             return Task.CompletedTask;
 
         var req = CSaveClientAccountSettingPacket.Decode(packet);
         if (req.Data.Length > 0)
-            _inventoryHandlers.SaveAccountSettings(session.AccountName, req.Data);
+            _settings.SaveAccountSettings(session.AccountName, req.Data);
         return Task.CompletedTask;
     }
 
     public Task<bool> LearnSkillAsync(ClientSession session, uint skillId, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character || _inventoryHandlers is null || skillId == 0)
+        if (session.ActiveCharacter is not { } character || _settings is null || skillId == 0)
             return Task.FromResult(false);
 
-        bool learned = _inventoryHandlers.LearnSkill(character.Id, skillId);
+        bool learned = _settings.LearnSkill(character.Id, skillId);
         return SendAfterAsync(learned);
 
         async Task<bool> SendAfterAsync(bool ok)

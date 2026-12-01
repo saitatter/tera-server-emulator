@@ -10,7 +10,6 @@ namespace Tera.Database;
 public sealed class SqliteCharacterStore : ICharacterStore
 {
     private readonly SqliteDatabase _db;
-    private string _connectionString => _db.ConnectionString;
 
     public SqliteCharacterStore(string databasePath)
         : this(new SqliteDatabase(databasePath))
@@ -64,8 +63,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
 
     public IReadOnlyList<CharacterRecord> GetByAccount(string accountName)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -89,8 +87,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
 
     public CharacterRecord? GetById(int id)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -108,8 +105,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
 
     public bool IsNameTaken(string name)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT 1 FROM characters WHERE name = $name LIMIT 1;";
@@ -122,8 +118,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
 
     public int? TryCreate(CharacterRecord character, int maxCharacters)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -176,8 +171,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
 
     public bool Delete(int id, string accountName)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM characters WHERE id = $id AND account_name = $account;";
@@ -188,8 +182,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
 
     public void UpdateLobbySlots(string accountName, IReadOnlyList<(int CharacterId, int Slot)> slots)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
 
         foreach (var (charId, slot) in slots)
@@ -208,15 +201,13 @@ public sealed class SqliteCharacterStore : ICharacterStore
 
     public void UpdateLocation(int id, int zoneId, float x, float y, float z, short heading)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         WriteLocation(conn, null, id, zoneId, x, y, z, heading, logoutTime: null);
     }
 
     public void SaveWorldState(int id, int zoneId, float x, float y, float z, short heading, CharacterProgression progression)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
         WriteLocation(conn, tx, id, zoneId, x, y, z, heading, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         WriteProgression(conn, tx, id, progression);
@@ -246,8 +237,7 @@ public sealed class SqliteCharacterStore : ICharacterStore
 
     public void UpdateProgression(int id, int level, long exp, long hp, int mp, long money)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         WriteProgression(conn, null, id, new CharacterProgression(level, exp, hp, mp, money));
     }
 

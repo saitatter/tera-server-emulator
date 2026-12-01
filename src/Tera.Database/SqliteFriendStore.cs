@@ -10,7 +10,6 @@ namespace Tera.Database;
 public sealed class SqliteFriendStore : IFriendStore
 {
     private readonly SqliteDatabase _db;
-    private string _connectionString => _db.ConnectionString;
 
     public SqliteFriendStore(string databasePath)
         : this(new SqliteDatabase(databasePath))
@@ -49,8 +48,7 @@ public sealed class SqliteFriendStore : IFriendStore
 
     public IReadOnlyList<FriendRecord> GetFriends(int characterId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT character_id, id, friend_name FROM character_friends WHERE character_id = $charId ORDER BY id ASC;";
@@ -65,8 +63,7 @@ public sealed class SqliteFriendStore : IFriendStore
 
     public int AddFriend(int characterId, string friendName)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -81,8 +78,7 @@ public sealed class SqliteFriendStore : IFriendStore
 
     public bool RemoveFriend(int characterId, int friendId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM character_friends WHERE character_id = $charId AND id = $id;";
@@ -93,8 +89,7 @@ public sealed class SqliteFriendStore : IFriendStore
 
     public IReadOnlyList<BlockedUserRecord> GetBlockedUsers(int characterId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT character_id, id, blocked_name FROM character_blocked_users WHERE character_id = $charId ORDER BY id ASC;";
@@ -109,8 +104,7 @@ public sealed class SqliteFriendStore : IFriendStore
 
     public int BlockUser(int characterId, string blockedName)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -125,8 +119,7 @@ public sealed class SqliteFriendStore : IFriendStore
 
     public bool UnblockUser(int characterId, int blockId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM character_blocked_users WHERE character_id = $charId AND id = $id;";
@@ -140,8 +133,7 @@ public sealed class SqliteFriendStore : IFriendStore
         if (string.IsNullOrWhiteSpace(playerName))
             return false;
 
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT 1 FROM character_blocked_users WHERE character_id = $charId AND blocked_name = $name LIMIT 1;";

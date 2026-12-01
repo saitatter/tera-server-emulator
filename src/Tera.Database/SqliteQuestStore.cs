@@ -10,7 +10,6 @@ namespace Tera.Database;
 public sealed class SqliteQuestStore : IQuestStore
 {
     private readonly SqliteDatabase _db;
-    private string _connectionString => _db.ConnectionString;
 
     public SqliteQuestStore(string databasePath)
         : this(new SqliteDatabase(databasePath))
@@ -58,8 +57,7 @@ public sealed class SqliteQuestStore : IQuestStore
 
     public IReadOnlyList<CharacterQuestRecord> GetByCharacter(int characterId, bool includeCompleted = false)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = includeCompleted
@@ -76,8 +74,7 @@ public sealed class SqliteQuestStore : IQuestStore
 
     public CharacterQuestRecord? Get(int characterId, int questId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -94,8 +91,7 @@ public sealed class SqliteQuestStore : IQuestStore
 
     public IReadOnlyDictionary<int, long> GetCompletionTimes(int characterId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT quest_id, completion_time FROM quest_completion_times WHERE character_id = $charId;";
         cmd.Parameters.AddWithValue("$charId", characterId);
@@ -108,8 +104,7 @@ public sealed class SqliteQuestStore : IQuestStore
 
     public IReadOnlyDictionary<int, int> GetObjectiveProgress(int characterId, int questId, int taskId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT objective_index, progress FROM quest_objective_progress
@@ -128,8 +123,7 @@ public sealed class SqliteQuestStore : IQuestStore
 
     public bool Accept(int characterId, int questId, int step, int targetCount)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -151,8 +145,7 @@ public sealed class SqliteQuestStore : IQuestStore
         if (credits.Count == 0 || step <= 0 || targetCount <= 0)
             return null;
 
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
 
         using var credit = CreateQuestCommand(conn, tx, characterId, questId);
@@ -221,8 +214,7 @@ public sealed class SqliteQuestStore : IQuestStore
         if (expectedStep <= 0)
             return null;
 
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
 
         using var update = CreateQuestCommand(conn, tx, characterId, questId);
@@ -250,8 +242,7 @@ public sealed class SqliteQuestStore : IQuestStore
     public bool Complete(int characterId, int questId, CharacterProgression? reward = null,
         IReadOnlyList<QuestInventoryChange>? rewardItems = null, IReadOnlyList<QuestStart>? followUps = null)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
 
         using var cmd = conn.CreateCommand();
@@ -302,8 +293,7 @@ public sealed class SqliteQuestStore : IQuestStore
 
     public bool Abandon(int characterId, int questId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var tx = conn.BeginTransaction();
         using var cmd = CreateQuestCommand(conn, tx, characterId, questId);

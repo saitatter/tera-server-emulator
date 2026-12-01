@@ -33,9 +33,10 @@ internal sealed class GameServer
         var db = new SqliteDatabase(config.DatabasePath);
         _characters = new SqliteCharacterStore(db);
         var questStore = new SqliteQuestStore(db);
+        var settingsStore = new SqliteCharacterSettingsStore(db);
         var services = _services = new ClientServiceHandlers(catalog, questStore);
         var parties = new PartyManager(World);
-        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services, config.Gameplay, parties);
+        var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services, config.Gameplay, parties, settingsStore);
         var inventoryStore = new SqliteInventoryStore(db);
         var inventory = new InventoryHandlers(inventoryStore, World, world, catalog);
         _quests = new QuestHandlers(world, World, catalog, questStore, inventory, services);
@@ -50,7 +51,7 @@ internal sealed class GameServer
         Gm.AttachSocialHandlers(_social);
         services.AttachSocial(World, _social);
 
-        var combat = _combat = new CombatHandlers(World, world, catalog, inventoryStore, inventory, parties, _quests);
+        var combat = _combat = new CombatHandlers(World, world, catalog, settingsStore, parties, _quests);
         world.AttachCombatHandlers(combat);
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);

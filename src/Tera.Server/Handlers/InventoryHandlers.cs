@@ -82,13 +82,6 @@ public sealed partial class InventoryHandlers
         return true;
     }
 
-    public IReadOnlyList<uint> GetLearnedSkills(int characterId) => _inventory.GetLearnedSkills(characterId);
-    public bool LearnSkill(int characterId, uint skillId) => _inventory.LearnSkill(characterId, skillId);
-    public byte[]? GetUserSettings(int characterId) => _inventory.GetUserSettings(characterId);
-    public void SaveUserSettings(int characterId, byte[] data) => _inventory.SaveUserSettings(characterId, data);
-    public byte[]? GetAccountSettings(string accountName) => _inventory.GetAccountSettings(accountName);
-    public void SaveAccountSettings(string accountName, byte[] data) => _inventory.SaveAccountSettings(accountName, data);
-
     internal CharacterAppearance GetAppearance(int characterId) =>
         CharacterAppearance.Load(_inventory, characterId);
 

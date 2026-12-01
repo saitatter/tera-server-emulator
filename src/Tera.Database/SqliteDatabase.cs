@@ -22,6 +22,12 @@ public sealed class SqliteDatabase
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate
         }.ToString();
+
+        using var conn = new SqliteConnection(ConnectionString);
+        conn.Open();
+        using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;";
+        pragma.ExecuteNonQuery();
     }
 
     public SqliteConnection OpenConnection()
@@ -29,7 +35,7 @@ public sealed class SqliteDatabase
         var conn = new SqliteConnection(ConnectionString);
         conn.Open();
         using var pragma = conn.CreateCommand();
-        pragma.CommandText = "PRAGMA busy_timeout = 5000;";
+        pragma.CommandText = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;";
         pragma.ExecuteNonQuery();
         return conn;
     }

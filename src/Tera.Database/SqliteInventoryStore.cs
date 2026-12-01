@@ -16,7 +16,6 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
 
     private readonly SqliteDatabase _db;
     private readonly SqliteCharacterSettingsStore _settings;
-    private string _connectionString => _db.ConnectionString;
 
     public SqliteInventoryStore(string databasePath)
         : this(new SqliteDatabase(databasePath))
@@ -76,8 +75,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
 
     public IReadOnlyList<InventoryItemRecord> GetByCharacter(int characterId, uint? container = null)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         if (container.HasValue)
@@ -110,8 +108,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
 
     public InventoryItemRecord? GetBySlot(int characterId, uint container, uint slot)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -130,8 +127,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
 
     public InventoryItemRecord? GetByDbId(int characterId, long dbId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -149,8 +145,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
 
     public long AddItem(int characterId, uint itemId, uint amount, uint container = 0, uint? preferredSlot = null, uint enchant = 0, bool soulbound = false)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
         long id = AddItem(conn, tx, characterId, itemId, amount, container, preferredSlot, enchant, soulbound);
         if (id > 0)
@@ -285,8 +280,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
         if (fromSlot >= GetCapacity(fromContainer) || toSlot >= GetCapacity(toContainer))
             return false;
 
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
 
         var src = GetBySlotInternal(conn, tx, characterId, fromContainer, fromSlot);
@@ -330,8 +324,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
             || slots.Values.Distinct().Count() != slots.Count)
             return false;
 
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
         using var command = conn.CreateCommand();
         command.Transaction = tx;
@@ -365,8 +358,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
         if (amount == 0)
             return false;
 
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
 
         var existing = GetBySlotInternal(conn, tx, characterId, container, slot);
@@ -394,8 +386,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
 
     public void EnsureStarterItems(int characterId)
     {
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -432,8 +423,7 @@ public sealed partial class SqliteInventoryStore : IInventoryStore
             _ => (10001u, 15004u, 15005u, 15006u)
         };
 
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
+        using var conn = _db.OpenConnection();
         using var tx = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;

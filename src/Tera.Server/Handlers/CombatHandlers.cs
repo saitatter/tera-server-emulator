@@ -14,8 +14,7 @@ public sealed partial class CombatHandlers
     private readonly WorldManager _world;
     private readonly WorldHandlers _worldHandlers;
     private readonly GameDataCatalog _catalog;
-    private readonly IInventoryStore? _inventoryStore;
-    private readonly InventoryHandlers? _inventoryHandlers;
+    private readonly ICharacterSettingsStore? _settings;
     private readonly PartyManager? _parties;
     private readonly QuestHandlers? _quests;
     private readonly List<Func<ClientSession, SpawnedNpc, CancellationToken, Task>> _onMonsterKilled = [];
@@ -26,16 +25,14 @@ public sealed partial class CombatHandlers
         WorldManager world,
         WorldHandlers worldHandlers,
         GameDataCatalog catalog,
-        IInventoryStore? inventoryStore = null,
-        InventoryHandlers? inventoryHandlers = null,
+        ICharacterSettingsStore? settings = null,
         PartyManager? parties = null,
         QuestHandlers? quests = null)
     {
         _world = world;
         _worldHandlers = worldHandlers;
         _catalog = catalog;
-        _inventoryStore = inventoryStore;
-        _inventoryHandlers = inventoryHandlers;
+        _settings = settings;
         _parties = parties;
         _quests = quests;
     }

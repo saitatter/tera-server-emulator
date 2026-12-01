@@ -17,7 +17,7 @@ public sealed partial class CombatHandlers
         if (session.ActiveCharacter is not { } character)
             return session.SendPacketAsync(new SSkillLearnListPacket().Encode(), ct);
 
-        var learned = _inventoryHandlers?.GetLearnedSkills(character.Id).ToHashSet() ?? [];
+        var learned = _settings?.GetLearnedSkills(character.Id).ToHashSet() ?? [];
         var entries = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId)
             .Where(s => s.RequiredLevel > session.Level && !learned.Contains(s.SkillId))
             .Select(s => new SkillLearnEntry
@@ -73,9 +73,9 @@ public sealed partial class CombatHandlers
             return Task.CompletedTask;
 
         var req = CCrestApplyPacket.Decode(packet);
-        if (_inventoryStore is not null)
+        if (_settings is not null)
         {
-            _inventoryStore.SetCrestActive(character.Id, req.Id, req.Enable);
+            _settings.SetCrestActive(character.Id, req.Id, req.Enable);
         }
         else
         {
@@ -132,8 +132,8 @@ public sealed partial class CombatHandlers
 
     private int[] GetActiveCrests(int characterId)
     {
-        if (_inventoryStore is not null)
-            return _inventoryStore.GetActiveCrests(characterId).ToArray();
+        if (_settings is not null)
+            return _settings.GetActiveCrests(characterId).ToArray();
 
         var set = _fallbackCrests.GetOrAdd(characterId, _ => []);
         lock (set)
@@ -142,9 +142,9 @@ public sealed partial class CombatHandlers
 
     private void ReplaceActiveCrests(int characterId, IEnumerable<int> crestIds)
     {
-        if (_inventoryStore is not null)
+        if (_settings is not null)
         {
-            _inventoryStore.ReplaceActiveCrests(characterId, crestIds);
+            _settings.ReplaceActiveCrests(characterId, crestIds);
             return;
         }
 

@@ -370,6 +370,7 @@ public sealed record CUseItemPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteUInt64(OwnerId);
         writer.WriteUInt32(ItemId);
         writer.WriteUInt64(DbId);
@@ -392,6 +393,7 @@ public sealed record CUseItemPacket
     public static CUseItemPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         ulong v_OwnerId = reader.ReadUInt64();
         uint v_ItemId = reader.ReadUInt32();
         ulong v_DbId = reader.ReadUInt64();
@@ -432,8 +434,9 @@ public sealed record CUseItemPacket
 
 public sealed record CUnequipItemPacket
 {
-    public uint PlayerId { get; init; }
+    public ulong GameId { get; init; }
     public uint ProfileSlot { get; init; }
+    public uint Pocket { get; init; } = 0;
     public uint InvenSlot { get; init; }
     public uint ItemId { get; init; }
 
@@ -444,8 +447,10 @@ public sealed record CUnequipItemPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt32(PlayerId);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
         writer.WriteUInt32(ProfileSlot);
+        writer.WriteUInt32(Pocket);
         writer.WriteUInt32(InvenSlot);
         writer.WriteUInt32(ItemId);
         return writer.ToArray();
@@ -454,14 +459,17 @@ public sealed record CUnequipItemPacket
     public static CUnequipItemPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        uint v_PlayerId = reader.ReadUInt32();
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
         uint v_ProfileSlot = reader.ReadUInt32();
+        uint v_Pocket = reader.ReadUInt32();
         uint v_InvenSlot = reader.ReadUInt32();
         uint v_ItemId = reader.ReadUInt32();
         return new CUnequipItemPacket
         {
-            PlayerId = v_PlayerId,
+            GameId = v_GameId,
             ProfileSlot = v_ProfileSlot,
+            Pocket = v_Pocket,
             InvenSlot = v_InvenSlot,
             ItemId = v_ItemId,
         };
@@ -522,7 +530,8 @@ public sealed record CMoveItemPacket
 
 public sealed record CDelItemPacket
 {
-    public uint GameId { get; init; }
+    public ulong GameId { get; init; }
+    public uint Pocket { get; init; } = 0;
     public uint Slot { get; init; }
     public uint Amount { get; init; }
 
@@ -533,7 +542,9 @@ public sealed record CDelItemPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt32(GameId);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Pocket);
         writer.WriteUInt32(Slot);
         writer.WriteUInt32(Amount);
         return writer.ToArray();
@@ -542,12 +553,15 @@ public sealed record CDelItemPacket
     public static CDelItemPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        uint v_GameId = reader.ReadUInt32();
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Pocket = reader.ReadUInt32();
         uint v_Slot = reader.ReadUInt32();
         uint v_Amount = reader.ReadUInt32();
         return new CDelItemPacket
         {
             GameId = v_GameId,
+            Pocket = v_Pocket,
             Slot = v_Slot,
             Amount = v_Amount,
         };

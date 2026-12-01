@@ -1028,6 +1028,7 @@ public sealed record CCompleteQuestPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteUInt32(QuestId);
         return writer.ToArray();
     }
@@ -1035,6 +1036,7 @@ public sealed record CCompleteQuestPacket
     public static CCompleteQuestPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         uint v_QuestId = reader.ReadUInt32();
         return new CCompleteQuestPacket
         {
@@ -1557,7 +1559,6 @@ public sealed record CRequestShareQuestPacket
 
 public sealed record CAnsQuestSharePacket
 {
-    public int QuestId { get; init; }
     public bool Accept { get; init; }
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_ANS_QUEST_SHARE;
@@ -1567,7 +1568,6 @@ public sealed record CAnsQuestSharePacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteInt32(QuestId);
         writer.WriteBool(Accept);
         return writer.ToArray();
     }
@@ -1575,11 +1575,9 @@ public sealed record CAnsQuestSharePacket
     public static CAnsQuestSharePacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        int v_QuestId = reader.ReadInt32();
         bool v_Accept = reader.ReadBool();
         return new CAnsQuestSharePacket
         {
-            QuestId = v_QuestId,
             Accept = v_Accept,
         };
     }

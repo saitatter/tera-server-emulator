@@ -177,6 +177,7 @@ packet C_CANCEL_QUEST {
 }
 
 packet C_COMPLETE_QUEST {
+    pad<8> Prefix;
     uint32 QuestId;
 }
 
@@ -268,6 +269,5 @@ packet C_REQUEST_SHARE_QUEST {
 }
 
 packet C_ANS_QUEST_SHARE {
-    int32 QuestId;
     bool Accept;
 }

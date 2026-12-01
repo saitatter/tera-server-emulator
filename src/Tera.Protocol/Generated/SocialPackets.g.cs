@@ -9,7 +9,7 @@ namespace Tera.Protocol.Generated;
 public sealed record CSocialPacket
 {
     public uint Emote { get; init; }
-    public uint Unk { get; init; } = 0;
+    public byte Unk { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_SOCIAL;
 
@@ -19,7 +19,7 @@ public sealed record CSocialPacket
     {
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt32(Emote);
-        writer.WriteUInt32(Unk);
+        writer.WriteByte(Unk);
         return writer.ToArray();
     }
 
@@ -27,7 +27,7 @@ public sealed record CSocialPacket
     {
         var reader = new PacketReader(fullPacket);
         uint v_Emote = reader.ReadUInt32();
-        uint v_Unk = reader.ReadUInt32();
+        byte v_Unk = reader.ReadByte();
         return new CSocialPacket
         {
             Emote = v_Emote,

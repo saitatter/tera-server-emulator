@@ -268,26 +268,14 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     [PacketHandler(GameOpcode.C_ACCEPT_CONTRACT)]
     public async Task OnAcceptContract(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (packet.Length < 12)
+        if (packet.Length < 20)
             return;
-        int type, id;
-        if (packet.Length >= 20)
-        {
-            var reader = new PacketReader(packet) { Position = 12 };
-            type = reader.ReadInt32();
-            id = reader.ReadInt32();
-        }
-        else
-        {
-            var req = CAcceptContractPacket.Decode(packet);
-            type = req.Type;
-            id = req.Id;
-        }
-        if (type != PartyInviteType || !_pendingPartyInvites.TryRemove(id, out var invite))
+        var req = CAcceptContractPacket.Decode(packet);
+        if (req.Type != PartyInviteType || !_pendingPartyInvites.TryRemove(req.Id, out var invite))
             return;
         if (Environment.TickCount64 > invite.ExpiresAtTick)
         {
-            await SendPartyCancelAsync(invite.Sender, invite.Recipient, id, ct);
+            await SendPartyCancelAsync(invite.Sender, invite.Recipient, req.Id, ct);
             return;
         }
         if (invite.Recipient.GameId != session.GameId || _social is null || invite.Recipient.ActiveCharacter is not { } recipientChar)
@@ -299,25 +287,13 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     [PacketHandler(GameOpcode.C_REJECT_CONTRACT)]
     public async Task OnRejectContract(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (packet.Length < 12)
+        if (packet.Length < 20)
             return;
-        int type, id;
-        if (packet.Length >= 20)
-        {
-            var reader = new PacketReader(packet) { Position = 12 };
-            type = reader.ReadInt32();
-            id = reader.ReadInt32();
-        }
-        else
-        {
-            var req = CRejectContractPacket.Decode(packet);
-            type = req.Type;
-            id = req.Id;
-        }
-        if (type != PartyInviteType || !_pendingPartyInvites.TryRemove(id, out var invite))
+        var req = CRejectContractPacket.Decode(packet);
+        if (req.Type != PartyInviteType || !_pendingPartyInvites.TryRemove(req.Id, out var invite))
             return;
 
-        await SendPartyCancelAsync(invite.Sender, invite.Recipient, id, ct);
+        await SendPartyCancelAsync(invite.Sender, invite.Recipient, req.Id, ct);
     }
 
     internal async Task CancelPendingInvitesAsync(ClientSession departing, CancellationToken ct)

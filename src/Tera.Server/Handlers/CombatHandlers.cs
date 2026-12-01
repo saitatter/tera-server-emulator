@@ -102,39 +102,14 @@ public sealed partial class CombatHandlers
     [PacketHandler(GameOpcode.C_PRESS_SKILL)]
     public Task OnPressSkill(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        ulong skillId;
-        bool press;
-        float x, y, z;
-        short heading;
+        if (packet.Length < 35)
+            return Task.CompletedTask;
 
-        // GF 115.02 C_PRESS_SKILL carries an 8-byte prefix before skillId (35+ bytes total);
-        // fallback to 27-byte layout for synthetic tests.
-        if (packet.Length >= 35)
-        {
-            var reader = new PacketReader(packet);
-            reader.Position = 12; // 4-byte header + 8-byte prefix
-            skillId = reader.ReadUInt64();
-            press = reader.ReadBool();
-            x = reader.ReadSingle();
-            y = reader.ReadSingle();
-            z = reader.ReadSingle();
-            heading = reader.ReadInt16();
-        }
-        else
-        {
-            var req = CPressSkillPacket.Decode(packet);
-            skillId = req.SkillId;
-            press = req.Press;
-            x = req.X;
-            y = req.Y;
-            z = req.Z;
-            heading = req.Heading;
-        }
+        var req = CPressSkillPacket.Decode(packet);
+        if (!req.Press)
+            return ReleasePressSkillAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, ct);
 
-        if (!press)
-            return ReleasePressSkillAsync(session, skillId, x, y, z, heading, ct);
-
-        return PlaySkillActionAsync(session, skillId, x, y, z, heading, moving: false, x, y, z, target: 0, ct,
+        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct,
             heldInput: true);
     }
 

@@ -154,6 +154,7 @@ packet C_START_TARGETED_SKILL {
 }
 
 packet C_PRESS_SKILL {
+    pad<8> Prefix;
     uint64 SkillId;
     bool Press;
     float X;
@@ -309,6 +310,7 @@ packet S_CREST_INFO {
 }
 
 packet C_CREST_APPLY {
+    pad<8> Prefix;
     int32 Id;
     bool Enable;
 }
@@ -318,8 +320,12 @@ packet S_CREST_APPLY {
     bool Enable;
 }
 
+struct CrestApplyEntry {
+    int32 Id;
+}
+
 packet C_CREST_APPLY_LIST {
-    pad<4> Glyphs;
+    array<CrestApplyEntry> Glyphs;
     bool UseResetItem = false;
 }
 

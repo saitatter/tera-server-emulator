@@ -74,6 +74,7 @@ packet S_INVEN_USERDATA {
 }
 
 packet C_USE_ITEM {
+    pad<8> Prefix;
     uint64 OwnerId;
     uint32 ItemId;
     uint64 DbId;
@@ -93,8 +94,10 @@ packet C_USE_ITEM {
 }
 
 packet C_UNEQUIP_ITEM {
-    uint32 PlayerId;
+    pad<8> Prefix;
+    uint64 GameId;
     uint32 ProfileSlot;
+    uint32 Pocket = 0;
     uint32 InvenSlot;
     uint32 ItemId;
 }
@@ -111,7 +114,9 @@ packet C_MOVE_ITEM {
 }
 
 packet C_DEL_ITEM {
-    uint32 GameId;
+    pad<8> Prefix;
+    uint64 GameId;
+    uint32 Pocket = 0;
     uint32 Slot;
     uint32 Amount;
 }

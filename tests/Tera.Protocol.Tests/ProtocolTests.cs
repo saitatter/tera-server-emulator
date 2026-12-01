@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Tera.Protocol;
+using Tera.Protocol.Generated;
 using Tera.Protocol.Packets;
 
 namespace Tera.Protocol.Tests;
@@ -198,5 +199,55 @@ public sealed class ProtocolTests
         var loginReader = new PacketReader(login);
         Assert.Equal(login.Length, loginReader.Length);
         Assert.Equal(37454, loginReader.Opcode);
+    }
+
+    [Fact]
+    public void Gf115ClientWireLayouts_MatchVerifiedSizesAndOffsets()
+    {
+        byte[] useItem = new CUseItemPacket { OwnerId = 1, ItemId = 6550, DbId = 42, Amount = 1 }.Encode();
+        Assert.Equal(83, useItem.Length);
+        var decUse = CUseItemPacket.Decode(useItem);
+        Assert.Equal((6550u, 42UL), (decUse.ItemId, decUse.DbId));
+
+        byte[] unequip = new CUnequipItemPacket { GameId = 0x800000000001UL, ProfileSlot = 1, Pocket = 0, InvenSlot = uint.MaxValue, ItemId = 59053 }.Encode();
+        Assert.Equal(36, unequip.Length);
+        var decUnequip = CUnequipItemPacket.Decode(unequip);
+        Assert.Equal((1u, uint.MaxValue, 59053u), (decUnequip.ProfileSlot, decUnequip.InvenSlot, decUnequip.ItemId));
+
+        byte[] delItem = new CDelItemPacket { GameId = 0x800000000001UL, Pocket = 0, Slot = 4, Amount = 2 }.Encode();
+        Assert.Equal(32, delItem.Length);
+        var decDel = CDelItemPacket.Decode(delItem);
+        Assert.Equal((4u, 2u), (decDel.Slot, decDel.Amount));
+
+        byte[] pressSkill = new CPressSkillPacket { SkillId = 0x04000000UL | 10100u, Press = true, X = 1f, Y = 2f, Z = 3f, Heading = 4 }.Encode();
+        Assert.Equal(35, pressSkill.Length);
+        Assert.True(CPressSkillPacket.Decode(pressSkill).Press);
+
+        byte[] crestApply = new CCrestApplyPacket { Id = 21001, Enable = true }.Encode();
+        Assert.Equal(17, crestApply.Length);
+        Assert.Equal((21001, true), (CCrestApplyPacket.Decode(crestApply).Id, CCrestApplyPacket.Decode(crestApply).Enable));
+
+        byte[] crestList = new CCrestApplyListPacket { Glyphs = [new CrestApplyEntry { Id = 21001 }, new CrestApplyEntry { Id = 21002 }] }.Encode();
+        Assert.Equal([21001, 21002], CCrestApplyListPacket.Decode(crestList).Glyphs.Select(g => g.Id).ToArray());
+
+        byte[] completeQuest = new CCompleteQuestPacket { QuestId = 59901 }.Encode();
+        Assert.Equal(16, completeQuest.Length);
+        Assert.Equal(59901u, CCompleteQuestPacket.Decode(completeQuest).QuestId);
+
+        byte[] social = new CSocialPacket { Emote = 16, Unk = 0 }.Encode();
+        Assert.Equal(9, social.Length);
+        Assert.Equal(16u, CSocialPacket.Decode(social).Emote);
+
+        byte[] ansShare = new CAnsQuestSharePacket { Accept = true }.Encode();
+        Assert.Equal(5, ansShare.Length);
+        Assert.True(CAnsQuestSharePacket.Decode(ansShare).Accept);
+
+        byte[] acceptContract = new CAcceptContractPacket { Type = 4, Id = 7 }.Encode();
+        Assert.Equal(20, acceptContract.Length);
+        Assert.Equal((4, 7), (CAcceptContractPacket.Decode(acceptContract).Type, CAcceptContractPacket.Decode(acceptContract).Id));
+
+        byte[] rejectContract = new CRejectContractPacket { Type = 4, Id = 8 }.Encode();
+        Assert.Equal(20, rejectContract.Length);
+        Assert.Equal((4, 8), (CRejectContractPacket.Decode(rejectContract).Type, CRejectContractPacket.Decode(rejectContract).Id));
     }
 }

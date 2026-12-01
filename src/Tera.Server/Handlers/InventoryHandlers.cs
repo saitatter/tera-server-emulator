@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Buffers.Binary;
 using Tera.Database;
 using Tera.DataCenter;
 using Tera.Protocol;
@@ -173,23 +172,12 @@ public sealed partial class InventoryHandlers
     [PacketHandler(GameOpcode.C_USE_ITEM)]
     public async Task OnUseItem(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null || !session.Alive)
+        if (session.ActiveCharacter is null || !session.Alive || packet.Length < 83)
             return;
 
-        uint itemId;
-        ulong dbId;
-        if (packet.Length >= 83)
-        {
-            // GF 115.02 83-byte C_USE_ITEM: ItemId at +20 (0x14), DbId at +24 (0x18)
-            itemId = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(20, 4));
-            dbId = BinaryPrimitives.ReadUInt64LittleEndian(packet.AsSpan(24, 8));
-        }
-        else
-        {
-            var req = CUseItemPacket.Decode(packet);
-            itemId = req.ItemId;
-            dbId = req.DbId;
-        }
+        var req = CUseItemPacket.Decode(packet);
+        uint itemId = req.ItemId;
+        ulong dbId = req.DbId;
 
         int charId = session.ActiveCharacter.Id;
 
@@ -354,18 +342,34 @@ public sealed partial class InventoryHandlers
     [PacketHandler(GameOpcode.C_UNEQUIP_ITEM)]
     public async Task OnUnequipItem(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is null || packet.Length < 36)
             return;
 
         var req = CUnequipItemPacket.Decode(packet);
+        if (req.Pocket != 0)
+            return;
+
         int charId = session.ActiveCharacter.Id;
 
         var equipped = _inventory.GetBySlot(charId, SqliteInventoryStore.ContainerEquipment, req.ProfileSlot);
         if (equipped is null)
             return;
 
+        uint targetSlot = req.InvenSlot;
+        if (targetSlot >= SqliteInventoryStore.MaxInventorySlots)
+        {
+            var occupied = _inventory.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory)
+                .Select(i => i.Slot).ToHashSet();
+            uint free = 0;
+            while (free < SqliteInventoryStore.MaxInventorySlots && occupied.Contains(free))
+                free++;
+            if (free >= SqliteInventoryStore.MaxInventorySlots)
+                return;
+            targetSlot = free;
+        }
+
         if (_inventory.MoveOrSwap(charId, SqliteInventoryStore.ContainerEquipment, req.ProfileSlot,
-            SqliteInventoryStore.ContainerInventory, req.InvenSlot, allowSwap: false))
+            SqliteInventoryStore.ContainerInventory, targetSlot, allowSwap: false))
         {
             await session.SendPacketAsync(new SUnequipItemPacket
             {
@@ -385,13 +389,22 @@ public sealed partial class InventoryHandlers
             return;
 
         var req = CMoveItemPacket.Decode(packet);
-        if (req.GameId != session.GameId
-            || req.FromContainer != SqliteInventoryStore.ContainerInventory || req.FromPocket != 0
-            || req.ToContainer != SqliteInventoryStore.ContainerInventory || req.ToPocket != 0)
+        bool validContainer = req.FromContainer is SqliteInventoryStore.ContainerInventory or SqliteInventoryStore.ContainerEquipment
+            && req.ToContainer is SqliteInventoryStore.ContainerInventory or SqliteInventoryStore.ContainerEquipment;
+        if (req.GameId != session.GameId || !validContainer || req.FromPocket != 0 || req.ToPocket != 0)
             return;
 
         if (_inventory.MoveOrSwap(character.Id, req.FromContainer, req.FromSlot, req.ToContainer, req.ToSlot))
-            await SendInventoryAsync(session, ct, requestedContainer: req.ToContainer);
+        {
+            bool touchedEquip = req.FromContainer == SqliteInventoryStore.ContainerEquipment
+                || req.ToContainer == SqliteInventoryStore.ContainerEquipment;
+            await SendInventoryAsync(session, ct, requestedContainer: touchedEquip ? null : req.ToContainer);
+            if (touchedEquip)
+            {
+                await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+                await SendItemLevelInfoAsync(session, ct);
+            }
+        }
     }
 
     [PacketHandler(GameOpcode.C_APPLY_INVEN_POCKET_SORT)]
@@ -431,10 +444,13 @@ public sealed partial class InventoryHandlers
     [PacketHandler(GameOpcode.C_DEL_ITEM)]
     public async Task OnDeleteItem(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is null || packet.Length < 32)
             return;
 
         var req = CDelItemPacket.Decode(packet);
+        if (req.Pocket != 0)
+            return;
+
         if (_inventory.ConsumeOrDelete(session.ActiveCharacter.Id, SqliteInventoryStore.ContainerInventory, req.Slot, Math.Max(1, req.Amount)))
         {
             await SendInventoryAsync(session, ct);

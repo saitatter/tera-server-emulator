@@ -709,6 +709,7 @@ public sealed record CAcceptContractPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteInt32(Type);
         writer.WriteInt32(Id);
         return writer.ToArray();
@@ -717,6 +718,7 @@ public sealed record CAcceptContractPacket
     public static CAcceptContractPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         int v_Type = reader.ReadInt32();
         int v_Id = reader.ReadInt32();
         return new CAcceptContractPacket
@@ -739,6 +741,7 @@ public sealed record CRejectContractPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteInt32(Type);
         writer.WriteInt32(Id);
         return writer.ToArray();
@@ -747,6 +750,7 @@ public sealed record CRejectContractPacket
     public static CRejectContractPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         int v_Type = reader.ReadInt32();
         int v_Id = reader.ReadInt32();
         return new CRejectContractPacket

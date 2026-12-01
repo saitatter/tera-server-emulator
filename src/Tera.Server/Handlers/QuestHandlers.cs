@@ -23,8 +23,13 @@ public sealed partial class QuestHandlers
     private readonly ClientServiceHandlers _services;
     private readonly ConcurrentDictionary<long, NpcDialog> _activeDialogs = new();
     private readonly ConcurrentDictionary<long, QuestArea[]> _activeQuestAreas = new();
+    private readonly ConcurrentDictionary<long, int> _pendingQuestShares = new();
 
-    internal void ClearDialog(ClientSession session) => _activeDialogs.TryRemove(session.SessionId, out _);
+    internal void ClearDialog(ClientSession session)
+    {
+        _activeDialogs.TryRemove(session.SessionId, out _);
+        _pendingQuestShares.TryRemove(session.SessionId, out _);
+    }
 
     internal QuestHandlers(
         WorldHandlers worldHandlers,
@@ -638,7 +643,7 @@ public sealed partial class QuestHandlers
     [PacketHandler(GameOpcode.C_COMPLETE_QUEST)]
     public async Task OnCompleteQuest(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is null || packet.Length < 16)
             return;
 
         var req = CCompleteQuestPacket.Decode(packet);
@@ -659,28 +664,30 @@ public sealed partial class QuestHandlers
     [PacketHandler(GameOpcode.C_REQUEST_SHARE_QUEST)]
     public Task OnRequestShareQuest(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character)
+        if (session.ActiveCharacter is not { } character || packet.Length < 8)
             return Task.CompletedTask;
         var req = CRequestShareQuestPacket.Decode(packet);
         if (_quests.Get(character.Id, req.QuestId) is null)
             return Task.CompletedTask;
+        foreach (var peer in _world.GetZone(session.Space, excludeGameId: session.GameId))
+            _pendingQuestShares[peer.Session.SessionId] = req.QuestId;
         return session.SendSystemChatAsync($"Shared Quest #{req.QuestId} with party.", ct);
     }
 
     [PacketHandler(GameOpcode.C_ANS_QUEST_SHARE)]
     public async Task OnAnsQuestShare(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character)
+        if (session.ActiveCharacter is not { } character || packet.Length < 5)
             return;
         var req = CAnsQuestSharePacket.Decode(packet);
-        if (!req.Accept)
+        if (!_pendingQuestShares.TryRemove(session.SessionId, out int sharedQuestId) || !req.Accept)
             return;
 
         var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(q => q.QuestId);
-        if (CanOffer(req.QuestId, known)
-            && _catalog.FindQuest(req.QuestId) is { StartArea: null, RequiresExplicitStart: false } template
+        if (CanOffer(sharedQuestId, known)
+            && _catalog.FindQuest(sharedQuestId) is { StartArea: null, RequiresExplicitStart: false } template
             && template.Tasks.FirstOrDefault() is { } first
-            && _quests.Accept(character.Id, req.QuestId, first.Id, first.TargetCount))
+            && _quests.Accept(character.Id, sharedQuestId, first.Id, first.TargetCount))
         {
             var (eventChanged, teleported) = await AdvanceEventTasksAsync(session, ct);
             if (teleported)
@@ -690,7 +697,7 @@ public sealed partial class QuestHandlers
             {
                 await SendActiveQuestsAsync(session, ct);
             }
-            else if (_quests.Get(character.Id, req.QuestId) is { } rec)
+            else if (_quests.Get(character.Id, sharedQuestId) is { } rec)
             {
                 await SendQuestInfoAsync(session, [rec], ct);
                 await SyncQuestTargetsAsync(session, _quests.GetByCharacter(character.Id), ct);

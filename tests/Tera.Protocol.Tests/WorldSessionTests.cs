@@ -117,7 +117,7 @@ public sealed partial class WorldSessionTests
         ulong npcGameId = entry.Where(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_NPC)
             .Select(packet => SSpawnNpcPacket.Decode(packet)).Single(npc => npc.TemplateId == 3).GameId;
 
-        await first.SendAsync(GameOpcode.C_COMPLETE_QUEST, writer => writer.WriteUInt32(questId));
+        await first.SendAsync(new CCompleteQuestPacket { QuestId = questId }.Encode());
         Assert.DoesNotContain(GameOpcode.S_PLAYER_CHANGE_EXP, await first.BarrierAsync());
 
         const ulong skillId = 12345;
@@ -150,7 +150,7 @@ public sealed partial class WorldSessionTests
         var info = packets.First(packet => OpcodeOf(packet) == GameOpcode.S_QUEST_INFO);
         AssertQuestMarker(info, 9000, 3, 16350f);
         Assert.True(host.Quests.Get(firstId, (int)questId)!.ReadyToTurnIn);
-        await first.SendAsync(GameOpcode.C_COMPLETE_QUEST, writer => writer.WriteUInt32(questId));
+        await first.SendAsync(new CCompleteQuestPacket { QuestId = questId }.Encode());
         await first.BarrierAsync();
         Assert.True(host.Quests.Get(firstId, (int)questId)!.Completed);
         Assert.Equal(2, host.Characters.GetById(firstId)!.Level);

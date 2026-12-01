@@ -898,6 +898,7 @@ public sealed record CPressSkillPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteUInt64(SkillId);
         writer.WriteBool(Press);
         writer.WriteSingle(X);
@@ -910,6 +911,7 @@ public sealed record CPressSkillPacket
     public static CPressSkillPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         ulong v_SkillId = reader.ReadUInt64();
         bool v_Press = reader.ReadBool();
         float v_X = reader.ReadSingle();
@@ -1666,6 +1668,7 @@ public sealed record CCrestApplyPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
         writer.WriteInt32(Id);
         writer.WriteBool(Enable);
         return writer.ToArray();
@@ -1674,6 +1677,7 @@ public sealed record CCrestApplyPacket
     public static CCrestApplyPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
         int v_Id = reader.ReadInt32();
         bool v_Enable = reader.ReadBool();
         return new CCrestApplyPacket
@@ -1714,8 +1718,23 @@ public sealed record SCrestApplyPacket
     }
 }
 
+public sealed record CrestApplyEntry
+{
+    public int Id { get; init; }
+
+    internal static CrestApplyEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_Id = reader.ReadInt32();
+        return new CrestApplyEntry
+        {
+            Id = v_Id,
+        };
+    }
+}
+
 public sealed record CCrestApplyListPacket
 {
+    public IReadOnlyList<CrestApplyEntry> Glyphs { get; init; } = [];
     public bool UseResetItem { get; init; } = false;
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_CREST_APPLY_LIST;
@@ -1725,18 +1744,42 @@ public sealed record CCrestApplyListPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Glyphs.Count);
+        int off_Glyphs = writer.ReserveOffset();
         writer.WriteBool(UseResetItem);
+        int prev_Glyphs = -1;
+        for (int idx_Glyphs = 0; idx_Glyphs < Glyphs.Count; idx_Glyphs++)
+        {
+            var item_Glyphs = Glyphs[idx_Glyphs];
+            if (idx_Glyphs == 0) writer.PatchOffsetHere(off_Glyphs); else writer.PatchOffsetHere(prev_Glyphs);
+            int here_Glyphs = writer.Position;
+            writer.WriteUInt16((ushort)here_Glyphs);
+            prev_Glyphs = writer.ReserveOffset();
+            writer.WriteInt32(item_Glyphs.Id);
+        }
         return writer.ToArray();
     }
 
     public static CCrestApplyListPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
+        ushort cnt_Glyphs = reader.ReadUInt16();
+        ushort off_Glyphs = reader.ReadUInt16();
         bool v_UseResetItem = reader.ReadBool();
+        var v_Glyphs = new List<CrestApplyEntry>(cnt_Glyphs);
+        ushort cur_Glyphs = off_Glyphs;
+        for (int i_Glyphs = 0; i_Glyphs < cnt_Glyphs && cur_Glyphs >= PacketReader.HeaderSize; i_Glyphs++)
+        {
+            reader.Position = cur_Glyphs;
+            _ = reader.ReadUInt16();
+            ushort next_Glyphs = reader.ReadUInt16();
+            v_Glyphs.Add(CrestApplyEntry.DecodeFrom(ref reader));
+            if (next_Glyphs <= cur_Glyphs) break;
+            cur_Glyphs = next_Glyphs;
+        }
         return new CCrestApplyListPacket
         {
+            Glyphs = v_Glyphs,
             UseResetItem = v_UseResetItem,
         };
     }

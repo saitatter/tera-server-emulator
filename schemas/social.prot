@@ -2,7 +2,7 @@
 
 packet C_SOCIAL {
     uint32 Emote;
-    uint32 Unk = 0;
+    byte Unk = 0;
 }
 
 packet S_SOCIAL {

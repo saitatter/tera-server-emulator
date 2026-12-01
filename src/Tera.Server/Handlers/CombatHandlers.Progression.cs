@@ -69,7 +69,7 @@ public sealed partial class CombatHandlers
     [PacketHandler(GameOpcode.C_CREST_APPLY)]
     public Task OnCrestApply(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character)
+        if (session.ActiveCharacter is not { } character || packet.Length < 17)
             return Task.CompletedTask;
 
         var req = CCrestApplyPacket.Decode(packet);
@@ -97,28 +97,10 @@ public sealed partial class CombatHandlers
 
         if (packet.Length >= 9)
         {
-            var reader = new PacketReader(packet);
-            ushort count = reader.ReadUInt16();
-            ushort offset = reader.ReadUInt16();
-            if (count > 0 && count <= 64 && offset >= 9)
-            {
-                var parsed = new List<int>(count);
-                for (int i = 0; i < count && offset >= 9 && offset + 8 <= packet.Length; i++)
-                {
-                    var entryReader = new PacketReader(packet) { Position = offset };
-                    _ = entryReader.ReadUInt16(); // here
-                    ushort next = entryReader.ReadUInt16();
-                    int crestId = entryReader.ReadInt32();
-                    if (crestId > 0)
-                        parsed.Add(crestId);
-                    if (next <= offset)
-                        break;
-                    offset = next;
-                }
-
-                if (parsed.Count > 0)
-                    ReplaceActiveCrests(character.Id, parsed);
-            }
+            var req = CCrestApplyListPacket.Decode(packet);
+            var parsed = req.Glyphs.Where(g => g.Id > 0).Select(g => g.Id).Take(64).ToList();
+            if (parsed.Count > 0)
+                ReplaceActiveCrests(character.Id, parsed);
         }
 
         return SendCrestInfoAsync(session, ct);

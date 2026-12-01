@@ -17,10 +17,37 @@ public sealed partial class CombatHandlers
         var chosen = ChooseNpcAttack(session, npc, skills);
         if (chosen is null)
             return;
+        npc.SetPosition(npc.X, npc.Y, npc.Z, heading);
+        float endX = npc.X;
+        float endY = npc.Y;
+        float endZ = npc.Z;
+        bool hasRootMotion = MathF.Abs(chosen.RootMotionDistance) >= 1f;
+        if (hasRootMotion)
+        {
+            float rad = heading * (MathF.PI / 32768f);
+            float moveDist = chosen.RootMotionDistance;
+            if (moveDist > 0f)
+            {
+                float distToTarget = MathF.Sqrt(npc.DistanceSqTo(session.X, session.Y, session.Z));
+                moveDist = MathF.Min(moveDist, MathF.Max(0f, distToTarget - 35f));
+            }
+            endX = npc.X + MathF.Cos(rad) * moveDist;
+            endY = npc.Y + MathF.Sin(rad) * moveDist;
+        }
+        var animSeq = chosen.AnimSeqs.Length > 0
+            ? chosen.AnimSeqs.Select(s => new ActionStageAnimSeq
+            {
+                Duration = s.DurationMs,
+                XyRate = s.XyRate,
+                ZRate = s.ZRate,
+                Distance = s.Distance
+            }).ToArray()
+            : [];
         ulong npcSkillId = EncodeNpcActionSkillId(npc.Template.HuntingZoneId, chosen.SkillId);
         uint npcActionId = Interlocked.Increment(ref _nextActionId);
         byte[] mobStage = new SActionStagePacket
         {
+            AnimSeq = animSeq,
             GameId = npc.GameId,
             X = npc.X,
             Y = npc.Y,
@@ -33,14 +60,14 @@ public sealed partial class CombatHandlers
             ProjectileSpeed = 1.0f,
             ActionId = npcActionId,
             EffectScale = 1.0f,
-            Moving = false,
-            DestX = session.X,
-            DestY = session.Y,
-            DestZ = session.Z,
+            Moving = hasRootMotion,
+            DestX = endX,
+            DestY = endY,
+            DestZ = endZ,
             Target = session.GameId
         }.Encode();
         await _world.BroadcastInZoneAsync(npc.Space, mobStage, excludeGameId: null, ct);
-        _ = EndNpcActionAfterDelayAsync(npc, npcSkillId, npcActionId, heading, chosen.DurationMs, ct);
+        _ = EndNpcActionAfterDelayAsync(npc, npcSkillId, npcActionId, endX, endY, endZ, heading, chosen.DurationMs, ct);
 
         var impacts = chosen.Impacts.Length > 0 ? chosen.Impacts : [new SkillImpact(chosen.HitDelayMs, [])];
         foreach (var impact in impacts)
@@ -194,13 +221,17 @@ public sealed partial class CombatHandlers
         | (((ulong)huntingZoneId & 0xFFFUL) << 16)
         | ((ulong)skillId & 0xFFFFUL);
 
-    private async Task EndNpcActionAfterDelayAsync(SpawnedNpc npc, ulong skillId, uint actionId, short heading, int delayMs, CancellationToken ct)
+    private async Task EndNpcActionAfterDelayAsync(
+        SpawnedNpc npc, ulong skillId, uint actionId,
+        float endX, float endY, float endZ, short heading, int delayMs, CancellationToken ct)
     {
         try
         {
             await Task.Delay(delayMs, ct);
             if (!npc.Alive)
                 return;
+            if (ClientSession.IsWorldPosition(endX, endY, endZ))
+                npc.SetPosition(endX, endY, endZ, heading);
             byte[] end = new SActionEndPacket
             {
                 GameId = npc.GameId,

@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Text;
+
+namespace Tera.DataCenter;
+
+public sealed partial class GameDataCatalog
+{
+    private void ReadItemUseInfo(DataCenterDocument doc)
+    {
+        var mountVehiclesBySkill = new Dictionary<int, uint>();
+        foreach (var sheet in doc.GetSheets("SkillData"))
+        {
+            foreach (var skill in doc.GetChildren(sheet))
+            {
+                int sid = GetIntAttr(doc, skill, "id");
+                if (sid <= 0)
+                    continue;
+                foreach (var child in doc.GetChildren(skill))
+                {
+                    if (doc.GetName(child.NameIndex) != "Mount")
+                        continue;
+                    uint vehicleId = (uint)GetIntAttr(doc, child, "vehicleId");
+                    if (vehicleId > 0)
+                    {
+                        mountVehiclesBySkill[sid] = vehicleId;
+                        break;
+                    }
+                }
+            }
+        }
+
+        var names = new Dictionary<int, string>();
+        foreach (var sheet in doc.GetSheets("StrSheet_Item"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                string name = GetStringAttr(doc, elem, "string").Trim();
+                if (id > 0 && name.Length > 0)
+                    names[id] = name;
+            }
+        }
+
+        foreach (var sheet in doc.GetSheets("ItemData"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                if (id <= 0)
+                    continue;
+                string category = GetStringAttr(doc, elem, "category");
+                string combatType = GetStringAttr(doc, elem, "combatItemType");
+                int linkSkillId = GetIntAttr(doc, elem, "linkSkillId");
+                uint vehicleId = linkSkillId > 0 ? mountVehiclesBySkill.GetValueOrDefault(linkSkillId) : 0u;
+
+                bool keep = vehicleId > 0
+                    || _shopItemsById.ContainsKey(id)
+                    || category.StartsWith("style_", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(category, "underwear", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(combatType, "GET_SERVANT", StringComparison.OrdinalIgnoreCase)
+                    || id is 600 or 6550 or 6552;
+                if (!keep)
+                    continue;
+
+                string name = names.GetValueOrDefault(id) ?? $"Item #{id}";
+                _itemUseInfo[id] = new ItemUseInfo(id, name, category, combatType, linkSkillId, vehicleId);
+                if (linkSkillId > 0 && vehicleId > 0)
+                    _mountVehiclesBySkillId[(uint)linkSkillId] = vehicleId;
+            }
+        }
+    }
+
+    private static ShopCatalogItem[] ReadShopItems(DataCenterDocument doc)
+    {
+        var itemStrings = new Dictionary<int, (string Name, string Tooltip)>();
+        foreach (var sheet in doc.GetSheets("StrSheet_Item"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                if (id <= 0)
+                    continue;
+                string name = GetStringAttr(doc, elem, "string").Trim();
+                if (name.Length == 0)
+                    continue;
+                itemStrings[id] = (name, CleanTooltip(GetStringAttr(doc, elem, "toolTip")));
+            }
+        }
+
+        var itemMeta = new Dictionary<int, (string Category, int RareGrade, string Icon)>();
+        foreach (var sheet in doc.GetSheets("ItemData"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                if (id <= 0)
+                    continue;
+                itemMeta[id] = (
+                    GetStringAttr(doc, elem, "category"),
+                    GetIntAttr(doc, elem, "rareGrade"),
+                    GetStringAttr(doc, elem, "icon"));
+            }
+        }
+
+        var result = new List<ShopCatalogItem>();
+        var seen = new HashSet<int>();
+
+        // 1. Curated VIPShop catalog (includes official prices, quantities, mounts, pets, boxes, and consumables)
+        foreach (var sheet in doc.GetSheets("VIPShop"))
+        {
+            foreach (var slotList in doc.GetChildren(sheet))
+            {
+                foreach (var list in doc.GetChildren(slotList))
+                {
+                    foreach (var entry in doc.GetChildren(list))
+                    {
+                        int tid = GetIntAttr(doc, entry, "templateId");
+                        if (tid <= 0 || !seen.Add(tid) || !itemStrings.TryGetValue(tid, out var text))
+                            continue;
+                        var meta = itemMeta.GetValueOrDefault(tid);
+                        int amount = Math.Max(1, GetIntAttr(doc, entry, "amount", 1));
+                        int price = Math.Max(0, GetIntAttr(doc, entry, "token"));
+                        result.Add(new ShopCatalogItem(
+                            tid,
+                            text.Name,
+                            ClassifyShopCategory(meta.Category, text.Name),
+                            meta.Category ?? string.Empty,
+                            "VIPShop",
+                            amount,
+                            price,
+                            meta.RareGrade,
+                            meta.Icon ?? string.Empty,
+                            text.Tooltip));
+                    }
+                }
+            }
+        }
+
+        // 2. Curated Dressing Room catalog (StyleShopItemList: costumes, weapon skins, underwear)
+        foreach (var sheet in doc.GetSheets("StyleShopItemList"))
+        {
+            foreach (var entry in doc.GetChildren(sheet))
+            {
+                int tid = GetIntAttr(doc, entry, "id");
+                if (tid <= 0 || !seen.Add(tid) || !itemStrings.TryGetValue(tid, out var text))
+                    continue;
+                var meta = itemMeta.GetValueOrDefault(tid);
+                result.Add(new ShopCatalogItem(
+                    tid,
+                    text.Name,
+                    ClassifyShopCategory(meta.Category, text.Name),
+                    meta.Category ?? string.Empty,
+                    "StyleShop",
+                    1,
+                    0,
+                    meta.RareGrade,
+                    meta.Icon ?? string.Empty,
+                    text.Tooltip));
+            }
+        }
+
+        return result.ToArray();
+    }
+
+    private static string ClassifyShopCategory(string? rawCategory, string name)
+    {
+        string cat = (rawCategory ?? string.Empty).ToLowerInvariant();
+        if (cat == "skillbook")
+            return "Mounts";
+        if (cat == "servant")
+            return "Pets";
+        if (cat is "style_body" or "underwear")
+            return "Costumes";
+        if (cat is "style_hair" or "style_face" or "style_back" or "style_foot_print")
+            return "Accessories";
+        if (cat.StartsWith("style_", StringComparison.Ordinal))
+            return "Weapon Skins";
+        if (cat is "combat" or "cooking" or "fishing" or "service")
+            return "Consumables";
+        if (cat == "magical")
+        {
+            if (name.Contains("Weapon", StringComparison.OrdinalIgnoreCase))
+                return "Weapon Skins";
+            if (name.Contains("Costume", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Dress", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Uniform", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Suit", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Wrap", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Yukata", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Hanbok", StringComparison.OrdinalIgnoreCase))
+                return "Costumes";
+            return "Boxes & Emotes";
+        }
+        return "Other";
+    }
+
+    private static string CleanTooltip(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return string.Empty;
+        var sb = new StringBuilder(raw.Length);
+        bool inTag = false;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            char c = raw[i];
+            if (c == '<')
+            {
+                inTag = true;
+                continue;
+            }
+            if (c == '>')
+            {
+                inTag = false;
+                sb.Append(' ');
+                continue;
+            }
+            if (!inTag)
+                sb.Append(c == '\r' || c == '\n' ? ' ' : c);
+        }
+        string cleaned = sb.ToString()
+            .Replace("$BR", " ", StringComparison.OrdinalIgnoreCase)
+            .Replace("$H_W_GOOD", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("$H_W_BAD", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("$COLOR_END", string.Empty, StringComparison.OrdinalIgnoreCase);
+        while (cleaned.Contains("  ", StringComparison.Ordinal))
+            cleaned = cleaned.Replace("  ", " ", StringComparison.Ordinal);
+        cleaned = cleaned.Trim();
+        return cleaned.Length <= 220 ? cleaned : cleaned[..217] + "...";
+    }
+
+    private static AchievementTemplate[] ReadAchievements(DataCenterDocument doc)
+    {
+        return doc.GetSheets("AchievementList").SelectMany(FindAchievements).DistinctBy(achievement => achievement.Id).ToArray();
+
+        IEnumerable<AchievementTemplate> FindAchievements(DcElement node)
+        {
+            foreach (var child in doc.GetChildren(node))
+            {
+                if (doc.GetName(child.NameIndex) != "Achievement")
+                {
+                    foreach (var nested in FindAchievements(child))
+                        yield return nested;
+                    continue;
+                }
+
+                int id = GetIntAttr(doc, child, "id");
+                if (id <= 0)
+                    continue;
+                var conditions = doc.GetChildren(child).Where(e => doc.GetName(e.NameIndex) == "Condition").ToArray();
+                int questId = 0;
+                if (GetBoolAttr(doc, child, "active") && conditions.Length == 1
+                    && GetStringAttr(doc, conditions[0], "type") == "check"
+                    && GetIntAttr(doc, conditions[0], "templateId") == 4012)
+                    questId = GetIntAttr(doc, conditions[0], "value1");
+                yield return new AchievementTemplate(id, GetStringAttr(doc, child, "classes"), questId);
+            }
+        }
+    }
+}

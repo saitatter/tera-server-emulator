@@ -597,9 +597,9 @@ public sealed partial class QuestHandlers
     {
         await session.SendPacketAsync(new SPlayerChangeExpPacket
         {
-            TotalExp = session.Exp,
             GainedTotalExp = xpReward,
-            LevelExp = session.Exp,
+            TotalExp = session.Exp,
+            LevelExp = 0,
             NextLevelExp = session.Player.ExperienceThreshold(session.Level)
         }.Encode(), ct);
 

@@ -737,16 +737,18 @@ public sealed record SShowHpPacket
 
 public sealed record SPlayerChangeExpPacket
 {
-    public long TotalExp { get; init; }
     public long GainedTotalExp { get; init; }
+    public long TotalExp { get; init; }
     public long LevelExp { get; init; }
     public long NextLevelExp { get; init; }
-    public long Field5 { get; init; } = 0;
-    public int Field6 { get; init; } = 0;
-    public int RestedCurr { get; init; } = 0;
-    public int RestedMax { get; init; } = 0;
-    public float Field9 { get; init; } = 0.0f;
-    public int Field10 { get; init; } = 0;
+    public ulong MonsterGameId { get; init; } = 0;
+    public long PartyBonusXp { get; init; } = 0;
+    public long UsedRestBonusXp { get; init; } = 0;
+    public long RestBonusXp { get; init; } = 0;
+    public long MaxRestBonusXp { get; init; } = 0;
+    public float XpBonusPercent { get; init; } = 0.0f;
+    public float DropBonusPercent { get; init; } = 0.0f;
+    public long VipBonusXp { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_PLAYER_CHANGE_EXP;
 
@@ -755,44 +757,50 @@ public sealed record SPlayerChangeExpPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteInt64(TotalExp);
         writer.WriteInt64(GainedTotalExp);
+        writer.WriteInt64(TotalExp);
         writer.WriteInt64(LevelExp);
         writer.WriteInt64(NextLevelExp);
-        writer.WriteInt64(Field5);
-        writer.WriteInt32(Field6);
-        writer.WriteInt32(RestedCurr);
-        writer.WriteInt32(RestedMax);
-        writer.WriteSingle(Field9);
-        writer.WriteInt32(Field10);
+        writer.WriteUInt64(MonsterGameId);
+        writer.WriteInt64(PartyBonusXp);
+        writer.WriteInt64(UsedRestBonusXp);
+        writer.WriteInt64(RestBonusXp);
+        writer.WriteInt64(MaxRestBonusXp);
+        writer.WriteSingle(XpBonusPercent);
+        writer.WriteSingle(DropBonusPercent);
+        writer.WriteInt64(VipBonusXp);
         return writer.ToArray();
     }
 
     public static SPlayerChangeExpPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        long v_TotalExp = reader.ReadInt64();
         long v_GainedTotalExp = reader.ReadInt64();
+        long v_TotalExp = reader.ReadInt64();
         long v_LevelExp = reader.ReadInt64();
         long v_NextLevelExp = reader.ReadInt64();
-        long v_Field5 = reader.ReadInt64();
-        int v_Field6 = reader.ReadInt32();
-        int v_RestedCurr = reader.ReadInt32();
-        int v_RestedMax = reader.ReadInt32();
-        float v_Field9 = reader.ReadSingle();
-        int v_Field10 = reader.ReadInt32();
+        ulong v_MonsterGameId = reader.ReadUInt64();
+        long v_PartyBonusXp = reader.ReadInt64();
+        long v_UsedRestBonusXp = reader.ReadInt64();
+        long v_RestBonusXp = reader.ReadInt64();
+        long v_MaxRestBonusXp = reader.ReadInt64();
+        float v_XpBonusPercent = reader.ReadSingle();
+        float v_DropBonusPercent = reader.ReadSingle();
+        long v_VipBonusXp = reader.ReadInt64();
         return new SPlayerChangeExpPacket
         {
-            TotalExp = v_TotalExp,
             GainedTotalExp = v_GainedTotalExp,
+            TotalExp = v_TotalExp,
             LevelExp = v_LevelExp,
             NextLevelExp = v_NextLevelExp,
-            Field5 = v_Field5,
-            Field6 = v_Field6,
-            RestedCurr = v_RestedCurr,
-            RestedMax = v_RestedMax,
-            Field9 = v_Field9,
-            Field10 = v_Field10,
+            MonsterGameId = v_MonsterGameId,
+            PartyBonusXp = v_PartyBonusXp,
+            UsedRestBonusXp = v_UsedRestBonusXp,
+            RestBonusXp = v_RestBonusXp,
+            MaxRestBonusXp = v_MaxRestBonusXp,
+            XpBonusPercent = v_XpBonusPercent,
+            DropBonusPercent = v_DropBonusPercent,
+            VipBonusXp = v_VipBonusXp,
         };
     }
 }

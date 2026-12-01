@@ -162,17 +162,20 @@ packet S_SHOW_HP {
     int32 Unknown = 0;
 }
 
+# S_PLAYER_CHANGE_EXP.2 (majorPatchVersion >= 86; verified against GF 115.02 / tera-data)
 packet S_PLAYER_CHANGE_EXP {
-    int64 TotalExp;
     int64 GainedTotalExp;
+    int64 TotalExp;
     int64 LevelExp;
     int64 NextLevelExp;
-    int64 Field5 = 0;
-    int32 Field6 = 0;
-    int32 RestedCurr = 0;
-    int32 RestedMax = 0;
-    float Field9 = 0.0f;
-    int32 Field10 = 0;
+    uint64 MonsterGameId = 0;
+    int64 PartyBonusXp = 0;
+    int64 UsedRestBonusXp = 0;
+    int64 RestBonusXp = 0;
+    int64 MaxRestBonusXp = 0;
+    float XpBonusPercent = 0.0f;
+    float DropBonusPercent = 0.0f;
+    int64 VipBonusXp = 0;
 }
 
 # Abnormalities / Buffs & Debuffs (GF 115.02)

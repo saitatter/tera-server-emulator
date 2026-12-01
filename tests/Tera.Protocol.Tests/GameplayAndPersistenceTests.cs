@@ -28,6 +28,9 @@ public sealed class GameplayAndPersistenceTests
         }.Encode();
 
         var dmgDecoded = SEachSkillResultPacket.Decode(dmgWire);
+        Assert.Equal(127, dmgWire.Length);
+        Assert.Equal(1337L, BitConverter.ToInt64(dmgWire, 68));
+        Assert.Equal((short)1, BitConverter.ToInt16(dmgWire, 76));
         Assert.Equal(0x80000001UL, dmgDecoded.Source);
         Assert.Equal(0xA0000005UL, dmgDecoded.Target);
         Assert.Equal(1337L, dmgDecoded.Value);
@@ -35,16 +38,21 @@ public sealed class GameplayAndPersistenceTests
 
         byte[] expWire = new SPlayerChangeExpPacket
         {
-            TotalExp = 450,
             GainedTotalExp = 150,
-            LevelExp = 450,
-            NextLevelExp = 1000
+            TotalExp = 450,
+            LevelExp = 0,
+            NextLevelExp = 1000,
+            MonsterGameId = 0xA0000005UL
         }.Encode();
 
         var expDecoded = SPlayerChangeExpPacket.Decode(expWire);
+        Assert.Equal(92, expWire.Length);
+        Assert.Equal(150L, BitConverter.ToInt64(expWire, 4));
+        Assert.Equal(450L, BitConverter.ToInt64(expWire, 12));
         Assert.Equal(450L, expDecoded.TotalExp);
         Assert.Equal(150L, expDecoded.GainedTotalExp);
         Assert.Equal(1000L, expDecoded.NextLevelExp);
+        Assert.Equal(0xA0000005UL, expDecoded.MonsterGameId);
     }
 
     [Fact]

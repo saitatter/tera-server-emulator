@@ -177,7 +177,7 @@ packet C_NOTIMELINE_SKILL {
     uint64 SkillId;
 }
 
-# S_EACH_SKILL_RESULT.14 (aligned byte-for-byte with TW-100.02 WorldServer / GF 115.02)
+# S_EACH_SKILL_RESULT.15 (GF 115.02 / majorPatchVersion >= 110; adds OriginSkill after SkillId)
 packet S_EACH_SKILL_RESULT {
     array<ActionStageAnimSeq> ReactionAnimSeq;
     uint64 Source;
@@ -185,6 +185,7 @@ packet S_EACH_SKILL_RESULT {
     uint64 Target;
     uint32 TemplateId;
     uint64 SkillId;
+    uint64 OriginSkill = 0;
     int32 Targeting = 0;
     int32 Area = 0;
     uint32 Id = 1;

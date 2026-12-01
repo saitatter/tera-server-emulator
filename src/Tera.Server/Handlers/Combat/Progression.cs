@@ -291,10 +291,11 @@ public sealed partial class CombatHandlers
 
         await session.SendPacketAsync(new SPlayerChangeExpPacket
         {
-            TotalExp = session.Exp,
             GainedTotalExp = xpGain,
-            LevelExp = session.Exp,
-            NextLevelExp = session.Player.ExperienceThreshold(session.Level)
+            TotalExp = session.Exp,
+            LevelExp = 0,
+            NextLevelExp = session.Player.ExperienceThreshold(session.Level),
+            MonsterGameId = npc.GameId
         }.Encode(), ct);
 
         if (leveledUp)

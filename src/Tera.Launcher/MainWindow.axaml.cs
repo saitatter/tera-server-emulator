@@ -579,8 +579,7 @@ public sealed partial class MainWindow : Window
                 if (tileRects is not null)
                 {
                     var r = tileRects[i];
-                    int resW = Math.Clamp(r.Width - 16, 640, 3840);
-                    int resH = Math.Clamp(r.Height - 39, 480, 2160);
+                    var (resW, resH) = MultiboxManager.ChooseWindowedResolution(r.Width, r.Height);
                     launchArgs += $" -WINDOWED -ResX={resW} -ResY={resH} -WinX={r.X} -WinY={r.Y}";
                 }
 

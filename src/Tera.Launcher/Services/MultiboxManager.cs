@@ -114,8 +114,40 @@ public static partial class MultiboxManager
     }
 
     /// <summary>
+    /// Picks a crisp standard 16:9 resolution that fits inside a tile cell so UE3/TERA
+    /// never falls back to a low/stretched mode.
+    /// </summary>
+    public static (int Width, int Height) ChooseWindowedResolution(int cellWidth, int cellHeight)
+    {
+        int availW = Math.Max(640, cellWidth - 16);
+        int availH = Math.Max(480, cellHeight - 39);
+
+        (int W, int H)[] candidates =
+        [
+            (1920, 1080),
+            (1600, 900),
+            (1280, 720),
+            (1024, 576),
+            (960, 540),
+            (800, 600)
+        ];
+
+        foreach (var (w, h) in candidates)
+        {
+            if (w <= availW && h <= availH)
+                return (w, h);
+        }
+
+        // Fallback: fit 16:9 inside available bounds
+        int wFit = Math.Max(640, Math.Min(availW, availH * 16 / 9));
+        int hFit = Math.Max(480, wFit * 9 / 16);
+        return (wFit, hFit);
+    }
+
+    /// <summary>
     /// Ensures TERA's S1Option.ini and S1SystemSettings.ini are configured for windowed mode
-    /// at the tile cell resolution before launching multiple clients.
+    /// (SCREENMODE=2, IS_FULLSCREEN=False) at a clean standard 16:9 resolution before launching 2+ clients.
+    /// In GF 115.02 S1Option.ini: SCREENMODE=0 is Exclusive Fullscreen, 1 is Fullscreen (Windowed), 2 is Windowed.
     /// </summary>
     public static bool EnsureWindowedModeForMultibox(string clientExePath, int targetWidth, int targetHeight, Action<string>? log = null)
     {
@@ -127,8 +159,7 @@ public static partial class MultiboxManager
             string configDir = Path.Combine(clientRoot, "S1Game", "Config");
             if (!Directory.Exists(configDir)) return false;
 
-            int resW = Math.Clamp(targetWidth - 16, 640, 3840);
-            int resH = Math.Clamp(targetHeight - 39, 480, 2160);
+            var (resW, resH) = ChooseWindowedResolution(targetWidth, targetHeight);
             bool modified = false;
 
             string s1Option = Path.Combine(configDir, "S1Option.ini");
@@ -137,7 +168,7 @@ public static partial class MultiboxManager
                 string text = File.ReadAllText(s1Option);
                 string updated = text;
                 updated = ReplaceIniKey(updated, "IS_FULLSCREEN", "False");
-                updated = ReplaceIniKey(updated, "SCREENMODE", "0");
+                updated = ReplaceIniKey(updated, "SCREENMODE", "2");
                 updated = ReplaceIniKey(updated, "RESOLUTION_X", resW.ToString());
                 updated = ReplaceIniKey(updated, "RESOLUTION_Y", resH.ToString());
                 if (!string.Equals(text, updated, StringComparison.Ordinal))
@@ -165,7 +196,7 @@ public static partial class MultiboxManager
             }
 
             if (modified)
-                log?.Invoke($"[Multibox] Configured TERA windowed mode ({resW}x{resH}, SCREENMODE=0) in S1Option.ini / S1SystemSettings.ini.");
+                log?.Invoke($"[Multibox] Configured TERA windowed mode ({resW}x{resH}, SCREENMODE=2) in S1Option.ini / S1SystemSettings.ini.");
 
             return modified;
         }
@@ -294,9 +325,14 @@ public static partial class MultiboxManager
                 continue;
 
             var r = rects[Math.Min(i, rects.Count - 1)];
+            var (resW, resH) = ChooseWindowedResolution(r.Width, r.Height);
+            int winW = Math.Min(r.Width, resW + 16);
+            int winH = Math.Min(r.Height, resH + 39);
+            int winX = r.X + Math.Max(0, (r.Width - winW) / 2);
+            int winY = r.Y + Math.Max(0, (r.Height - winH) / 2);
             ForceWindowedStyle(hwnd);
             ShowWindow(hwnd, SW_RESTORE);
-            if (SetWindowPos(hwnd, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW))
+            if (SetWindowPos(hwnd, IntPtr.Zero, winX, winY, winW, winH, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW))
                 tiled++;
         }
 

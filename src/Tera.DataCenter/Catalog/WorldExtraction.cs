@@ -52,6 +52,7 @@ public sealed partial class GameDataCatalog
             QuestPosition? destination = teleportId > 0
                 ? ResolveWorkTeleport(doc, teleports[teleportId].FirstOrDefault(), nextTaskPosition)
                 : nextTaskPosition;
+            destination ??= binding.FallbackDestination;
             var script = doc.GetChildren(item).FirstOrDefault(child => doc.GetName(child.NameIndex) == "ActionScript");
             AddWorkObject(new QuestWorkObject(id, quest, first, last,
                 GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray())
@@ -65,10 +66,12 @@ public sealed partial class GameDataCatalog
         }
     }
 
-    // GF exports the visual NPC and teleport records separately from the work effect.
-    private static readonly Dictionary<int, (QuestNpc? VisualNpc, int TeleportId)> WorkObjectBindings = new()
+    // GF exports the visual NPC and teleport records separately from the work effect,
+    // and strips server-only teleport coordinates from TeleportData.
+    private static readonly Dictionary<int, (QuestNpc? VisualNpc, int TeleportId, QuestPosition? FallbackDestination)> WorkObjectBindings = new()
     {
-        [81813] = (new(599, 202), 5990200)
+        [81813] = (new(599, 202), 5990200, null),
+        [81818] = (new(827, 241), 8270100, new QuestPosition(9828, 19551f, 8799f, -3265f))
     };
 
     private static QuestPosition? ResolveWorkTeleport(DataCenterDocument doc, DcElement teleport, QuestPosition? nextTaskPosition)

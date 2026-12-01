@@ -119,5 +119,8 @@ public sealed record QuestTemplateInfo(int QuestId, QuestNpc? StartNpc, QuestTas
     [JsonIgnore]
     public QuestNpc? TurnInNpc =>
         FinalTask is { Kind: QuestTaskKind.VisitNpc or QuestTaskKind.DeliverWorkSample or QuestTaskKind.DeliverItem } last
-            ? last.Objectives[0].Targets[0] : StartNpc;
+            ? last.Objectives[0].Targets[0]
+            : FinalTask is { Kind: QuestTaskKind.WorkObject or QuestTaskKind.Teleport or QuestTaskKind.Movie }
+                ? null
+                : StartNpc;
 }

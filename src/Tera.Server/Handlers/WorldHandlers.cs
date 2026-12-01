@@ -53,7 +53,10 @@ public sealed partial class WorldHandlers
 
         await SendSkillListAsync(session, ct);
         if (_inventoryHandlers is not null)
+        {
             await _inventoryHandlers.SendInventoryAsync(session, ct);
+            await SendSavedClientSettingsAsync(session, ct);
+        }
         await _services.SendAchievementsAsync(session, ct);
         if (_questHandlers is not null)
             await _questHandlers.SendWorldQuestsAsync(session, ct);
@@ -73,7 +76,71 @@ public sealed partial class WorldHandlers
         var skills = _catalog.GetSkillsForClass(character.Class, session.Level, session.TemplateId)
             .Select(s => new SkillListEntry { Id = s.SkillId, Active = s.IsActive })
             .ToList();
+        if (_inventoryHandlers is not null)
+        {
+            var seen = skills.Select(s => s.Id).ToHashSet();
+            foreach (uint learned in _inventoryHandlers.GetLearnedSkills(character.Id))
+            {
+                if (seen.Add(learned))
+                    skills.Add(new SkillListEntry { Id = learned, Active = true });
+            }
+        }
         return session.SendPacketAsync(new SSkillListPacket { Skills = skills }.Encode(), ct);
+    }
+
+    private async Task SendSavedClientSettingsAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character || _inventoryHandlers is null)
+            return;
+
+        if (_inventoryHandlers.GetAccountSettings(session.AccountName) is { Length: > 0 } accBlob)
+            await session.SendPacketAsync(BuildClientSettingPacket(GameOpcode.S_LOAD_CLIENT_ACCOUNT_SETTING, accBlob), ct, quiet: true);
+        if (_inventoryHandlers.GetUserSettings(character.Id) is { Length: > 0 } userBlob)
+            await session.SendPacketAsync(BuildClientSettingPacket(GameOpcode.S_LOAD_CLIENT_USER_SETTING, userBlob), ct, quiet: true);
+    }
+
+    private static byte[] BuildClientSettingPacket(GameOpcode opcode, byte[] data)
+    {
+        var writer = new PacketWriter((ushort)opcode, 16 + data.Length);
+        writer.WriteUInt16(8);
+        writer.WriteUInt16((ushort)data.Length);
+        writer.WriteBytes(data);
+        return writer.ToArray();
+    }
+
+    [PacketHandler(GameOpcode.C_SAVE_CLIENT_USER_SETTING, quiet: true)]
+    public Task OnSaveClientUserSetting(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character || _inventoryHandlers is null || packet.Length <= 8)
+            return Task.CompletedTask;
+
+        byte[] blob = ExtractClientSettingBlob(packet);
+        if (blob.Length > 0)
+            _inventoryHandlers.SaveUserSettings(character.Id, blob);
+        return Task.CompletedTask;
+    }
+
+    [PacketHandler(GameOpcode.C_SAVE_CLIENT_ACCOUNT_SETTING, quiet: true)]
+    public Task OnSaveClientAccountSetting(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (_inventoryHandlers is null || packet.Length <= 8)
+            return Task.CompletedTask;
+
+        byte[] blob = ExtractClientSettingBlob(packet);
+        if (blob.Length > 0)
+            _inventoryHandlers.SaveAccountSettings(session.AccountName, blob);
+        return Task.CompletedTask;
+    }
+
+    private static byte[] ExtractClientSettingBlob(byte[] packet)
+    {
+        if (packet.Length < 8)
+            return [];
+        int offset = BitConverter.ToUInt16(packet, 4);
+        int count = BitConverter.ToUInt16(packet, 6);
+        if (offset >= 8 && offset + count <= packet.Length && count > 0)
+            return packet[offset..(offset + count)];
+        return packet[8..];
     }
 
     public Task<bool> OpenDressingRoomAsync(ClientSession session, CancellationToken ct) =>

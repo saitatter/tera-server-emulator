@@ -32,9 +32,9 @@ public sealed partial class WorldHandlers
             .Any(npc => npc.Template.HuntingZoneId == target.HuntingZoneId && npc.Template.TemplateId == target.TemplateId
                 && GetInteractableNpc(session, npc.GameId) is not null);
 
-    internal IReadOnlyList<SpawnedNpc> FindCombatTargets(ClientSession session, float x, float y, float z, ulong target)
+    internal IReadOnlyList<SpawnedNpc> FindCombatTargets(ClientSession session, float x, float y, float z, ulong target,
+        PlayerSkillInfo? skill = null, short heading = 0)
     {
-        const float areaRange = 380f;
         const float targetedRange = 850f;
         if (target != 0)
         {
@@ -43,9 +43,35 @@ public sealed partial class WorldHandlers
                 && npc.DistanceSqTo(x, y, z) <= targetedRange * targetedRange ? [npc] : [];
         }
 
-        return _spatial.QueryNearby(session.CurrentZoneId, x, y, areaRange, maxCount: int.MaxValue)
-            .Where(npc => npc.IsHostile && npc.DistanceSqTo(x, y, z) <= areaRange * areaRange)
-            .OrderBy(npc => npc.DistanceSqTo(x, y, z)).Take(4).ToArray();
+        float baseRadius = skill is { AttackRange: > 0f } ? skill.AttackRange : 180f;
+        float effectiveRadius = Math.Clamp(baseRadius + 65f, 110f, 550f);
+        float offset = skill?.OffsetDistance ?? 0f;
+        float headingRad = heading * (MathF.PI / 32768f);
+        float centerX = x + MathF.Cos(headingRad) * offset;
+        float centerY = y + MathF.Sin(headingRad) * offset;
+        float coneHalfRad = skill is { AttackAngle: > 0f and < 350f }
+            ? Math.Clamp((skill.AttackAngle * 0.5f + 25f) * (MathF.PI / 180f), 0.35f, MathF.PI)
+            : MathF.PI;
+
+        float radiusSq = effectiveRadius * effectiveRadius;
+        return _spatial.QueryNearby(session.CurrentZoneId, centerX, centerY, effectiveRadius, maxCount: int.MaxValue)
+            .Where(npc =>
+            {
+                if (!npc.IsHostile)
+                    return false;
+                float dx = npc.X - centerX;
+                float dy = npc.Y - centerY;
+                float dz = npc.Z - z;
+                float distSq = dx * dx + dy * dy + dz * dz;
+                if (distSq > radiusSq)
+                    return false;
+                if (coneHalfRad >= MathF.PI - 0.01f || dx * dx + dy * dy <= 85f * 85f)
+                    return true;
+                float angleToNpc = MathF.Atan2(dy, dx);
+                float delta = MathF.Abs(MathF.Atan2(MathF.Sin(angleToNpc - headingRad), MathF.Cos(angleToNpc - headingRad)));
+                return delta <= coneHalfRad;
+            })
+            .OrderBy(npc => npc.DistanceSqTo(centerX, centerY, z)).Take(6).ToArray();
     }
 
     internal async Task<NpcHit?> HitNpcAsync(ClientSession caster, SpawnedNpc npc, long damage,
@@ -105,6 +131,16 @@ public sealed partial class WorldHandlers
         long now = Environment.TickCount64;
         foreach (var session in _world.GetOnlineSessions())
         {
+            session.TryPersistLocationIfMoved(now);
+
+            if (session.InCombatStance && now - session.LastCombatTimeMs >= 5_000)
+            {
+                session.InCombatStance = false;
+                await _world.BroadcastInZoneAsync(session.CurrentZoneId,
+                    CombatHandlers.BuildUserStatusPacket(session.GameId, status: 0, bySkill: false),
+                    excludeGameId: null, ct);
+            }
+
             if (!session.Alive || (session.CurrentHp >= session.MaxHp && session.CurrentMp >= session.MaxMp))
                 continue;
 

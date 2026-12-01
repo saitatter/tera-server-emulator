@@ -3,8 +3,8 @@
 ## Current Local Setup
 - **Repository:** `C:\Users\saita\Desktop\repos\tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0).
 - **Extracted Client:** `C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe` (GF EU `115.02` x64, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`).
-- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with 151 routes or send sites. Cache schema 11 adds quest-phased NPC visibility windows, per-stage player skill durations, and NPC attack skill sets (`npc_skills.json`). The cache retains 46,835 GF player skill records and 1,337 local shop items.
-- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261201-110440/` and writes to `data/tera-server-20261201-110440.stdout.log`. It rebuilt schema 11 from the installed DataCenter and loaded the existing SQLite database (with legacy item `600` removed). `/api/status` returned HTTP 200.
+- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with 155+ routes/send sites. Cache schema 12 adds per-skill `<Targeting>` hit delays, ranges, cone angles, offsets, `NpcAttackSkillInfo` durations/hit-delays/ranges, `NpcTemplateInfo.Exp`, and `MountSkillToVehicleId` indexing.
+- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261201-112700/` and writes to `data/tera-server-20261201-112700.stdout.log`. It rebuilt schema 12 from the installed DataCenter and loaded the existing SQLite database. `/api/status` returned HTTP 200. All **37 tests** pass with zero warnings/errors.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
 
 ## Latest Work on 2026-12-01

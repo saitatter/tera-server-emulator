@@ -18,9 +18,12 @@ public sealed record NpcTemplateInfo(
     int AppearQuestId = 0,
     int AppearQuestTaskId = 0,
     int HideQuestId = 0,
-    int HideQuestTaskId = 0);
+    int HideQuestTaskId = 0,
+    long Exp = 0);
 
-public sealed record NpcAttackSkillSet(int HuntingZoneId, int TemplateId, int[] SkillIds);
+public sealed record NpcAttackSkillInfo(int SkillId, int DurationMs, int HitDelayMs, float AttackRange);
+
+public sealed record NpcAttackSkillSet(int HuntingZoneId, int TemplateId, NpcAttackSkillInfo[] Skills);
 
 public sealed record NpcSpawnPoint(
     int ContinentId,
@@ -37,11 +40,12 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed class GameDataCatalog
 {
-    private const string CacheSchema = "schema=11";
+    private const string CacheSchema = "schema=12";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
-    private readonly Dictionary<(int HuntingZoneId, int TemplateId), int[]> _npcAttackSkills = new();
+    private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcAttackSkillInfo[]> _npcAttackSkills = new();
+    private readonly Dictionary<uint, uint> _mountVehiclesBySkillId = new();
     private readonly Dictionary<int, List<ClassSkillGrant>> _classSkills = new();
     private readonly Dictionary<int, ItemUseInfo> _itemUseInfo = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
@@ -126,12 +130,12 @@ public sealed class GameDataCatalog
 
         using (var sw = new StreamWriter(Path.Combine(cacheDir, "npcs.tsv"), false, Encoding.UTF8))
         {
-            sw.WriteLine("hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id");
+            sw.WriteLine("hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp");
             foreach (var n in _npcs.Values.OrderBy(x => x.HuntingZoneId).ThenBy(x => x.TemplateId))
             {
                 string safeName = n.Name.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
                 sw.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"{n.HuntingZoneId}\t{n.TemplateId}\t{n.ShapeId}\t{n.Level}\t{n.MaxHp}\t{n.Scale:F3}\t{(n.IsVillager ? 1 : 0)}\t{safeName}\t{n.AppearQuestId}\t{n.AppearQuestTaskId}\t{n.HideQuestId}\t{n.HideQuestTaskId}"));
+                    $"{n.HuntingZoneId}\t{n.TemplateId}\t{n.ShapeId}\t{n.Level}\t{n.MaxHp}\t{n.Scale:F3}\t{(n.IsVillager ? 1 : 0)}\t{safeName}\t{n.AppearQuestId}\t{n.AppearQuestTaskId}\t{n.HideQuestId}\t{n.HideQuestTaskId}\t{n.Exp}"));
             }
         }
 
@@ -220,8 +224,9 @@ public sealed class GameDataCatalog
                 int appearTask = parts.Length > 9 && int.TryParse(parts[9], out int aqt) ? aqt : 0;
                 int hideQuest = parts.Length > 10 && int.TryParse(parts[10], out int hq) ? hq : 0;
                 int hideTask = parts.Length > 11 && int.TryParse(parts[11], out int hqt) ? hqt : 0;
+                long exp = parts.Length > 12 && long.TryParse(parts[12], out long parsedExp) ? parsedExp : 0;
                 catalog._npcs[(hz, tid)] = new NpcTemplateInfo(hz, tid, shape, parts[7], lv, hp, scale, villager,
-                    appearQuest, appearTask, hideQuest, hideTask);
+                    appearQuest, appearTask, hideQuest, hideTask, exp);
             }
         }
 
@@ -308,8 +313,7 @@ public sealed class GameDataCatalog
         if (File.Exists(itemUsePath))
         {
             using var file = File.OpenRead(itemUsePath);
-            foreach (var info in JsonSerializer.Deserialize<ItemUseInfo[]>(file) ?? [])
-                catalog._itemUseInfo[info.TemplateId] = info;
+            catalog.SetItemUseInfo(JsonSerializer.Deserialize<ItemUseInfo[]>(file) ?? []);
         }
         string npcSkillsPath = Path.Combine(cacheDir, "npc_skills.json");
         if (File.Exists(npcSkillsPath))
@@ -317,8 +321,8 @@ public sealed class GameDataCatalog
             using var file = File.OpenRead(npcSkillsPath);
             foreach (var entry in JsonSerializer.Deserialize<NpcAttackSkillSet[]>(file) ?? [])
             {
-                if (entry.SkillIds.Length > 0)
-                    catalog._npcAttackSkills[(entry.HuntingZoneId, entry.TemplateId)] = entry.SkillIds;
+                if (entry.Skills is { Length: > 0 })
+                    catalog._npcAttackSkills[(entry.HuntingZoneId, entry.TemplateId)] = entry.Skills;
             }
         }
         return catalog;
@@ -362,6 +366,7 @@ public sealed class GameDataCatalog
                 bool villager = GetBoolAttr(doc, tmpl, "villager");
                 int level = 1;
                 long maxHp = 1000;
+                long exp = 0;
 
                 foreach (var child in doc.GetChildren(tmpl))
                 {
@@ -369,6 +374,7 @@ public sealed class GameDataCatalog
                     {
                         level = Math.Max(1, GetIntAttr(doc, child, "level", 1));
                         maxHp = Math.Max(1, GetIntAttr(doc, child, "maxHp", 1000));
+                        exp = Math.Max(0, GetIntAttr(doc, child, "exp", 0));
                         break;
                     }
                 }
@@ -383,7 +389,7 @@ public sealed class GameDataCatalog
                     : GetStringAttr(doc, tmpl, "name");
 
                 catalog._npcs[(hzId, tid)] = new NpcTemplateInfo(hzId, tid, shapeId, displayName, level, maxHp, scale, villager,
-                    appearQuestId, appearQuestTaskId, hideQuestId, hideQuestTaskId);
+                    appearQuestId, appearQuestTaskId, hideQuestId, hideQuestTaskId, exp);
             }
         }
         catalog.ApplyTutorialNpcPhasing();
@@ -391,7 +397,7 @@ public sealed class GameDataCatalog
         // 3. Index SkillData by player templateId (base rank skills: id % 100 == 0) and NPC attack skills
         var seenPerTemplate = new Dictionary<uint, HashSet<uint>>();
         var playerSkills = new List<PlayerSkillInfo>();
-        var npcSkillSets = new Dictionary<(int HuntingZoneId, int TemplateId), List<int>>();
+        var npcSkillSets = new Dictionary<(int HuntingZoneId, int TemplateId), List<NpcAttackSkillInfo>>();
         foreach (var sheet in doc.GetSheets("SkillData"))
         {
             int sheetHz = GetIntAttr(doc, sheet, "huntingZoneId");
@@ -404,13 +410,13 @@ public sealed class GameDataCatalog
 
                 if (sheetHz > 0)
                 {
-                    if (templateId > 0 && skillId <= ushort.MaxValue && IsNpcAttackSkill(doc, skill))
+                    if (templateId > 0 && skillId <= ushort.MaxValue && TryReadNpcAttackSkill(doc, skill, (int)skillId, out var npcSkill))
                     {
                         var key = (sheetHz, (int)templateId);
                         if (!npcSkillSets.TryGetValue(key, out var list))
                             npcSkillSets[key] = list = [];
-                        if (list.Count < 8 && !list.Contains((int)skillId))
-                            list.Add((int)skillId);
+                        if (list.Count < 8 && list.All(s => s.SkillId != npcSkill.SkillId))
+                            list.Add(npcSkill);
                     }
                     continue;
                 }
@@ -518,8 +524,11 @@ public sealed class GameDataCatalog
     public PlayerSkillInfo? FindSkillCooldown(uint templateId, uint skillId) =>
         _cooldownRedirects.GetValueOrDefault((templateId, skillId)) ?? FindPlayerSkill(templateId, skillId);
 
-    public IReadOnlyList<int> GetNpcAttackSkills(int huntingZoneId, int templateId) =>
+    public IReadOnlyList<NpcAttackSkillInfo> GetNpcAttackSkills(int huntingZoneId, int templateId) =>
         _npcAttackSkills.TryGetValue((huntingZoneId, templateId), out var list) ? list : [];
+
+    public uint FindMountVehicleBySkillId(uint skillId) =>
+        _mountVehiclesBySkillId.GetValueOrDefault(skillId);
 
     public void SetPlayerSkills(IEnumerable<PlayerSkillInfo> skills)
     {
@@ -536,8 +545,9 @@ public sealed class GameDataCatalog
         }
     }
 
-    private static bool IsNpcAttackSkill(DataCenterDocument doc, DcElement skill)
+    private static bool TryReadNpcAttackSkill(DataCenterDocument doc, DcElement skill, int skillId, out NpcAttackSkillInfo info)
     {
+        info = default!;
         string type = GetStringAttr(doc, skill, "type");
         if (type is not ("normal" or "movingSkill" or "dash" or "combo" or "combo_instance"))
             return false;
@@ -550,8 +560,106 @@ public sealed class GameDataCatalog
         if (action.NameIndex == 0)
             return false;
 
+        float timeRate = GetFloatAttr(doc, skill, "timeRate", 1.0f);
+        if (timeRate <= 0.1f || !float.IsFinite(timeRate))
+            timeRate = 1.0f;
+
+        int[]? stageDurations = ReadStageDurations(doc, action, timeRate);
+        if (stageDurations is null || stageDurations.Length == 0)
+            return false;
+
+        int totalDuration = Math.Clamp(stageDurations.Sum(), 700, 4500);
+        ReadTargetingTiming(doc, skill, timeRate, out int hitDelayMs, out float areaRange, out _, out _);
+        float skillRange = GetFloatAttr(doc, skill, "attackRange", 0f);
+        if (skillRange <= 0f && float.TryParse(GetStringAttr(doc, skill, "attackRange"), CultureInfo.InvariantCulture, out float parsedRange))
+            skillRange = parsedRange;
+        float range = Math.Clamp(Math.Max(areaRange, skillRange > 0f ? skillRange : 130f), 80f, 350f);
+        int effectiveHitDelay = hitDelayMs > 0
+            ? Math.Clamp(hitDelayMs, 250, Math.Max(300, totalDuration - 100))
+            : Math.Clamp(totalDuration * 55 / 100, 350, Math.Max(400, totalDuration - 150));
+
+        info = new NpcAttackSkillInfo(skillId, totalDuration, effectiveHitDelay, range);
+        return true;
+    }
+
+    private static int[]? ReadStageDurations(DataCenterDocument doc, DcElement action, float timeRate)
+    {
         var stageList = doc.GetChildren(action).FirstOrDefault(e => doc.GetName(e.NameIndex) == "StageList");
-        return stageList.NameIndex != 0 && doc.GetChildren(stageList).Any(e => doc.GetName(e.NameIndex) == "Stage");
+        if (stageList.NameIndex == 0)
+            return null;
+
+        var durations = new List<int>();
+        foreach (var stage in doc.GetChildren(stageList))
+        {
+            if (doc.GetName(stage.NameIndex) != "Stage")
+                continue;
+            int maxReadOnly = 0;
+            int sumExplicit = 0;
+            foreach (var seq in doc.GetChildren(stage))
+            {
+                if (doc.GetName(seq.NameIndex) != "AnimSeq")
+                    continue;
+                int explicitDur = GetIntAttr(doc, seq, "duration");
+                if (explicitDur > 0)
+                    sumExplicit += explicitDur;
+                float ro = GetFloatAttr(doc, seq, "readOnlyDuration", 0f);
+                if (ro <= 0f && float.TryParse(GetStringAttr(doc, seq, "readOnlyDuration"), CultureInfo.InvariantCulture, out float parsedRo))
+                    ro = parsedRo;
+                if (ro > maxReadOnly)
+                    maxReadOnly = (int)MathF.Round(ro);
+            }
+            int rawMs = sumExplicit > 0 ? sumExplicit : maxReadOnly;
+            int scaledMs = rawMs > 0 ? Math.Clamp((int)MathF.Round(rawMs / timeRate), 250, 4000) : 650;
+            durations.Add(scaledMs);
+        }
+        return durations.Count > 0 ? durations.ToArray() : null;
+    }
+
+    private static void ReadTargetingTiming(DataCenterDocument doc, DcElement skill, float timeRate,
+        out int hitDelayMs, out float attackRange, out float attackAngle, out float offsetDistance)
+    {
+        hitDelayMs = 0;
+        attackRange = 0f;
+        attackAngle = 360f;
+        offsetDistance = 0f;
+
+        var targetingList = doc.GetChildren(skill).FirstOrDefault(e => doc.GetName(e.NameIndex) == "TargetingList");
+        if (targetingList.NameIndex == 0)
+            return;
+
+        foreach (var targeting in doc.GetChildren(targetingList))
+        {
+            if (doc.GetName(targeting.NameIndex) != "Targeting")
+                continue;
+            int rawTime = GetIntAttr(doc, targeting, "time");
+            if (rawTime > 0 && hitDelayMs == 0)
+                hitDelayMs = Math.Clamp((int)MathF.Round(rawTime / timeRate), 80, 2500);
+
+            var areaList = doc.GetChildren(targeting).FirstOrDefault(e => doc.GetName(e.NameIndex) == "AreaList");
+            if (areaList.NameIndex == 0)
+                continue;
+            foreach (var area in doc.GetChildren(areaList))
+            {
+                if (doc.GetName(area.NameIndex) != "Area")
+                    continue;
+                float maxRadius = GetFloatAttr(doc, area, "maxRadius", 0f);
+                if (maxRadius <= 0f && float.TryParse(GetStringAttr(doc, area, "maxRadius"), CultureInfo.InvariantCulture, out float pr))
+                    maxRadius = pr;
+                if (maxRadius > attackRange)
+                {
+                    attackRange = maxRadius;
+                    float angle = GetFloatAttr(doc, area, "rangeAngle", 360f);
+                    if (angle <= 0f && float.TryParse(GetStringAttr(doc, area, "rangeAngle"), CultureInfo.InvariantCulture, out float pa))
+                        angle = pa;
+                    attackAngle = angle > 0f && angle <= 360f ? angle : 360f;
+
+                    float offset = GetFloatAttr(doc, area, "offsetDistance", 0f);
+                    if (offset == 0f && float.TryParse(GetStringAttr(doc, area, "offsetDistance"), CultureInfo.InvariantCulture, out float po))
+                        offset = po;
+                    offsetDistance = offset;
+                }
+            }
+        }
     }
 
     private static PlayerSkillInfo ReadPlayerSkill(DataCenterDocument doc, DcElement skill, uint templateId, uint skillId)
@@ -573,52 +681,34 @@ public sealed class GameDataCatalog
         float timeRate = GetFloatAttr(doc, skill, "timeRate", 1.0f);
         if (timeRate <= 0.05f || !float.IsFinite(timeRate))
             timeRate = 1.0f;
-        int[]? stageDurations = null;
-        var stageList = Child(action, "StageList");
-        if (stageList.NameIndex != 0)
+        int[]? stageDurations = ReadStageDurations(doc, action, timeRate);
+        ReadTargetingTiming(doc, skill, timeRate, out int hitDelayMs, out float areaRange, out float attackAngle, out float offsetDistance);
+        if (areaRange <= 0f)
         {
-            var durations = new List<int>();
-            foreach (var stage in doc.GetChildren(stageList))
-            {
-                if (doc.GetName(stage.NameIndex) != "Stage")
-                    continue;
-                int maxReadOnly = 0;
-                int sumExplicit = 0;
-                foreach (var seq in doc.GetChildren(stage))
-                {
-                    if (doc.GetName(seq.NameIndex) != "AnimSeq")
-                        continue;
-                    int explicitDur = GetIntAttr(doc, seq, "duration");
-                    if (explicitDur > 0)
-                        sumExplicit += explicitDur;
-                    float ro = GetFloatAttr(doc, seq, "readOnlyDuration", 0f);
-                    if (ro <= 0f && float.TryParse(GetStringAttr(doc, seq, "readOnlyDuration"), CultureInfo.InvariantCulture, out float parsedRo))
-                        ro = parsedRo;
-                    if (ro > maxReadOnly)
-                        maxReadOnly = (int)MathF.Round(ro);
-                }
-                int rawMs = sumExplicit > 0 ? sumExplicit : maxReadOnly;
-                int scaledMs = rawMs > 0 ? Math.Clamp((int)MathF.Round(rawMs / timeRate), 250, 4000) : 650;
-                durations.Add(scaledMs);
-            }
-            if (durations.Count > 0)
-                stageDurations = durations.ToArray();
+            float fallbackRange = GetFloatAttr(doc, skill, "attackRange", 0f);
+            if (fallbackRange <= 0f && float.TryParse(GetStringAttr(doc, skill, "attackRange"), CultureInfo.InvariantCulture, out float pr))
+                fallbackRange = pr;
+            areaRange = fallbackRange;
         }
 
         return new PlayerSkillInfo(templateId, skillId,
             Math.Max(0, GetIntAttr(doc, condition, "coolTime")),
             Math.Max(1, GetIntAttr(doc, condition, "maxStack", 1)),
             Math.Max(0, GetIntAttr(doc, Child(condition, "Cost"), "mp")),
-            redirect, invincibleMs, isNonDamaging, stageDurations);
+            redirect, invincibleMs, isNonDamaging, stageDurations,
+            hitDelayMs, areaRange, attackAngle, offsetDistance);
     }
 
     public void SetItemUseInfo(IEnumerable<ItemUseInfo> items)
     {
         _itemUseInfo.Clear();
+        _mountVehiclesBySkillId.Clear();
         foreach (var item in items)
         {
             if (item.TemplateId > 0)
                 _itemUseInfo[item.TemplateId] = item;
+            if (item.LinkSkillId > 0 && item.VehicleId > 0)
+                _mountVehiclesBySkillId[(uint)item.LinkSkillId] = item.VehicleId;
         }
     }
 
@@ -781,6 +871,8 @@ public sealed class GameDataCatalog
 
                 string name = names.GetValueOrDefault(id) ?? $"Item #{id}";
                 _itemUseInfo[id] = new ItemUseInfo(id, name, category, combatType, linkSkillId, vehicleId);
+                if (linkSkillId > 0 && vehicleId > 0)
+                    _mountVehiclesBySkillId[(uint)linkSkillId] = vehicleId;
             }
         }
     }

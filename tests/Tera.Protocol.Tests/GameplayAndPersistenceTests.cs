@@ -314,4 +314,39 @@ public sealed class GameplayAndPersistenceTests
         ulong encoded = CombatHandlers.EncodeNpcActionSkillId(827, 3101);
         Assert.Equal(0x0000_0001_133B_0C1DUL, encoded);
     }
+
+    [Fact]
+    public void StarterEquipmentLearnedSkillsAndClientSettings_Persist()
+    {
+        string tempDb = Path.Combine(Path.GetTempPath(), $"tera-test-settings-{Guid.NewGuid():N}.db");
+        try
+        {
+            var inv = new SqliteInventoryStore(tempDb);
+            inv.EnsureStarterEquipment(characterId: 7, characterClass: 12);
+            var gear = inv.GetByCharacter(7, SqliteInventoryStore.ContainerEquipment);
+            Assert.Equal(4, gear.Count);
+            Assert.Equal(59053u, inv.GetBySlot(7, SqliteInventoryStore.ContainerEquipment, 1)!.ItemId);
+
+            Assert.True(inv.LearnSkill(7, 14100062u));
+            Assert.False(inv.LearnSkill(7, 14100062u));
+            Assert.Equal([14100062u], inv.GetLearnedSkills(7));
+
+            byte[] userBlob = [1, 2, 3, 4, 5];
+            byte[] accBlob = [9, 8, 7];
+            inv.SaveUserSettings(7, userBlob);
+            inv.SaveAccountSettings("dev", accBlob);
+            Assert.Equal(userBlob, inv.GetUserSettings(7));
+            Assert.Equal(accBlob, inv.GetAccountSettings("dev"));
+
+            Assert.Equal(500L, Tera.Server.ClientSession.ExpRequiredForLevel(1));
+            Assert.True(Tera.Server.ClientSession.ExpRequiredForLevel(2) > 2000L);
+            Assert.True(Tera.Server.ClientSession.ExpRequiredForLevel(6) > 20000L);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(tempDb))
+                File.Delete(tempDb);
+        }
+    }
 }

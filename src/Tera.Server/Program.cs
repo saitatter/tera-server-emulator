@@ -79,6 +79,8 @@ catch (OperationCanceledException)
 }
 finally
 {
+    foreach (var session in game.World.GetOnlineSessions())
+        session.TryPersistLocationIfMoved(Environment.TickCount64, minIntervalMs: 0);
     cts.Cancel();
     listener.Stop();
     await Task.WhenAll(activeTasks.Append(gmTask).Append(simulationTask));

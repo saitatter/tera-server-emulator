@@ -129,7 +129,7 @@ public sealed class WorldSessionTests
         Assert.Equal(InventoryHandlers.GoldItemId, drop.Item);
         var end = SActionEndPacket.Decode((await first.ReadThroughAsync(GameOpcode.S_ACTION_END))[^1]);
         Assert.Equal(skillId, end.SkillId);
-        Assert.Equal(120L, host.Characters.GetById(firstId)!.Exp);
+        Assert.Equal(35L, host.Characters.GetById(firstId)!.Exp);
         Assert.Equal(9, host.Quests.Get(firstId, (int)questId)!.Step);
         Assert.Equal(0, host.Quests.Get(firstId, 9101)!.Progress);
 

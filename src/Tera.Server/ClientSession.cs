@@ -63,12 +63,19 @@ public sealed class ClientSession
     public bool Alive { get; private set; } = true;
     public uint MountId { get; set; }
     internal long LastCombatTimeMs { get; private set; }
+    internal bool InCombatStance { get; set; }
+    internal float LastSavedX { get; set; } = float.NaN;
+    internal float LastSavedY { get; set; } = float.NaN;
+    internal float LastSavedZ { get; set; } = float.NaN;
+    internal int LastSavedZoneId { get; set; }
+    internal long LastLocationSaveMs { get; set; }
     internal HashSet<ulong> VisibleNpcIds { get; } = [];
     internal Dictionary<ulong, short> VisibleQuestMarkers { get; } = [];
     internal float LastAoiX { get; set; } = float.NaN;
     internal float LastAoiY { get; set; } = float.NaN;
 
-    public static long ExpRequiredForLevel(int level) => Math.Max(1, level) * 500L;
+    public static long ExpRequiredForLevel(int level) =>
+        level <= 1 ? 500L : (long)Math.Round(500.0 * Math.Pow(level, 2.2));
     private static long MaxHpAt(int level) => 4500L + level * 500L;
     private static int MaxMpAt(int level) => 1900 + level * 100;
 
@@ -181,6 +188,30 @@ public sealed class ClientSession
     }
 
     public void MarkCombatActivity() => LastCombatTimeMs = Environment.TickCount64;
+
+    public bool TryPersistLocationIfMoved(long nowMs, long minIntervalMs = 10_000)
+    {
+        if (ActiveCharacter is not { } character || Phase != SessionPhase.InWorld)
+            return false;
+        if (nowMs - LastLocationSaveMs < minIntervalMs)
+            return false;
+
+        bool changed = CurrentZoneId != LastSavedZoneId
+            || float.IsNaN(LastSavedX)
+            || MathF.Abs(X - LastSavedX) > 25f
+            || MathF.Abs(Y - LastSavedY) > 25f
+            || MathF.Abs(Z - LastSavedZ) > 25f;
+        if (!changed)
+            return false;
+
+        _characters.UpdateLocation(character.Id, CurrentZoneId, X, Y, Z, Heading);
+        LastSavedZoneId = CurrentZoneId;
+        LastSavedX = X;
+        LastSavedY = Y;
+        LastSavedZ = Z;
+        LastLocationSaveMs = nowMs;
+        return true;
+    }
 
     public bool RegenerateVitals(long nowMs, out long hpDiff, out int mpDiff)
     {

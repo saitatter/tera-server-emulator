@@ -12,12 +12,14 @@ public sealed class LobbyHandlers
     private readonly ICharacterStore _characters;
     private readonly WorldManager _world;
     private readonly IInventoryStore _inventory;
+    private readonly bool _seedStarterEquipment;
 
-    public LobbyHandlers(ICharacterStore characters, WorldManager world, IInventoryStore inventory)
+    public LobbyHandlers(ICharacterStore characters, WorldManager world, IInventoryStore inventory, bool seedStarterEquipment = false)
     {
         _characters = characters;
         _world = world;
         _inventory = inventory;
+        _seedStarterEquipment = seedStarterEquipment;
     }
 
     [PacketHandler(GameOpcode.C_GET_USER_LIST)]
@@ -140,6 +142,9 @@ public sealed class LobbyHandlers
             return;
 
         Console.WriteLine($"[Session {session.SessionId}] Entering world as '{character.Name}' (id={character.Id}, template={session.TemplateId}, zone={session.CurrentZoneId}, pos=({session.X:F1},{session.Y:F1},{session.Z:F1}))");
+
+        if (_seedStarterEquipment)
+            _inventory.EnsureStarterEquipment(character.Id, character.Class);
 
         await session.SendPacketAsync(new SSelectUserPacket().Encode((ushort)GameOpcode.S_SELECT_USER), ct);
         await session.SendPacketAsync(new SLoginPacket

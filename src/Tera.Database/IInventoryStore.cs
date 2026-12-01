@@ -12,4 +12,11 @@ public interface IInventoryStore
     bool ApplyInventoryOrder(int characterId, IReadOnlyDictionary<long, uint> slots);
     bool ConsumeOrDelete(int characterId, uint container, uint slot, uint amount);
     void EnsureStarterItems(int characterId);
+    void EnsureStarterEquipment(int characterId, int characterClass);
+    bool LearnSkill(int characterId, uint skillId);
+    IReadOnlyList<uint> GetLearnedSkills(int characterId);
+    void SaveUserSettings(int characterId, byte[] data);
+    byte[]? GetUserSettings(int characterId);
+    void SaveAccountSettings(string accountName, byte[] data);
+    byte[]? GetAccountSettings(string accountName);
 }

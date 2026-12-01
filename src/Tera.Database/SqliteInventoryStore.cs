@@ -50,6 +50,20 @@ public sealed class SqliteInventoryStore : IInventoryStore
             );
             CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
             CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS character_learned_skills (
+                character_id INTEGER NOT NULL,
+                skill_id INTEGER NOT NULL,
+                PRIMARY KEY (character_id, skill_id)
+            );
+            CREATE TABLE IF NOT EXISTS character_client_settings (
+                character_id INTEGER PRIMARY KEY,
+                settings_blob BLOB NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS account_client_settings (
+                account_name TEXT PRIMARY KEY,
+                settings_blob BLOB NOT NULL
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -384,12 +398,135 @@ public sealed class SqliteInventoryStore : IInventoryStore
             INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
             SELECT $charId, item_id, 0, slot, amount FROM starter
             WHERE NOT EXISTS (SELECT 1 FROM inventory_seeded WHERE character_id = $charId)
-              AND NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = $charId);
+              AND NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = $charId AND container = 0);
             INSERT OR IGNORE INTO inventory_seeded (character_id) VALUES ($charId);
             """;
         cmd.Parameters.AddWithValue("$charId", characterId);
         cmd.ExecuteNonQuery();
         tx.Commit();
+    }
+
+    public void EnsureStarterEquipment(int characterId, int characterClass)
+    {
+        var (weapon, body, gloves, boots) = characterClass switch
+        {
+            0 => (10001u, 15004u, 15005u, 15006u), // Warrior
+            1 => (10002u, 15001u, 15002u, 15003u), // Lancer
+            2 => (10003u, 15004u, 15005u, 15006u), // Slayer
+            3 => (10004u, 15001u, 15002u, 15003u), // Berserker
+            4 => (10005u, 15007u, 15008u, 15009u), // Sorcerer
+            5 => (10006u, 15004u, 15005u, 15006u), // Archer
+            6 => (10007u, 15007u, 15008u, 15009u), // Priest
+            7 => (10008u, 15007u, 15008u, 15009u), // Mystic
+            8 => (80396u, 80397u, 80398u, 80399u), // Reaper
+            9 => (55005u, 15001u, 15002u, 15003u), // Gunner
+            10 => (82005u, 15001u, 15002u, 15003u), // Brawler
+            11 => (58171u, 15007u, 15008u, 15009u), // Ninja
+            12 => (59053u, 15004u, 15005u, 15006u), // Valkyrie (Glaiver)
+            _ => (10001u, 15004u, 15005u, 15006u)
+        };
+
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var tx = conn.BeginTransaction();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            WITH gear(item_id, slot) AS (VALUES ($w, 1), ($b, 3), ($g, 4), ($f, 5))
+            INSERT INTO inventory_items (character_id, item_id, container, slot, amount, soulbound)
+            SELECT $charId, item_id, 14, slot, 1, 1 FROM gear
+            WHERE NOT EXISTS (SELECT 1 FROM equipment_seeded WHERE character_id = $charId)
+              AND NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = $charId AND container = 14);
+            INSERT OR IGNORE INTO equipment_seeded (character_id) VALUES ($charId);
+            """;
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        cmd.Parameters.AddWithValue("$w", (long)weapon);
+        cmd.Parameters.AddWithValue("$b", (long)body);
+        cmd.Parameters.AddWithValue("$g", (long)gloves);
+        cmd.Parameters.AddWithValue("$f", (long)boots);
+        cmd.ExecuteNonQuery();
+        tx.Commit();
+    }
+
+    public bool LearnSkill(int characterId, uint skillId)
+    {
+        if (skillId == 0)
+            return false;
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT OR IGNORE INTO character_learned_skills (character_id, skill_id) VALUES ($charId, $skillId);";
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        cmd.Parameters.AddWithValue("$skillId", (long)skillId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public IReadOnlyList<uint> GetLearnedSkills(int characterId)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT skill_id FROM character_learned_skills WHERE character_id = $charId ORDER BY skill_id ASC;";
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        var list = new List<uint>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add((uint)r.GetInt64(0));
+        return list;
+    }
+
+    public void SaveUserSettings(int characterId, byte[] data)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO character_client_settings (character_id, settings_blob)
+            VALUES ($charId, $blob)
+            ON CONFLICT(character_id) DO UPDATE SET settings_blob = excluded.settings_blob;
+            """;
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        cmd.Parameters.AddWithValue("$blob", data);
+        cmd.ExecuteNonQuery();
+    }
+
+    public byte[]? GetUserSettings(int characterId)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT settings_blob FROM character_client_settings WHERE character_id = $charId;";
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        return cmd.ExecuteScalar() as byte[];
+    }
+
+    public void SaveAccountSettings(string accountName, byte[] data)
+    {
+        if (string.IsNullOrWhiteSpace(accountName))
+            return;
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO account_client_settings (account_name, settings_blob)
+            VALUES ($acc, $blob)
+            ON CONFLICT(account_name) DO UPDATE SET settings_blob = excluded.settings_blob;
+            """;
+        cmd.Parameters.AddWithValue("$acc", accountName);
+        cmd.Parameters.AddWithValue("$blob", data);
+        cmd.ExecuteNonQuery();
+    }
+
+    public byte[]? GetAccountSettings(string accountName)
+    {
+        if (string.IsNullOrWhiteSpace(accountName))
+            return null;
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT settings_blob FROM account_client_settings WHERE account_name = $acc;";
+        cmd.Parameters.AddWithValue("$acc", accountName);
+        return cmd.ExecuteScalar() as byte[];
     }
 
     private static uint GetCapacity(uint container) => container switch

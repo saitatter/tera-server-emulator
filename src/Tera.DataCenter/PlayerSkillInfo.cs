@@ -11,4 +11,8 @@ public sealed record PlayerSkillInfo(
     uint RedirectSkillId = 0,
     int InvincibleMs = 0,
     bool IsNonDamaging = false,
-    int[]? StageDurationsMs = null);
+    int[]? StageDurationsMs = null,
+    int HitDelayMs = 0,
+    float AttackRange = 0f,
+    float AttackAngle = 360f,
+    float OffsetDistance = 0f);

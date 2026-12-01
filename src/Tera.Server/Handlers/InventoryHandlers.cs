@@ -162,6 +162,23 @@ public sealed class InventoryHandlers
         return true;
     }
 
+    public IReadOnlyList<uint> GetLearnedSkills(int characterId) => _inventory.GetLearnedSkills(characterId);
+    public byte[]? GetUserSettings(int characterId) => _inventory.GetUserSettings(characterId);
+    public void SaveUserSettings(int characterId, byte[] data) => _inventory.SaveUserSettings(characterId, data);
+    public byte[]? GetAccountSettings(string accountName) => _inventory.GetAccountSettings(accountName);
+    public void SaveAccountSettings(string accountName, byte[] data) => _inventory.SaveAccountSettings(accountName, data);
+
+    [PacketHandler(GameOpcode.C_SHOW_ITEM_TOOLTIP_EX, quiet: true)]
+    public Task OnShowItemTooltipEx(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (packet.Length < 18)
+            return Task.CompletedTask;
+        uint type = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(6, 4));
+        ulong dbId = BinaryPrimitives.ReadUInt64LittleEndian(packet.AsSpan(10, 8));
+        Console.WriteLine($"[Session {session.SessionId}] Tooltip request type={type}, dbId={dbId}.");
+        return Task.CompletedTask;
+    }
+
     [PacketHandler(GameOpcode.C_SHOW_ITEMLIST)]
     public Task OnShowItemList(ClientSession session, byte[] packet, CancellationToken ct)
     {
@@ -266,6 +283,16 @@ public sealed class InventoryHandlers
 
         if (useInfo is { VehicleId: > 0 })
         {
+            if (useInfo.LinkSkillId > 0 && _inventory.LearnSkill(charId, (uint)useInfo.LinkSkillId))
+            {
+                _inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1);
+                await SendInventoryAsync(session, ct);
+                await _worldHandlers.SendSkillListAsync(session, ct);
+                await _worldHandlers.MountAsync(session, useInfo.VehicleId, ct);
+                await session.SendSystemChatAsync($"Learned {useInfo.Name}! It is now in Skills (K) -> Ride and can be dragged to your hotbar.", ct);
+                return;
+            }
+
             uint nextMount = session.MountId == useInfo.VehicleId ? 0u : useInfo.VehicleId;
             await _worldHandlers.MountAsync(session, nextMount, ct);
             await session.SendSystemChatAsync(nextMount == 0
@@ -288,6 +315,8 @@ public sealed class InventoryHandlers
             if (!_inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1))
                 return;
 
+            long beforeHp = session.CurrentHp;
+            int beforeMp = session.CurrentMp;
             if (item.ItemId == ManaPotionId)
                 session.Heal(hpAmount: 0, mpAmount: Math.Max(500, session.MaxMp / 2));
             else if (item.ItemId == HealthPotionId)
@@ -297,14 +326,30 @@ public sealed class InventoryHandlers
 
             session.PersistProgression();
 
+            if (session.CurrentHp > beforeHp)
+            {
+                await _world.BroadcastInZoneAsync(session.CurrentZoneId, new SCreatureChangeHpPacket
+                {
+                    CurHp = session.CurrentHp,
+                    MaxHp = session.MaxHp,
+                    Diff = session.CurrentHp - beforeHp,
+                    Type = 1,
+                    Target = session.GameId,
+                    Source = session.GameId
+                }.Encode(), excludeGameId: null, ct);
+            }
+
             await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
             await session.SendPacketAsync(new SPlayerChangeMpPacket
             {
                 Current = session.CurrentMp,
                 Max = session.MaxMp,
+                Diff = session.CurrentMp - beforeMp,
+                Type = 1,
                 Target = session.GameId,
                 Source = session.GameId
             }.Encode(), ct);
+            await session.SendPacketAsync(BuildStartCooltimeItemPacket(item.ItemId, seconds: 10), ct, quiet: true);
             await SendInventoryAsync(session, ct);
             return;
         }
@@ -324,6 +369,14 @@ public sealed class InventoryHandlers
             string label = useInfo?.Name ?? $"Item #{item.ItemId}";
             await session.SendSystemChatAsync($"[Inventory] Using {label} is not supported yet.", ct);
         }
+    }
+
+    private static byte[] BuildStartCooltimeItemPacket(uint itemId, int seconds)
+    {
+        var writer = new PacketWriter((ushort)GameOpcode.S_START_COOLTIME_ITEM, 16);
+        writer.WriteUInt32(itemId);
+        writer.WriteInt32(seconds);
+        return writer.ToArray();
     }
 
     private static uint ResolveEquipmentSlot(string? category) =>

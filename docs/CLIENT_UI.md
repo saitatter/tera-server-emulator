@@ -16,6 +16,14 @@ The wiki describes 40 bag slots for a fresh character. The emulator currently ex
 
 Fresh emulator characters receive consumables. Equipment already in SQLite is sent in the character's login appearance and equipment container. The original GF `115.02` class-specific starting kit remains unverified.
 
+The single bag supports dragging to a free slot, swapping occupied slots, and applying the client's sort order. The GF desktop sent drag requests and received bag refreshes. Encrypted loopback confirmed the persisted order after reconnect. Item tooltip requests and secondary pockets remain open.
+
+## Sticky Grass and the Sorrow Tree
+
+NPC contacts use the installed client's localized quest and villager dialogue entries. Mission `59902` places Sticky Grass near Jerdan during the gathering task. Collecting it gives Sticky Grass and restores missing recipe ingredients from earlier saves. Use **Needle and Thread** to patch Zo-Zo, deliver the toy to Anya, then interact with the destination object. The GF desktop gathered the grass, used the item, turned in the mission, and arrived in zone `9827`. [Protocol evidence](PROTOCOL.md#npc-dialogue-collection-and-inventory-movement)
+
+The next offer comes from NPC `827:105` near the arrival point. An encrypted run with the real catalog completed the next two missions, including their solo kills and the village territory. The desktop checks cover the dialog pages, inventory sort control, and the village tracker transition.
+
 ## Achievements, Calendar, and Shop
 
 | Panel | Local server behavior |

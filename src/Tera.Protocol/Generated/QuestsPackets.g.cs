@@ -32,6 +32,230 @@ public sealed record CNpcContactPacket
     }
 }
 
+public sealed record CCollectionPickstartPacket
+{
+    public ulong GameId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_COLLECTION_PICKSTART;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        return writer.ToArray();
+    }
+
+    public static CCollectionPickstartPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        return new CCollectionPickstartPacket
+        {
+            GameId = v_GameId,
+        };
+    }
+}
+
+public sealed record CCollectionPickendPacket
+{
+    public ulong Reserved { get; init; }
+    public int Type { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_COLLECTION_PICKEND;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Reserved);
+        writer.WriteInt32(Type);
+        return writer.ToArray();
+    }
+
+    public static CCollectionPickendPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_Reserved = reader.ReadUInt64();
+        int v_Type = reader.ReadInt32();
+        return new CCollectionPickendPacket
+        {
+            Reserved = v_Reserved,
+            Type = v_Type,
+        };
+    }
+}
+
+public sealed record SSpawnCollectionPacket
+{
+    public ulong GameId { get; init; }
+    public int TemplateId { get; init; }
+    public int Amount { get; init; } = 1;
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; } = 0;
+    public bool Extractor { get; init; } = false;
+    public bool ExtractorDisabled { get; init; } = false;
+    public int ExtractorDisabledTime { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SPAWN_COLLECTION;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(TemplateId);
+        writer.WriteInt32(Amount);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        writer.WriteBool(Extractor);
+        writer.WriteBool(ExtractorDisabled);
+        writer.WriteInt32(ExtractorDisabledTime);
+        return writer.ToArray();
+    }
+
+    public static SSpawnCollectionPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_TemplateId = reader.ReadInt32();
+        int v_Amount = reader.ReadInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        bool v_Extractor = reader.ReadBool();
+        bool v_ExtractorDisabled = reader.ReadBool();
+        int v_ExtractorDisabledTime = reader.ReadInt32();
+        return new SSpawnCollectionPacket
+        {
+            GameId = v_GameId,
+            TemplateId = v_TemplateId,
+            Amount = v_Amount,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+            Extractor = v_Extractor,
+            ExtractorDisabled = v_ExtractorDisabled,
+            ExtractorDisabledTime = v_ExtractorDisabledTime,
+        };
+    }
+}
+
+public sealed record SDespawnCollectionPacket
+{
+    public ulong GameId { get; init; }
+    public bool Collected { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DESPAWN_COLLECTION;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteBool(Collected);
+        return writer.ToArray();
+    }
+
+    public static SDespawnCollectionPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        bool v_Collected = reader.ReadBool();
+        return new SDespawnCollectionPacket
+        {
+            GameId = v_GameId,
+            Collected = v_Collected,
+        };
+    }
+}
+
+public sealed record SCollectionPickstartPacket
+{
+    public ulong User { get; init; }
+    public ulong Collection { get; init; }
+    public long Duration { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_COLLECTION_PICKSTART;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(User);
+        writer.WriteUInt64(Collection);
+        writer.WriteInt64(Duration);
+        return writer.ToArray();
+    }
+
+    public static SCollectionPickstartPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_User = reader.ReadUInt64();
+        ulong v_Collection = reader.ReadUInt64();
+        long v_Duration = reader.ReadInt64();
+        return new SCollectionPickstartPacket
+        {
+            User = v_User,
+            Collection = v_Collection,
+            Duration = v_Duration,
+        };
+    }
+}
+
+public sealed record SCollectionPickendPacket
+{
+    public ulong User { get; init; }
+    public ulong Collection { get; init; }
+    public int Type { get; init; }
+    public int Fatigability { get; init; } = 0;
+    public bool Critical { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_COLLECTION_PICKEND;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(User);
+        writer.WriteUInt64(Collection);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Fatigability);
+        writer.WriteBool(Critical);
+        return writer.ToArray();
+    }
+
+    public static SCollectionPickendPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_User = reader.ReadUInt64();
+        ulong v_Collection = reader.ReadUInt64();
+        int v_Type = reader.ReadInt32();
+        int v_Fatigability = reader.ReadInt32();
+        bool v_Critical = reader.ReadBool();
+        return new SCollectionPickendPacket
+        {
+            User = v_User,
+            Collection = v_Collection,
+            Type = v_Type,
+            Fatigability = v_Fatigability,
+            Critical = v_Critical,
+        };
+    }
+}
+
 public sealed record CDialogPacket
 {
     public ulong Context { get; init; }

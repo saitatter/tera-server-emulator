@@ -32,6 +32,7 @@ public sealed class InventoryHandlers
     private readonly WorldManager _world;
     private readonly WorldHandlers _worldHandlers;
     private readonly GameDataCatalog _catalog;
+    private QuestHandlers? _questHandlers;
     private readonly ConcurrentDictionary<ulong, DroppedLoot> _drops = new();
     private long _nextDropGameId = 0x0000C000_00000001L;
 
@@ -42,6 +43,8 @@ public sealed class InventoryHandlers
         _worldHandlers = worldHandlers;
         _catalog = catalog ?? GameDataCatalog.Empty;
     }
+
+    internal void AttachQuestHandlers(QuestHandlers quests) => _questHandlers = quests;
 
     public async Task SendInventoryAsync(ClientSession session, CancellationToken ct, bool open = false,
         bool requested = false, uint? requestedContainer = null)
@@ -244,6 +247,10 @@ public sealed class InventoryHandlers
             return;
         }
 
+        if (item.DbId == (long)dbId && item.ItemId == itemId && _questHandlers is not null
+            && await _questHandlers.OnQuestItemUsedAsync(session, item.ItemId, ct))
+            return;
+
         if (item.ItemId == CampfireItemId)
         {
             if (!_inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1))
@@ -254,6 +261,8 @@ public sealed class InventoryHandlers
         }
 
         var useInfo = _catalog.FindItemUseInfo((int)item.ItemId);
+        if (useInfo?.Category == "quest")
+            return;
 
         if (useInfo is { VehicleId: > 0 })
         {
@@ -361,14 +370,51 @@ public sealed class InventoryHandlers
     [PacketHandler(GameOpcode.C_MOVE_ITEM)]
     public async Task OnMoveItem(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is not { } character || packet.Length != 44)
             return;
 
         var req = CMoveItemPacket.Decode(packet);
-        if (_inventory.MoveOrSwap(session.ActiveCharacter.Id, SqliteInventoryStore.ContainerInventory, req.FromSlot, SqliteInventoryStore.ContainerInventory, req.ToSlot))
+        if (req.GameId != session.GameId
+            || req.FromContainer != SqliteInventoryStore.ContainerInventory || req.FromPocket != 0
+            || req.ToContainer != SqliteInventoryStore.ContainerInventory || req.ToPocket != 0)
+            return;
+
+        if (_inventory.MoveOrSwap(character.Id, req.FromContainer, req.FromSlot, req.ToContainer, req.ToSlot))
+            await SendInventoryAsync(session, ct, requestedContainer: req.ToContainer);
+    }
+
+    [PacketHandler(GameOpcode.C_APPLY_INVEN_POCKET_SORT)]
+    public async Task OnApplyInventorySort(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        const int headerSize = 17;
+        const int rowSize = 16;
+        if (session.ActiveCharacter is not { } character || packet.Length < headerSize)
+            return;
+
+        var reader = new PacketReader(packet);
+        int count = reader.ReadUInt16();
+        int offset = reader.ReadUInt16();
+        reader.Position = 12;
+        if (count == 0 || count > SqliteInventoryStore.MaxInventorySlots || reader.ReadInt32() != 0)
+            return;
+
+        var order = new Dictionary<long, uint>(count);
+        for (int i = 0; i < count; i++)
         {
-            await SendInventoryAsync(session, ct);
+            if (offset < headerSize || offset > packet.Length - rowSize)
+                return;
+            reader.Position = offset;
+            if (reader.ReadUInt16() != offset)
+                return;
+            offset = reader.ReadUInt16();
+            uint slot = reader.ReadUInt32();
+            long item = reader.ReadInt64();
+            if (!order.TryAdd(item, slot))
+                return;
         }
+
+        if (offset == 0 && _inventory.ApplyInventoryOrder(character.Id, order))
+            await SendInventoryAsync(session, ct, requestedContainer: SqliteInventoryStore.ContainerInventory);
     }
 
     [PacketHandler(GameOpcode.C_DEL_ITEM)]

@@ -346,8 +346,12 @@ public sealed record CUnequipItemPacket
 
 public sealed record CMoveItemPacket
 {
-    public uint GameId { get; init; }
+    public ulong GameId { get; init; }
+    public uint FromContainer { get; init; }
+    public uint FromPocket { get; init; }
     public uint FromSlot { get; init; }
+    public uint ToContainer { get; init; }
+    public uint ToPocket { get; init; }
     public uint ToSlot { get; init; }
 
     public const GameOpcode DefaultOpcode = GameOpcode.C_MOVE_ITEM;
@@ -357,8 +361,13 @@ public sealed record CMoveItemPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt32(GameId);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(FromContainer);
+        writer.WriteUInt32(FromPocket);
         writer.WriteUInt32(FromSlot);
+        writer.WriteUInt32(ToContainer);
+        writer.WriteUInt32(ToPocket);
         writer.WriteUInt32(ToSlot);
         return writer.ToArray();
     }
@@ -366,13 +375,22 @@ public sealed record CMoveItemPacket
     public static CMoveItemPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        uint v_GameId = reader.ReadUInt32();
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_FromContainer = reader.ReadUInt32();
+        uint v_FromPocket = reader.ReadUInt32();
         uint v_FromSlot = reader.ReadUInt32();
+        uint v_ToContainer = reader.ReadUInt32();
+        uint v_ToPocket = reader.ReadUInt32();
         uint v_ToSlot = reader.ReadUInt32();
         return new CMoveItemPacket
         {
             GameId = v_GameId,
+            FromContainer = v_FromContainer,
+            FromPocket = v_FromPocket,
             FromSlot = v_FromSlot,
+            ToContainer = v_ToContainer,
+            ToPocket = v_ToPocket,
             ToSlot = v_ToSlot,
         };
     }

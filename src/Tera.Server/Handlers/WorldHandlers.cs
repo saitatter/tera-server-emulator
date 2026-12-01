@@ -114,6 +114,8 @@ public sealed partial class WorldHandlers
         await _world.BroadcastInZoneAsync(session.CurrentZoneId, wire, excludeGameId: session.GameId, ct);
 
         await RefreshNpcVisibilityAsync(session, ct);
+        if (_questHandlers is not null)
+            await _questHandlers.OnPlayerMovedAsync(session, ct);
     }
 
     public async Task MountAsync(ClientSession session, uint mountId, CancellationToken ct)
@@ -247,7 +249,7 @@ public sealed partial class WorldHandlers
         await _world.HideAsync(session, ct);
         session.BeginWorldLoad(zone, x, y, z);
         _questHandlers?.ClearDialog(session);
-        _questHandlers?.ClearWorkObjects(session);
+        _questHandlers?.ClearQuestObjects(session);
         await session.SendPacketAsync(new SLoadTopoPacket(zone, x, y, z).Encode((ushort)GameOpcode.S_LOAD_TOPO), ct);
         return true;
     }

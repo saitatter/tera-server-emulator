@@ -9,6 +9,7 @@ public interface IInventoryStore
     InventoryItemRecord? GetByDbId(int characterId, long dbId);
     long AddItem(int characterId, uint itemId, uint amount, uint container = 0, uint? preferredSlot = null, uint enchant = 0, bool soulbound = false);
     bool MoveOrSwap(int characterId, uint fromContainer, uint fromSlot, uint toContainer, uint toSlot, bool allowSwap = true);
+    bool ApplyInventoryOrder(int characterId, IReadOnlyDictionary<long, uint> slots);
     bool ConsumeOrDelete(int characterId, uint container, uint slot, uint amount);
     void EnsureStarterItems(int characterId);
 }

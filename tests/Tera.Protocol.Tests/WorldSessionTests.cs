@@ -382,6 +382,157 @@ public sealed class WorldSessionTests
     }
 
     [Fact]
+    public async Task InventoryDragAndSortPersistAcrossReconnect()
+    {
+        await using var host = new LoopbackGame();
+        var client = await host.ConnectAsync();
+        int character = host.CreateCharacter("Mover");
+        var entry = await client.EnterWorldAsync(character);
+        ulong gameId = new PacketReader(entry.Single(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_ME)).ReadUInt64();
+        long first = host.Inventory.GetBySlot(character, 0, 0)!.DbId;
+        long second = host.Inventory.GetBySlot(character, 0, 1)!.DbId;
+
+        await MoveAsync(gameId, 0, 18, pocket: 1);
+        Assert.DoesNotContain(GameOpcode.S_ITEMLIST, await client.BarrierAsync());
+        await MoveAsync(gameId + 1, 0, 18);
+        Assert.DoesNotContain(GameOpcode.S_ITEMLIST, await client.BarrierAsync());
+
+        await MoveAsync(gameId, 0, 18);
+        await client.ReadThroughAsync(GameOpcode.S_ITEMLIST);
+        Assert.Equal(first, host.Inventory.GetBySlot(character, 0, 18)!.DbId);
+        Assert.Null(host.Inventory.GetBySlot(character, 0, 0));
+        await MoveAsync(gameId, 18, 1);
+        await client.ReadThroughAsync(GameOpcode.S_ITEMLIST);
+        Assert.Equal(second, host.Inventory.GetBySlot(character, 0, 18)!.DbId);
+        Assert.Equal(first, host.Inventory.GetBySlot(character, 0, 1)!.DbId);
+
+        await SortAsync((0u, first), (1u, long.MaxValue));
+        Assert.DoesNotContain(GameOpcode.S_ITEMLIST, await client.BarrierAsync());
+        Assert.Equal(first, host.Inventory.GetBySlot(character, 0, 1)!.DbId);
+        await SortAsync((18u, first), (1u, second));
+        await client.ReadThroughAsync(GameOpcode.S_ITEMLIST);
+        await client.DisconnectAsync();
+        var returning = await host.ConnectAsync();
+        await returning.EnterWorldAsync(character);
+        Assert.Equal(first, host.Inventory.GetBySlot(character, 0, 18)!.DbId);
+        Assert.Equal(second, host.Inventory.GetBySlot(character, 0, 1)!.DbId);
+
+        Task MoveAsync(ulong user, uint from, uint to, uint pocket = 0) => client.SendAsync(GameOpcode.C_MOVE_ITEM, w =>
+        {
+            w.WriteUInt64(0);
+            w.WriteUInt64(user);
+            w.WriteUInt32(0);
+            w.WriteUInt32(0);
+            w.WriteUInt32(from);
+            w.WriteUInt32(0);
+            w.WriteUInt32(pocket);
+            w.WriteUInt32(to);
+        });
+
+        Task SortAsync((uint Slot, long Item) firstRow, (uint Slot, long Item) secondRow) =>
+            client.SendAsync(GameOpcode.C_APPLY_INVEN_POCKET_SORT, w =>
+            {
+                w.WriteUInt16(2);
+                w.WriteUInt16(17);
+                w.WriteUInt16(0);
+                w.WriteUInt16(0);
+                w.WriteInt32(0);
+                w.WriteByte(0);
+                WriteRow(firstRow, 17, 33);
+                WriteRow(secondRow, 33, 0);
+
+                void WriteRow((uint Slot, long Item) row, ushort offset, ushort next)
+                {
+                    w.WriteUInt16(offset);
+                    w.WriteUInt16(next);
+                    w.WriteUInt32(row.Slot);
+                    w.WriteInt64(row.Item);
+                }
+            });
+    }
+
+    [Fact]
+    public async Task QuestCollectionResumesSavedStepAndSupportsCraftDeliveryAndTravel()
+    {
+        await using var host = new LoopbackGame(withMonster: true, withCollection: true);
+        var client = await host.ConnectAsync();
+        int character = host.CreateCharacter("Gatherer");
+        Assert.True(host.Quests.Accept(character, 9103, step: 6, targetCount: 0));
+        var entry = await client.EnterWorldAsync(character);
+        var node = SSpawnCollectionPacket.Decode(entry.Single(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_COLLECTION));
+        var guide = entry.Where(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_NPC)
+            .Select(packet => SSpawnNpcPacket.Decode(packet)).Single(npc => npc.TemplateId == 3);
+        Assert.Equal(402, node.TemplateId);
+        await ContactAsync();
+        var villager = ReadDialogKeys((await client.ReadThroughAsync(GameOpcode.S_DIALOG))[^1]);
+        Assert.Equal((0u, 3u, 9000u, 1u), (villager.Type, villager.Key1, villager.Key2, villager.TextId));
+
+        await client.SendAsync(new CCollectionPickstartPacket { GameId = node.GameId }.Encode());
+        Assert.DoesNotContain(GameOpcode.S_COLLECTION_PICKSTART, await client.BarrierAsync());
+        await client.SendLocationAsync(node.X);
+        await client.SendAsync(new CCollectionPickstartPacket { GameId = node.GameId }.Encode());
+        var animation = SCollectionPickstartPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_COLLECTION_PICKSTART))[^1]);
+        Assert.Equal(node.GameId, animation.Collection);
+        await client.SendAsync(new CCollectionPickendPacket { Type = 1 }.Encode());
+        Assert.Equal(1, SCollectionPickendPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_COLLECTION_PICKEND))[^1]).Type);
+        Assert.Equal(6, host.Quests.Get(character, 9103)!.Step);
+        await client.SendAsync(new CCollectionPickstartPacket { GameId = node.GameId }.Encode());
+        await client.ReadThroughAsync(GameOpcode.S_COLLECTION_PICKSTART);
+        Assert.Equal(3, SCollectionPickendPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_COLLECTION_PICKEND))[^1]).Type);
+        Assert.True(SDespawnCollectionPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_DESPAWN_COLLECTION))[^1]).Collected);
+        await client.ReadThroughAsync(GameOpcode.S_QUEST_INFO);
+        Assert.Equal(7, host.Quests.Get(character, 9103)!.Step);
+        Assert.NotNull(FindItem(81251));
+        Assert.NotNull(FindItem(81255));
+
+        await client.SendAsync(GameOpcode.C_USE_ITEM, w =>
+        {
+            w.WriteUInt64(0);
+            w.WriteUInt64(0);
+            w.WriteUInt32(81252);
+            w.WriteUInt64((ulong)FindItem(81252)!.DbId);
+            for (int i = 32; i < 83; i++)
+                w.WriteByte(0);
+        });
+        await client.ReadThroughAsync(GameOpcode.S_QUEST_INFO);
+        Assert.Equal(8, host.Quests.Get(character, 9103)!.Step);
+        Assert.Null(FindItem(81251));
+        Assert.Null(FindItem(81255));
+        Assert.NotNull(FindItem(81253));
+
+        await client.SendLocationAsync(16350f);
+        await ContactAsync();
+        var contacted = await client.ReadThroughAsync(GameOpcode.S_DIALOG);
+        var narrative = ReadDialogKeys(contacted[^1]);
+        Assert.Equal((3u, 9103u, 8u, 7u), (narrative.Type, narrative.Key1, narrative.QuestTaskId, narrative.TextId));
+        Assert.Equal(9, host.Quests.Get(character, 9103)!.Step);
+        Assert.Null(FindItem(81252));
+        Assert.Null(FindItem(81253));
+        var work = SSpawnWorkobjectPacket.Decode(contacted.Single(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_WORKOBJECT));
+        Assert.True(host.Quests.Accept(character, 9104, step: 1, targetCount: 1));
+        await client.SendAsync(new CPrepareWorkobjectPacket { GameId = work.GameId }.Encode());
+        var target = new PacketReader((await client.ReadThroughAsync(GameOpcode.S_LOAD_TOPO))[^1]);
+        Assert.Equal(9827, target.ReadInt32());
+        await client.FinishLoadingAsync();
+        Assert.Equal(10, host.Quests.Get(character, 9103)!.Step);
+        await client.SendLocationAsync(-13900f, -22100f, -4500f);
+        Assert.DoesNotContain(GameOpcode.S_QUEST_INFO, await client.BarrierAsync());
+        Assert.Equal(1, host.Quests.Get(character, 9104)!.Step);
+        await client.SendLocationAsync(-13900f, -22100f, -3470f);
+        await client.ReadThroughAsync(GameOpcode.S_QUEST_INFO);
+        Assert.Equal(2, host.Quests.Get(character, 9104)!.Step);
+
+        Task ContactAsync() => client.SendAsync(GameOpcode.C_NPC_CONTACT, w => w.WriteUInt64(guide.GameId));
+        InventoryItemRecord? FindItem(uint id) => host.Inventory.GetByCharacter(character, 0).SingleOrDefault(item => item.ItemId == id);
+
+        static (uint Type, uint Key1, uint Key2, uint QuestTaskId, uint TextId) ReadDialogKeys(byte[] packet)
+        {
+            var reader = new PacketReader(packet) { Position = 20 };
+            return (reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32());
+        }
+    }
+
+    [Fact]
     public async Task InventoryRequestAndOptionalPanelsReturnLocalState()
     {
         await using var host = new LoopbackGame();
@@ -569,7 +720,7 @@ public sealed class WorldSessionTests
         public SqliteInventoryStore Inventory { get; }
 
         public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100,
-            int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null)
+            int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null, bool withCollection = false)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
@@ -605,6 +756,39 @@ public sealed class WorldSessionTests
                     File.WriteAllText(Path.Combine(_data.FullName, "shop_items.json"), JsonSerializer.Serialize(shopItems));
                     ItemUseInfo[] itemUse = [new(60261, "Riding Skill: Night Mare", "skillbook", "SKILLBOOK", 14100062, 161)];
                     File.WriteAllText(Path.Combine(_data.FullName, "item_use.json"), JsonSerializer.Serialize(itemUse));
+                }
+                if (withCollection)
+                {
+                    quests.Add(new(9103, null,
+                    [
+                        new(6, 7, QuestTaskKind.Gather, [new([], 1, CollectionId: 402, ItemId: 81251)], new(5, 17000, 1253, -4410))
+                            { GrantedItems = [new(81251, 1)], RestoredItems = [new(81252, 1), new(81255, 1)] },
+                        new(7, 8, QuestTaskKind.UseItem, [new([], 1, ItemId: 81252)], null)
+                            { ConsumedItems = [new(81251, 1), new(81255, 1)], GrantedItems = [new(81253, 1)] },
+                        new(8, 9, QuestTaskKind.DeliverItem, [new([guide], 1, ItemId: 81253)], null)
+                            { DialogTextId = 7, ConsumedItems = [new(81252, 1), new(81253, 1)] },
+                        new(9, 10, QuestTaskKind.WorkObject, [new([], 1, 81813)], null),
+                        new(10, null, QuestTaskKind.VisitNpc, [new([new QuestNpc(827, 100)], 1)], new(9827, -12142, -27790, -4393))
+                    ]));
+                    quests.Add(new(9104, null,
+                    [
+                        new(1, 2, QuestTaskKind.ReachArea, [new([], 1, TerritoryId: 82700501)], new(9827, -13900, -22100, -3470))
+                        {
+                            Area = new QuestArea(9827, 82700501,
+                            [
+                                new(9827, -14000, -22200, -3470), new(9827, -13800, -22200, -3470),
+                                new(9827, -13800, -22000, -3470), new(9827, -14000, -22000, -3470)
+                            ], -3700, -3200)
+                        },
+                        new(2, null, QuestTaskKind.VisitNpc, [new([guide], 1)], null)
+                    ]));
+                    QuestWorkObject[] work = [new(81813, 9103, 9, 9, 10, [new(5, 16350, 1253, -4410)])
+                        { Destination = new(9827, -12142, -27790, -4393) }];
+                    QuestCollection[] collections = [new(402, [new(5, 17000, 1253, -4410)])];
+                    VillagerDialogue[] dialogue = [new(9000, 3, 1)];
+                    File.WriteAllText(Path.Combine(_data.FullName, "work_objects.json"), JsonSerializer.Serialize(work));
+                    File.WriteAllText(Path.Combine(_data.FullName, "quest_collections.json"), JsonSerializer.Serialize(collections));
+                    File.WriteAllText(Path.Combine(_data.FullName, "villager_dialogues.json"), JsonSerializer.Serialize(dialogue));
                 }
                 File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);
@@ -736,16 +920,16 @@ public sealed class WorldSessionTests
             return packets;
         }
 
-        public Task SendLocationAsync(float x) => SendAsync(GameOpcode.C_PLAYER_LOCATION, writer =>
+        public Task SendLocationAsync(float x, float y = 1253f, float z = -4410f) => SendAsync(GameOpcode.C_PLAYER_LOCATION, writer =>
         {
             writer.WriteSingle(x);
-            writer.WriteSingle(1253f);
-            writer.WriteSingle(-4410f);
+            writer.WriteSingle(y);
+            writer.WriteSingle(z);
             writer.WriteInt16(0);
             writer.WriteInt16(0);
             writer.WriteSingle(x);
-            writer.WriteSingle(1253f);
-            writer.WriteSingle(-4410f);
+            writer.WriteSingle(y);
+            writer.WriteSingle(z);
             writer.WriteInt32(0);
             writer.WriteUInt16(0);
             writer.WriteByte(0);

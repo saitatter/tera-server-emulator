@@ -100,8 +100,13 @@ packet C_UNEQUIP_ITEM {
 }
 
 packet C_MOVE_ITEM {
-    uint32 GameId;
+    pad<8> Reserved;
+    uint64 GameId;
+    uint32 FromContainer;
+    uint32 FromPocket;
     uint32 FromSlot;
+    uint32 ToContainer;
+    uint32 ToPocket;
     uint32 ToSlot;
 }
 

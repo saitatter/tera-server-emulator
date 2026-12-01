@@ -17,3 +17,5 @@ public sealed record CharacterQuestRecord
 }
 
 public readonly record struct QuestObjectiveCredit(int Index, int RequiredCount);
+
+public readonly record struct QuestInventoryChange(uint ItemId, int Amount, bool RestoreMissing = false);

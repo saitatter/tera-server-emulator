@@ -41,6 +41,7 @@ internal sealed class GameServer
         world.AttachGmService(Gm);
         world.AttachInventoryHandlers(inventory);
         world.AttachQuestHandlers(_quests);
+        inventory.AttachQuestHandlers(_quests);
         Gm.AttachInventoryHandlers(inventory);
         Gm.AttachSocialHandlers(_social);
 
@@ -66,7 +67,7 @@ internal sealed class GameServer
     private Task OnCharacterLeavingAsync(ClientSession session, CancellationToken ct)
     {
         _quests.ClearDialog(session);
-        _quests.ClearWorkObjects(session);
+        _quests.ClearQuestObjects(session);
         return _social.RemoveDepartingMemberAsync(session, ct);
     }
 }

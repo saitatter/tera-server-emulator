@@ -10,7 +10,8 @@ public interface IQuestStore
     IReadOnlyDictionary<int, long> GetCompletionTimes(int characterId);
     bool Accept(int characterId, int questId, int step, int targetCount);
     CharacterQuestRecord? RecordObjectives(int characterId, int questId, int step, int targetCount,
-        IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount);
+        IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount,
+        IReadOnlyList<QuestInventoryChange>? completionItems = null);
     bool Complete(int characterId, int questId, CharacterProgression? reward = null);
     bool Abandon(int characterId, int questId);
 }

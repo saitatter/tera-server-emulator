@@ -22,10 +22,16 @@
 | `Tera.Server` (Transport & Lobby) | Verified (Live) | Encrypted handshake, `C_CHECK_VERSION`, `C_LOGIN_ARBITER`, character creation/selection/deletion, and world entry (`S_LOGIN`, `S_LOAD_TOPO`, `S_SPAWN_ME`). |
 | `Tera.DataCenter` | Verified (Local Artifact) | Decrypts `DataCenter_Final_EUR.dat` v387463 and caches 102 skill sets, 25,979 NPCs, 42,002 spawns, 2,591 quests, and 1,337 curated shop items (`VIPShop` + `StyleShopItemList`). The task reader recognized 3,082 single-NPC visit tasks and 980 kill tasks without unsupported conditions. |
 | `Tera.Database` | Verified (Unit + Headless) | Tests cover account slot limits, logout snapshots, inventory capacity, persisted equipment, per-objective quest counters, and atomic quest turn-in rewards. Existing local SQLite data loaded at startup. |
-| `Tera.Protocol` | Verified (Unit + Live Lobby) | 2,156 GF `115.02` opcodes registered and 144 with routes/send sites. Live traces confirm NPC contact, 28-byte dialog selections, inventory requests, and the web shop request. Headless coverage includes shop contract replies, skill cooldowns, and per-NPC marker updates. |
+| `Tera.Protocol` | Verified (Unit + Live) | 2,156 GF `115.02` opcodes registered and 151 with routes/send sites. Live traces confirm NPC contact, dialog events and selections, bag drag, collection, and the web shop request. Headless coverage includes inventory sort, shop contract replies, skill cooldowns, and per-NPC marker updates. |
 | World Session Lifecycle | Verified (Headless) | Single character reservation, visibility after topology acknowledgement, same-zone reload, position validation, lobby return, party cleanup, and disconnect persistence. |
 | Gameplay Systems (Combat, Loot, Quests, Social) | Verified (Partial Headless) | Encrypted loopback tests cover damage, NPC chase, viewer-scoped death/respawn, player death and revive, equipment persistence, contested loot, objective-specific quest progression, and quest marker coordinates. Official-client gameplay verification is pending. |
 | `Tera.Portal` | Scaffolded | Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`. |
+
+## Verification on 2026-12-01
+
+- The solution built with zero warnings and errors. All 34 tests passed. The deployed release rebuilt the schema 8 cache from GF DataCenter and passed all three localhost HTTP checks.
+- The GF desktop client completed Sticky Grass, used the quest recipe, interacted with the work object, entered zone `9827`, and turned in `59902`. The client sent nine 44-byte bag drags and received snapshots. SQLite confirmed the quest completion. [Dialogue, collection, and inventory evidence](PROTOCOL.md#npc-dialogue-collection-and-inventory-movement)
+- Encrypted tests verify the saved collection step, recipe and delivery, teleport, and rejection of a territory visit outside its height bounds. A separate run with the real GF catalog and a disposable database completed `59902`, `59903`, and `59904` in sequence.
 
 ## Verification on 2026-11-30
 

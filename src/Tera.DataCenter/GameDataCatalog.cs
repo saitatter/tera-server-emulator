@@ -31,7 +31,7 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed class GameDataCatalog
 {
-    private const string CacheSchema = "schema=6";
+    private const string CacheSchema = "schema=8";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -43,6 +43,8 @@ public sealed class GameDataCatalog
     private readonly Dictionary<int, QuestTemplateInfo> _questsById = new();
     private readonly Dictionary<QuestNpc, List<int>> _questsByNpc = new();
     private readonly Dictionary<int, QuestWorkObject> _workObjects = new();
+    private readonly Dictionary<int, QuestCollection> _questCollections = new();
+    private readonly Dictionary<QuestNpc, VillagerDialogue> _villagerDialogues = new();
     private AchievementTemplate[] _achievements = [];
     private ShopCatalogItem[] _shopItems = [];
     private Dictionary<int, ShopCatalogItem> _shopItemsById = new();
@@ -76,6 +78,8 @@ public sealed class GameDataCatalog
         string spawnsPath = Path.Combine(cacheDir, "spawns.tsv");
         string questsPath = Path.Combine(cacheDir, "quests.json");
         string workObjectsPath = Path.Combine(cacheDir, "work_objects.json");
+        string questCollectionsPath = Path.Combine(cacheDir, "quest_collections.json");
+        string villagerDialoguesPath = Path.Combine(cacheDir, "villager_dialogues.json");
         string achievementsPath = Path.Combine(cacheDir, "achievements.json");
         string shopItemsPath = Path.Combine(cacheDir, "shop_items.json");
         string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
@@ -83,6 +87,7 @@ public sealed class GameDataCatalog
 
         if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(playerSkillsPath) && File.Exists(npcsPath)
             && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath)
+            && File.Exists(questCollectionsPath) && File.Exists(villagerDialoguesPath)
             && File.Exists(achievementsPath) && File.Exists(shopItemsPath)
             && File.Exists(classSkillsPath) && File.Exists(itemUsePath)
             && File.ReadLines(metaPath).Contains(CacheSchema))
@@ -137,6 +142,8 @@ public sealed class GameDataCatalog
 
         WriteJson("quests.json", _questsById.Values.OrderBy(quest => quest.QuestId));
         WriteJson("work_objects.json", _workObjects.Values.OrderBy(obj => obj.TemplateId));
+        WriteJson("quest_collections.json", _questCollections.Values.OrderBy(collection => collection.TemplateId));
+        WriteJson("villager_dialogues.json", _villagerDialogues.Values.OrderBy(dialog => dialog.HuntingZoneId).ThenBy(dialog => dialog.TemplateId));
         WriteJson("achievements.json", _achievements);
         WriteJson("shop_items.json", _shopItems);
         WriteJson("class_skills.json", _classSkills);
@@ -235,6 +242,22 @@ public sealed class GameDataCatalog
             using var file = File.OpenRead(workObjectsPath);
             foreach (var item in JsonSerializer.Deserialize<QuestWorkObject[]>(file) ?? [])
                 catalog._workObjects[item.TemplateId] = item;
+        }
+
+        string questCollectionsPath = Path.Combine(cacheDir, "quest_collections.json");
+        if (File.Exists(questCollectionsPath))
+        {
+            using var file = File.OpenRead(questCollectionsPath);
+            foreach (var collection in JsonSerializer.Deserialize<QuestCollection[]>(file) ?? [])
+                catalog._questCollections[collection.TemplateId] = collection;
+        }
+
+        string villagerDialoguesPath = Path.Combine(cacheDir, "villager_dialogues.json");
+        if (File.Exists(villagerDialoguesPath))
+        {
+            using var file = File.OpenRead(villagerDialoguesPath);
+            foreach (var dialog in JsonSerializer.Deserialize<VillagerDialogue[]>(file) ?? [])
+                catalog._villagerDialogues[new QuestNpc(dialog.HuntingZoneId, dialog.TemplateId)] = dialog;
         }
         string achievementsPath = Path.Combine(cacheDir, "achievements.json");
         if (File.Exists(achievementsPath))
@@ -400,6 +423,8 @@ public sealed class GameDataCatalog
         foreach (var quest in new QuestTemplateReader(doc).ReadQuests())
             catalog.AddQuest(quest);
         catalog.ReadWorkObjects(doc);
+        catalog.ReadQuestCollections(doc);
+        catalog.ReadVillagerDialogues(doc);
         catalog._achievements = ReadAchievements(doc);
         catalog.SetShopItems(ReadShopItems(doc));
         catalog.ReadClassSkills(doc);
@@ -503,6 +528,8 @@ public sealed class GameDataCatalog
     public QuestTemplateInfo? FindQuest(int questId) => _questsById.GetValueOrDefault(questId);
 
     public QuestWorkObject? FindWorkObject(int templateId) => _workObjects.GetValueOrDefault(templateId);
+    public QuestCollection? FindQuestCollection(int templateId) => _questCollections.GetValueOrDefault(templateId);
+    public int FindVillagerDialogue(QuestNpc npc) => _villagerDialogues.GetValueOrDefault(npc).TextId;
 
     public IEnumerable<AchievementTemplate> GetAchievements(int characterClass) =>
         _achievements.Where(achievement => achievement.EligibleForClass(characterClass));
@@ -848,10 +875,10 @@ public sealed class GameDataCatalog
         }
     }
 
-    private void ReadWorkObjects(DataCenterDocument doc)
+    private static Dictionary<int, List<QuestPosition>> ReadObjectPositions(DataCenterDocument doc, string sheet)
     {
         var positions = new Dictionary<int, List<QuestPosition>>();
-        foreach (var entry in doc.GetSheets("StrSheet_WorkObjectLoc").SelectMany(doc.GetChildren))
+        foreach (var entry in doc.GetSheets(sheet).SelectMany(doc.GetChildren))
         {
             int id = GetIntAttr(doc, entry, "templateId");
             if (!positions.TryGetValue(id, out var locations))
@@ -868,17 +895,55 @@ public sealed class GameDataCatalog
                 locations.Add(new QuestPosition(zone, x, y, z));
             }
         }
+        return positions;
+    }
+
+    private void ReadWorkObjects(DataCenterDocument doc)
+    {
+        var positions = ReadObjectPositions(doc, "StrSheet_WorkObjectLoc");
         foreach (var item in doc.GetSheets("WorkObjectData").SelectMany(doc.GetChildren))
         {
             int id = GetIntAttr(doc, item, "templateId");
             int quest = GetIntAttr(doc, item, "isForQuestId");
             if (quest <= 0 || !positions.TryGetValue(id, out var locations) || locations.Count == 0)
                 continue;
+            // TW teleport 5990200 matches the final task coordinates in the GF quest.
+            var destination = id == 81813 && quest == 59902 && FindQuest(quest)?.FindTask(10)?.Position is { ZoneId: 9827 } next
+                ? (QuestPosition?)next : null;
             _workObjects[id] = new QuestWorkObject(id, quest, GetIntAttr(doc, item, "firstTaskId"),
                 GetIntAttr(doc, item, "lastTaskId"), GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray())
             {
-                SocialMotionId = GetIntAttr(doc, item, "socialMotionId")
+                SocialMotionId = GetIntAttr(doc, item, "socialMotionId"),
+                Destination = destination
             };
+        }
+    }
+
+    private void ReadQuestCollections(DataCenterDocument doc)
+    {
+        var positions = ReadObjectPositions(doc, "StrSheet_CollectionLoc");
+        foreach (var row in doc.GetSheets("Collections").SelectMany(doc.GetChildren))
+        {
+            int id = GetIntAttr(doc, row, "collectionId");
+            if (doc.GetAttributes(row).Any(attribute => attribute.Name == "questCollection" && attribute.Value is true)
+                && positions.TryGetValue(id, out var locations) && locations.Count > 0)
+                _questCollections[id] = new QuestCollection(id, locations.Distinct().ToArray());
+        }
+    }
+
+    private void ReadVillagerDialogues(DataCenterDocument doc)
+    {
+        foreach (var sheet in doc.GetSheets("VillagerDialog"))
+        {
+            int zone = GetIntAttr(doc, sheet, "huntingZoneId");
+            int template = GetIntAttr(doc, sheet, "id");
+            if (template <= 0)
+                continue;
+
+            var first = doc.GetChildren(sheet).FirstOrDefault(row => doc.GetName(row.NameIndex) == "Text"
+                && GetIntAttr(doc, row, "id") == 1 && row.ChildCount > 0);
+            if (first.NameIndex != 0)
+                _villagerDialogues.TryAdd(new QuestNpc(zone, template), new VillagerDialogue(zone, template, 1));
         }
     }
 

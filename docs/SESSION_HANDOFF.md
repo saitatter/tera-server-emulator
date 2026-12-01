@@ -3,9 +3,15 @@
 ## Current Local Setup
 - **Repository:** `C:\Users\saita\Desktop\repos\tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0).
 - **Extracted Client:** `C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe` (GF EU `115.02` x64, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`).
-- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with 144 routes or send sites. Cache schema 6 includes 46,835 GF character-template skill records with cooldowns, MP costs, default redirects, and immediate invulnerability windows. The cache also contains class and level skill unlocks, item and mount links, per-objective quest data, and 1,337 local shop items.
-- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261130-233143/` and writes to `data/tera-server-20261130-233143.stdout.log`. It rebuilt schema 6 from the installed DataCenter and loaded the existing SQLite database. The localhost endpoint returned HTTP 200 for `/api/status`, `/shop`, and `/api/shop/catalog`.
+- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with 151 routes or send sites. Cache schema 8 adds collection placements, localized dialogue keys, and the tutorial territory. The cache retains 46,835 GF player skill records and 1,337 local shop items.
+- **Deployed Build:** The headless server on port 7801 runs from `data/server-builds/20261201-102822/` and writes to `data/tera-server-20261201-102822.stdout.log`. It rebuilt schema 8 from the installed DataCenter and loaded the existing SQLite database. The localhost endpoints `/api/status`, `/shop`, and `/api/shop/catalog` returned HTTP 200.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
+
+## Latest Work on 2026-12-01
+
+- The GF desktop client resumed the saved Sticky Grass step on build `20261130-235336`, cancelled one collection attempt, gathered on retry, used Needle and Thread, completed `59902`, and entered zone `9827`. SQLite records completion for the existing character. Nine 44-byte bag drag requests each caused a bag refresh. Dialog page events and selections were observed in the client trace.
+- The new build supports the solo kill and village movement objectives in `59903` and `59904`. At the existing character's arrival point, NPC `827:105` offers `59903`. Prior kills before acceptance did not advance an active quest. Use the marker on this NPC to accept the next mission. [Protocol evidence](PROTOCOL.md#npc-dialogue-collection-and-inventory-movement)
+- Build and all 34 tests pass. Encrypted loopback covers slot swaps, sorting, collection cancellation and retry, recipe material consumption, work-object travel, and territory altitude checks. A separate encrypted run with the real GF catalog and a disposable database completed `59902`, `59903`, and `59904` in sequence.
 
 ## Latest Work on 2026-11-30
 
@@ -83,6 +89,6 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Recheck the cooldown overlay and cast lockout on a timed skill and verify overhead marker transitions on a quest NPC. A fresh character can also verify Glennock's labels, sample count, collection motion, and inventory capacity. The existing character advanced to `59902`.
+1. Exercise `59903` and `59904` in the GF desktop client. Capture the bag sort control and tooltip response requirements. Inspect the event-driven tasks in `59906` after the existing `59905` route.
 2. The GF client sent the native Tikat Shop request with type 63 and a subsequent cancellation. Confirm the corrected close response, capture the Dressing Room action separately, and validate one category and one product before streaming the full catalog. See [First Login and Client Panels](CLIENT_UI.md).
 3. Use two desktop clients to check nearby and distant NPC visibility and respawn, `S_SPAWN_USER`, zone changes, and parties. Track remaining quest, equipment, progression, and social flows in [Roadmap](../ROADMAP.md).

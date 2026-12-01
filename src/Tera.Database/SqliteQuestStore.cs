@@ -148,7 +148,8 @@ public sealed class SqliteQuestStore : IQuestStore
     }
 
     public CharacterQuestRecord? RecordObjectives(int characterId, int questId, int step, int targetCount,
-        IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount)
+        IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount,
+        IReadOnlyList<QuestInventoryChange>? completionItems = null)
     {
         if (credits.Count == 0 || step <= 0 || targetCount <= 0)
             return null;
@@ -188,6 +189,9 @@ public sealed class SqliteQuestStore : IQuestStore
         progress.Parameters.AddWithValue("$step", step);
         int total = Convert.ToInt32(progress.ExecuteScalar());
         bool advanced = total >= targetCount;
+        if (advanced && completionItems is not null
+            && !SqliteInventoryStore.ApplyQuestItems(conn, tx, characterId, completionItems))
+            return null;
 
         using var update = CreateQuestCommand(conn, tx, characterId, questId);
         update.CommandText = """

@@ -19,7 +19,13 @@ public sealed partial class QuestHandlers
     private readonly ConcurrentDictionary<long, List<VisibleWorkObject>> _visibleWorkObjects = new();
     private long _nextWorkObjectId = 0x0000E000_00000000;
 
-    internal void ClearWorkObjects(ClientSession session) => _visibleWorkObjects.TryRemove(session.SessionId, out _);
+    internal void ClearQuestObjects(ClientSession session)
+    {
+        _visibleWorkObjects.TryRemove(session.SessionId, out _);
+        _visibleCollections.TryRemove(session.SessionId, out _);
+        _activeCollections.TryRemove(session.SessionId, out _);
+        _activeQuestAreas.TryRemove(session.SessionId, out _);
+    }
 
     private async Task SyncWorkObjectsAsync(ClientSession session, IReadOnlyList<CharacterQuestRecord> active, CancellationToken ct)
     {
@@ -91,7 +97,8 @@ public sealed partial class QuestHandlers
 
                 if (CanUseWorkObject(session, work))
                     await CreditObjectivesAsync(session, QuestTaskKind.WorkObject,
-                        objective => objective.WorkObjectId == work.Template.TemplateId, ct);
+                        objective => objective.WorkObjectId == work.Template.TemplateId, ct,
+                        destination: work.Template.Destination);
 
                 work.InUse = false;
                 if (FindVisibleWorkObject(session, work.GameId) == work)

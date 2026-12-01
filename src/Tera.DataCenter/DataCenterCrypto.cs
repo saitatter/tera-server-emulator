@@ -113,4 +113,19 @@ public static class DataCenterCrypto
         zlib.CopyTo(output);
         return output.ToArray();
     }
+
+    /// <summary>
+    /// Compresses (zlib + 4-byte LE uncompressed length) and encrypts (AES-128-CFB)
+    /// an unpacked v6 DataCenter image back into a DataCenter_Final_*.dat payload.
+    /// </summary>
+    public static byte[] PackBytes(ReadOnlySpan<byte> unpacked, ReadOnlySpan<byte> key, ReadOnlySpan<byte> iv)
+    {
+        using var ms = new MemoryStream();
+        byte[] sizePrefix = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(sizePrefix, (uint)unpacked.Length);
+        ms.Write(sizePrefix);
+        using (var zlib = new ZLibStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+            zlib.Write(unpacked);
+        return EncryptCfb128(ms.ToArray(), key, iv);
+    }
 }

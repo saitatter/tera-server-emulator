@@ -1,0 +1,9 @@
+{
+  "stringPatches": [
+    {
+      "find": "I’ll give you a mount as a reward.<BR>Open your inventory and use <font color='#0000FF'>Riding Skill: Bay Gelding</font> and go to Shadetree.",
+      "replace": "I’ll give you a speed boost to help you reach Shadetree quickly.",
+      "note": "Quest 59904 (To Stop the Ghilliedhus): GF 115.02 QuestCompensationData awards speed buff 98270001 on Task 2 (Bay Gelding is granted on Quest 59911 at Lv.11); remove outdated mount mention from Emun's dialog."
+    }
+  ]
+}

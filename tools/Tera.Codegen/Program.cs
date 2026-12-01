@@ -188,6 +188,35 @@ switch (command)
             Search(sheet);
         break;
     }
+    case "find-string":
+    {
+        string query = args.Length > 1 ? args[1] : "";
+        string dcPath = ResolveDataCenterPath(args.Length > 2 ? args[2] : null, repoRoot);
+        byte[] unpacked = DataCenterCrypto.UnpackFile(dcPath, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
+        var matches = DataCenterStringPatcher.FindStrings(unpacked, query, maxResults: 10);
+        Console.WriteLine($"[find-string] Found {matches.Count} match(es) for '{query}':");
+        foreach (string match in matches)
+            Console.WriteLine($"  --> {match.Replace("\r", "\\r").Replace("\n", "\\n")}");
+        break;
+    }
+    case "patch-datacenter":
+    {
+        string manifestPath = args.Length > 1 ? args[1] : Path.Combine(repoRoot, "config", "client_datacenter_patches.json");
+        string dcPath = ResolveDataCenterPath(args.Length > 2 ? args[2] : null, repoRoot);
+        var manifest = DataCenterStringPatcher.LoadManifest(manifestPath);
+        int applied = DataCenterStringPatcher.PatchEncryptedFile(dcPath, manifest.StringPatches, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
+        Console.WriteLine($"[patch-datacenter] Applied {applied} string replacement(s) to {dcPath} (backup: {dcPath}{DataCenterStringPatcher.BackupSuffix}).");
+        break;
+    }
+    case "restore-datacenter":
+    {
+        string dcPath = ResolveDataCenterPath(args.Length > 1 ? args[1] : null, repoRoot);
+        bool restored = DataCenterStringPatcher.RestoreBackup(dcPath);
+        Console.WriteLine(restored
+            ? $"[restore-datacenter] Restored original DataCenter from {dcPath}{DataCenterStringPatcher.BackupSuffix}."
+            : $"[restore-datacenter] No backup found at {dcPath}{DataCenterStringPatcher.BackupSuffix}.");
+        break;
+    }
     case "all":
         OpcodeGenerator.Generate(tsvPath, opcodeOut);
         PacketGenerator.GenerateAll(schemasDir, packetsOut);

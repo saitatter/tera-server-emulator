@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Buffers.Binary;
-using System.IO.Compression;
 using System.Text;
 using Tera.DataCenter;
 
@@ -14,24 +13,54 @@ public sealed class DataCenterTests
     {
         byte[] payload = Encoding.UTF8.GetBytes("TERA DataCenter v6 synthetic test payload 115.02");
 
-        // Build [uint32 unpackedSize][zlib(payload)]
-        byte[] compressed;
-        using (var ms = new MemoryStream())
-        {
-            byte[] sizePrefix = new byte[4];
-            BinaryPrimitives.WriteUInt32LittleEndian(sizePrefix, (uint)payload.Length);
-            ms.Write(sizePrefix);
-            using (var zlib = new ZLibStream(ms, CompressionLevel.Optimal, leaveOpen: true))
-            {
-                zlib.Write(payload);
-            }
-            compressed = ms.ToArray();
-        }
-
-        byte[] encrypted = DataCenterCrypto.EncryptCfb128(compressed, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
+        byte[] encrypted = DataCenterCrypto.PackBytes(payload, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
         byte[] unpacked = DataCenterCrypto.UnpackBytes(encrypted, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
 
         Assert.Equal(payload, unpacked);
+    }
+
+    [Fact]
+    public void DataCenterStringPatcher_ReplacesSubstringInPlaceWithoutTruncatingTail()
+    {
+        // Minimal synthetic v6 DataCenter binary layout up through the Strings region:
+        // Header (32B) + unk1Count=0 (4B) + attrSegCount=0 (4B) + elemSegCount=0 (4B) + strSegCount=1 (4B)
+        // + seg0 charSize + used + UTF-16LE buffer.
+        const string entry1 = "I'll give you a mount as a reward. Go to Shadetree.";
+        const string entry2 = "Second entry stays untouched.";
+        string pool = entry1 + "\0" + entry2 + "\0";
+        byte[] poolBytes = Encoding.Unicode.GetBytes(pool);
+
+        using var ms = new MemoryStream();
+        ms.Write(new byte[32]); // header
+        WriteU32(ms, 0); // unk1
+        WriteU32(ms, 0); // attrSegs
+        WriteU32(ms, 0); // elemSegs
+        WriteU32(ms, 1); // strSegs
+        WriteU32(ms, (uint)pool.Length);
+        WriteU32(ms, (uint)pool.Length);
+        ms.Write(poolBytes);
+
+        byte[] unpacked = ms.ToArray();
+        int applied = DataCenterStringPatcher.PatchUnpacked(unpacked,
+        [
+            new DataCenterStringPatch("a mount as a reward.", "a speed boost.")
+        ]);
+
+        Assert.Equal(1, applied);
+        var found1 = DataCenterStringPatcher.FindStrings(unpacked, "speed boost");
+        Assert.Single(found1);
+        Assert.Equal("I'll give you a speed boost. Go to Shadetree.", found1[0]);
+
+        var found2 = DataCenterStringPatcher.FindStrings(unpacked, "Second entry");
+        Assert.Single(found2);
+        Assert.Equal(entry2, found2[0]);
+
+        static void WriteU32(Stream s, uint v)
+        {
+            byte[] b = new byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(b, v);
+            s.Write(b);
+        }
     }
 
     [Fact]

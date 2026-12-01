@@ -26,7 +26,8 @@ public sealed partial class QuestHandlers
 
     internal bool IsNpcVisible(ClientSession session, NpcTemplateInfo template)
     {
-        if (template.AppearQuestId == 0 && template.HideQuestId == 0)
+        if (template.AppearQuestId == 0 && template.HideQuestId == 0
+            && !(template.HuntingZoneId == 599 && template.TemplateId is 116 or 122))
             return true;
         if (session.ActiveCharacter is not { } character)
             return true;
@@ -37,6 +38,14 @@ public sealed partial class QuestHandlers
 
     internal static bool IsNpcVisible(NpcTemplateInfo template, IReadOnlyDictionary<int, CharacterQuestRecord> known)
     {
+        // Stepstone Isle (zone 5) Anya phasing: 599:122 (crying) before doll delivery, 599:116 (with doll) after step 9+
+        if (template.HuntingZoneId == 599 && template.TemplateId is 116 or 122)
+        {
+            bool deliveredDoll = known.TryGetValue(59902, out var q59902)
+                && (q59902.Completed || q59902.ReadyToTurnIn || q59902.Step >= 9);
+            return template.TemplateId == 116 ? deliveredDoll : !deliveredDoll;
+        }
+
         if (template.AppearQuestId > 0)
         {
             if (!known.TryGetValue(template.AppearQuestId, out var appear))

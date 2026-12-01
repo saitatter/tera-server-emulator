@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Tera.Database;
+using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Protocol.Packets;
 using Tera.Server.Dispatching;
@@ -12,43 +13,76 @@ public sealed class LobbyHandlers
     private readonly ICharacterStore _characters;
     private readonly WorldManager _world;
     private readonly IInventoryStore _inventory;
+    private readonly IQuestStore? _quests;
     private readonly bool _seedStarterEquipment;
 
-    public LobbyHandlers(ICharacterStore characters, WorldManager world, IInventoryStore inventory, bool seedStarterEquipment = false)
+    public LobbyHandlers(
+        ICharacterStore characters,
+        WorldManager world,
+        IInventoryStore inventory,
+        bool seedStarterEquipment = false,
+        IQuestStore? quests = null)
     {
         _characters = characters;
         _world = world;
         _inventory = inventory;
         _seedStarterEquipment = seedStarterEquipment;
+        _quests = quests;
     }
 
     [PacketHandler(GameOpcode.C_GET_USER_LIST)]
     public async Task OnGetUserList(ClientSession session, byte[] packet, CancellationToken ct)
     {
         var stored = _characters.GetByAccount(session.AccountName);
-        var entries = stored.Select(c => new LobbyCharacterEntry
+        var entries = stored.Select(c =>
         {
-            Id = c.Id,
-            Name = c.Name,
-            Gender = c.Gender,
-            Race = c.Race,
-            Class = c.Class,
-            Appearance = c.Appearance,
-            Details = c.Details,
-            Shape = c.Shape,
-            Appearance2 = c.Appearance2,
-            Level = c.Level,
-            Hp = c.Hp,
-            Mp = c.Mp,
-            WorldId = c.WorldId,
-            GuardId = c.GuardId,
-            SectionId = c.SectionId,
-            LastLogoutTime = c.LastLogoutTime,
-            LobbySlot = c.LobbySlot
+            var equippedItems = _inventory.GetByCharacter(c.Id, SqliteInventoryStore.ContainerEquipment);
+            var equipped = equippedItems
+                .GroupBy(item => item.Slot)
+                .ToDictionary(slot => slot.Key, slot => slot.First().ItemId);
+
+            float itemLevel = equippedItems.Count == 0 ? 0f : 100f + equippedItems.Sum(i => 15f + i.Enchant * 5f);
+            int achievementPoints = ComputeAchievementPoints(c.Id);
+            long lastLogout = c.LastLogoutTime > 0 ? c.LastLogoutTime : c.CreatedAtUnix;
+
+            return new LobbyCharacterEntry
+            {
+                Id = c.Id,
+                Name = c.Name,
+                Gender = c.Gender,
+                Race = c.Race,
+                Class = c.Class,
+                Appearance = c.Appearance,
+                Details = c.Details,
+                Shape = c.Shape,
+                Appearance2 = c.Appearance2,
+                Level = c.Level,
+                Hp = c.Hp,
+                Mp = c.Mp,
+                WorldId = c.WorldId,
+                GuardId = c.GuardId,
+                SectionId = c.SectionId,
+                LastLogoutTime = lastLogout,
+                LobbySlot = c.LobbySlot,
+                AchievementPoints = achievementPoints,
+                Laurel = achievementPoints > 0 ? 0 : -1,
+                ItemLevel = itemLevel,
+                AdventureCoins = 1000,
+                AdventureCoinsMax = 1000,
+                EquippedItems = equipped
+            };
         }).ToList();
 
         Console.WriteLine($"[Session {session.SessionId}] Sending {entries.Count} character(s) for account '{session.AccountName}'.");
         await session.SendPacketAsync(new SGetUserListPacket(entries, session.Config.MaxCharactersPerAccount).Encode((ushort)GameOpcode.S_GET_USER_LIST), ct);
+    }
+
+    private int ComputeAchievementPoints(int characterId)
+    {
+        if (_quests is null)
+            return 0;
+        int completedQuests = _quests.GetByCharacter(characterId).Count(q => q.Completed);
+        return completedQuests * 15;
     }
 
     [PacketHandler(GameOpcode.C_CAN_CREATE_USER)]

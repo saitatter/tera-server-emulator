@@ -13,16 +13,17 @@ packet S_DESPAWN_USER {
     uint32 Type = 1;
 }
 
-# S_SPAWN_USER (GF 115.02 multiplayer visibility)
+# S_SPAWN_USER.17 (GF 115.02 / patch 99+ multiplayer visibility)
 packet S_SPAWN_USER {
+    pad<4> Icons;
+    pad<4> AccountBenefits;
     string Name = "";
     string GuildName = "";
     string GuildRank = "";
     bytes Details;
+    string GuildLogo = "";
     bytes Shape;
-    string GuildTitle = "";
-    string Title = "";
-    uint32 ServerId = 1;
+    uint32 ServerId = 2800;
     uint32 PlayerId;
     uint64 GameId;
     float X;
@@ -31,8 +32,11 @@ packet S_SPAWN_USER {
     int16 Heading = 0;
     int32 Relation = 1;
     uint32 TemplateId;
-    int32 Unk6 = 0;
-    int32 Unk7 = 0;
+    int16 HuntingZoneId = 0;
+    int16 WalkSpeed = 110;
+    int16 RunSpeed = 110;
+    int16 ActionMode = 0;
+    int16 Status = 0;
     bool Visible = true;
     bool Alive = true;
     fixedbytes<8> Appearance;
@@ -43,17 +47,54 @@ packet S_SPAWN_USER {
     uint32 Underwear = 0;
     uint32 Head = 0;
     uint32 Face = 0;
-    int32 SpawnFx = 0;
+    int32 SpawnFx = 1;
     int32 Mount = 0;
     int32 Pose = 0;
-    int32 TitleId = 0;
-    uint64 ShuttleId = 0;
-    int32 WeaponEnchant = 0;
-    bool Beginner = false;
-    int32 Level = 1;
+    int32 Title = 0;
+    int64 ShuttleId = 0;
+    int32 GuildLogoId = 0;
+    bool Exarch = false;
     bool Gm = false;
     bool GmInvisible = false;
+    uint32 WeaponModel = 0;
+    uint32 BodyModel = 0;
+    uint32 HandModel = 0;
+    uint32 FeetModel = 0;
+    uint32 WeaponDye = 0;
+    uint32 BodyDye = 0;
+    uint32 HandDye = 0;
+    uint32 FeetDye = 0;
+    uint32 UnderwearDye = 0;
+    uint32 StyleBackDye = 0;
+    uint32 StyleHeadDye = 0;
+    uint32 StyleFaceDye = 0;
+    uint32 WeaponEnchant = 0;
+    bool IsWorldEventTarget = false;
+    bool PkEnabled = false;
+    int32 Level = 1;
+    uint64 VehicleEx = 0;
+    bool ShowFace = true;
+    uint32 StyleHead = 0;
+    uint32 StyleFace = 0;
+    uint32 StyleBack = 0;
+    uint32 StyleWeapon = 0;
+    uint32 StyleBody = 0;
+    uint32 StyleFootprint = 0;
+    float StyleHeadScale = 1.0f;
+    pad<30> StyleHeadTransform;
+    float StyleFaceScale = 1.0f;
+    pad<30> StyleFaceTransform;
+    float StyleBackScale = 1.0f;
+    pad<30> StyleBackTransform;
+    bool UsedStyleHeadTransform = false;
+    uint32 StyleBodyDye = 0;
+    uint64 PartyId = 0;
+    bool Raid = false;
+    bool ShowStyle = true;
+    int64 TitleCount = 0;
+    int32 Appearance2 = 100;
     float Scale = 1.0f;
+    uint32 HeroSkin = 0;
 }
 
 packet S_PLAY_MOVIE {

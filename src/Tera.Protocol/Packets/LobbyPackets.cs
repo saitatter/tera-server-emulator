@@ -187,10 +187,17 @@ public sealed record LobbyCharacterEntry
     public long LastLogoutTime { get; init; }
     public int LobbySlot { get; init; } = 1;
     public string GuildName { get; init; } = string.Empty;
+    public int AchievementPoints { get; init; }
+    public int Laurel { get; init; } = -1;
+    public float ItemLevel { get; init; }
+    public uint AdventureCoins { get; init; } = 1000;
+    public uint AdventureCoinsMax { get; init; } = 1000;
+    public IReadOnlyDictionary<uint, uint>? EquippedItems { get; init; }
 }
 
 /// <summary>
-/// Full S_GET_USER_LIST encoder supporting 0..N characters with appearance, details, and shape data.
+/// Full S_GET_USER_LIST.21 (GF 115.02 / patch 104+) encoder supporting 0..N characters
+/// with appearance, details, shape, equipment, item level, achievements, and adventure coins.
 /// </summary>
 public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Characters, int MaxCharacters = 8)
 {
@@ -226,7 +233,7 @@ public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Chara
             writer.WriteUInt16((ushort)here);
             prevNextPos = writer.ReserveOffset();
 
-            // Variable-field pointers inside this character entry
+            // Variable-field pointers inside this character entry (S_GET_USER_LIST.21)
             writer.WriteUInt16(0); // custom_strings count
             writer.WriteUInt16(0); // custom_strings offset
 
@@ -237,8 +244,8 @@ public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Chara
             writer.WriteUInt16((ushort)c.Shape.Length);
             int guildNameOffsetPos = writer.ReserveOffset();
 
-            // Fixed character fields
-            writer.WriteInt32(c.Id);
+            // Fixed character fields (S_GET_USER_LIST.21)
+            writer.WriteUInt32((uint)c.Id);
             writer.WriteInt32(c.Gender);
             writer.WriteInt32(c.Race);
             writer.WriteInt32(c.Class);
@@ -248,32 +255,47 @@ public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Chara
             writer.WriteInt32(c.WorldId);
             writer.WriteInt32(c.GuardId);
             writer.WriteInt32(c.SectionId);
+            writer.WriteInt32(0); // dungeonGauntletDifficultyId (patch 104+)
             writer.WriteInt64(c.LastLogoutTime);
-            writer.WriteBool(false); // is_deleting
-            writer.WriteInt64(0);    // delete_time
-            writer.WriteInt32(0);    // delete_remain_sec
+            writer.WriteBool(false); // isDeleting
+            writer.WriteInt64(0);    // deleteTime
+            writer.WriteInt32(0);    // deleteRemainSec
 
             // Equipped item IDs (12 ints: weapon, earring1, earring2, body, hand, feet, unk7, ring1, ring2, underwear, head, face)
-            for (int k = 0; k < 12; k++) writer.WriteInt32(0);
+            static int Equip(IReadOnlyDictionary<uint, uint>? eq, uint slot) =>
+                eq is not null && eq.TryGetValue(slot, out uint itemId) ? (int)itemId : 0;
+
+            writer.WriteInt32(Equip(c.EquippedItems, 1));  // weapon
+            writer.WriteInt32(Equip(c.EquippedItems, 6));  // earring1
+            writer.WriteInt32(Equip(c.EquippedItems, 7));  // earring2
+            writer.WriteInt32(Equip(c.EquippedItems, 3));  // body
+            writer.WriteInt32(Equip(c.EquippedItems, 4));  // hand
+            writer.WriteInt32(Equip(c.EquippedItems, 5));  // feet
+            writer.WriteInt32(0);                          // unkItem7
+            writer.WriteInt32(Equip(c.EquippedItems, 8));  // ring1
+            writer.WriteInt32(Equip(c.EquippedItems, 9));  // ring2
+            writer.WriteInt32(Equip(c.EquippedItems, 11)); // underwear
+            writer.WriteInt32(Equip(c.EquippedItems, 12)); // head
+            writer.WriteInt32(Equip(c.EquippedItems, 13)); // face
 
             // 8-byte appearance customization
             byte[] app = new byte[8];
             Array.Copy(c.Appearance, app, Math.Min(c.Appearance.Length, 8));
             writer.WriteBytes(app);
 
-            writer.WriteBool(false); // is_second_character
-            writer.WriteInt32(0);    // admin_level
-            writer.WriteBool(false); // is_banned
-            writer.WriteInt64(0);    // ban_end_time
-            writer.WriteInt32(0);    // ban_remain_sec
-            writer.WriteInt32(0);    // rename_needed
+            writer.WriteBool(false); // isSecondCharacter
+            writer.WriteInt32(0);    // adminLevel
+            writer.WriteBool(false); // isBanned
+            writer.WriteInt64(0);    // banEndTime
+            writer.WriteInt32(0);    // banRemainSec
+            writer.WriteInt32(0);    // canUseStatus
 
-            // Item models (10 ints) + dyes (13 ints) + styles (7 ints) + weapon_enchant (1 int) = 31 ints
+            // 10 models + 13 dyes + 6 styles + styleBodyDye + weaponEnchant = 31 ints
             for (int k = 0; k < 31; k++) writer.WriteInt32(0);
 
-            writer.WriteInt64(0); // rest_bonus_xp
-            writer.WriteInt64(0); // max_rest_bonus_xp
-            writer.WriteBool(true); // show_face
+            writer.WriteInt64(0); // restBonusXp
+            writer.WriteInt64(0); // maxRestBonusXp
+            writer.WriteBool(true); // showFace
 
             // 3x style transforms (head, face, back): scale(f32=1.0), rot(3xi16), trans(3xf32), debugTrans(3xf32)
             for (int t = 0; t < 3; t++)
@@ -284,21 +306,21 @@ public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Chara
                 writer.WriteSingle(0f); writer.WriteSingle(0f); writer.WriteSingle(0f);
             }
 
-            writer.WriteBool(false); // used_style_head_transform
-            writer.WriteBool(c.Level == 1); // is_new_character
-            writer.WriteInt32(0);    // tutorial_state
-            writer.WriteBool(true);  // show_style
+            writer.WriteBool(false); // usedStyleHeadTransform
+            writer.WriteBool(c.Level == 1); // isNewCharacter
+            writer.WriteInt32(0);    // tutorialState
+            writer.WriteBool(true);  // showStyle
             writer.WriteInt32(c.Appearance2);
-            writer.WriteInt32(0);    // achievement_points
-            writer.WriteInt32(-1);   // laurel (none)
-
-            // GF 115.02 extra fixed fields before lobby_slot (+22 bytes vs patch 93.04,
-            // verified live from C_CHANGE_USER_LOBBY_SLOT_ID reading details[0..4])
-            writer.WriteBytes(new byte[22]);
-
-            writer.WriteInt32(c.LobbySlot);
-            writer.WriteInt32(0);    // guild_logo_id
-            writer.WriteInt32(0);    // awakening_level
+            writer.WriteInt32(c.AchievementPoints);
+            writer.WriteInt32(c.Laurel);
+            writer.WriteInt32(c.LobbySlot); // position (1..characterCount)
+            writer.WriteInt32(0);           // guildLogoId
+            writer.WriteInt32(0);           // awakeningLevel
+            writer.WriteBool(false);        // hasBrokerSales
+            writer.WriteUInt32(0);          // petAdventureStatus
+            writer.WriteSingle(c.ItemLevel);
+            writer.WriteUInt32(c.AdventureCoins);
+            writer.WriteUInt32(c.AdventureCoinsMax);
 
             // Variable payloads for this character entry
             writer.PatchOffsetHere(nameOffsetPos);

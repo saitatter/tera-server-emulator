@@ -383,7 +383,7 @@ public sealed partial class WorldHandlers
             Name = ch.Name,
             Details = ch.Details,
             Shape = ch.Shape,
-            ServerId = 1,
+            ServerId = 2800,
             PlayerId = (uint)ch.Id,
             GameId = peer.GameId,
             X = peer.X,
@@ -392,10 +392,15 @@ public sealed partial class WorldHandlers
             Heading = peer.Heading,
             Relation = 1,
             TemplateId = peer.TemplateId,
+            WalkSpeed = 110,
+            RunSpeed = (short)(peer.MountId > 0 ? 240 : 110),
             Visible = true,
             Alive = peer.Alive,
             Appearance = app,
-            Level = peer.Level
+            Mount = (int)peer.MountId,
+            Level = peer.Level,
+            Appearance2 = ch.Appearance2,
+            Scale = 1.0f
         }.Encode();
     }
 

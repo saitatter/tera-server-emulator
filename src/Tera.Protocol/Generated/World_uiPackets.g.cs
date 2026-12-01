@@ -94,10 +94,9 @@ public sealed record SSpawnUserPacket
     public string GuildName { get; init; } = "";
     public string GuildRank { get; init; } = "";
     public byte[] Details { get; init; } = [];
+    public string GuildLogo { get; init; } = "";
     public byte[] Shape { get; init; } = [];
-    public string GuildTitle { get; init; } = "";
-    public string Title { get; init; } = "";
-    public uint ServerId { get; init; } = 1;
+    public uint ServerId { get; init; } = 2800;
     public uint PlayerId { get; init; }
     public ulong GameId { get; init; }
     public float X { get; init; }
@@ -106,8 +105,11 @@ public sealed record SSpawnUserPacket
     public short Heading { get; init; } = 0;
     public int Relation { get; init; } = 1;
     public uint TemplateId { get; init; }
-    public int Unk6 { get; init; } = 0;
-    public int Unk7 { get; init; } = 0;
+    public short HuntingZoneId { get; init; } = 0;
+    public short WalkSpeed { get; init; } = 110;
+    public short RunSpeed { get; init; } = 110;
+    public short ActionMode { get; init; } = 0;
+    public short Status { get; init; } = 0;
     public bool Visible { get; init; } = true;
     public bool Alive { get; init; } = true;
     public byte[] Appearance { get; init; } = new byte[8];
@@ -118,17 +120,51 @@ public sealed record SSpawnUserPacket
     public uint Underwear { get; init; } = 0;
     public uint Head { get; init; } = 0;
     public uint Face { get; init; } = 0;
-    public int SpawnFx { get; init; } = 0;
+    public int SpawnFx { get; init; } = 1;
     public int Mount { get; init; } = 0;
     public int Pose { get; init; } = 0;
-    public int TitleId { get; init; } = 0;
-    public ulong ShuttleId { get; init; } = 0;
-    public int WeaponEnchant { get; init; } = 0;
-    public bool Beginner { get; init; } = false;
-    public int Level { get; init; } = 1;
+    public int Title { get; init; } = 0;
+    public long ShuttleId { get; init; } = 0;
+    public int GuildLogoId { get; init; } = 0;
+    public bool Exarch { get; init; } = false;
     public bool Gm { get; init; } = false;
     public bool GmInvisible { get; init; } = false;
+    public uint WeaponModel { get; init; } = 0;
+    public uint BodyModel { get; init; } = 0;
+    public uint HandModel { get; init; } = 0;
+    public uint FeetModel { get; init; } = 0;
+    public uint WeaponDye { get; init; } = 0;
+    public uint BodyDye { get; init; } = 0;
+    public uint HandDye { get; init; } = 0;
+    public uint FeetDye { get; init; } = 0;
+    public uint UnderwearDye { get; init; } = 0;
+    public uint StyleBackDye { get; init; } = 0;
+    public uint StyleHeadDye { get; init; } = 0;
+    public uint StyleFaceDye { get; init; } = 0;
+    public uint WeaponEnchant { get; init; } = 0;
+    public bool IsWorldEventTarget { get; init; } = false;
+    public bool PkEnabled { get; init; } = false;
+    public int Level { get; init; } = 1;
+    public ulong VehicleEx { get; init; } = 0;
+    public bool ShowFace { get; init; } = true;
+    public uint StyleHead { get; init; } = 0;
+    public uint StyleFace { get; init; } = 0;
+    public uint StyleBack { get; init; } = 0;
+    public uint StyleWeapon { get; init; } = 0;
+    public uint StyleBody { get; init; } = 0;
+    public uint StyleFootprint { get; init; } = 0;
+    public float StyleHeadScale { get; init; } = 1.0f;
+    public float StyleFaceScale { get; init; } = 1.0f;
+    public float StyleBackScale { get; init; } = 1.0f;
+    public bool UsedStyleHeadTransform { get; init; } = false;
+    public uint StyleBodyDye { get; init; } = 0;
+    public ulong PartyId { get; init; } = 0;
+    public bool Raid { get; init; } = false;
+    public bool ShowStyle { get; init; } = true;
+    public long TitleCount { get; init; } = 0;
+    public int Appearance2 { get; init; } = 100;
     public float Scale { get; init; } = 1.0f;
+    public uint HeroSkin { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_SPAWN_USER;
 
@@ -137,15 +173,16 @@ public sealed record SSpawnUserPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
         int off_Name = writer.ReserveOffset();
         int off_GuildName = writer.ReserveOffset();
         int off_GuildRank = writer.ReserveOffset();
         int off_Details = writer.ReserveOffset();
         writer.WriteUInt16((ushort)Details.Length);
+        int off_GuildLogo = writer.ReserveOffset();
         int off_Shape = writer.ReserveOffset();
         writer.WriteUInt16((ushort)Shape.Length);
-        int off_GuildTitle = writer.ReserveOffset();
-        int off_Title = writer.ReserveOffset();
         writer.WriteUInt32(ServerId);
         writer.WriteUInt32(PlayerId);
         writer.WriteUInt64(GameId);
@@ -155,8 +192,11 @@ public sealed record SSpawnUserPacket
         writer.WriteInt16(Heading);
         writer.WriteInt32(Relation);
         writer.WriteUInt32(TemplateId);
-        writer.WriteInt32(Unk6);
-        writer.WriteInt32(Unk7);
+        writer.WriteInt16(HuntingZoneId);
+        writer.WriteInt16(WalkSpeed);
+        writer.WriteInt16(RunSpeed);
+        writer.WriteInt16(ActionMode);
+        writer.WriteInt16(Status);
         writer.WriteBool(Visible);
         writer.WriteBool(Alive);
         { byte[] _fb = new byte[8]; Array.Copy(Appearance, _fb, Math.Min(Appearance.Length, 8)); writer.WriteBytes(_fb); }
@@ -170,14 +210,51 @@ public sealed record SSpawnUserPacket
         writer.WriteInt32(SpawnFx);
         writer.WriteInt32(Mount);
         writer.WriteInt32(Pose);
-        writer.WriteInt32(TitleId);
-        writer.WriteUInt64(ShuttleId);
-        writer.WriteInt32(WeaponEnchant);
-        writer.WriteBool(Beginner);
-        writer.WriteInt32(Level);
+        writer.WriteInt32(Title);
+        writer.WriteInt64(ShuttleId);
+        writer.WriteInt32(GuildLogoId);
+        writer.WriteBool(Exarch);
         writer.WriteBool(Gm);
         writer.WriteBool(GmInvisible);
+        writer.WriteUInt32(WeaponModel);
+        writer.WriteUInt32(BodyModel);
+        writer.WriteUInt32(HandModel);
+        writer.WriteUInt32(FeetModel);
+        writer.WriteUInt32(WeaponDye);
+        writer.WriteUInt32(BodyDye);
+        writer.WriteUInt32(HandDye);
+        writer.WriteUInt32(FeetDye);
+        writer.WriteUInt32(UnderwearDye);
+        writer.WriteUInt32(StyleBackDye);
+        writer.WriteUInt32(StyleHeadDye);
+        writer.WriteUInt32(StyleFaceDye);
+        writer.WriteUInt32(WeaponEnchant);
+        writer.WriteBool(IsWorldEventTarget);
+        writer.WriteBool(PkEnabled);
+        writer.WriteInt32(Level);
+        writer.WriteUInt64(VehicleEx);
+        writer.WriteBool(ShowFace);
+        writer.WriteUInt32(StyleHead);
+        writer.WriteUInt32(StyleFace);
+        writer.WriteUInt32(StyleBack);
+        writer.WriteUInt32(StyleWeapon);
+        writer.WriteUInt32(StyleBody);
+        writer.WriteUInt32(StyleFootprint);
+        writer.WriteSingle(StyleHeadScale);
+        writer.WriteBytes(new byte[30]);
+        writer.WriteSingle(StyleFaceScale);
+        writer.WriteBytes(new byte[30]);
+        writer.WriteSingle(StyleBackScale);
+        writer.WriteBytes(new byte[30]);
+        writer.WriteBool(UsedStyleHeadTransform);
+        writer.WriteUInt32(StyleBodyDye);
+        writer.WriteUInt64(PartyId);
+        writer.WriteBool(Raid);
+        writer.WriteBool(ShowStyle);
+        writer.WriteInt64(TitleCount);
+        writer.WriteInt32(Appearance2);
         writer.WriteSingle(Scale);
+        writer.WriteUInt32(HeroSkin);
         writer.PatchOffsetHere(off_Name);
         writer.WriteUtf16String(Name);
         writer.PatchOffsetHere(off_GuildName);
@@ -185,26 +262,25 @@ public sealed record SSpawnUserPacket
         writer.PatchOffsetHere(off_GuildRank);
         writer.WriteUtf16String(GuildRank);
         if (Details.Length > 0) { writer.PatchOffsetHere(off_Details); writer.WriteBytes(Details); }
+        writer.PatchOffsetHere(off_GuildLogo);
+        writer.WriteUtf16String(GuildLogo);
         if (Shape.Length > 0) { writer.PatchOffsetHere(off_Shape); writer.WriteBytes(Shape); }
-        writer.PatchOffsetHere(off_GuildTitle);
-        writer.WriteUtf16String(GuildTitle);
-        writer.PatchOffsetHere(off_Title);
-        writer.WriteUtf16String(Title);
         return writer.ToArray();
     }
 
     public static SSpawnUserPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
+        reader.Skip(4);
+        reader.Skip(4);
         ushort off_Name = reader.ReadUInt16();
         ushort off_GuildName = reader.ReadUInt16();
         ushort off_GuildRank = reader.ReadUInt16();
         ushort off_Details = reader.ReadUInt16();
         ushort cnt_Details = reader.ReadUInt16();
+        ushort off_GuildLogo = reader.ReadUInt16();
         ushort off_Shape = reader.ReadUInt16();
         ushort cnt_Shape = reader.ReadUInt16();
-        ushort off_GuildTitle = reader.ReadUInt16();
-        ushort off_Title = reader.ReadUInt16();
         uint v_ServerId = reader.ReadUInt32();
         uint v_PlayerId = reader.ReadUInt32();
         ulong v_GameId = reader.ReadUInt64();
@@ -214,8 +290,11 @@ public sealed record SSpawnUserPacket
         short v_Heading = reader.ReadInt16();
         int v_Relation = reader.ReadInt32();
         uint v_TemplateId = reader.ReadUInt32();
-        int v_Unk6 = reader.ReadInt32();
-        int v_Unk7 = reader.ReadInt32();
+        short v_HuntingZoneId = reader.ReadInt16();
+        short v_WalkSpeed = reader.ReadInt16();
+        short v_RunSpeed = reader.ReadInt16();
+        short v_ActionMode = reader.ReadInt16();
+        short v_Status = reader.ReadInt16();
         bool v_Visible = reader.ReadBool();
         bool v_Alive = reader.ReadBool();
         byte[] v_Appearance = reader.ReadBytes(8).ToArray();
@@ -229,30 +308,65 @@ public sealed record SSpawnUserPacket
         int v_SpawnFx = reader.ReadInt32();
         int v_Mount = reader.ReadInt32();
         int v_Pose = reader.ReadInt32();
-        int v_TitleId = reader.ReadInt32();
-        ulong v_ShuttleId = reader.ReadUInt64();
-        int v_WeaponEnchant = reader.ReadInt32();
-        bool v_Beginner = reader.ReadBool();
-        int v_Level = reader.ReadInt32();
+        int v_Title = reader.ReadInt32();
+        long v_ShuttleId = reader.ReadInt64();
+        int v_GuildLogoId = reader.ReadInt32();
+        bool v_Exarch = reader.ReadBool();
         bool v_Gm = reader.ReadBool();
         bool v_GmInvisible = reader.ReadBool();
+        uint v_WeaponModel = reader.ReadUInt32();
+        uint v_BodyModel = reader.ReadUInt32();
+        uint v_HandModel = reader.ReadUInt32();
+        uint v_FeetModel = reader.ReadUInt32();
+        uint v_WeaponDye = reader.ReadUInt32();
+        uint v_BodyDye = reader.ReadUInt32();
+        uint v_HandDye = reader.ReadUInt32();
+        uint v_FeetDye = reader.ReadUInt32();
+        uint v_UnderwearDye = reader.ReadUInt32();
+        uint v_StyleBackDye = reader.ReadUInt32();
+        uint v_StyleHeadDye = reader.ReadUInt32();
+        uint v_StyleFaceDye = reader.ReadUInt32();
+        uint v_WeaponEnchant = reader.ReadUInt32();
+        bool v_IsWorldEventTarget = reader.ReadBool();
+        bool v_PkEnabled = reader.ReadBool();
+        int v_Level = reader.ReadInt32();
+        ulong v_VehicleEx = reader.ReadUInt64();
+        bool v_ShowFace = reader.ReadBool();
+        uint v_StyleHead = reader.ReadUInt32();
+        uint v_StyleFace = reader.ReadUInt32();
+        uint v_StyleBack = reader.ReadUInt32();
+        uint v_StyleWeapon = reader.ReadUInt32();
+        uint v_StyleBody = reader.ReadUInt32();
+        uint v_StyleFootprint = reader.ReadUInt32();
+        float v_StyleHeadScale = reader.ReadSingle();
+        reader.Skip(30);
+        float v_StyleFaceScale = reader.ReadSingle();
+        reader.Skip(30);
+        float v_StyleBackScale = reader.ReadSingle();
+        reader.Skip(30);
+        bool v_UsedStyleHeadTransform = reader.ReadBool();
+        uint v_StyleBodyDye = reader.ReadUInt32();
+        ulong v_PartyId = reader.ReadUInt64();
+        bool v_Raid = reader.ReadBool();
+        bool v_ShowStyle = reader.ReadBool();
+        long v_TitleCount = reader.ReadInt64();
+        int v_Appearance2 = reader.ReadInt32();
         float v_Scale = reader.ReadSingle();
+        uint v_HeroSkin = reader.ReadUInt32();
         string v_Name = reader.ReadUtf16StringAt(off_Name);
         string v_GuildName = reader.ReadUtf16StringAt(off_GuildName);
         string v_GuildRank = reader.ReadUtf16StringAt(off_GuildRank);
         byte[] v_Details = reader.ReadBytesAt(off_Details, cnt_Details).ToArray();
+        string v_GuildLogo = reader.ReadUtf16StringAt(off_GuildLogo);
         byte[] v_Shape = reader.ReadBytesAt(off_Shape, cnt_Shape).ToArray();
-        string v_GuildTitle = reader.ReadUtf16StringAt(off_GuildTitle);
-        string v_Title = reader.ReadUtf16StringAt(off_Title);
         return new SSpawnUserPacket
         {
             Name = v_Name,
             GuildName = v_GuildName,
             GuildRank = v_GuildRank,
             Details = v_Details,
+            GuildLogo = v_GuildLogo,
             Shape = v_Shape,
-            GuildTitle = v_GuildTitle,
-            Title = v_Title,
             ServerId = v_ServerId,
             PlayerId = v_PlayerId,
             GameId = v_GameId,
@@ -262,8 +376,11 @@ public sealed record SSpawnUserPacket
             Heading = v_Heading,
             Relation = v_Relation,
             TemplateId = v_TemplateId,
-            Unk6 = v_Unk6,
-            Unk7 = v_Unk7,
+            HuntingZoneId = v_HuntingZoneId,
+            WalkSpeed = v_WalkSpeed,
+            RunSpeed = v_RunSpeed,
+            ActionMode = v_ActionMode,
+            Status = v_Status,
             Visible = v_Visible,
             Alive = v_Alive,
             Appearance = v_Appearance,
@@ -277,14 +394,48 @@ public sealed record SSpawnUserPacket
             SpawnFx = v_SpawnFx,
             Mount = v_Mount,
             Pose = v_Pose,
-            TitleId = v_TitleId,
+            Title = v_Title,
             ShuttleId = v_ShuttleId,
-            WeaponEnchant = v_WeaponEnchant,
-            Beginner = v_Beginner,
-            Level = v_Level,
+            GuildLogoId = v_GuildLogoId,
+            Exarch = v_Exarch,
             Gm = v_Gm,
             GmInvisible = v_GmInvisible,
+            WeaponModel = v_WeaponModel,
+            BodyModel = v_BodyModel,
+            HandModel = v_HandModel,
+            FeetModel = v_FeetModel,
+            WeaponDye = v_WeaponDye,
+            BodyDye = v_BodyDye,
+            HandDye = v_HandDye,
+            FeetDye = v_FeetDye,
+            UnderwearDye = v_UnderwearDye,
+            StyleBackDye = v_StyleBackDye,
+            StyleHeadDye = v_StyleHeadDye,
+            StyleFaceDye = v_StyleFaceDye,
+            WeaponEnchant = v_WeaponEnchant,
+            IsWorldEventTarget = v_IsWorldEventTarget,
+            PkEnabled = v_PkEnabled,
+            Level = v_Level,
+            VehicleEx = v_VehicleEx,
+            ShowFace = v_ShowFace,
+            StyleHead = v_StyleHead,
+            StyleFace = v_StyleFace,
+            StyleBack = v_StyleBack,
+            StyleWeapon = v_StyleWeapon,
+            StyleBody = v_StyleBody,
+            StyleFootprint = v_StyleFootprint,
+            StyleHeadScale = v_StyleHeadScale,
+            StyleFaceScale = v_StyleFaceScale,
+            StyleBackScale = v_StyleBackScale,
+            UsedStyleHeadTransform = v_UsedStyleHeadTransform,
+            StyleBodyDye = v_StyleBodyDye,
+            PartyId = v_PartyId,
+            Raid = v_Raid,
+            ShowStyle = v_ShowStyle,
+            TitleCount = v_TitleCount,
+            Appearance2 = v_Appearance2,
             Scale = v_Scale,
+            HeroSkin = v_HeroSkin,
         };
     }
 }

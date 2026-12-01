@@ -1176,8 +1176,8 @@ public sealed record CPrepareWorkobjectPacket
 
 public sealed record SPrepareWorkobjectPacket
 {
-    public ulong GameId { get; init; }
-    public int Duration { get; init; }
+    public ulong User { get; init; }
+    public ulong WorkObject { get; init; }
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_PREPARE_WORKOBJECT;
 
@@ -1186,27 +1186,29 @@ public sealed record SPrepareWorkobjectPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt64(GameId);
-        writer.WriteInt32(Duration);
+        writer.WriteUInt64(User);
+        writer.WriteUInt64(WorkObject);
         return writer.ToArray();
     }
 
     public static SPrepareWorkobjectPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        ulong v_GameId = reader.ReadUInt64();
-        int v_Duration = reader.ReadInt32();
+        ulong v_User = reader.ReadUInt64();
+        ulong v_WorkObject = reader.ReadUInt64();
         return new SPrepareWorkobjectPacket
         {
-            GameId = v_GameId,
-            Duration = v_Duration,
+            User = v_User,
+            WorkObject = v_WorkObject,
         };
     }
 }
 
 public sealed record SPrepareDoneWorkobjectPacket
 {
-    public ulong GameId { get; init; }
+    public ulong User { get; init; }
+    public ulong WorkObject { get; init; }
+    public bool Success { get; init; } = true;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_PREPARE_DONE_WORKOBJECT;
 
@@ -1215,17 +1217,23 @@ public sealed record SPrepareDoneWorkobjectPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteUInt64(GameId);
+        writer.WriteUInt64(User);
+        writer.WriteUInt64(WorkObject);
+        writer.WriteBool(Success);
         return writer.ToArray();
     }
 
     public static SPrepareDoneWorkobjectPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        ulong v_GameId = reader.ReadUInt64();
+        ulong v_User = reader.ReadUInt64();
+        ulong v_WorkObject = reader.ReadUInt64();
+        bool v_Success = reader.ReadBool();
         return new SPrepareDoneWorkobjectPacket
         {
-            GameId = v_GameId,
+            User = v_User,
+            WorkObject = v_WorkObject,
+            Success = v_Success,
         };
     }
 }

@@ -209,12 +209,14 @@ packet C_PREPARE_WORKOBJECT {
 }
 
 packet S_PREPARE_WORKOBJECT {
-    uint64 GameId;
-    int32 Duration;
+    uint64 User;
+    uint64 WorkObject;
 }
 
 packet S_PREPARE_DONE_WORKOBJECT {
-    uint64 GameId;
+    uint64 User;
+    uint64 WorkObject;
+    bool Success = true;
 }
 
 packet S_DESPAWN_WORKOBJECT {

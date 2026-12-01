@@ -206,3 +206,70 @@ packet S_STORE_BASKET {
     int64 Cost = 0;
     int64 Profit = 0;
 }
+
+# Native Mail / Parcel UI (TW-100.02 WorldServer verified)
+packet C_LIST_PARCEL {
+    int32 Type = 0;
+    int32 Page = 0;
+    bool Unk = false;
+}
+
+struct ParcelListEntry {
+    string Sender = "";
+    string Title = "";
+    uint32 Id;
+    int32 Type = 0;
+    int32 Status = 0;
+    int32 ExpireTime = 0;
+    int64 Money = 0;
+}
+
+packet S_LIST_PARCEL {
+    array<ParcelListEntry> Messages;
+    int32 Type = 0;
+    int32 TotalCount = 0;
+    int32 Page = 0;
+}
+
+packet C_SHOW_PARCEL_MESSAGE {
+    uint32 Id;
+}
+
+struct ParcelItemEntry {
+    int32 Id;
+    int32 Amount = 1;
+    int32 Enchant = 0;
+}
+
+packet S_SHOW_PARCEL_MESSAGE {
+    array<ParcelItemEntry> Items;
+    string Sender = "";
+    string Title = "";
+    string Body = "";
+    uint32 Id;
+    int32 Type = 0;
+    int64 Money = 0;
+}
+
+packet C_RECV_PARCEL {
+    pad<8> Prefix;
+    uint32 ContractId = 0;
+    uint32 Id;
+}
+
+packet S_RECV_PARCEL {
+    uint32 Id;
+    bool Success = true;
+}
+
+struct ParcelIdEntry {
+    uint32 Id;
+}
+
+packet C_DELETE_PARCEL {
+    array<ParcelIdEntry> Ids;
+}
+
+packet S_DELETE_PARCEL {
+    array<ParcelIdEntry> Ids;
+}

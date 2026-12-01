@@ -1378,3 +1378,473 @@ public sealed record SStoreBasketPacket
         };
     }
 }
+
+public sealed record CListParcelPacket
+{
+    public int Type { get; init; } = 0;
+    public int Page { get; init; } = 0;
+    public bool Unk { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_LIST_PARCEL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Page);
+        writer.WriteBool(Unk);
+        return writer.ToArray();
+    }
+
+    public static CListParcelPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Type = reader.ReadInt32();
+        int v_Page = reader.ReadInt32();
+        bool v_Unk = reader.ReadBool();
+        return new CListParcelPacket
+        {
+            Type = v_Type,
+            Page = v_Page,
+            Unk = v_Unk,
+        };
+    }
+}
+
+public sealed record ParcelListEntry
+{
+    public string Sender { get; init; } = "";
+    public string Title { get; init; } = "";
+    public uint Id { get; init; }
+    public int Type { get; init; } = 0;
+    public int Status { get; init; } = 0;
+    public int ExpireTime { get; init; } = 0;
+    public long Money { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        int off_Sender = writer.ReserveOffset();
+        int off_Title = writer.ReserveOffset();
+        writer.WriteUInt32(Id);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Status);
+        writer.WriteInt32(ExpireTime);
+        writer.WriteInt64(Money);
+        writer.PatchOffsetHere(off_Sender);
+        writer.WriteUtf16String(Sender);
+        writer.PatchOffsetHere(off_Title);
+        writer.WriteUtf16String(Title);
+    }
+
+    internal static ParcelListEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort off_Sender = reader.ReadUInt16();
+        ushort off_Title = reader.ReadUInt16();
+        uint v_Id = reader.ReadUInt32();
+        int v_Type = reader.ReadInt32();
+        int v_Status = reader.ReadInt32();
+        int v_ExpireTime = reader.ReadInt32();
+        long v_Money = reader.ReadInt64();
+        string v_Sender = reader.ReadUtf16StringAt(off_Sender);
+        string v_Title = reader.ReadUtf16StringAt(off_Title);
+        return new ParcelListEntry
+        {
+            Sender = v_Sender,
+            Title = v_Title,
+            Id = v_Id,
+            Type = v_Type,
+            Status = v_Status,
+            ExpireTime = v_ExpireTime,
+            Money = v_Money,
+        };
+    }
+}
+
+public sealed record SListParcelPacket
+{
+    public IReadOnlyList<ParcelListEntry> Messages { get; init; } = [];
+    public int Type { get; init; } = 0;
+    public int TotalCount { get; init; } = 0;
+    public int Page { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_LIST_PARCEL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Messages.Count);
+        int off_Messages = writer.ReserveOffset();
+        writer.WriteInt32(Type);
+        writer.WriteInt32(TotalCount);
+        writer.WriteInt32(Page);
+        int prev_Messages = -1;
+        for (int idx_Messages = 0; idx_Messages < Messages.Count; idx_Messages++)
+        {
+            var item_Messages = Messages[idx_Messages];
+            if (idx_Messages == 0) writer.PatchOffsetHere(off_Messages); else writer.PatchOffsetHere(prev_Messages);
+            int here_Messages = writer.Position;
+            writer.WriteUInt16((ushort)here_Messages);
+            prev_Messages = writer.ReserveOffset();
+            int off_Sender = writer.ReserveOffset();
+            int off_Title = writer.ReserveOffset();
+            writer.WriteUInt32(item_Messages.Id);
+            writer.WriteInt32(item_Messages.Type);
+            writer.WriteInt32(item_Messages.Status);
+            writer.WriteInt32(item_Messages.ExpireTime);
+            writer.WriteInt64(item_Messages.Money);
+            writer.PatchOffsetHere(off_Sender);
+            writer.WriteUtf16String(item_Messages.Sender);
+            writer.PatchOffsetHere(off_Title);
+            writer.WriteUtf16String(item_Messages.Title);
+        }
+        return writer.ToArray();
+    }
+
+    public static SListParcelPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Messages = reader.ReadUInt16();
+        ushort off_Messages = reader.ReadUInt16();
+        int v_Type = reader.ReadInt32();
+        int v_TotalCount = reader.ReadInt32();
+        int v_Page = reader.ReadInt32();
+        var v_Messages = new List<ParcelListEntry>(cnt_Messages);
+        ushort cur_Messages = off_Messages;
+        for (int i_Messages = 0; i_Messages < cnt_Messages && cur_Messages >= PacketReader.HeaderSize; i_Messages++)
+        {
+            reader.Position = cur_Messages;
+            _ = reader.ReadUInt16();
+            ushort next_Messages = reader.ReadUInt16();
+            v_Messages.Add(ParcelListEntry.DecodeFrom(ref reader));
+            if (next_Messages <= cur_Messages) break;
+            cur_Messages = next_Messages;
+        }
+        return new SListParcelPacket
+        {
+            Messages = v_Messages,
+            Type = v_Type,
+            TotalCount = v_TotalCount,
+            Page = v_Page,
+        };
+    }
+}
+
+public sealed record CShowParcelMessagePacket
+{
+    public uint Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_SHOW_PARCEL_MESSAGE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static CShowParcelMessagePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Id = reader.ReadUInt32();
+        return new CShowParcelMessagePacket
+        {
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record ParcelItemEntry
+{
+    public int Id { get; init; }
+    public int Amount { get; init; } = 1;
+    public int Enchant { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteInt32(Amount);
+        writer.WriteInt32(Enchant);
+    }
+
+    internal static ParcelItemEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_Id = reader.ReadInt32();
+        int v_Amount = reader.ReadInt32();
+        int v_Enchant = reader.ReadInt32();
+        return new ParcelItemEntry
+        {
+            Id = v_Id,
+            Amount = v_Amount,
+            Enchant = v_Enchant,
+        };
+    }
+}
+
+public sealed record SShowParcelMessagePacket
+{
+    public IReadOnlyList<ParcelItemEntry> Items { get; init; } = [];
+    public string Sender { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Body { get; init; } = "";
+    public uint Id { get; init; }
+    public int Type { get; init; } = 0;
+    public long Money { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SHOW_PARCEL_MESSAGE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Items.Count);
+        int off_Items = writer.ReserveOffset();
+        int off_Sender = writer.ReserveOffset();
+        int off_Title = writer.ReserveOffset();
+        int off_Body = writer.ReserveOffset();
+        writer.WriteUInt32(Id);
+        writer.WriteInt32(Type);
+        writer.WriteInt64(Money);
+        int prev_Items = -1;
+        for (int idx_Items = 0; idx_Items < Items.Count; idx_Items++)
+        {
+            var item_Items = Items[idx_Items];
+            if (idx_Items == 0) writer.PatchOffsetHere(off_Items); else writer.PatchOffsetHere(prev_Items);
+            int here_Items = writer.Position;
+            writer.WriteUInt16((ushort)here_Items);
+            prev_Items = writer.ReserveOffset();
+            writer.WriteInt32(item_Items.Id);
+            writer.WriteInt32(item_Items.Amount);
+            writer.WriteInt32(item_Items.Enchant);
+        }
+        writer.PatchOffsetHere(off_Sender);
+        writer.WriteUtf16String(Sender);
+        writer.PatchOffsetHere(off_Title);
+        writer.WriteUtf16String(Title);
+        writer.PatchOffsetHere(off_Body);
+        writer.WriteUtf16String(Body);
+        return writer.ToArray();
+    }
+
+    public static SShowParcelMessagePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Items = reader.ReadUInt16();
+        ushort off_Items = reader.ReadUInt16();
+        ushort off_Sender = reader.ReadUInt16();
+        ushort off_Title = reader.ReadUInt16();
+        ushort off_Body = reader.ReadUInt16();
+        uint v_Id = reader.ReadUInt32();
+        int v_Type = reader.ReadInt32();
+        long v_Money = reader.ReadInt64();
+        var v_Items = new List<ParcelItemEntry>(cnt_Items);
+        ushort cur_Items = off_Items;
+        for (int i_Items = 0; i_Items < cnt_Items && cur_Items >= PacketReader.HeaderSize; i_Items++)
+        {
+            reader.Position = cur_Items;
+            _ = reader.ReadUInt16();
+            ushort next_Items = reader.ReadUInt16();
+            v_Items.Add(ParcelItemEntry.DecodeFrom(ref reader));
+            if (next_Items <= cur_Items) break;
+            cur_Items = next_Items;
+        }
+        string v_Sender = reader.ReadUtf16StringAt(off_Sender);
+        string v_Title = reader.ReadUtf16StringAt(off_Title);
+        string v_Body = reader.ReadUtf16StringAt(off_Body);
+        return new SShowParcelMessagePacket
+        {
+            Items = v_Items,
+            Sender = v_Sender,
+            Title = v_Title,
+            Body = v_Body,
+            Id = v_Id,
+            Type = v_Type,
+            Money = v_Money,
+        };
+    }
+}
+
+public sealed record CRecvParcelPacket
+{
+    public uint ContractId { get; init; } = 0;
+    public uint Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_RECV_PARCEL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt32(ContractId);
+        writer.WriteUInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static CRecvParcelPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        uint v_ContractId = reader.ReadUInt32();
+        uint v_Id = reader.ReadUInt32();
+        return new CRecvParcelPacket
+        {
+            ContractId = v_ContractId,
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record SRecvParcelPacket
+{
+    public uint Id { get; init; }
+    public bool Success { get; init; } = true;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_RECV_PARCEL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Id);
+        writer.WriteBool(Success);
+        return writer.ToArray();
+    }
+
+    public static SRecvParcelPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Id = reader.ReadUInt32();
+        bool v_Success = reader.ReadBool();
+        return new SRecvParcelPacket
+        {
+            Id = v_Id,
+            Success = v_Success,
+        };
+    }
+}
+
+public sealed record ParcelIdEntry
+{
+    public uint Id { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+    }
+
+    internal static ParcelIdEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        return new ParcelIdEntry
+        {
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record CDeleteParcelPacket
+{
+    public IReadOnlyList<ParcelIdEntry> Ids { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_DELETE_PARCEL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Ids.Count);
+        int off_Ids = writer.ReserveOffset();
+        int prev_Ids = -1;
+        for (int idx_Ids = 0; idx_Ids < Ids.Count; idx_Ids++)
+        {
+            var item_Ids = Ids[idx_Ids];
+            if (idx_Ids == 0) writer.PatchOffsetHere(off_Ids); else writer.PatchOffsetHere(prev_Ids);
+            int here_Ids = writer.Position;
+            writer.WriteUInt16((ushort)here_Ids);
+            prev_Ids = writer.ReserveOffset();
+            writer.WriteUInt32(item_Ids.Id);
+        }
+        return writer.ToArray();
+    }
+
+    public static CDeleteParcelPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Ids = reader.ReadUInt16();
+        ushort off_Ids = reader.ReadUInt16();
+        var v_Ids = new List<ParcelIdEntry>(cnt_Ids);
+        ushort cur_Ids = off_Ids;
+        for (int i_Ids = 0; i_Ids < cnt_Ids && cur_Ids >= PacketReader.HeaderSize; i_Ids++)
+        {
+            reader.Position = cur_Ids;
+            _ = reader.ReadUInt16();
+            ushort next_Ids = reader.ReadUInt16();
+            v_Ids.Add(ParcelIdEntry.DecodeFrom(ref reader));
+            if (next_Ids <= cur_Ids) break;
+            cur_Ids = next_Ids;
+        }
+        return new CDeleteParcelPacket
+        {
+            Ids = v_Ids,
+        };
+    }
+}
+
+public sealed record SDeleteParcelPacket
+{
+    public IReadOnlyList<ParcelIdEntry> Ids { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_DELETE_PARCEL;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Ids.Count);
+        int off_Ids = writer.ReserveOffset();
+        int prev_Ids = -1;
+        for (int idx_Ids = 0; idx_Ids < Ids.Count; idx_Ids++)
+        {
+            var item_Ids = Ids[idx_Ids];
+            if (idx_Ids == 0) writer.PatchOffsetHere(off_Ids); else writer.PatchOffsetHere(prev_Ids);
+            int here_Ids = writer.Position;
+            writer.WriteUInt16((ushort)here_Ids);
+            prev_Ids = writer.ReserveOffset();
+            writer.WriteUInt32(item_Ids.Id);
+        }
+        return writer.ToArray();
+    }
+
+    public static SDeleteParcelPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Ids = reader.ReadUInt16();
+        ushort off_Ids = reader.ReadUInt16();
+        var v_Ids = new List<ParcelIdEntry>(cnt_Ids);
+        ushort cur_Ids = off_Ids;
+        for (int i_Ids = 0; i_Ids < cnt_Ids && cur_Ids >= PacketReader.HeaderSize; i_Ids++)
+        {
+            reader.Position = cur_Ids;
+            _ = reader.ReadUInt16();
+            ushort next_Ids = reader.ReadUInt16();
+            v_Ids.Add(ParcelIdEntry.DecodeFrom(ref reader));
+            if (next_Ids <= cur_Ids) break;
+            cur_Ids = next_Ids;
+        }
+        return new SDeleteParcelPacket
+        {
+            Ids = v_Ids,
+        };
+    }
+}

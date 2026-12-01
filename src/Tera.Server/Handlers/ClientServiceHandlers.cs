@@ -73,6 +73,43 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     public Task OnRightItems(ClientSession session, byte[] packet, CancellationToken ct) =>
         session.SendPacketAsync(new SRightItemListPacket().Encode(), ct);
 
+    [PacketHandler(GameOpcode.C_LIST_PARCEL)]
+    public Task OnListParcel(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = packet.Length >= 13 ? CListParcelPacket.Decode(packet) : new CListParcelPacket();
+        return session.SendPacketAsync(new SListParcelPacket
+        {
+            Type = req.Type,
+            TotalCount = 0,
+            Page = Math.Max(0, req.Page)
+        }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_SHOW_PARCEL_MESSAGE)]
+    public Task OnShowParcelMessage(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (packet.Length < 8)
+            return Task.CompletedTask;
+        var req = CShowParcelMessagePacket.Decode(packet);
+        return session.SendPacketAsync(new SShowParcelMessagePacket { Id = req.Id }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_RECV_PARCEL)]
+    public Task OnRecvParcel(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (packet.Length < 20)
+            return Task.CompletedTask;
+        var req = CRecvParcelPacket.Decode(packet);
+        return session.SendPacketAsync(new SRecvParcelPacket { Id = req.Id, Success = false }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_DELETE_PARCEL)]
+    public Task OnDeleteParcel(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        var req = packet.Length >= 8 ? CDeleteParcelPacket.Decode(packet) : new CDeleteParcelPacket();
+        return session.SendPacketAsync(new SDeleteParcelPacket { Ids = req.Ids }.Encode(), ct);
+    }
+
     [PacketHandler(GameOpcode.C_SHOW_AWESOMIUMWEB_SHOP)]
     public Task OnOpenShop(ClientSession session, byte[] packet, CancellationToken ct)
     {

@@ -1131,7 +1131,6 @@ public sealed record SEachSkillResultPacket
     public ulong Target { get; init; }
     public uint TemplateId { get; init; }
     public ulong SkillId { get; init; }
-    public ulong OriginSkill { get; init; } = 0;
     public int Targeting { get; init; } = 0;
     public int Area { get; init; } = 0;
     public uint Id { get; init; } = 1;
@@ -1171,7 +1170,6 @@ public sealed record SEachSkillResultPacket
         writer.WriteUInt64(Target);
         writer.WriteUInt32(TemplateId);
         writer.WriteUInt64(SkillId);
-        writer.WriteUInt64(OriginSkill);
         writer.WriteInt32(Targeting);
         writer.WriteInt32(Area);
         writer.WriteUInt32(Id);
@@ -1222,7 +1220,6 @@ public sealed record SEachSkillResultPacket
         ulong v_Target = reader.ReadUInt64();
         uint v_TemplateId = reader.ReadUInt32();
         ulong v_SkillId = reader.ReadUInt64();
-        ulong v_OriginSkill = reader.ReadUInt64();
         int v_Targeting = reader.ReadInt32();
         int v_Area = reader.ReadInt32();
         uint v_Id = reader.ReadUInt32();
@@ -1266,7 +1263,6 @@ public sealed record SEachSkillResultPacket
             Target = v_Target,
             TemplateId = v_TemplateId,
             SkillId = v_SkillId,
-            OriginSkill = v_OriginSkill,
             Targeting = v_Targeting,
             Area = v_Area,
             Id = v_Id,

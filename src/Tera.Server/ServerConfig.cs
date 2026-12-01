@@ -9,7 +9,7 @@ public sealed record ServerConfig
     public string ServerName { get; init; } = "TeraEmu-115.02";
     public string? OpcodeMapPath { get; init; }
     public string DatabasePath { get; init; } = "data/tera.db";
-    public string DataCenterPath { get; init; } = @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+    public string DataCenterPath { get; init; } = Path.Combine("client", "S1Game", "S1Data", "DataCenter_Final_EUR.dat");
     public int MaxCharactersPerAccount { get; init; } = 8;
     internal int NpcRespawnDelayMs { get; init; } = 15_000;
 }

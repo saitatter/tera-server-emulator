@@ -683,7 +683,7 @@ public sealed partial class GameDataCatalog
             int quest = GetIntAttr(doc, item, "isForQuestId");
             if (quest <= 0 || !positions.TryGetValue(id, out var locations) || locations.Count == 0)
                 continue;
-            // TW teleport 5990200 matches the final task coordinates in the GF quest.
+            // Work object 81813 teleports to the quest 59902 task 10 destination in zone 9827.
             var destination = id == 81813 && quest == 59902 && FindQuest(quest)?.FindTask(10)?.Position is { ZoneId: 9827 } next
                 ? (QuestPosition?)next : null;
             _workObjects[id] = new QuestWorkObject(id, quest, GetIntAttr(doc, item, "firstTaskId"),

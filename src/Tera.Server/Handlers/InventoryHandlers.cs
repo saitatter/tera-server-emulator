@@ -180,7 +180,7 @@ public sealed partial class InventoryHandlers
         ulong dbId;
         if (packet.Length >= 83)
         {
-            // GF 115.02 / TW 100.02 83-byte C_USE_ITEM: ItemId at +20 (0x14), DbId at +24 (0x18)
+            // GF 115.02 83-byte C_USE_ITEM: ItemId at +20 (0x14), DbId at +24 (0x18)
             itemId = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(20, 4));
             dbId = BinaryPrimitives.ReadUInt64LittleEndian(packet.AsSpan(24, 8));
         }

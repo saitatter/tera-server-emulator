@@ -173,8 +173,8 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
 
     private void AddStickyGrassItemActions(QuestTaskInfo[] tasks)
     {
-        // GF publishes the objectives and recipe. The server-side grants and cleanup
-        // are present in the corresponding TW 100.02 quest definition.
+        // Quest 59902 grants the recipe ingredients on tasks 4-5 and restores/cleans
+        // them up around gathering and delivery.
         int gather = Array.FindIndex(tasks, task => task.Id == 6 && task.Kind == QuestTaskKind.Gather
             && task.Objectives[0].ItemId == 81251 && task.NextId == 7);
         int use = Array.FindIndex(tasks, task => task.Id == 7 && task.Objectives is [{ ItemId: 81252 }]

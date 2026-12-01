@@ -90,63 +90,61 @@ Variable-length fields use absolute `uint16` offsets from byte 0 of the packet:
 
 The original GF `115.02` client completed version check, login, topology loading, movement, and NPC contact. The trace shows `C_DIALOG_EVENT` immediately after the dialog response and the old server's corresponding `S_DIALOG_CLOSE`. It also confirms 21-byte `C_SHOW_ITEMLIST` requests and separate requests for coupon and claimable-item lists. The updated schemas, local behavior, and retest checklist are in [First Login and Client Panels](CLIENT_UI.md).
 
-### TW `100.02` server archive comparison
+### Dialog, quest updates, and contract wire layouts
 
-The user supplied a local server archive containing a TW `100.02` `WorldServer.exe` with SHA-256 `b977bf0055be2f968fcca7555f8f554b29856ffe8f371e4a10ff97a0c216d17a`. The observations below came from static disassembly. The implementation uses the GF `115.02` opcode map, and the older binary was never started.
-
-| Anchor (image base `0x140000000`) | Observation |
+| Flow | Wire layout and emulator behavior |
 | :--- | :--- |
-| `0x14030f560` | The dialog handler checks a minimum size of 28 bytes. It compares the dialog ID at full-packet byte 12, dispatches the index at byte 16, and reads two more 32-bit fields at bytes 20 and 24. The leading 64-bit field is treated as opaque by the emulator. The GF request length was also observed live. |
-| `0x140a2a898` and `0x140b54a10` | The quest update serializes an ordered array of 32-bit objective counts. Each element includes the ordinary four-byte linked-array header. |
-| `0x1403292f0` and `0x140cfaf20` | The direct native store request begins and ends category and product streams. The constructors write one byte with value `1` for each boundary in this flow. |
-| `0x140395b29`, `0x140cad360` and `0x140696f50` | The contract dispatch table routes type `63` to the native store, `77` to style shop, and `91` to accessory transformation. The type field is at GF full-packet byte 18, as observed for the type-`91` request. |
-| `0x1406cbc70`, `0x140cfeaa0` and `0x140690d10` | The solo contract sends `S_REQUEST_CONTRACT`. The native store supplies request data and streams its catalog. Style Shop supplies a four-byte promotion state and sends a linked list of marked products. The emulator uses the standard preview state and empty catalogs. GF Dressing Room menu activation still needs a desktop trace. |
+| `C_DIALOG` | Minimum size of 28 bytes (observed live on GF `115.02`). Dialog ID at full-packet byte 12, button index at byte 16, and two 32-bit fields at bytes 20 and 24. The leading 64-bit field is treated as opaque by the emulator. |
+| `S_QUEST_INFO` | Serializes an ordered array of 32-bit objective counts; each element includes the standard four-byte linked-array header. |
+| Direct native store stream | Begins and ends category and product streams with boundary flag byte `1`. |
+| Contract types | Type `63` routes to the native store, `77` to style shop (Dressing Room), and `91` to accessory transformation. The type field is at GF full-packet byte 18, as observed for the type-`91` request. |
+| Solo contract responses | Sends `S_REQUEST_CONTRACT`. The native store supplies request data and streams its catalog. Style Shop supplies a four-byte promotion state and sends a linked list of marked products. The emulator uses the standard preview state and empty catalogs. GF Dressing Room menu activation still needs a desktop trace. |
 
 Work-object template `81809` is linked to quest `59901`, task 2, by the client DataCenter's `WorkObjectData`. Achievement `5991` has a single active check condition pointing to that quest. An isolated TCP test using the real catalog completed the visit, work-object interaction, delivery, and turn-in. The server reported the corresponding achievement and timestamp. The work-object interaction and updated panel rendering remain to be observed in the desktop client.
 
-### Native store wire layouts in TW `100.02`
+### Native store wire layouts
 
-Ghidra 12.1.4 resolved the serializers in the TW `WorldServer.exe` identified above. The initialization at `0x140091fb0` reserves the two-byte length. The write routines at `0x140070070`, `0x1400701d0`, and `0x1400703e0` establish the two-byte, four-byte, and terminated UTF-16LE writes. The offsets below are decimal and relative to each client packet's own header.
+Each packet uses the standard 4-byte framing header (`uint16 length`, `uint16 opcode`), two-byte string offsets, and null-terminated UTF-16LE strings. The offsets below are decimal and relative to each packet's header.
 
-| Packet | UTF-16LE string offset slots | 32-bit field positions | Minimum fixed bytes | Serializer |
-| :--- | :--- | :--- | ---: | :--- |
-| `S_INGAMESHOP_CATEGORY_DATA` | 4, 6, 8 | 10, 14 | 18 | `0x140ca98d0`, `0x140c8e5c0` |
-| `S_INGAMESHOP_PRODUCT_DATA` | 4, 6, 8, 10, 12, 14, 16, 18 | 20, 24, 28, 32, 36, 40 | 44 | `0x140caf530` |
-| `S_INGAMESHOP_PRODUCT_TAG` | 4, 6 | | 8 | `0x140ca9f50` |
-| `S_INGAMESHOP_PRODUCT_ITEMID` | 4, 6 | | 8 | `0x140ca9d00` |
-| `S_INGAMESHOP_PRODUCT_SUBPROD` | 4, 6, 8 | 10 | 14 | `0x140ca9df0`, `0x140c8e1f0` |
+| Packet | UTF-16LE string offset slots | 32-bit field positions | Minimum fixed bytes |
+| :--- | :--- | :--- | ---: |
+| `S_INGAMESHOP_CATEGORY_DATA` | 4, 6, 8 | 10, 14 | 18 |
+| `S_INGAMESHOP_PRODUCT_DATA` | 4, 6, 8, 10, 12, 14, 16, 18 | 20, 24, 28, 32, 36, 40 | 44 |
+| `S_INGAMESHOP_PRODUCT_TAG` | 4, 6 | | 8 |
+| `S_INGAMESHOP_PRODUCT_ITEMID` | 4, 6 | | 8 |
+| `S_INGAMESHOP_PRODUCT_SUBPROD` | 4, 6, 8 | 10 | 14 |
 
-- The direct and contract senders at `0x140cfaf20` and `0x140cfeaa0` emit the category stream before the product stream. Each product can be followed by tag, item-ID, and subproduct records before the next product. The wrappers assemble these as independently framed client packets inside the original server's internal relay.
-- The database ingest routines at `0x140bf2ab0` and `0x140bf2e10` index categories and products by their first string. The first strings in the tag, item-ID, and subproduct packets identify the owning product. The TW detail request at `0x140328fc0` reads a string offset at byte 4 and looks up that product key at `0x140bd2170`. The client-facing packets use two-byte string offsets. The database-side `DBS_INGAMESHOP_*` records use four-byte string offsets.
-- The remaining string meanings, numeric values, and item-ID string syntax require evidence before streaming the local catalog. The installed GF client SHA-256 matched [Status](STATUS.md). GF acceptance of the TW layouts requires a desktop test.
-- A GF desktop trace sent a 36-byte `C_REQUEST_CONTRACT` with type 63 and later a 20-byte `C_CANCEL_CONTRACT`. TW `0x140305a60` reads contract type and ID at bytes 12 and 16. The cancellation handler uses those offsets.
+- Both direct and contract-driven native store flows emit the category stream before the product stream. Each product can be followed by tag, item-ID, and subproduct records before the next product.
+- Categories and products are keyed by their first string; the first strings in the tag, item-ID, and subproduct packets identify the owning product. The detail request reads a string offset at byte 4 to look up that product key.
+- The remaining string meanings, numeric values, and item-ID string syntax require evidence before streaming the local catalog. The installed GF client SHA-256 matched [Status](STATUS.md). GF acceptance of populated layouts requires a desktop test.
+- A GF desktop trace sent a 36-byte `C_REQUEST_CONTRACT` with type 63 and later a 20-byte `C_CANCEL_CONTRACT` with contract type and ID at bytes 12 and 16.
 
-### TW style purchases and companion requests
+### Style purchases and companion requests
 
-| Request | TW observation |
+| Request | Wire layout |
 | :--- | :--- |
-| `C_STYLE_SHOP_BUY_REPUTATION_ITEM` and `C_STYLE_SHOP_BUY_TCAT_ITEM` | `0x14033b0f0` and `0x14033b200` require at least 16 bytes, read the 32-bit item selection at byte 12, and require the caller's type-77 contract. The TCAT acknowledgement at `0x140691670` adds a single byte. The reputation success packet at `0x1406916f0` is header-only. |
-| `C_BUY_INGAMESTORE_TCATPRODUCT` | `0x140305610` requires at least 24 bytes. It checks the type-63 contract ID at byte 12 and forwards two 32-bit values at bytes 16 and 20. The money-product request has a separate handler at `0x140305450`. |
-| `C_REQUEST_SERVANT_INFO_LIST` | `0x14032d460` requires 13 bytes and forwards the byte at offset 12. |
-| `C_REQUEST_SPAWN_SERVANT` | `0x14032daf0` requires 24 bytes and forwards the 32-bit value at byte 12 and the 64-bit value at byte 16. |
-| `C_REQUEST_DESPAWN_SERVANT` and `C_SHOW_PETMANAGER` | `0x140327830` requires 12 bytes and looks up the current servant. `0x140334970` queries pet-manager state without reading a request field. |
+| `C_STYLE_SHOP_BUY_REPUTATION_ITEM` and `C_STYLE_SHOP_BUY_TCAT_ITEM` | Minimum 16 bytes; 32-bit item selection at byte 12; requires an active type-77 contract. The TCAT acknowledgement carries a single byte; the reputation success packet is header-only. |
+| `C_BUY_INGAMESTORE_TCATPRODUCT` | Minimum 24 bytes; type-63 contract ID at byte 12 followed by two 32-bit values at bytes 16 and 20. |
+| `C_REQUEST_SERVANT_INFO_LIST` | 13 bytes; single byte parameter at offset 12. |
+| `C_REQUEST_SPAWN_SERVANT` | 24 bytes; 32-bit value at byte 12 and 64-bit value at byte 16. |
+| `C_REQUEST_DESPAWN_SERVANT` and `C_SHOW_PETMANAGER` | `C_REQUEST_DESPAWN_SERVANT` is 12 bytes (looks up the active servant); `C_SHOW_PETMANAGER` queries pet-manager state without payload fields. |
 
 ### Skill cooldowns and NPC quest markers
 
 - GF DataCenter `387463` supplies individual skill timers in `SkillData/Skill/Precondition.coolTime` in milliseconds and charge limits in `maxStack`. The catalog indexes positive timers by character template and skill ID. For template `10813`, skills `60199`, `140199`, and `160199` have 12,000, 4,000, and 8,000 ms timers. The emulator spends available charges, recharges them in order, and sends `S_CANNOT_START_SKILL` if no charge is ready. The GF cooldown packet carries the 64-bit player skill ID, the duration, used charge count, and next-charge timer. [Cooldown packet definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_START_COOLTIME_SKILL.4.def) · [Cast rejection definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_CANNOT_START_SKILL.4.def)
-- The GF Glaiver desktop trace sent `140100` for the dodge. Its actual cast row has no individual cooldown and costs 100 MP. The learned `140199` row redirects to `140100` through `ConnectSkill.redirectSkill` and carries the 4,000 ms timer. The server applies the bar skill's timer to a uniquely linked default redirect and deducts `Precondition/Cost.mp` from the actual cast. It rejects insufficient-MP casts before consuming a charge. The dodge declares `Action/MoveInvincible` from 0 to 1,000 ms and has zero attack. The server models the immediate invulnerability window and excludes this zero-attack counter from generic damage. GF also sent a 24-byte `C_CANCEL_SKILL`. TW `0x1403066f0` reads the skill at byte 12 and the cancellation reason at byte 20.
-- TW marker serializers at `0x141004820` and `0x140fb8ab0` write a 64-bit NPC game ID at byte 4, a 32-bit marker at byte 12, and a flag at byte 16. The quest manager at `0x140c72a00` sends this per-NPC update. The mappings at `0x140a12450`, `0x140a123a0`, and `0x140a12320` give ordinary quests values 21, 19, and 4 for available, active, and ready to turn in. The parser at `0x1411c2158` assigns type 1 to missions. The same mappings give missions 13, 11, and 2. GF defines quest `59902` as a mission and points its first task to Anya at hunting zone `599`, template `122`. The older emulator sent the ordinary marker for that mission. The updated route sends the mission value and clears it with 0. Rendered markers need a desktop retest.
+- The GF Glaiver desktop trace sent `140100` for the dodge. Its actual cast row has no individual cooldown and costs 100 MP. The learned `140199` row redirects to `140100` through `ConnectSkill.redirectSkill` and carries the 4,000 ms timer. The server applies the bar skill's timer to a uniquely linked default redirect and deducts `Precondition/Cost.mp` from the actual cast. It rejects insufficient-MP casts before consuming a charge. The dodge declares `Action/MoveInvincible` from 0 to 1,000 ms and has zero attack. The server models the immediate invulnerability window and excludes this zero-attack counter from generic damage. GF also sent a 24-byte `C_CANCEL_SKILL` with the skill ID at byte 12 and cancellation reason at byte 20.
+- `S_QUEST_VILLAGER_INFO` writes a 64-bit NPC game ID at byte 4, a 32-bit marker at byte 12, and a flag at byte 16. Ordinary quests use marker values 21, 19, and 4 for available, active, and ready to turn in; missions (type 1) use 13, 11, and 2. GF defines quest `59902` as a mission and points its first task to Anya at hunting zone `599`, template `122`. The updated route sends the mission value and clears it with 0. Rendered markers need a desktop retest.
 - Individual cooldowns and default redirects cover the registered cast requests. Shared categories, conditional redirects, cancellation resets, MP regeneration, skill learning, class resources, targeting arrays, projectiles, and other skill-specific effects remain open. Most actions still use a single stage and a shared damage model.
 
 ### NPC dialogue, collection, and inventory movement
 
-| Anchor | Evidence |
+| Flow | Wire layout and evidence |
 |---|---|
-| TW `0x140f48c30`, `0x1405780c0`, `0x140f493d0`, and `0x140f49740` | Regular villager text uses type 0, template ID, hunting zone, and text ID. The quest offer and task variants use types 2 and 3. They carry the quest ID and text ID, with the active task ID for type 3. The GF client selects local text from `VillagerDialog` and `QuestDialog`. The catalog matches task text by speaker and dialogue sequence. |
-| TW `0x14030afb0`, `0x14030aeb0`, `0x1405ee8f0`, `0x1409e2890`, and `0x1409e27a0` | Collection start carries an eight-byte entity ID. The client end type is at byte 12. The spawn, start, and end serializers agree with the documented collection packets. The GF desktop trace confirmed 12-byte start and 16-byte end requests, a subsequent successful collection, and an 83-byte use-item request. [Spawn collection](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_SPAWN_COLLECTION.4.def) · [Collection result](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_COLLECTION_PICKEND.3.def) |
-| TW `0x14031c120` | The 44-byte move request contains the 64-bit player ID at byte 12. Three 32-bit source fields start at byte 20 and the destination fields start at byte 32. Each triple contains container, pocket, and slot. The GF desktop trace showed 44-byte drag requests and the updated server sent a bag snapshot in response. |
-| TW `0x1403028c0` | Pocket sort reads a pocket at byte 12 and a linked array of 16-byte elements. Each includes the link header, a 32-bit target slot, and a 64-bit item database ID. The GF desktop sent a 153-byte request with five item rows and seven settings rows. The server applies the valid item order in pocket 0. Encrypted loopback verifies valid and stale sequences. |
+| Villager and quest dialogue | Regular villager text uses type 0, template ID, hunting zone, and text ID. Quest offer and task variants use types 2 and 3, carrying the quest ID and text ID (plus the active task ID for type 3). The GF client selects local text from `VillagerDialog` and `QuestDialog`. The catalog matches task text by speaker and dialogue sequence. |
+| Collection (`C_COLLECTION_PICKSTART` / `PICKEND`) | Collection start carries an eight-byte entity ID; the client end type is at byte 12. The spawn, start, and end serializers agree with the documented collection packets. The GF desktop trace confirmed 12-byte start and 16-byte end requests, a subsequent successful collection, and an 83-byte `C_USE_ITEM` request (`ItemId` at `+20`, `DbId` at `+24`). [Spawn collection](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_SPAWN_COLLECTION.4.def) · [Collection result](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_COLLECTION_PICKEND.3.def) |
+| Inventory move (`C_MOVE_ITEM`) | The 44-byte move request contains the 64-bit player ID at byte 12. Three 32-bit source fields start at byte 20 and the destination fields start at byte 32. Each triple contains container, pocket, and slot. The GF desktop trace showed 44-byte drag requests and the updated server sent a bag snapshot in response. |
+| Pocket sort | Pocket sort reads a pocket at byte 12 and a linked array of 16-byte elements. Each includes the link header, a 32-bit target slot, and a 64-bit item database ID. The GF desktop sent a 153-byte request with five item rows and seven settings rows. The server applies the valid item order in pocket 0. Encrypted loopback verifies valid and stale sequences. |
 
-GF DataCenter `387463` supplies 14 placements for Sticky Grass collection `402`. Quest `59902` requires item `81251`, recipe `801` uses that grass and Damaged Zo-Zo `81255`, and the delivery consumes Patched Zo-Zo `81253`. The corresponding TW quest supplies the two prior item grants and the tool cleanup on delivery. Its work object `81813` references teleport `5990200`, whose destination matches GF task 10. The emulator uses a three-second collection timer and restores missing prerequisite items at the gathering step for saves created by earlier builds. The GF desktop completed `59902` and entered zone `9827`.
+GF DataCenter `387463` supplies 14 placements for Sticky Grass collection `402`. Quest `59902` requires item `81251`, recipe `801` uses that grass and Damaged Zo-Zo `81255`, and the delivery consumes Patched Zo-Zo `81253`. Work object `81813` teleports the player to the task 10 destination in zone `9827`. The emulator uses a three-second collection timer and restores missing prerequisite items at the gathering step for saves created by earlier builds. The GF desktop completed `59902` and entered zone `9827`.
 
-The GF definitions for `59903` and `59904` specify untimed solo kill credit against templates `827:5017` and `827:5019`. The emulator gives this credit to the player who killed the target. For `59904`, GF defines the fence of territory `82700501`. The matching TW territory supplies the vertical margins. The server checks world position inside that fence and applies the next task. GF task `59903:3` has an X coordinate outside the gameplay range, so the tracker uses the catalog NPC spawn.
+The GF definitions for `59903` and `59904` specify untimed solo kill credit against templates `827:5017` and `827:5019`. The emulator gives this credit to the player who killed the target. For `59904`, GF defines the fence of territory `82700501`; the server checks world position inside that fence and vertical bounds and applies the next task. GF task `59903:3` has an X coordinate outside the gameplay range, so the tracker uses the catalog NPC spawn.

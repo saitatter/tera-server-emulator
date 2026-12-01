@@ -13,18 +13,15 @@ Write and maintain all project documentation in English, as explicitly requested
 
 ## Public repository layout
 
-`main` is the clean source-only publication branch under **GNU AGPL-3.0**. Keep game binaries, extracted client assets, `DataCenter` dumps, packet captures, SQLite databases, and local overrides out of Git.
+`main` is the clean source-only publication branch under **GNU AGPL-3.0**. Keep game binaries, extracted client assets, `DataCenter` dumps, packet captures, SQLite databases, local filesystem paths, and any third-party proprietary server references out of Git. Store machine-specific paths and local-only notes exclusively in gitignored files (e.g., `docs/LOCAL_NOTES.md`).
 
 Goal: make the final official **TERA Online PC** client (**Gameforge EU `115.02` x64**) playable with a clean-room, open-source local/LAN server emulator written 100% in **C# (.NET 9)**.
 
-## Machine and repository
+## Environment and configuration
 
-- Workspace: `C:\Users\saita\Desktop\repos\tera-server-emulator`.
-- Extracted client: `C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe` (PE32+ x64, 24,069,176 bytes).
-- Client DataCenter: `C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat` (64,141,378 bytes).
-- Archive backup: `C:\Users\saita\Downloads\Tera-115.02-GF.001`..`.006`.
+- Configure the local GF `115.02` client path via `--client` or `TERA_CLIENT_EXE`, and the client DataCenter path via `TERA_DATACENTER_PATH` (default relative fallback: `client/S1Game/S1Data/DataCenter_Final_EUR.dat`).
+- Keep machine-specific paths and local-only research notes in the gitignored `docs/LOCAL_NOTES.md`; never commit absolute local paths or proprietary server references to tracked files.
 - .NET SDK: `.NET 9.0` (`dotnet --list-sdks`).
-- 7-Zip: `C:\Program Files\7-Zip\7z.exe`.
 
 Use the `reverse-engineer-anything` skill for shipped binary analysis when needed. Do not spawn agents unless the user or an applicable skill explicitly asks for delegation.
 

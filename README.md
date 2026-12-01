@@ -116,6 +116,7 @@ dotnet test
 
 ### 1. Start the Game Server
 ```powershell
+$env:TERA_DATACENTER_PATH = "<path-to-tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat"
 dotnet run --project src/Tera.Server
 ```
 *Listens on `127.0.0.1:7801` with built-in GF `115.02` opcodes.*
@@ -123,7 +124,7 @@ dotnet run --project src/Tera.Server
 ### 2. Launch Unmodified `TERA.exe`
 From a desktop PowerShell window:
 ```powershell
-dotnet run --project src/Tera.Launcher -- --client "C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe" --account dev
+dotnet run --project src/Tera.Launcher -- --client "<path-to-tera>\Client\Binaries\TERA.exe" --account dev
 ```
 
 ### 3. Optional Portal HTTP Endpoint

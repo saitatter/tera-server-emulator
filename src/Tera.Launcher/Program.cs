@@ -9,7 +9,7 @@ internal static class Program
     {
         string clientExe = GetArg(args, "--client")
             ?? Environment.GetEnvironmentVariable("TERA_CLIENT_EXE")
-            ?? @"C:\Games\Tera-115.02-GF\Tera\Client\Binaries\TERA.exe";
+            ?? Path.Combine("client", "Binaries", "TERA.exe");
         string account = GetArg(args, "--account") ?? "dev";
         string host = GetArg(args, "--host") ?? "127.0.0.1";
         uint port = uint.TryParse(GetArg(args, "--port"), out uint p) ? p : 7801u;

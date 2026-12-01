@@ -38,7 +38,7 @@ switch (command)
     }
     case "export-data":
     {
-        string dcPath = args.Length > 1 ? args[1] : @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+        string dcPath = ResolveDataCenterPath(args.Length > 1 ? args[1] : null, repoRoot);
         string outDir = Path.Combine(repoRoot, "data", "game_data");
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var catalog = GameDataCatalog.LoadFromEncryptedFile(dcPath);
@@ -49,7 +49,7 @@ switch (command)
     }
     case "probe-dc":
     {
-        string dcPath = args.Length > 1 ? args[1] : @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+        string dcPath = ResolveDataCenterPath(args.Length > 1 ? args[1] : null, repoRoot);
         byte[] key = args.Length > 2 ? Convert.FromHexString(args[2]) : DataCenterCrypto.Gf115Key;
         byte[] iv = args.Length > 3 ? Convert.FromHexString(args[3]) : DataCenterCrypto.Gf115Iv;
         if (!File.Exists(dcPath))
@@ -83,7 +83,7 @@ switch (command)
     case "probe-quest":
     {
         int targetQid = args.Length > 1 && int.TryParse(args[1], out int pq) ? pq : 59901;
-        string dcPath = @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+        string dcPath = ResolveDataCenterPath(args.Length > 2 ? args[2] : null, repoRoot);
         var doc = DataCenterReader.LoadEncryptedFile(dcPath, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
         foreach (var sheet in doc.GetSheets("Quest"))
         {
@@ -108,7 +108,7 @@ switch (command)
     }
     case "probe-movies":
     {
-        string dcPath = @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat";
+        string dcPath = ResolveDataCenterPath(args.Length > 1 ? args[1] : null, repoRoot);
         var doc = DataCenterReader.LoadEncryptedFile(dcPath, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
         var movieSheets = doc.GetSheetNames().Where(s => s.Contains("Movie", StringComparison.OrdinalIgnoreCase)).ToList();
         Console.WriteLine($"Movie sheets: {string.Join(", ", movieSheets)}");
@@ -143,6 +143,11 @@ switch (command)
 }
 
 return 0;
+
+static string ResolveDataCenterPath(string? argPath, string repoRoot) =>
+    argPath
+    ?? Environment.GetEnvironmentVariable("TERA_DATACENTER_PATH")
+    ?? Path.Combine(repoRoot, "client", "S1Game", "S1Data", "DataCenter_Final_EUR.dat");
 
 static string FindRepoRoot(string start)
 {

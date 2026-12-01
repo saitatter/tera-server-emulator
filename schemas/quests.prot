@@ -4,7 +4,7 @@ packet C_NPC_CONTACT {
     uint64 GameId;
 }
 
-# Collection layouts from TW 100.02 and the patch 95+ client definitions.
+# Collection packet layouts (patch 95+ / GF 115.02).
 packet C_COLLECTION_PICKSTART {
     uint64 GameId;
 }

@@ -14,7 +14,7 @@ var config = new ServerConfig
     OpcodeMapPath = Environment.GetEnvironmentVariable("TERA_OPCODE_MAP"),
     DatabasePath = Environment.GetEnvironmentVariable("TERA_DB_PATH") ?? "data/tera.db",
     DataCenterPath = Environment.GetEnvironmentVariable("TERA_DATACENTER_PATH")
-        ?? @"C:\Games\Tera-115.02-GF\Tera\Client\S1Game\S1Data\DataCenter_Final_EUR.dat"
+        ?? Path.Combine("client", "S1Game", "S1Data", "DataCenter_Final_EUR.dat")
 };
 
 OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exists(config.OpcodeMapPath)

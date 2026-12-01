@@ -67,7 +67,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Verify the empty native store category and product streams through encrypted loopback
 - [x] Verify the native store and Dressing Room contract responses and cancellation through encrypted loopback
 - [x] Populate the local **TERA Shop** (`/shop`) from GF `115.02` DataCenter (`VIPShop` + `StyleShopItemList`, 1,337 items) with category filtering, search, and live inventory delivery (`POST /api/shop/buy`)
-- [x] Resolve TW `100.02` wire layouts for native categories, products, tags, item IDs, and subproducts
+- [x] Document wire layouts for native store categories, products, tags, item IDs, and subproducts
 - [x] Exercise the server-initiated native store contract and empty stream through encrypted loopback with `!tikat`
 - [x] Observe the GF Tikat Shop type-63 activation and cancellation requests
 - [ ] Observe GF Dressing Room activation and validate Tikat category and product field meanings with a small local catalog before streaming all 1,337 items

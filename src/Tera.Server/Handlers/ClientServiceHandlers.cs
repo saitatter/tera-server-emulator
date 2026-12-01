@@ -187,32 +187,58 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     [PacketHandler(GameOpcode.C_REPLY_THROUGH_ARBITER_CONTRACT)]
     public async Task OnReplyThroughArbiterContract(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (packet.Length < 13)
+        if (packet.Length < 22)
             return;
-        // Read response flag (accept != 0) and contract id from either prefixed or unprefixed layout
-        int contractId = 0;
-        bool accept = true;
-        if (packet.Length >= 21)
+
+        // C_REPLY_THROUGH_ARBITER_CONTRACT.1.def:
+        // [4..5] ushort off_recipient, [6..9] uint32 type, [10..17] uint64 id, [18..21] uint32 response
+        // Also support an optional 8-byte client prefix (+12/+14/+18/+26).
+        uint type = 0;
+        ulong rawId = 0;
+        uint response = 0;
+
+        var reader = new PacketReader(packet);
+        ushort off1 = reader.ReadUInt16();
+        uint type1 = reader.ReadUInt32();
+        ulong id1 = reader.ReadUInt64();
+        uint resp1 = reader.ReadUInt32();
+
+        if (type1 == PartyInviteType && off1 >= 22 && off1 <= packet.Length)
         {
-            var reader = new PacketReader(packet) { Position = 12 };
-            int type = reader.ReadInt32();
-            contractId = reader.ReadInt32();
-            accept = reader.Remaining >= 1 && reader.ReadByte() != 0;
-            if (type != PartyInviteType)
-                return;
+            type = type1;
+            rawId = id1;
+            response = resp1;
         }
-        else
+        else if (packet.Length >= 30)
         {
-            var reader = new PacketReader(packet);
-            int type = reader.ReadInt32();
-            contractId = reader.ReadInt32();
-            accept = reader.Remaining >= 1 && reader.ReadByte() != 0;
-            if (type != PartyInviteType)
-                return;
+            var prefixed = new PacketReader(packet) { Position = 12 };
+            ushort off2 = prefixed.ReadUInt16();
+            uint type2 = prefixed.ReadUInt32();
+            ulong id2 = prefixed.ReadUInt64();
+            uint resp2 = prefixed.ReadUInt32();
+            if (type2 == PartyInviteType && off2 >= 22 && off2 <= packet.Length)
+            {
+                type = type2;
+                rawId = id2;
+                response = resp2;
+            }
         }
 
-        if (!_pendingPartyInvites.TryRemove(contractId, out var invite))
+        Console.WriteLine($"[Session {session.SessionId}] C_REPLY_THROUGH_ARBITER_CONTRACT len={packet.Length} type={type} id={rawId} response={response}");
+        if (type != PartyInviteType)
             return;
+
+        int contractId = (int)rawId;
+        bool accept = response != 0;
+
+        if (!_pendingPartyInvites.TryRemove(contractId, out var invite))
+        {
+            // Fallback: match the latest pending invite targeting this session
+            var fallback = _pendingPartyInvites.FirstOrDefault(kv => kv.Value.Recipient.GameId == session.GameId);
+            if (fallback.Key == 0 || !_pendingPartyInvites.TryRemove(fallback.Key, out invite))
+                return;
+            contractId = fallback.Key;
+        }
 
         await invite.Recipient.SendPacketAsync(new SEndThroughArbiterContractPacket
         {
@@ -225,6 +251,12 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             && invite.Recipient.GameId == session.GameId
             && _social is not null && invite.Recipient.ActiveCharacter is { } recipientChar)
         {
+            var acceptWriter = new PacketWriter((ushort)GameOpcode.S_ACCEPT_CONTRACT, 16);
+            acceptWriter.WriteInt32(PartyInviteType);
+            acceptWriter.WriteInt32(contractId);
+            byte[] acceptedPkt = acceptWriter.ToArray();
+            await invite.Sender.SendPacketAsync(acceptedPkt, ct);
+            await invite.Recipient.SendPacketAsync(acceptedPkt, ct);
             await _social.InviteToPartyAsync(invite.Sender, recipientChar.Name, ct);
         }
         else

@@ -126,12 +126,20 @@ public sealed partial class WorldSessionTests
         Assert.Equal(inviteReq.Id, SCancelContractPacket.Decode((await alpha.ReadThroughAsync(GameOpcode.S_CANCEL_CONTRACT))[^1]).Id);
         Assert.Equal(inviteReq.Id, SCancelContractPacket.Decode((await beta.ReadThroughAsync(GameOpcode.S_CANCEL_CONTRACT))[^1]).Id);
 
-        // Alpha re-invites Beta, Beta accepts via C_ACCEPT_CONTRACT
+        // Alpha re-invites Beta, Beta accepts via C_REPLY_THROUGH_ARBITER_CONTRACT (native GF 115.02 flow)
         await SendPartyInviteAsync(alpha, "Beta");
-        var inviteReq2 = SRequestContractPacket.Decode((await beta.ReadThroughAsync(GameOpcode.S_REQUEST_CONTRACT))[^1]);
+        var arbiterReq = SBeginThroughArbiterContractPacket.Decode((await beta.ReadThroughAsync(GameOpcode.S_BEGIN_THROUGH_ARBITER_CONTRACT))[^1]);
         await alpha.ReadThroughAsync(GameOpcode.S_REQUEST_CONTRACT);
 
-        await beta.SendAsync(new CAcceptContractPacket { Type = 4, Id = inviteReq2.Id }.Encode());
+        await beta.SendAsync(GameOpcode.C_REPLY_THROUGH_ARBITER_CONTRACT, writer =>
+        {
+            int offRecipient = writer.ReserveOffset();
+            writer.WriteUInt32(4u); // PartyInviteType
+            writer.WriteUInt64(arbiterReq.Id);
+            writer.WriteUInt32(1u); // accept = 1
+            writer.PatchOffsetHere(offRecipient);
+            writer.WriteUtf16String("Alpha");
+        });
         var partyListAlpha = SPartyMemberListPacket.Decode((await alpha.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST))[^1]);
         Assert.Equal((uint)alphaId, partyListAlpha.LeaderPlayerId);
         Assert.Equal(2, partyListAlpha.Members.Count);

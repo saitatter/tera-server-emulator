@@ -40,7 +40,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Complete Sticky Grass collection, the Zo-Zo recipe, item delivery, and the move to zone 9827 in GF `115.02`
 - [x] Send localized NPC and quest dialogue keys, and persist the original client's bag drag and pocket sort
 - [x] Resolve the solo kills and village territory objectives in the next two Stepstone Isle missions
-- [ ] Resolve later event-driven quests, general gathering and crafting, compound prerequisites, branches, and scripted rewards
+- [ ] Resolve territory-triggered quest acceptance, branches, compound prerequisites, and timed objectives. Track later Stepstone events in Phase 6
 - [x] Verify straight-line NPC chase, retaliation, death, respawn, and area-of-interest visibility with two encrypted loopback clients
 - [ ] Verify NPC movement packets in the official client and establish navigation, collision, and scripted encounter behavior
 - [x] Verify player death and local revive, plus persisted equip/unequip and inventory refresh, through encrypted loopback
@@ -62,7 +62,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Apply equipped weapon/armor stat bonuses (`BonusAttack`, `BonusDefense`) to `S_PLAYER_STAT_UPDATE` and combat damage, populate `S_SKILL_LEARN_LIST` + `C_SKILL_LEARN_REQUEST`/`S_SKILL_LEARN_RESULT`, and wire native party invitation contracts (`C_REQUEST_CONTRACT` type 4 -> `C_ACCEPT_CONTRACT`/`C_REJECT_CONTRACT`)
 - [x] Fix `S_SKILL_LIST` (`bool Union = false` per `S_SKILL_LIST.2.def`) so learned Ride mount skills render in the **Ride** tab, and auto-dismount on combat cast or mob hit
 - [ ] Live-verify inventory tooltips, hotbar item usage, learned Ride mount tab, starter weapon VFX, combat hitboxes, mob telegraphs, and native party invites in the GF `115.02` desktop client
-- [ ] Resolve shared cooldown categories, skill learning, projectiles, class resources and effects, item eligibility and applied stats, and native party invitation transitions
+- [ ] Verify skill learning prerequisites, class resources and effects, item eligibility and applied stats, and native party invitation transitions
 - [ ] Retest dialog rendering, overhead markers, inventory capacity, calendar, achievements, and the offline shop entry point in the GF `115.02` client. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [x] Verify the empty native store category and product streams through encrypted loopback
 - [x] Verify the native store and Dressing Room contract responses and cancellation through encrypted loopback
@@ -72,3 +72,14 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Observe the GF Tikat Shop type-63 activation and cancellation requests
 - [ ] Observe GF Dressing Room activation and validate Tikat category and product field meanings with a small local catalog before streaming all 1,337 items
 - [ ] Confirm native item details, currency and purchase behavior, and Dressing Room preview with the GF desktop client
+
+## Phase 6 — Gameplay Fidelity
+
+The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes the behavior behind these milestones.
+
+- [ ] **Stepstone quest `59906`.** Evaluate the start and objective territories separately. Run the encounter in a solo instance with scripted spawn phases, cleanup, and a boss event. Confirm the cinematic and teleport through GF desktop traces. Check with two simultaneous players and resume at the correct step after reconnect.
+- [ ] **Quest event coverage.** Dispatch supported movement, movie, teleport, item-use, and delivery tasks by type. Preserve unknown objectives for investigation, and persist quest transitions with their required effects. Verify the later Stepstone quests through Velika.
+- [ ] **Combat and NPC behavior.** Use server-tracked projectile launches and impacts, per-hit targeting, shared cooldown categories where supported by GF evidence, and skill-specific effects. Apply NPC-specific aggression, attack selection, spawn and respawn rules, and navigation.
+- [ ] **Progression and loot.** Use GF quest reward data for both previews and atomic payouts, including item choices. Establish GF XP thresholds, per-template loot and pickup rights, and party credit rules.
+- [ ] **NPC and item services.** Implement merchant baskets with atomic buy/sell settlement, general gathering and crafting, companion registration and summon state, and supported revive destinations.
+- [ ] **Later gameplay.** Implement the persistent equipment progression, storage, trade, broker and guild flows exercised by GF. Extend encounter instances to party dungeons, with eligibility, completion, and reset rules.

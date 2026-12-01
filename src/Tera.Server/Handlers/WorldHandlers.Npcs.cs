@@ -11,8 +11,11 @@ public sealed partial class WorldHandlers
     private const float InteractionRange = 450f;
     private const float AttackRange = 180f;
     private const float LeashDistance = 1400f;
+    private const short NpcWalkSpeed = 60;
     private const short NpcRunSpeed = 120;
     private const int NpcTickMs = 200;
+    private const int CritterRoamCheckIntervalMs = 5000;
+    private const float CritterRoamRadius = 200f;
     private readonly SemaphoreSlim _npcUpdates = new(1, 1);
     private readonly HashSet<SpawnedNpc> _activeNpcs = [];
 
@@ -89,7 +92,7 @@ public sealed partial class WorldHandlers
             _activeNpcs.Add(npc);
             var hit = new NpcHit(hp, previousHp - hp, killed);
             if (killed)
-                npc.RespawnAtMs = Environment.TickCount64 + caster.Config.NpcRespawnDelayMs;
+                npc.RespawnAtMs = Environment.TickCount64 + (npc.IsAmbientCritter ? 10_000 : caster.Config.NpcRespawnDelayMs);
             await SendToNpcViewersAsync(npc, buildPackets(hit), ct, despawn: killed);
             return hit;
         }
@@ -252,8 +255,73 @@ public sealed partial class WorldHandlers
             }
         }
 
+        await UpdateAmbientCrittersAsync(now, changedZones, ct);
+
         foreach (int zone in changedZones)
             await RefreshZoneNpcsAsync(zone, ct);
+    }
+
+    private async Task UpdateAmbientCrittersAsync(long now, HashSet<int> changedZones, CancellationToken ct)
+    {
+        var visited = new HashSet<ulong>();
+        foreach (var session in _world.GetOnlineSessions())
+        {
+            foreach (ulong gameId in session.VisibleNpcIds)
+            {
+                if (!visited.Add(gameId))
+                    continue;
+
+                var npc = _spatial.FindNpc(gameId);
+                if (npc is not { Alive: true, IsAmbientCritter: true, AggroTargetGameId: 0 })
+                    continue;
+
+                if (npc.IsRoaming)
+                {
+                    if (!await MoveNpcAsync(npc, npc.RoamDestX, npc.RoamDestY, npc.SpawnZ, stopRange: 6f, ct, speed: NpcWalkSpeed))
+                        npc.IsRoaming = false;
+                    else
+                        changedZones.Add(npc.ZoneId);
+                    continue;
+                }
+
+                if (npc.NextRoamCheckMs == 0)
+                {
+                    npc.NextRoamCheckMs = now + 1000 + Random.Shared.Next(CritterRoamCheckIntervalMs);
+                    continue;
+                }
+
+                if (now < npc.NextRoamCheckMs)
+                    continue;
+
+                npc.NextRoamCheckMs = now + CritterRoamCheckIntervalMs + Random.Shared.Next(-800, 1200);
+                double roll = Random.Shared.NextDouble();
+                if (roll < 0.45)
+                {
+                    float angle = Random.Shared.NextSingle() * MathF.Tau;
+                    float step = 50f + Random.Shared.NextSingle() * 100f;
+                    float targetX = npc.X + MathF.Cos(angle) * step;
+                    float targetY = npc.Y + MathF.Sin(angle) * step;
+                    float dxHome = targetX - npc.SpawnX;
+                    float dyHome = targetY - npc.SpawnY;
+                    float homeDist = MathF.Sqrt(dxHome * dxHome + dyHome * dyHome);
+                    if (homeDist > CritterRoamRadius && homeDist > 0.01f)
+                    {
+                        float clamp = CritterRoamRadius / homeDist;
+                        targetX = npc.SpawnX + dxHome * clamp;
+                        targetY = npc.SpawnY + dyHome * clamp;
+                    }
+
+                    npc.RoamDestX = targetX;
+                    npc.RoamDestY = targetY;
+                    npc.IsRoaming = true;
+                }
+                else if (roll < 0.75)
+                {
+                    uint motion = Random.Shared.Next(2) == 0 ? 2u : 3u;
+                    await SendToNpcViewersAsync(npc, [new SSocialPacket { Target = npc.GameId, Animation = motion }.Encode()], ct);
+                }
+            }
+        }
     }
 
     private static bool IsInsideLeash(SpawnedNpc npc, ClientSession target)
@@ -264,7 +332,7 @@ public sealed partial class WorldHandlers
         return dx * dx + dy * dy + dz * dz <= LeashDistance * LeashDistance;
     }
 
-    private async Task<bool> MoveNpcAsync(SpawnedNpc npc, float targetX, float targetY, float targetZ, float stopRange, CancellationToken ct)
+    private async Task<bool> MoveNpcAsync(SpawnedNpc npc, float targetX, float targetY, float targetZ, float stopRange, CancellationToken ct, short speed = NpcRunSpeed)
     {
         float x = npc.X, y = npc.Y, z = npc.Z;
         float dx = targetX - x, dy = targetY - y, dz = targetZ - z;
@@ -272,12 +340,12 @@ public sealed partial class WorldHandlers
         if (distance <= stopRange + 0.01f)
             return false;
 
-        float travel = MathF.Min(NpcRunSpeed * NpcTickMs / 1000f, distance - stopRange) / distance;
+        float travel = MathF.Min(speed * NpcTickMs / 1000f, distance - stopRange) / distance;
         short heading = (short)(MathF.Atan2(dy, dx) * 32768f / MathF.PI);
         _spatial.Move(npc, x + dx * travel, y + dy * travel, z + dz * travel, heading);
         await SendToNpcViewersAsync(npc, [new SNpcLocationPacket
         {
-            GameId = npc.GameId, X = x, Y = y, Z = z, Heading = heading, Speed = NpcRunSpeed,
+            GameId = npc.GameId, X = x, Y = y, Z = z, Heading = heading, Speed = speed,
             DestX = npc.X, DestY = npc.Y, DestZ = npc.Z
         }.Encode()], ct);
         return true;

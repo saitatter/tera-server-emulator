@@ -31,8 +31,13 @@ public sealed class SpawnedNpc
     public ulong AggroTargetGameId { get; private set; }
     public long LastRetaliationMs { get; private set; }
     internal long RespawnAtMs { get; set; }
+    internal long NextRoamCheckMs { get; set; }
+    internal float RoamDestX { get; set; }
+    internal float RoamDestY { get; set; }
+    internal bool IsRoaming { get; set; }
 
     public bool IsHostile => !Template.IsVillager;
+    public bool IsAmbientCritter { get; }
     public bool IsBoss => MaxHp >= 50_000;
 
     public SpawnedNpc(
@@ -42,13 +47,15 @@ public sealed class SpawnedNpc
         float x,
         float y,
         float z,
-        short heading)
+        short heading,
+        bool isAmbientCritter = false)
     {
         GameId = gameId;
         ZoneId = zoneId;
         Template = template;
-        SpawnX = X = x;
-        SpawnY = Y = y;
+        IsAmbientCritter = isAmbientCritter;
+        SpawnX = X = RoamDestX = x;
+        SpawnY = Y = RoamDestY = y;
         SpawnZ = Z = z;
         SpawnHeading = Heading = heading;
         MaxHp = Math.Max(100, template.MaxHp);

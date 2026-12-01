@@ -164,18 +164,19 @@ public sealed partial class WorldHandlers
         _services.OpenNativeShopAsync(session, ct);
 
     [PacketHandler(GameOpcode.C_VISIT_NEW_SECTION, quiet: true)]
-    public Task OnVisitNewSection(ClientSession session, byte[] packet, CancellationToken ct)
+    public async Task OnVisitNewSection(ClientSession session, byte[] packet, CancellationToken ct)
     {
         if (packet.Length < 16)
-            return Task.CompletedTask;
+            return;
         var req = CVisitNewSectionPacket.Decode(packet);
-        return session.SendPacketAsync(new SVisitNewSectionPacket
+        await session.SendPacketAsync(new SVisitNewSectionPacket
         {
             IsFirstVisit = true,
             MapId = req.MapId,
             GuardId = req.GuardId,
             SectionId = req.SectionId
         }.Encode(), ct, quiet: true);
+        await SyncPeersInZoneAsync(session, ct);
     }
 
     [PacketHandler(GameOpcode.C_END_MOVIE)]
@@ -238,8 +239,13 @@ public sealed partial class WorldHandlers
         Task.CompletedTask;
 
     [PacketHandler(GameOpcode.C_SET_VISIBLE_RANGE, quiet: true)]
-    public Task OnSetVisibleRange(ClientSession session, byte[] packet, CancellationToken ct) =>
-        Task.CompletedTask;
+    public async Task OnSetVisibleRange(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        // Client sends C_SET_VISIBLE_RANGE once its world scene/viewport is initialized;
+        // force-resend S_SPAWN_USER so late-joining peers never miss existing players.
+        session.Player.VisiblePeerIds.Clear();
+        await SyncPeersInZoneAsync(session, ct, forceResend: true);
+    }
 
     [PacketHandler(GameOpcode.C_PLAYER_FLYING_LOCATION, quiet: true)]
     public async Task OnPlayerFlyingLocation(ClientSession session, byte[] packet, CancellationToken ct)

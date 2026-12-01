@@ -98,7 +98,8 @@ internal sealed class ZoneSpatialIndex(GameDataCatalog catalog)
             }
         }
 
-        // Deterministically scatter ambient critter mobs from DataCenter NpcData around existing zone anchors
+        // Deterministically scatter ambient critter mobs from DataCenter NpcData around existing zone anchors,
+        // matching PeaceState roaming territories (non-aggressive, clustered herd + scattered burrowers).
         if (zoneSpawns.Length >= 4)
         {
             foreach (var hzGroup in zoneSpawns.GroupBy(s => s.HuntingZoneId))
@@ -110,18 +111,18 @@ internal sealed class ZoneSpatialIndex(GameDataCatalog catalog)
                     continue;
 
                 var anchors = hzGroup.ToArray();
-                int count = Math.Min(10, Math.Max(4, critters.Length * 4));
+                int count = Math.Clamp(anchors.Length / 2, 8, 28);
                 for (int i = 0; i < count; i++)
                 {
                     var critter = critters[i % critters.Length];
-                    var anchor = anchors[(i * 3) % anchors.Length];
+                    var anchor = anchors[(i * 5) % anchors.Length];
                     uint hash = (uint)(zoneId * 73856093 ^ critter.HuntingZoneId * 19349663 ^ critter.TemplateId * 83492791 ^ (i + 1) * 2654435761u);
                     float angle = (hash % 360u) * (MathF.PI / 180f);
-                    float dist = 200f + ((hash >> 9) % 240u);
+                    float dist = 160f + ((hash >> 9) % 260u);
                     float cx = anchor.X + MathF.Cos(angle) * dist;
                     float cy = anchor.Y + MathF.Sin(angle) * dist;
                     short heading = (short)((hash >> 17) & 0xFFFF);
-                    AddNpc(cells, zoneId, critter, cx, cy, anchor.Z, heading);
+                    AddNpc(cells, zoneId, critter, cx, cy, anchor.Z, heading, isAmbientCritter: true);
                 }
             }
         }
@@ -131,9 +132,9 @@ internal sealed class ZoneSpatialIndex(GameDataCatalog catalog)
     }
 
     private SpawnedNpc AddNpc(Dictionary<(int, int), HashSet<SpawnedNpc>> cells, int zoneId, NpcTemplateInfo template,
-        float x, float y, float z, short heading)
+        float x, float y, float z, short heading, bool isAmbientCritter = false)
     {
-        var npc = new SpawnedNpc(++_nextGameId, zoneId, template, x, y, z, heading);
+        var npc = new SpawnedNpc(++_nextGameId, zoneId, template, x, y, z, heading, isAmbientCritter);
         GetCell(cells, ToCell(x, y)).Add(npc);
         _byGameId.Add(npc.GameId, npc);
         return npc;

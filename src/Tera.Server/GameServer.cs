@@ -27,7 +27,7 @@ internal sealed class GameServer
 
     public GameServer(ServerConfig config, OpcodeMap opcodes, GameDataCatalog catalog)
     {
-        _config = config;
+        _config = config with { SoloZoneIds = config.SoloZoneIds.Union(catalog.GetSoloInstanceZones()).ToHashSet() };
         _opcodes = opcodes;
         _dispatcher = new PacketDispatcher(opcodes);
         var db = new SqliteDatabase(config.DatabasePath);

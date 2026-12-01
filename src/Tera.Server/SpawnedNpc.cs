@@ -30,6 +30,9 @@ public sealed class SpawnedNpc
     public long CurrentHp { get; private set; }
     public bool Alive { get; private set; } = true;
     public ulong AggroTargetGameId { get; private set; }
+    internal ulong AlertTargetGameId { get; set; }
+    internal ulong ObservedTargetGameId => AggroTargetGameId != 0 ? AggroTargetGameId : AlertTargetGameId;
+    internal short Status => !Alive ? (short)4 : AggroTargetGameId != 0 ? (short)2 : AlertTargetGameId != 0 ? (short)1 : (short)0;
     private long _nextAttackAt;
     private readonly Dictionary<int, long> _attackCooldowns = [];
     internal long RespawnAtMs { get; set; }
@@ -45,6 +48,7 @@ public sealed class SpawnedNpc
     internal bool IsEncounterBoss { get; set; }
     internal bool IsCompanion { get; set; }
     internal NpcBehavior? Behavior { get; init; }
+    internal float AggroRadius => Behavior?.AggroRange ?? (Template.Perception is { Aggressive: true } profile ? profile.ViewRadius : 0f);
     internal float AttackRange => Math.Clamp(Behavior?.AttackRange ?? 180f, 20f, 10_000f);
     public bool IsBoss => IsEncounterBoss || MaxHp >= 50_000;
 
@@ -55,6 +59,7 @@ public sealed class SpawnedNpc
             Alive = false;
             CurrentHp = 0;
             AggroTargetGameId = 0;
+            AlertTargetGameId = 0;
         }
     }
 
@@ -65,6 +70,7 @@ public sealed class SpawnedNpc
             if (!Alive || AggroTargetGameId != 0)
                 return false;
             AggroTargetGameId = target;
+            AlertTargetGameId = 0;
             return true;
         }
     }
@@ -99,7 +105,10 @@ public sealed class SpawnedNpc
                 return (0, false, false);
 
             if (IsHostile)
+            {
                 AggroTargetGameId = attackerGameId;
+                AlertTargetGameId = 0;
+            }
             CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, damage));
             bool killed = CurrentHp == 0;
             if (killed)
@@ -142,6 +151,7 @@ public sealed class SpawnedNpc
             Alive = true;
             AggroTargetGameId = 0;
             _nextAttackAt = 0;
+            AlertTargetGameId = 0;
             _attackCooldowns.Clear();
             RoamTarget = null;
             NextRoamCheckMs = 0;

@@ -91,9 +91,11 @@ internal static class WorldContentImporter
             effects.Add(id, effect);
         }
 
+        var perceptions = ReadNpcPerceptions(directory, catalog, npcShapes, defaults);
         var result = defaults with
         {
             NpcPhases = phases.Values.OrderBy(phase => phase.Npc.HuntingZoneId).ThenBy(phase => phase.Npc.TemplateId).ToArray(),
+            NpcPerceptions = perceptions,
             WorkEffects = effects.Values.OrderBy(effect => effect.TemplateId).ToArray(),
             Teleports = teleports.Values.OrderBy(teleport => teleport.Id).ToArray()
         };
@@ -111,6 +113,7 @@ internal static class WorldContentImporter
         }
 
         Console.WriteLine($"Imported {phases.Count - defaults.NpcPhases.Length} NPC phases and {effects.Count - defaults.WorkEffects.Length} work effects.");
+        Console.WriteLine($"Imported {perceptions.Length - defaults.NpcPerceptions.Length} coherent NPC perception profiles.");
         Console.WriteLine($"Skipped {incompatiblePhases} NPC phases with missing or incompatible GF references.");
         Console.WriteLine($"Incompatible work templates: {string.Join(", ", unmatchedWork.Distinct().Order())}");
         Console.WriteLine($"Remapped work windows: {string.Join(", ", remappedWork.Distinct().Order())}");
@@ -146,6 +149,38 @@ internal static class WorldContentImporter
             return spawns.Count > 0 ? spawns.ToArray() : null;
         }
 
+    }
+
+    private static NpcPerceptionContent[] ReadNpcPerceptions(string directory, GameDataCatalog catalog,
+        IReadOnlyDictionary<QuestNpc, int> localShapes, WorldContent defaults)
+    {
+        var known = defaults.NpcPerceptions.Select(entry => entry.Npc).ToHashSet();
+        var profiles = new Dictionary<QuestNpc, HashSet<NpcPerception>>();
+        foreach (string file in Directory.EnumerateFiles(directory, "TerritoryData_*.xml"))
+        {
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(file).AsSpan("TerritoryData_".Length), out int zone))
+                continue;
+            foreach (var row in XDocument.Load(file).Descendants("Npc"))
+            {
+                var npc = new QuestNpc(zone, Int(row, "npcTemplateId"));
+                if (known.Contains(npc) || !catalog.TryGetNpc(zone, npc.TemplateId, out var template)
+                    || template is not { IsVillager: false, ShapeId: > 0 }
+                    || !localShapes.TryGetValue(npc, out int shape) || shape != template.ShapeId)
+                    continue;
+                if (!profiles.TryGetValue(npc, out var authored))
+                    profiles.Add(npc, authored = []);
+                authored.Add(new NpcPerception(Int(row, "alertRadius"), Int(row, "alertAngle"),
+                    Int(row, "viewRadius"), Int(row, "viewAngle"),
+                    string.Equals((string?)row.Attribute("isAggressiveMonster"), "true", StringComparison.OrdinalIgnoreCase),
+                    Int(row, "returnDistance")));
+            }
+        }
+
+        return defaults.NpcPerceptions.Concat(profiles.Where(pair => pair.Value.Count == 1)
+            .Select(pair => new NpcPerceptionContent(pair.Key, pair.Value.Single(), localShapes[pair.Key]))
+            .Where(entry => entry.Perception is { LeashRange: > 0f, AlertRadius: > 0f }
+                || entry.Perception is { LeashRange: > 0f, Aggressive: true, ViewRadius: > 0f }))
+            .OrderBy(entry => entry.Npc.HuntingZoneId).ThenBy(entry => entry.Npc.TemplateId).ToArray();
     }
 
     private static bool MatchesRenumberedWorkWindow(string directory, QuestWorkObject work, int localFirst, int localLast,

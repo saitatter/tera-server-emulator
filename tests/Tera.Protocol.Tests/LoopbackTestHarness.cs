@@ -56,7 +56,8 @@ public sealed partial class WorldSessionTests
         public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100,
             int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null,
             bool withCollection = false, bool withEventChain = false, GameplayRules? gameplay = null,
-            bool withAmbientCritter = false, bool withDeliveryPhase = false, bool withCompoundKill = false)
+            bool withAmbientCritter = false, bool withDeliveryPhase = false, bool withCompoundKill = false,
+            NpcPerception? monsterPerception = null)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
@@ -224,6 +225,7 @@ public sealed partial class WorldSessionTests
                         } : [])
                     ],
                     NpcPlacements = withWork ? [new(5, 9000, 22, 16995, 1253, -4410)] : [],
+                    NpcPerceptions = monsterPerception is null ? [] : [new(new(9000, 1), monsterPerception)],
                     WorkVisuals = withWork ? [new(81234, new(9000, 22))] : [],
                     WorkEffects = withCollection
                         ? [new(81813, 9103, 9, 9) { TeleportId = 5990200, DepartureScriptId = 900003 }]

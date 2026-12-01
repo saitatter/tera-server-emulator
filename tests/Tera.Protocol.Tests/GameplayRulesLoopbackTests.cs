@@ -9,6 +9,52 @@ namespace Tera.Protocol.Tests;
 
 public sealed partial class WorldSessionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NpcPerception_TurnsInAlertAndOnlyAggressiveNpcsInitiateCombat(bool aggressive)
+    {
+        await using var host = new LoopbackGame(withMonster: true,
+            monsterPerception: new(80f, 360f, 40f, 360f, aggressive, 150f));
+        int character = host.CreateCharacter("Perception");
+        host.Characters.UpdateLocation(character, 5, 16100f, 1253f, -4410f, 0);
+        var client = await host.ConnectAsync();
+        var entry = await client.EnterWorldAsync(character);
+        var npc = SSpawnNpcPacket.Decode(entry.Single(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_NPC
+            && SSpawnNpcPacket.Decode(packet).TemplateId == 1));
+        Assert.Equal(aggressive, npc.Aggressive);
+        Assert.Equal(0, npc.Status);
+
+        await client.SendLocationAsync(16240f);
+        var alertPackets = await client.ReadThroughAsync(GameOpcode.S_NPC_STATUS);
+        var alert = SNpcStatusPacket.Decode(alertPackets[^1]);
+        var turn = SNpcLocationPacket.Decode(Assert.Single(alertPackets, packet => OpcodeOf(packet) == GameOpcode.S_NPC_LOCATION));
+        Assert.Equal((npc.GameId, 1), (alert.GameId, alert.Status));
+        Assert.NotEqual(0UL, alert.Target);
+        Assert.Equal((npc.X, npc.X, short.MinValue), (turn.X, turn.DestX, turn.Heading));
+
+        await client.SendLocationAsync(16265f);
+        if (aggressive)
+        {
+            var combat = SNpcStatusPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_NPC_STATUS))[^1]);
+            Assert.Equal((npc.GameId, alert.Target, 2), (combat.GameId, combat.Target, combat.Status));
+            var target = SNpcTargetUserPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_NPC_TARGET_USER))[^1]);
+            Assert.Equal((npc.GameId, (byte)1), (target.Target, target.Status));
+            await client.ReadThroughAsync(GameOpcode.S_ACTION_STAGE);
+            await client.SendLocationAsync(16100f);
+            var cleared = SNpcTargetUserPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_NPC_TARGET_USER))[^1]);
+            Assert.Equal((npc.GameId, (byte)0), (cleared.Target, cleared.Status));
+        }
+        else
+        {
+            await Task.Delay(450);
+            Assert.DoesNotContain(GameOpcode.S_ACTION_STAGE, await client.BarrierAsync());
+            await client.SendLocationAsync(16100f);
+            var idle = SNpcStatusPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_NPC_STATUS))[^1]);
+            Assert.Equal((npc.GameId, 0UL, 0), (idle.GameId, idle.Target, idle.Status));
+        }
+    }
+
     [Fact]
     public async Task ConfiguredCombat_ResolvesMultipleImpactsAndTracksProjectiles()
     {

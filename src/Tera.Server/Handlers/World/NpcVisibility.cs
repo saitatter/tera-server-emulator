@@ -244,6 +244,7 @@ public sealed partial class WorldHandlers
         TemplateId = (uint)npc.Template.TemplateId, HuntingZoneId = (ushort)npc.Template.HuntingZoneId,
         ShapeId = npc.Template.ShapeId, HpLevel = npc.ComputeHpLevel(), QuestInfo = marker,
         Relation = npc.CanBeAttacked ? 10 : 12, Villager = !npc.CanBeAttacked,
-        Aggressive = npc.IsHostile, Target = npc.AggroTargetGameId, RunSpeed = NpcRunSpeed
+        Aggressive = npc.IsHostile && npc.AggroRadius > 0f, Target = npc.ObservedTargetGameId,
+        Status = npc.Status, RunSpeed = NpcRunSpeed
     }.Encode();
 }

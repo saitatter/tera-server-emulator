@@ -37,8 +37,10 @@ public sealed partial class WorldHandlers
             {
                 foreach (var npc in phases[key].Spawned)
                 {
+                    ulong previousTarget = npc.AggroTargetGameId;
                     _activeNpcs.Remove(npc);
                     _spatial.RemoveNpc(npc);
+                    await SyncNpcAggroTargetAsync(npc, previousTarget, ct);
                     changed = true;
                 }
                 phases.Remove(key);
@@ -83,7 +85,7 @@ public sealed partial class WorldHandlers
                     || template is not { ShapeId: > 0 } || !ClientSession.IsWorldPosition(position.X, position.Y, position.Z))
                     continue;
 
-                var npc = _spatial.AddNpc(space, template, position.X, position.Y, position.Z, 0);
+                var npc = _spatial.AddNpc(space, template, position.X, position.Y, position.Z, spawn.Heading);
                 npc.IsEncounterNpc = true;
                 npc.IsEncounterBoss = spawn.Boss;
                 phase.Spawned.Add(npc);

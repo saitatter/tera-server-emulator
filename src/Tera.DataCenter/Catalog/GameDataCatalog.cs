@@ -22,6 +22,7 @@ public sealed record NpcTemplateInfo(
     long Exp = 0)
 {
     public bool HideAtTaskStart { get; init; }
+    public NpcPerception? Perception { get; init; }
 }
 
 public sealed record NpcAttackSkillInfo(int SkillId, int DurationMs, int HitDelayMs, float AttackRange)

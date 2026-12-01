@@ -54,8 +54,9 @@ public sealed partial class QuestHandlers
             Console.WriteLine($"[Session {session.SessionId}] Started Stepstone Isle intro cinematic (3001) and storyline quest #59901.");
         }
 
-        TryStartTerritoryQuests(session);
         if ((await AdvanceEventTasksAsync(session, ct)).Teleported)
+            return;
+        if (TryStartTerritoryQuests(session, onWorldEntry: true) && (await AdvanceEventTasksAsync(session, ct)).Teleported)
             return;
         await SendActiveQuestsAsync(session, ct);
         await session.SendPacketAsync(new SDailyQuestCompleteCountPacket().Encode(), ct, quiet: true);
@@ -165,10 +166,10 @@ public sealed partial class QuestHandlers
                 if (task is { Kind: QuestTaskKind.Teleport, Destination: { ZoneId: > 0 } position }
                     && ClientSession.IsWorldPosition(position.X, position.Y, position.Z))
                 {
-                    var travel = new QuestTravel(position.ZoneId, position.X, position.Y, position.Z, session.Heading);
+                    var travel = new QuestTravel(position.ZoneId, position.X, position.Y, position.Z, task.ArrivalHeading ?? session.Heading);
                     if (await AdvanceQuestEventAsync(session, template, task, ct, travel))
                     {
-                        await _worldHandlers.LoadPersistedLocationAsync(session, position.ZoneId, position.X, position.Y, position.Z, ct);
+                        await _worldHandlers.LoadPersistedLocationAsync(session, position.ZoneId, position.X, position.Y, position.Z, ct, travel.Heading);
                         return (true, true);
                     }
                 }
@@ -242,10 +243,11 @@ public sealed partial class QuestHandlers
         return true;
     }
 
-    private bool TryStartTerritoryQuests(ClientSession session)
+    private bool TryStartTerritoryQuests(ClientSession session, bool onWorldEntry = false)
     {
         var candidates = _catalog.GetTerritoryQuests(session.CurrentZoneId)
-            .Where(quest => quest.StartArea!.Contains(session.CurrentZoneId, session.X, session.Y, session.Z)).ToArray();
+            .Where(quest => quest.StartArea!.Contains(session.CurrentZoneId, session.X, session.Y, session.Z)
+                || (onWorldEntry && session.Space.IsPrivate && quest.InstanceEntrance?.ZoneId == session.CurrentZoneId)).ToArray();
         if (candidates.Length == 0 || !session.Alive || session.ActiveCharacter is not { } character)
             return false;
         var known = _quests.GetByCharacter(character.Id, includeCompleted: true).ToDictionary(q => q.QuestId);

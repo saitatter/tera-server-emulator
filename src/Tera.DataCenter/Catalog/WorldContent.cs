@@ -22,6 +22,24 @@ public sealed record WorkVisualContent(int TemplateId, QuestNpc Npc);
 
 public sealed record WorldTeleport(int Id, int ZoneId, QuestPosition? Destination, short? Heading = null);
 
+public sealed record NpcPerception(float AlertRadius, float AlertAngle, float ViewRadius, float ViewAngle, bool Aggressive,
+    float LeashRange);
+
+public sealed record NpcPerceptionContent(QuestNpc Npc, NpcPerception Perception, int ShapeId = 0);
+
+public sealed record QuestStageContent(int TaskId)
+{
+    public QuestArea? Area { get; init; }
+    public QuestPosition? Position { get; init; }
+    public uint MovieId { get; init; }
+    public QuestPosition? Destination { get; init; }
+    public short? ArrivalHeading { get; init; }
+    public QuestEncounterSpawn[] EncounterSpawns { get; init; } = [];
+}
+
+public sealed record InstanceQuestContent(int QuestId, int RequiredQuestId, QuestPosition Entrance, QuestArea StartArea,
+    QuestStageContent[] Stages);
+
 public sealed record WorldContent
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -40,6 +58,8 @@ public sealed record WorldContent
     public WorkEffectContent[] WorkEffects { get; init; } = [];
     public WorkVisualContent[] WorkVisuals { get; init; } = [];
     public WorldTeleport[] Teleports { get; init; } = [];
+    public InstanceQuestContent[] InstanceQuests { get; init; } = [];
+    public NpcPerceptionContent[] NpcPerceptions { get; init; } = [];
 
     public static WorldContent Load(string path)
     {
@@ -64,10 +84,22 @@ public sealed record WorldContent
 public sealed partial class GameDataCatalog
 {
     public WorldTeleport? FindWorldTeleport(int id) => _teleports.GetValueOrDefault(id);
+    public IEnumerable<int> GetSoloInstanceZones() => _questsById.Values
+        .Where(quest => quest.InstanceEntrance.HasValue).Select(quest => quest.InstanceEntrance!.Value.ZoneId).Distinct();
 
     /// <summary>Fills gaps in a freshly loaded catalog before gameplay initializes.</summary>
     public void ApplyWorldContent(WorldContent content)
     {
+        foreach (var entry in content.InstanceQuests)
+            ApplyInstanceQuest(entry);
+
+        foreach (var entry in content.NpcPerceptions)
+        {
+            var key = (entry.Npc.HuntingZoneId, entry.Npc.TemplateId);
+            if (_npcs.TryGetValue(key, out var npc) && (entry.ShapeId == 0 || npc.ShapeId == entry.ShapeId))
+                _npcs[key] = npc with { Perception = npc.Perception ?? entry.Perception };
+        }
+
         foreach (var phase in content.NpcPhases)
         {
             var key = (phase.Npc.HuntingZoneId, phase.Npc.TemplateId);
@@ -135,6 +167,37 @@ public sealed partial class GameDataCatalog
         }
 
         ResolveWorkObjectTeleports();
+    }
+
+    private void ApplyInstanceQuest(InstanceQuestContent content)
+    {
+        if (FindQuest(content.QuestId) is not { StartNpc: null, StartArea: null } quest
+            || quest.RequiredQuestId != content.RequiredQuestId || quest.Tasks.Length == 0
+            || !content.StartArea.Contains(content.Entrance.ZoneId, content.Entrance.X, content.Entrance.Y, content.Entrance.Z))
+            return;
+
+        var stages = content.Stages.ToDictionary(stage => stage.TaskId);
+        var tasks = quest.Tasks.Select(task =>
+        {
+            if (!stages.TryGetValue(task.Id, out var stage))
+                return task;
+            if (task.EncounterSpawns.Length == 0 && stage.EncounterSpawns.Length > 0)
+                task = task with { EncounterSpawns = stage.EncounterSpawns };
+            if (task.Kind != QuestTaskKind.Unsupported)
+                return task;
+            if (stage.Area is { } area)
+                return task with
+                {
+                    Kind = QuestTaskKind.ReachArea, Area = area, Position = stage.Position,
+                    Objectives = [new([], 1, TerritoryId: area.TerritoryId)]
+                };
+            if (stage.MovieId != 0)
+                return task with { Kind = QuestTaskKind.Movie, MovieId = stage.MovieId };
+            if (stage.Destination is { } destination)
+                return task with { Kind = QuestTaskKind.Teleport, Destination = destination, ArrivalHeading = stage.ArrivalHeading };
+            return task;
+        }).ToArray();
+        AddQuest(quest with { StartArea = content.StartArea, InstanceEntrance = content.Entrance, Tasks = tasks });
     }
 
     private void ResolveWorkObjectTeleports()

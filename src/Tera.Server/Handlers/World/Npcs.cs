@@ -15,6 +15,7 @@ public sealed partial class WorldHandlers
     private const int CritterRoamCheckIntervalMs = 5000;
     private readonly SemaphoreSlim _npcUpdates = new(1, 1);
     private readonly HashSet<SpawnedNpc> _activeNpcs = [];
+    private readonly HashSet<SpawnedNpc> _alertNpcs = [];
 
     internal async Task RemoveInstanceAsync(WorldSpace space)
     {
@@ -24,6 +25,7 @@ public sealed partial class WorldHandlers
         try
         {
             _activeNpcs.RemoveWhere(npc => npc.Space == space);
+            _alertNpcs.RemoveWhere(npc => npc.Space == space);
             _encounterPhases.Remove(space);
             _spatial.RemoveInstance(space);
         }
@@ -166,6 +168,7 @@ public sealed partial class WorldHandlers
                 return null;
 
             long previousHp = npc.CurrentHp;
+            ulong previousTarget = npc.AggroTargetGameId;
             var (hp, killed, _) = npc.ApplyDamage(damage, caster.GameId);
             if (killed || npc.IsHostile)
                 _activeNpcs.Add(npc);
@@ -175,12 +178,24 @@ public sealed partial class WorldHandlers
                     npc.Behavior?.RespawnMs ?? (npc.IsAmbientCritter ? 10_000 : caster.Config.NpcRespawnDelayMs));
             await SendNpcHealthAsync(caster, npc, hit.RemainingHp, ct);
             await SendToNpcViewersAsync(npc, buildPackets(hit), ct, despawn: killed);
+            await SyncNpcAggroTargetAsync(npc, previousTarget, ct);
             return hit;
         }
         finally
         {
             _npcUpdates.Release();
         }
+    }
+
+    private async Task SyncNpcAggroTargetAsync(SpawnedNpc npc, ulong previousTarget, CancellationToken ct)
+    {
+        ulong target = npc.AggroTargetGameId;
+        if (previousTarget == target)
+            return;
+        if (_world.FindPresence(previousTarget) is { } previous && previous.Space == npc.Space)
+            await _world.SendToPresenceAsync(previous, new SNpcTargetUserPacket { Target = npc.GameId, Status = 0 }.Encode(), ct);
+        if (_world.FindPresence(target) is { } current && current.Space == npc.Space)
+            await _world.SendToPresenceAsync(current, new SNpcTargetUserPacket { Target = npc.GameId, Status = 1 }.Encode(), ct);
     }
 
 }

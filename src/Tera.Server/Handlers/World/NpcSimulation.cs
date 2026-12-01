@@ -207,7 +207,7 @@ public sealed partial class WorldHandlers
     {
         long now = Environment.TickCount64;
         var changedZones = new HashSet<WorldSpace>();
-        AcquireAggro();
+        await UpdateNpcPerceptionAsync(ct);
         foreach (var npc in _activeNpcs.ToArray())
         {
             if (!npc.Alive)
@@ -243,7 +243,9 @@ public sealed partial class WorldHandlers
                 continue;
             }
 
+            ulong previousTarget = npc.AggroTargetGameId;
             npc.ClearAggro();
+            await SyncNpcAggroTargetAsync(npc, previousTarget, ct);
             if (await MoveNpcAsync(npc, npc.SpawnX, npc.SpawnY, npc.SpawnZ, 0, ct))
                 changedZones.Add(npc.Space);
             if (npc.DistanceSqTo(npc.SpawnX, npc.SpawnY, npc.SpawnZ) < 0.01f)
@@ -262,8 +264,9 @@ public sealed partial class WorldHandlers
             await RefreshZoneNpcsAsync(zone, ct);
     }
 
-    private void AcquireAggro()
+    private async Task UpdateNpcPerceptionAsync(CancellationToken ct)
     {
+        var observed = new Dictionary<SpawnedNpc, (ClientSession Session, float Distance, bool CanAggro)>();
         foreach (var session in _world.GetOnlineSessions())
         {
             if (!session.Alive)
@@ -271,12 +274,83 @@ public sealed partial class WorldHandlers
             foreach (ulong gameId in session.VisibleNpcIds)
             {
                 var npc = _spatial.FindNpc(gameId);
-                if (npc is { Alive: true, IsHostile: true, AggroTargetGameId: 0, Behavior.AggroRange: > 0f } && IsInsideLeash(npc, session)
-                    && npc.DistanceSqTo(session.X, session.Y, session.Z) <= npc.Behavior.AggroRange * npc.Behavior.AggroRange
-                    && npc.TryAggro(session.GameId))
-                    _activeNpcs.Add(npc);
+                if (npc is not { Alive: true, IsHostile: true, AggroTargetGameId: 0 } || npc.Space != session.Space
+                    || (_activeNpcs.Contains(npc) && !_alertNpcs.Contains(npc))
+                    || (npc.AggroRadius <= 0f && npc.Template.Perception is not { AlertRadius: > 0f }))
+                    continue;
+
+                var perception = npc.Template.Perception;
+                float distance = npc.DistanceSqTo(session.X, session.Y, session.Z);
+                bool canAggro = IsInNpcSight(npc, session, distance, npc.AggroRadius, perception?.ViewAngle ?? 360f);
+                if ((!canAggro && !IsInNpcSight(npc, session, distance, perception?.AlertRadius ?? 0f, perception?.AlertAngle ?? 360f))
+                    || !IsInsideLeash(npc, session)
+                    || !_navigation.CanTravelDirectly(npc.ZoneId, new(npc.X, npc.Y), new(session.X, session.Y)))
+                    continue;
+                if (!observed.TryGetValue(npc, out var previous) || (canAggro && !previous.CanAggro)
+                    || (canAggro == previous.CanAggro && distance < previous.Distance))
+                    observed[npc] = (session, distance, canAggro);
             }
         }
+
+        foreach (var npc in _alertNpcs.ToArray())
+        {
+            if (observed.ContainsKey(npc))
+                continue;
+            _alertNpcs.Remove(npc);
+            if (!npc.Alive || npc.AggroTargetGameId != 0)
+                continue;
+            npc.AlertTargetGameId = 0;
+            await SendNpcPerceptionAsync(npc, npc.SpawnHeading, ct);
+        }
+
+        foreach (var (npc, observation) in observed)
+        {
+            var target = observation.Session;
+            short heading = (short)(MathF.Atan2(target.Y - npc.Y, target.X - npc.X) * (32768f / MathF.PI));
+            if (observation.CanAggro && (npc.Template.Perception is not { AlertRadius: > 0f } || npc.AlertTargetGameId == target.GameId)
+                && npc.TryAggro(target.GameId))
+            {
+                _alertNpcs.Remove(npc);
+                _activeNpcs.Add(npc);
+                await SendNpcPerceptionAsync(npc, heading, ct);
+                await SyncNpcAggroTargetAsync(npc, previousTarget: 0, ct);
+            }
+            else if (npc.AlertTargetGameId != target.GameId || Math.Abs((int)unchecked((short)(heading - npc.Heading))) > 512)
+            {
+                npc.AlertTargetGameId = target.GameId;
+                _alertNpcs.Add(npc);
+                await SendNpcPerceptionAsync(npc, heading, ct);
+            }
+        }
+    }
+
+    private static bool IsInNpcSight(SpawnedNpc npc, ClientSession session, float distance, float radius, float angle)
+    {
+        if (radius <= 0f || distance > radius * radius)
+            return false;
+        if (angle >= 360f || distance < 0.01f)
+            return true;
+        short heading = (short)(MathF.Atan2(session.Y - npc.Y, session.X - npc.X) * (32768f / MathF.PI));
+        return Math.Abs((int)unchecked((short)(heading - npc.Heading))) <= angle * (32768f / 360f);
+    }
+
+    private async Task SendNpcPerceptionAsync(SpawnedNpc npc, short heading, CancellationToken ct)
+    {
+        var packets = new List<byte[]>();
+        if (npc.Heading != heading)
+        {
+            _spatial.Move(npc, npc.X, npc.Y, npc.Z, heading);
+            packets.Add(new SNpcLocationPacket
+            {
+                GameId = npc.GameId, X = npc.X, Y = npc.Y, Z = npc.Z, Heading = heading,
+                Speed = NpcWalkSpeed, DestX = npc.X, DestY = npc.Y, DestZ = npc.Z
+            }.Encode());
+        }
+        packets.Add(new SNpcStatusPacket
+        {
+            GameId = npc.GameId, HpLevel = npc.ComputeHpLevel(), Target = npc.ObservedTargetGameId, Status = npc.Status
+        }.Encode());
+        await SendToNpcViewersAsync(npc, packets, ct);
     }
 
     private async Task UpdateAmbientCrittersAsync(long now, HashSet<WorldSpace> changedZones, CancellationToken ct)
@@ -329,7 +403,7 @@ public sealed partial class WorldHandlers
         float dx = target.X - npc.SpawnX;
         float dy = target.Y - npc.SpawnY;
         float dz = target.Z - npc.SpawnZ;
-        float leash = Math.Clamp(npc.Behavior?.LeashRange ?? 1400f, 20f, 20_000f);
+        float leash = Math.Clamp(npc.Behavior?.LeashRange ?? npc.Template.Perception?.LeashRange ?? 1400f, 20f, 20_000f);
         return dx * dx + dy * dy + dz * dz <= leash * leash;
     }
 

@@ -58,6 +58,8 @@ The GF server loads [`config/world_content.json`](../config/world_content.json) 
 | `WorkVisuals` | Optional NPC contact alias for a work-object template. The same range and preparation checks apply to both interaction paths. |
 | `WorkEffects` | Exact work template, owning quest, and task window. Supports a teleport ID, departure script, fixed item grants, and weighted outcomes with NPC spawns or area abnormalities. |
 | `Teleports` | Teleport ID, zone, position, and optional packed heading. GF coordinates take precedence when present. A quest position can fill missing coordinates for a declared teleport when its zone matches. |
+| `InstanceQuests` | A quest, its prerequisite, solo entrance and start territory, plus task-specific movement areas, encounter spawns, movies and exit destinations. The server restores eligible quests and phases at world entry. |
+| `NpcPerceptions` | An optional shape guard and the alert and view radii and angles, aggression flag, and leash. Imports apply a template profile when its matching placements agree. |
 
 Use the local importer to extend the defaults with compatible entries from a local datasheet directory. It compares NPC shapes and quest references, validates work template ownership and task windows, and writes the combined configuration to the ignored `data/world_content.local.json`.
 

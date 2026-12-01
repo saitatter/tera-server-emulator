@@ -38,7 +38,7 @@ public sealed record QuestReward(long Exp, long Money, QuestRewardItem[] Items)
         Items.Where(item => item.CharacterClass is null || item.CharacterClass == characterClass);
 }
 
-public sealed record QuestEncounterSpawn(QuestNpc Npc, QuestPosition Position, int DelayMs = 0, bool Boss = false);
+public sealed record QuestEncounterSpawn(QuestNpc Npc, QuestPosition Position, int DelayMs = 0, bool Boss = false, short Heading = 0);
 
 public readonly record struct VillagerDialogue(int HuntingZoneId, int TemplateId, int TextId);
 
@@ -93,6 +93,7 @@ public sealed record QuestTaskInfo(int Id, int? NextId, QuestTaskKind Kind, Ques
     public QuestArea? Area { get; init; }
     public uint MovieId { get; init; }
     public QuestPosition? Destination { get; init; }
+    public short? ArrivalHeading { get; init; }
     public QuestEncounterSpawn[] EncounterSpawns { get; init; } = [];
     public int RewardGroup { get; init; }
     public bool ShareKills { get; init; }
@@ -111,6 +112,7 @@ public sealed record QuestTemplateInfo(int QuestId, QuestNpc? StartNpc, QuestTas
     public bool IsMission { get; init; }
     public int OfferTextId { get; init; }
     public QuestArea? StartArea { get; init; }
+    public QuestPosition? InstanceEntrance { get; init; }
     public bool RequiresExplicitStart { get; init; }
     public QuestReward?[] Rewards { get; init; } = [];
 

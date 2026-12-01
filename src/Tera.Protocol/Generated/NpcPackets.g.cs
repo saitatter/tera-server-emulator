@@ -387,6 +387,36 @@ public sealed record SNpcStatusPacket
     }
 }
 
+public sealed record SNpcTargetUserPacket
+{
+    public ulong Target { get; init; }
+    public byte Status { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_NPC_TARGET_USER;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Target);
+        writer.WriteByte(Status);
+        return writer.ToArray();
+    }
+
+    public static SNpcTargetUserPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_Target = reader.ReadUInt64();
+        byte v_Status = reader.ReadByte();
+        return new SNpcTargetUserPacket
+        {
+            Target = v_Target,
+            Status = v_Status,
+        };
+    }
+}
+
 public sealed record SNpcLocationPacket
 {
     public ulong GameId { get; init; }

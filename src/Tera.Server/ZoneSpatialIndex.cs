@@ -117,46 +117,28 @@ internal sealed class ZoneSpatialIndex(GameDataCatalog catalog, GameplayRules ru
             return cells;
 
         cells = new Dictionary<(int, int), HashSet<SpawnedNpc>>();
-        var zoneSpawns = catalog.GetZoneSpawns(space.ZoneId).Distinct().ToArray();
-        var presentTemplates = new HashSet<(int Hz, int Tid)>();
-        foreach (var spawn in zoneSpawns)
+        var ambient = catalog.GetAmbientNpcPlacements(space.ZoneId);
+        var coveredTemplates = ambient.Select(placement => new QuestNpc(placement.Spawn.HuntingZoneId, placement.Spawn.TemplateId))
+            .ToHashSet();
+        foreach (var spawn in catalog.GetZoneSpawns(space.ZoneId).Distinct())
         {
-            if (space.IsPrivate && catalog.IsEncounterTemplate(space.ZoneId, new(spawn.HuntingZoneId, spawn.TemplateId)))
+            var key = new QuestNpc(spawn.HuntingZoneId, spawn.TemplateId);
+            if (coveredTemplates.Contains(key) || space.IsPrivate && catalog.IsEncounterTemplate(space.ZoneId, key))
                 continue;
             if (catalog.TryGetNpc(spawn.HuntingZoneId, spawn.TemplateId, out var template) && template is { ShapeId: > 0 })
-            {
-                AddNpc(cells, space, template, spawn.X, spawn.Y, spawn.Z, 0);
-                presentTemplates.Add((spawn.HuntingZoneId, spawn.TemplateId));
-            }
+                AddNpc(cells, space, template, spawn.X, spawn.Y, spawn.Z, 0,
+                    isAmbientCritter: GameDataCatalog.IsAmbientCritterTemplate(template));
         }
 
-        // Deterministically scatter ambient critter mobs from DataCenter NpcData around existing zone anchors,
-        // matching PeaceState roaming territories (non-aggressive, clustered herd + scattered burrowers).
-        if (zoneSpawns.Length >= 4)
+        foreach (var placement in ambient)
         {
-            foreach (var hzGroup in zoneSpawns.GroupBy(s => s.HuntingZoneId))
-            {
-                var critters = catalog.GetAmbientCritterTemplates(hzGroup.Key)
-                    .Where(t => !presentTemplates.Contains((t.HuntingZoneId, t.TemplateId)))
-                    .ToArray();
-                if (critters.Length == 0)
-                    continue;
-
-                var anchors = hzGroup.ToArray();
-                int count = Math.Clamp(anchors.Length / 2, 8, 28);
-                for (int i = 0; i < count; i++)
-                {
-                    var critter = critters[i % critters.Length];
-                    var anchor = anchors[(i * 5) % anchors.Length];
-                    uint hash = (uint)(space.ZoneId * 73856093 ^ critter.HuntingZoneId * 19349663 ^ critter.TemplateId * 83492791 ^ (i + 1) * 2654435761u);
-                    float angle = (hash % 360u) * (MathF.PI / 180f);
-                    float dist = 160f + ((hash >> 9) % 260u);
-                    float cx = anchor.X + MathF.Cos(angle) * dist;
-                    float cy = anchor.Y + MathF.Sin(angle) * dist;
-                    short heading = (short)((hash >> 17) & 0xFFFF);
-                    AddNpc(cells, space, critter, cx, cy, anchor.Z, heading, isAmbientCritter: true);
-                }
-            }
+            var spawn = placement.Spawn;
+            var key = new QuestNpc(spawn.HuntingZoneId, spawn.TemplateId);
+            if (space.IsPrivate && catalog.IsEncounterTemplate(space.ZoneId, key))
+                continue;
+            if (catalog.TryGetNpc(spawn.HuntingZoneId, spawn.TemplateId, out var template) && template is { ShapeId: > 0 })
+                AddNpc(cells, space, template, spawn.X, spawn.Y, spawn.Z, placement.Heading,
+                    isAmbientCritter: true, patrol: placement.PatrolPoints);
         }
 
         _zones.Add(space, cells);
@@ -164,11 +146,12 @@ internal sealed class ZoneSpatialIndex(GameDataCatalog catalog, GameplayRules ru
     }
 
     private SpawnedNpc AddNpc(Dictionary<(int, int), HashSet<SpawnedNpc>> cells, WorldSpace space, NpcTemplateInfo template,
-        float x, float y, float z, short heading, bool isAmbientCritter = false)
+        float x, float y, float z, short heading, bool isAmbientCritter = false, QuestPosition[]? patrol = null)
     {
         var npc = new SpawnedNpc(++_nextGameId, space, template, x, y, z, heading, isAmbientCritter)
         {
-            Behavior = rules.FindNpc(template.HuntingZoneId, template.TemplateId)?.Behavior
+            Behavior = rules.FindNpc(template.HuntingZoneId, template.TemplateId)?.Behavior,
+            PatrolPoints = patrol ?? []
         };
         GetCell(cells, ToCell(x, y)).Add(npc);
         _byGameId.Add(npc.GameId, npc);

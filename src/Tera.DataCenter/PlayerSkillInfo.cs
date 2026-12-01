@@ -23,6 +23,7 @@ public sealed record PlayerSkillInfo(
     public int SharedCooldownMs { get; init; }
     public float DamageMultiplier { get; init; } = 1f;
     public int CriticalChanceBasisPoints { get; init; } = 2500;
+    public bool HitOnRelease { get; init; }
 }
 
 public sealed record SkillImpact(int DelayMs, SkillArea[] Areas, float DamageMultiplier = 1f);

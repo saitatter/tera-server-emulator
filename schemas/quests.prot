@@ -157,6 +157,14 @@ packet S_QUEST_INFO {
     array<QuestInfoEntry> Quests;
 }
 
+struct CompletedMissionEntry {
+    int32 QuestId;
+}
+
+packet S_COMPLETED_MISSION_INFO {
+    array<CompletedMissionEntry> Missions;
+}
+
 packet S_CLEAR_QUEST_INFO {
 }
 

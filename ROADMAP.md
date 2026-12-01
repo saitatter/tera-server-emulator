@@ -51,6 +51,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Handle DataCenter skill redirects and MP consumption, apply immediate dodge invulnerability, and use the mission marker values
 - [x] Filter quest-phased tutorial NPCs (`827:100`/`105` Anya and `827:222`/`242`/`223` Edmund White) per session so overlapping variants despawn cleanly on quest transitions
 - [x] Stop resending `S_START_COOLTIME_SKILL` on rejected recasts so client cooldown sweep bars do not reset on spam clicks
+- [x] Verify ordered peer rebuilds, packed cooldown IDs, passive critter damage, completed mission history, and the saved toy delivery through encrypted loopback
+- [ ] Retest peer rendering in both desktop clients, rendered cooldown sweeps, critter ground height, completed story journal entries, and the saved toy delivery
 - [x] Extract GF `115.02` `SkillData` stage durations and NPC attack skill IDs (Patch 74+ 64-bit `skillid` bit 32 NPC flag), play multi-stage player actions, broadcast mob attack animations, add out-of-combat HP / continuous MP regeneration, and remove invalid legacy starter item `600`
 - [x] Replace the fixed `380`-unit 360° melee combat hitbox with DataCenter `SkillData` `<Targeting>` / `<AreaList>` ranges, cones, hit timing delays, and `C_NOTIFY_LOCATION_IN_ACTION` mid-skill position updates
 - [x] Replace placeholder monster XP (`level * 120`) and linear level curve (`level * 500`) with `NpcData` XP / `level * 35` fallback, progressive level thresholds (`500 * level^2.2`), and level-difference scaling

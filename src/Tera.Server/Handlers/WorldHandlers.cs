@@ -182,7 +182,7 @@ public sealed partial class WorldHandlers
             GuardId = req.GuardId,
             SectionId = req.SectionId
         }.Encode(), ct, quiet: true);
-        await SyncPeersInZoneAsync(session, ct);
+        await _world.RefreshPeersAsync(session, BuildSpawnUserPacket, rebuildReceiver: false, ct);
     }
 
     [PacketHandler(GameOpcode.C_END_MOVIE)]
@@ -192,31 +192,7 @@ public sealed partial class WorldHandlers
         Console.WriteLine($"[Session {session.SessionId}] Finished/skipped cinematic movie #{req.Movie}.");
         if (_questHandlers is not null && await _questHandlers.OnMovieEndedAsync(session, req.Movie, ct))
             return;
-        // Force-resend S_SPAWN_USER for all peers in the zone after a cinematic movie
-        session.Player.VisiblePeerIds.Clear();
-        await SyncPeersInZoneAsync(session, ct, forceResend: true);
-    }
-
-    private async Task SyncPeersInZoneAsync(ClientSession session, CancellationToken ct, bool forceResend = false)
-    {
-        if (session.ActiveCharacter is null)
-            return;
-
-        var peers = _world.GetZone(session.Space, session.GameId);
-        byte[]? selfSpawn = null;
-        foreach (var peer in peers)
-        {
-            bool addedSelf = session.Player.VisiblePeerIds.Add(peer.GameId);
-            if (forceResend || addedSelf)
-                await session.SendPacketAsync(BuildSpawnUserPacket(peer.Session), ct, quiet: true);
-
-            bool addedPeer = peer.Session.Player.VisiblePeerIds.Add(session.GameId);
-            if (forceResend || addedPeer)
-            {
-                selfSpawn ??= BuildSpawnUserPacket(session);
-                await _world.SendToPresenceAsync(peer, selfSpawn, ct, quiet: true);
-            }
-        }
+        await _world.RefreshPeersAsync(session, BuildSpawnUserPacket, rebuildReceiver: true, ct);
     }
 
     [PacketHandler(GameOpcode.C_SET_TARGET_INFO, quiet: true)]
@@ -248,13 +224,10 @@ public sealed partial class WorldHandlers
         Task.CompletedTask;
 
     [PacketHandler(GameOpcode.C_SET_VISIBLE_RANGE, quiet: true)]
-    public async Task OnSetVisibleRange(ClientSession session, byte[] packet, CancellationToken ct)
-    {
-        // Client sends C_SET_VISIBLE_RANGE once its world scene/viewport is initialized;
-        // force-resend S_SPAWN_USER so late-joining peers never miss existing players.
-        session.Player.VisiblePeerIds.Clear();
-        await SyncPeersInZoneAsync(session, ct, forceResend: true);
-    }
+    public Task OnSetVisibleRange(ClientSession session, byte[] packet, CancellationToken ct) =>
+        packet.Length >= 8
+            ? _world.RefreshPeersAsync(session, BuildSpawnUserPacket, rebuildReceiver: true, ct)
+            : Task.CompletedTask;
 
     [PacketHandler(GameOpcode.C_PLAYER_FLYING_LOCATION, quiet: true)]
     public async Task OnPlayerFlyingLocation(ClientSession session, byte[] packet, CancellationToken ct)
@@ -312,7 +285,9 @@ public sealed partial class WorldHandlers
             loc.DestX, loc.DestY, loc.DestZ, loc.MoveType, loc.InShuttle != 0)
             .Encode((ushort)GameOpcode.S_USER_LOCATION);
 
-        await SyncPeersInZoneAsync(session, ct);
+        bool firstMovement = !session.Player.HasWorldMovement;
+        session.Player.HasWorldMovement = true;
+        await _world.RefreshPeersAsync(session, BuildSpawnUserPacket, rebuildReceiver: firstMovement, ct);
         await _world.BroadcastInZoneAsync(session.Space, wire, excludeGameId: session.GameId, ct);
 
         await RefreshNpcVisibilityAsync(session, ct);

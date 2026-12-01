@@ -37,6 +37,8 @@ public sealed record NpcSpawnPoint(
     float Y,
     float Z);
 
+public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, QuestPosition[] PatrolPoints);
+
 /// <summary>
 /// High-level game data catalog extracted from DataCenter_Final_EUR.dat (GF 115.02).
 /// Indexes real class skill IDs, NPC templates, official world NPC/monster spawn points,
@@ -44,7 +46,7 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=15";
+    private const string CacheSchema = "schema=16";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -55,10 +57,12 @@ public sealed partial class GameDataCatalog
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
     private readonly Dictionary<int, List<NpcSpawnPoint>> _spawnsByContinent = new();
     private readonly Dictionary<QuestNpc, List<NpcSpawnPoint>> _spawnsByNpc = new();
+    private readonly Dictionary<int, List<AmbientNpcPlacement>> _ambientNpcsByZone = new();
     private readonly Dictionary<int, QuestTemplateInfo> _questsById = new();
     private readonly Dictionary<QuestNpc, List<int>> _questsByNpc = new();
     private readonly Dictionary<int, List<QuestTemplateInfo>> _questsByStartZone = new();
     private readonly HashSet<(int ZoneId, QuestNpc Npc)> _encounterTemplates = [];
+    private readonly HashSet<uint> _questObjectiveItems = [];
     private readonly Dictionary<int, QuestWorkObject> _workObjects = new();
     private readonly Dictionary<int, QuestCollection> _questCollections = new();
     private readonly Dictionary<QuestNpc, VillagerDialogue> _villagerDialogues = new();
@@ -196,6 +200,7 @@ public sealed partial class GameDataCatalog
 
     public QuestWorkObject? FindWorkObject(int templateId) => _workObjects.GetValueOrDefault(templateId);
     public QuestCollection? FindQuestCollection(int templateId) => _questCollections.GetValueOrDefault(templateId);
+    public bool IsQuestObjectiveItem(uint itemId) => _questObjectiveItems.Contains(itemId);
     public int FindVillagerDialogue(QuestNpc npc) => _villagerDialogues.GetValueOrDefault(npc).TextId;
 
     public IEnumerable<AchievementTemplate> GetAchievements(int characterClass) =>
@@ -247,20 +252,24 @@ public sealed partial class GameDataCatalog
     public IReadOnlyList<NpcSpawnPoint> GetSpawnsForNpc(QuestNpc npc) =>
         _spawnsByNpc.TryGetValue(npc, out var points) ? points : [];
 
-    public IReadOnlyList<NpcTemplateInfo> GetAmbientCritterTemplates(int huntingZoneId) =>
-        _npcs.Values
-            .Where(n => n.HuntingZoneId == huntingZoneId
-                && n.ShapeId > 0
-                && n.AppearQuestId == 0
-                && n.HideQuestId == 0
-                && (n.Name.Contains("환경몬스터", StringComparison.Ordinal)
-                    || (!n.IsVillager && n.Level <= 1 && n.Scale < 1.0f)
-                    || n.Name is "염소" or "토끼" or "사슴"))
-            .OrderBy(n => n.TemplateId)
-            .ToArray();
+    public static bool IsAmbientCritterTemplate(NpcTemplateInfo npc) =>
+        npc.ShapeId > 0 && npc.AppearQuestId == 0 && npc.HideQuestId == 0
+        && (npc.Name is "염소" or "토끼" or "사슴"
+            || !npc.IsVillager && npc.Level == 1 && npc.Name.Contains("환경몬스터", StringComparison.Ordinal));
+
+    public IReadOnlyList<AmbientNpcPlacement> GetAmbientNpcPlacements(int zoneId) =>
+        _ambientNpcsByZone.TryGetValue(zoneId, out var placements) ? placements : [];
 
     public IReadOnlyList<NpcSpawnPoint> GetZoneSpawns(int zoneId) =>
         _spawnsByContinent.TryGetValue(zoneId, out var points) ? points : [];
+
+    private void AddAmbientNpcPlacement(AmbientNpcPlacement placement)
+    {
+        int zone = placement.Spawn.ContinentId;
+        if (!_ambientNpcsByZone.TryGetValue(zone, out var placements))
+            _ambientNpcsByZone.Add(zone, placements = []);
+        placements.Add(placement);
+    }
 
     private void AddSpawn(NpcSpawnPoint sp)
     {
@@ -283,6 +292,14 @@ public sealed partial class GameDataCatalog
     private void AddQuest(QuestTemplateInfo q)
     {
         _questsById[q.QuestId] = q;
+        foreach (var task in q.Tasks)
+        {
+            foreach (var objective in task.Objectives)
+                if (objective.ItemId != 0)
+                    _questObjectiveItems.Add(objective.ItemId);
+            foreach (var item in task.ConsumedItems.Concat(task.GrantedItems).Concat(task.RestoredItems))
+                _questObjectiveItems.Add(item.ItemId);
+        }
         foreach (var spawn in q.Tasks.SelectMany(task => task.EncounterSpawns))
             _encounterTemplates.Add((spawn.Position.ZoneId, spawn.Npc));
         if (q.StartArea is { } area)

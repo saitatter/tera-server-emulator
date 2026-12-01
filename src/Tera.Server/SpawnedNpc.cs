@@ -34,11 +34,11 @@ public sealed class SpawnedNpc
     private readonly Dictionary<int, long> _attackCooldowns = [];
     internal long RespawnAtMs { get; set; }
     internal long NextRoamCheckMs { get; set; }
-    internal float RoamDestX { get; set; }
-    internal float RoamDestY { get; set; }
-    internal bool IsRoaming { get; set; }
+    internal QuestPosition[] PatrolPoints { get; init; } = [];
+    internal QuestPosition? RoamTarget { get; set; }
 
-    public bool IsHostile => !Template.IsVillager;
+    public bool IsHostile => !IsAmbientCritter && !Template.IsVillager;
+    internal bool CanBeAttacked => !IsCompanion && (IsHostile || IsAmbientCritter);
     public bool IsAmbientCritter { get; }
     internal bool IsEncounterNpc { get; set; }
     internal bool IsEncounterBoss { get; set; }
@@ -82,8 +82,8 @@ public sealed class SpawnedNpc
         Space = space;
         Template = template;
         IsAmbientCritter = isAmbientCritter;
-        SpawnX = X = RoamDestX = x;
-        SpawnY = Y = RoamDestY = y;
+        SpawnX = X = x;
+        SpawnY = Y = y;
         SpawnZ = Z = z;
         SpawnHeading = Heading = heading;
         MaxHp = Math.Max(100, template.MaxHp);
@@ -97,7 +97,8 @@ public sealed class SpawnedNpc
             if (!Alive)
                 return (0, false, false);
 
-            AggroTargetGameId = attackerGameId;
+            if (IsHostile)
+                AggroTargetGameId = attackerGameId;
             CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, damage));
             bool killed = CurrentHp == 0;
             if (killed)
@@ -139,6 +140,8 @@ public sealed class SpawnedNpc
             AggroTargetGameId = 0;
             _nextAttackAt = 0;
             _attackCooldowns.Clear();
+            RoamTarget = null;
+            NextRoamCheckMs = 0;
         }
     }
 

@@ -55,7 +55,8 @@ public sealed partial class WorldSessionTests
 
         public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100,
             int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null,
-            bool withCollection = false, bool withEventChain = false, GameplayRules? gameplay = null)
+            bool withCollection = false, bool withEventChain = false, GameplayRules? gameplay = null,
+            bool withAmbientCritter = false, bool withDeliveryPhase = false)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
@@ -64,10 +65,20 @@ public sealed partial class WorldSessionTests
                 string extraNpcs = withEventChain
                     ? "9000\t99\t1\t1\t50\t1\t0\tDynamic Event Mob\n"
                     : "";
+                if (withAmbientCritter)
+                    extraNpcs += "9000\t20\t1\t1\t100\t1\t1\tPassive critter\n";
+                if (withDeliveryPhase)
+                    extraNpcs += "599\t116\t1\t1\t100\t1\t1\tDelivery NPC\n599\t122\t1\t1\t100\t1\t1\tEarlier NPC\n";
                 File.WriteAllText(Path.Combine(_data.FullName, "npcs.tsv"),
                     $"hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n9000\t1\t1\t1\t{monsterHp}\t1\t0\tTest monster\n9000\t3\t1\t1\t100\t1\t1\tTest guide\n{extraNpcs}");
                 File.WriteAllText(Path.Combine(_data.FullName, "spawns.tsv"),
-                    "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9000\t1\t16300\t1253\t-4410\n5\t9000\t3\t16350\t1253\t-4410\n");
+                    "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9000\t1\t16300\t1253\t-4410\n5\t9000\t3\t16350\t1253\t-4410\n"
+                    + (withDeliveryPhase ? "5\t599\t116\t16340\t1253\t-4410\n5\t599\t122\t16310\t1253\t-4410\n" : ""));
+                if (withAmbientCritter)
+                {
+                    AmbientNpcPlacement[] ambient = [new(new(5, 9000, 20, 16290, 1300, -4393), 123, [])];
+                    File.WriteAllText(Path.Combine(_data.FullName, "ambient_npcs.json"), JsonSerializer.Serialize(ambient));
+                }
                 QuestNpc guide = new(9000, 3);
                 List<QuestTemplateInfo> quests =
                 [
@@ -78,6 +89,16 @@ public sealed partial class WorldSessionTests
                     ]),
                     new(9101, null, [new(1, null, QuestTaskKind.Kill, [new([new QuestNpc(9000, 2)], 1)], null)])
                 ];
+                if (withDeliveryPhase)
+                {
+                    QuestNpc receiver = new(599, 116);
+                    quests.Add(new(59902, null,
+                    [
+                        new(8, 9, QuestTaskKind.DeliverItem, [new([receiver], 1, ItemId: 81253)], null)
+                            { ConsumedItems = [new(81253, 1)] },
+                        new(9, null, QuestTaskKind.VisitNpc, [new([guide], 1)], null)
+                    ]) { IsMission = true });
+                }
                 if (withWork)
                 {
                     quests.Add(new(9102, guide,

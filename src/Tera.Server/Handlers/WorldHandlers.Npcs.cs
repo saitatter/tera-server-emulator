@@ -13,7 +13,6 @@ public sealed partial class WorldHandlers
     private const short NpcRunSpeed = 120;
     private const int NpcTickMs = 200;
     private const int CritterRoamCheckIntervalMs = 5000;
-    private const float CritterRoamRadius = 200f;
     private readonly SemaphoreSlim _npcUpdates = new(1, 1);
     private readonly HashSet<SpawnedNpc> _activeNpcs = [];
 
@@ -58,7 +57,7 @@ public sealed partial class WorldHandlers
         if (target != 0)
         {
             var npc = _spatial.FindNpc(target);
-            return npc is { Alive: true, IsHostile: true } && npc.Space == session.Space
+            return npc is { Alive: true, CanBeAttacked: true } && npc.Space == session.Space
                 && (areas is { Length: > 0 } ? areas.Any(area => area.Contains(x, y, z, heading, npc.X, npc.Y, npc.Z))
                     : npc.DistanceSqTo(x, y, z) <= targetedRange * targetedRange) ? [npc] : [];
         }
@@ -67,7 +66,7 @@ public sealed partial class WorldHandlers
         {
             float radius = areas.Max(area => MathF.Abs(area.Offset) + area.Radius);
             return _spatial.QueryNearby(session.Space, x, y, radius, maxCount: int.MaxValue)
-                .Where(npc => npc.IsHostile && areas.Any(area => area.Contains(x, y, z, heading, npc.X, npc.Y, npc.Z)))
+                .Where(npc => npc.CanBeAttacked && areas.Any(area => area.Contains(x, y, z, heading, npc.X, npc.Y, npc.Z)))
                 .Take(6).ToArray();
         }
 
@@ -85,7 +84,7 @@ public sealed partial class WorldHandlers
         return _spatial.QueryNearby(session.Space, centerX, centerY, effectiveRadius, maxCount: int.MaxValue)
             .Where(npc =>
             {
-                if (!npc.IsHostile)
+                if (!npc.CanBeAttacked)
                     return false;
                 float dx = npc.X - centerX;
                 float dy = npc.Y - centerY;
@@ -108,7 +107,7 @@ public sealed partial class WorldHandlers
         var direction = destination - origin;
         float distanceSquared = direction.LengthSquared();
         return _spatial.QueryNearby(caster.Space, origin.X, origin.Y, MathF.Sqrt(distanceSquared) + radius, maxCount: int.MaxValue)
-            .Where(npc => npc.IsHostile && caster.VisibleNpcIds.Contains(npc.GameId)
+            .Where(npc => npc.CanBeAttacked && caster.VisibleNpcIds.Contains(npc.GameId)
                 && _navigation.CanTravelDirectly(npc.ZoneId, new(origin.X, origin.Y), new(npc.X, npc.Y)))
             .Select(npc =>
             {
@@ -127,12 +126,13 @@ public sealed partial class WorldHandlers
         await _npcUpdates.WaitAsync(ct);
         try
         {
-            if (!npc.Alive || !caster.VisibleNpcIds.Contains(npc.GameId))
+            if (!npc.Alive || !npc.CanBeAttacked || npc.Space != caster.Space || !caster.VisibleNpcIds.Contains(npc.GameId))
                 return null;
 
             long previousHp = npc.CurrentHp;
             var (hp, killed, _) = npc.ApplyDamage(damage, caster.GameId);
-            _activeNpcs.Add(npc);
+            if (killed || npc.IsHostile)
+                _activeNpcs.Add(npc);
             var hit = new NpcHit(hp, previousHp - hp, killed);
             if (killed)
                 npc.RespawnAtMs = Environment.TickCount64 + Math.Max(0,
@@ -343,10 +343,10 @@ public sealed partial class WorldHandlers
                 if (npc is not { Alive: true, IsAmbientCritter: true, AggroTargetGameId: 0 })
                     continue;
 
-                if (npc.IsRoaming)
+                if (npc.RoamTarget is { } destination)
                 {
-                    if (!await MoveNpcAsync(npc, npc.RoamDestX, npc.RoamDestY, npc.SpawnZ, stopRange: 6f, ct, speed: NpcWalkSpeed))
-                        npc.IsRoaming = false;
+                    if (!await MoveNpcAsync(npc, destination.X, destination.Y, destination.Z, stopRange: 0f, ct, speed: NpcWalkSpeed))
+                        npc.RoamTarget = null;
                     else
                         changedZones.Add(npc.Space);
                     continue;
@@ -363,26 +363,8 @@ public sealed partial class WorldHandlers
 
                 npc.NextRoamCheckMs = now + CritterRoamCheckIntervalMs + Random.Shared.Next(-800, 1200);
                 double roll = Random.Shared.NextDouble();
-                if (roll < 0.45)
-                {
-                    float angle = Random.Shared.NextSingle() * MathF.Tau;
-                    float step = 50f + Random.Shared.NextSingle() * 100f;
-                    float targetX = npc.X + MathF.Cos(angle) * step;
-                    float targetY = npc.Y + MathF.Sin(angle) * step;
-                    float dxHome = targetX - npc.SpawnX;
-                    float dyHome = targetY - npc.SpawnY;
-                    float homeDist = MathF.Sqrt(dxHome * dxHome + dyHome * dyHome);
-                    if (homeDist > CritterRoamRadius && homeDist > 0.01f)
-                    {
-                        float clamp = CritterRoamRadius / homeDist;
-                        targetX = npc.SpawnX + dxHome * clamp;
-                        targetY = npc.SpawnY + dyHome * clamp;
-                    }
-
-                    npc.RoamDestX = targetX;
-                    npc.RoamDestY = targetY;
-                    npc.IsRoaming = true;
-                }
+                if (roll < 0.45 && npc.PatrolPoints.Length > 0)
+                    npc.RoamTarget = npc.PatrolPoints[Random.Shared.Next(npc.PatrolPoints.Length)];
                 else if (roll < 0.75)
                 {
                     uint motion = Random.Shared.Next(2) == 0 ? 2u : 3u;
@@ -669,7 +651,7 @@ public sealed partial class WorldHandlers
         X = npc.X, Y = npc.Y, Z = npc.Z, Heading = npc.Heading,
         TemplateId = (uint)npc.Template.TemplateId, HuntingZoneId = (ushort)npc.Template.HuntingZoneId,
         ShapeId = npc.Template.ShapeId, HpLevel = npc.ComputeHpLevel(), QuestInfo = marker,
-        Relation = npc.Template.IsVillager ? 12 : 10, Villager = npc.Template.IsVillager,
+        Relation = npc.CanBeAttacked ? 10 : 12, Villager = !npc.CanBeAttacked,
         Aggressive = npc.IsHostile, Target = npc.AggroTargetGameId, RunSpeed = NpcRunSpeed
     }.Encode();
 }

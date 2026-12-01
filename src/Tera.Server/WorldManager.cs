@@ -30,26 +30,52 @@ public sealed class WorldManager
             var character = session.ActiveCharacter ?? throw new InvalidOperationException("No selected character.");
             session.Player.VisiblePeerIds.Clear();
             var presence = new Presence(session, session.GameId, character.Name, session.Space, session.ZoneVisit);
-            var peers = GetZone(presence.Space, presence.GameId);
             _visible.TryAdd(presence.GameId, presence);
             session.CompleteWorldLoad();
-
-            foreach (var peer in peers)
-            {
-                session.Player.VisiblePeerIds.Add(peer.GameId);
-                await session.SendPacketAsync(buildSpawn(peer.Session), ct, quiet: true);
-            }
-
-            byte[] spawn = buildSpawn(session);
-            await Task.WhenAll(peers.Select(peer =>
-            {
-                peer.Session.Player.VisiblePeerIds.Add(session.GameId);
-                return SendToPresenceAsync(peer, spawn, ct, quiet: true);
-            }));
+            await ReconcilePeersAsync(presence, buildSpawn, rebuildReceiver: false, ct);
         }
         finally
         {
             _visibility.Release();
+        }
+    }
+
+    internal async Task RefreshPeersAsync(ClientSession session, Func<ClientSession, byte[]> buildSpawn,
+        bool rebuildReceiver, CancellationToken ct)
+    {
+        await _visibility.WaitAsync(ct);
+        try
+        {
+            if (FindPresence(session.GameId) is { } presence && presence.Session == session && IsCurrent(presence))
+                await ReconcilePeersAsync(presence, buildSpawn, rebuildReceiver, ct);
+        }
+        finally
+        {
+            _visibility.Release();
+        }
+    }
+
+    private async Task ReconcilePeersAsync(Presence viewer, Func<ClientSession, byte[]> buildSpawn,
+        bool rebuildReceiver, CancellationToken ct)
+    {
+        foreach (var peer in GetZone(viewer.Space, viewer.GameId))
+        {
+            var displayed = viewer.Session.Player.VisiblePeerIds;
+            if (rebuildReceiver && displayed.Remove(peer.GameId))
+            {
+                var despawn = new SDespawnUserPacket { GameId = peer.GameId, Type = 1 };
+                await SendToPresenceAsync(viewer, despawn.Encode(), ct, quiet: true);
+            }
+            await EnsureSpawnAsync(viewer, peer);
+            await EnsureSpawnAsync(peer, viewer);
+        }
+
+        async Task EnsureSpawnAsync(Presence receiver, Presence actor)
+        {
+            var displayed = receiver.Session.Player.VisiblePeerIds;
+            if (!displayed.Contains(actor.GameId) && IsCurrent(actor)
+                && await SendToPresenceAsync(receiver, buildSpawn(actor.Session), ct, quiet: true, source: actor))
+                displayed.Add(actor.GameId);
         }
     }
 
@@ -63,10 +89,10 @@ public sealed class WorldManager
 
             _visible.TryRemove(presence.GameId, out _);
             session.Player.VisiblePeerIds.Clear();
-            foreach (var peer in GetZone(presence.Space, presence.GameId))
-                peer.Session.Player.VisiblePeerIds.Remove(presence.GameId);
             byte[] despawn = new SDespawnUserPacket { GameId = presence.GameId, Type = 1 }.Encode();
-            await BroadcastInZoneAsync(presence.Space, despawn, presence.GameId, ct);
+            foreach (var peer in GetZone(presence.Space, presence.GameId))
+                if (peer.Session.Player.VisiblePeerIds.Remove(presence.GameId))
+                    await SendToPresenceAsync(peer, despawn, ct);
         }
         finally
         {
@@ -102,19 +128,24 @@ public sealed class WorldManager
     internal Presence? FindPresence(ulong gameId) => _visible.GetValueOrDefault(gameId);
 
     internal Presence[] GetZone(WorldSpace space, ulong? excludeGameId = null) =>
-        _visible.Values.Where(p => p.Space == space && p.GameId != excludeGameId).ToArray();
+        _visible.Values.Where(p => p.Space == space && p.GameId != excludeGameId && IsCurrent(p)).ToArray();
 
-    internal async Task SendToPresenceAsync(Presence presence, byte[] packet, CancellationToken ct, bool quiet = false)
+    private bool IsCurrent(Presence presence) =>
+        presence.Session.Phase == SessionPhase.InWorld && presence.Session.ZoneVisit == presence.ZoneVisit
+        && _visible.TryGetValue(presence.GameId, out var current) && ReferenceEquals(current, presence);
+
+    internal async Task<bool> SendToPresenceAsync(Presence presence, byte[] packet, CancellationToken ct,
+        bool quiet = false, Presence? source = null)
     {
         try
         {
-            await presence.Session.SendPacketAsync(packet, ct, quiet,
-                () => _visible.TryGetValue(presence.GameId, out var current) && ReferenceEquals(current, presence));
+            return await presence.Session.SendPacketAsync(packet, ct, quiet,
+                () => IsCurrent(presence) && (source is null || IsCurrent(source)));
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException
             || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            // The peer disconnected or timed out independently of the sender.
+            return false;
         }
     }
 }

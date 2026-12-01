@@ -158,6 +158,7 @@ public sealed partial class GameDataCatalog
             }
         }
 
+        catalog.ReadAmbientNpcPlacements(doc);
         foreach (var quest in new QuestTemplateReader(doc).ReadQuests())
             catalog.AddQuest(quest);
         catalog.ReadWorkObjects(doc);
@@ -314,7 +315,8 @@ public sealed partial class GameDataCatalog
             redirect, invincibleMs, isNonDamaging, stageDurations,
             hitDelayMs, areaRange, largestArea.Angle > 0 ? largestArea.Angle : 360f, largestArea.Offset)
         {
-            Impacts = impacts
+            Impacts = impacts,
+            HitOnRelease = type is "charge" or "movingCharge"
         };
     }
 

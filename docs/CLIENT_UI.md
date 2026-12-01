@@ -22,6 +22,8 @@ The single bag supports dragging to a free slot, swapping occupied slots, and ap
 
 NPC contacts use the installed client's localized quest and villager dialogue entries. Mission `59902` places Sticky Grass near Jerdan during the gathering task. Collecting it gives Sticky Grass and restores missing recipe ingredients from earlier saves. Use **Needle and Thread** to patch Zo-Zo, deliver the toy to Anya, then interact with the destination object. The GF desktop gathered the grass, used the item, turned in the mission, and arrived in zone `9827`. [Protocol evidence](PROTOCOL.md#npc-dialogue-collection-and-inventory-movement)
 
+The later desktop report left both characters on saved task 8 with Patched Zo-Zo. The delivery now exposes the task's Anya variant on entry. Completed story missions are sent separately from the active tracker so saved completions can populate the journal. [Regression evidence](PROTOCOL.md#desktop-regression-evidence)
+
 The next offer comes from NPC `827:105` near the arrival point. An encrypted run with the real catalog completed the next two missions, including their solo kills and the village territory. The desktop checks cover the dialog pages, inventory sort control, and the village tracker transition.
 
 ## Achievements, Calendar, and Shop

@@ -3,13 +3,19 @@
 ## Current Setup
 - **Repository:** `tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0). Machine-specific paths and local-only notes live in the gitignored `docs/LOCAL_NOTES.md`.
 - **Target Client:** GF EU `115.02` x64 (`TERA.exe`, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`), configured via `--client` / `TERA_CLIENT_EXE` and `TERA_DATACENTER_PATH`.
-- **Server Capabilities:** `Tera.Server` listens on `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **198** routes or send sites. Cache schema 15 adds normal quest compensation groups and separate skill impact areas and times.
+- **Server Capabilities:** `Tera.Server` defaults to `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **199** routes or send sites. Cache schema 16 adds ambient critter placements and patrol points plus release-triggered skill metadata.
 - **Latest Additions (2026-12-01):**
   - **DataCenter quests**: Permits configured territory starts, explicit scripted effects and prerequisite-linked follow-ups. Unknown effects remain at the active step. The later Stepstone quests still need their declared triggers and effects. [Gameplay fidelity audit](STATUS.md#gameplay-fidelity-audit)
-  - **Multiplayer, Combat & Protocol Fixes**: Fixed mutual peer visibility (`S_SPAWN_USER` re-sync after intro movie `3001`), native party invites (`S_BEGIN_THROUGH_ARBITER_CONTRACT` / `C_REPLY_THROUGH_ARBITER_CONTRACT`), `S_GET_USER_LIST.21` layout, `S_EACH_SKILL_RESULT.15` damage numbers, `S_SPAWN_DROPITEM.9` loot drops, `S_PREPARE_WORKOBJECT` progress bar, `C_PRESS_SKILL` + Backstep movement, dynamic Brawler Stamina, deterministic ambient critter spawns, and passive skill unlocks.
+  - **Multiplayer, Combat & Protocol Fixes**: Peer reappearance uses ordered despawn and spawn packets. Cooldown updates and rejections use packed action skill IDs. Ambient critters use terrain-relative GF territory data. The server sends completed mission history and exposes the correct NPC for the saved toy delivery.
   - **Avalonia `Tera.Launcher`**: Native Avalonia UI 11.2.5 (`net9.0`) with 1–4 client windowed multiboxing (`SCREENMODE=2`, primary-monitor clamping).
-  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 47 tests, including 38 protocol tests.
+  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 51 tests, including 42 protocol tests.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
+
+## Desktop Regressions on 2026-12-01
+
+- The user saw one-way peer visibility, missing cooldown sweeps, low or untargetable critters, missing story completion, and a stuck toy delivery. Both desktop sessions were in zone 5. Their persisted characters had completed `59901` and reached `59902` task 8 with the repaired toy. The previous visibility filter only allowed the requested delivery template from task 9.
+- World publication, removal and peer reconciliation share the same lock. Scene notifications and the first valid movement rebuild an affected receiver's peer actors. On re-entry the journal receives completed missions after the quest clear. GF cache schema 16 places 31 moles and 10 goats in zone 5 using their small territory fences. [Protocol evidence](PROTOCOL.md#desktop-regression-evidence)
+- Encrypted regression tests verify both peer directions, cooldown flags and rejected releases, passive critter damage, persisted mission history and delivery. A disposable run with the actual GF DataCenter completed `59902` from the saved gathering step and reported `59901` and `59902` in the completed history. Desktop rendering and visible cooldown sweeps await a two-client retest after the running server is restarted.
 
 ## Gameplay Runtime Implementation on 2026-12-01
 
@@ -120,6 +126,7 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Establish the GF desktop event parameters for `59906`. The generic runtime now verifies solo isolation, event scheduling and persisted travel with original test definitions. [Roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
-2. Exercise `59903` and `59904` end to end in the GF desktop client. Retest implemented combat timing, hotbar usage, and NPC attack feedback. Continue with per-hit combat and the remaining tutorial quest effects.
-3. Confirm native Tikat Shop / Dressing Room activation and validate one category and one product before streaming the full catalog. See [First Login and Client Panels](CLIENT_UI.md).
+1. Retest both desktop peer views, visible cooldown sweeps, critter ground height, completed story journal entries, and the saved toy delivery on the new build.
+2. Establish the GF desktop event parameters for `59906`. The generic runtime now verifies solo isolation, event scheduling and persisted travel with original test definitions. [Roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
+3. Exercise `59903` and `59904` end to end in the GF desktop client. Retest implemented combat timing, hotbar usage, and NPC attack feedback. Continue with per-hit combat and the remaining tutorial quest effects.
+4. Confirm native Tikat Shop / Dressing Room activation and validate one category and one product before streaming the full catalog. See [First Login and Client Panels](CLIENT_UI.md).

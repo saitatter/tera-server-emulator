@@ -113,29 +113,33 @@ public sealed partial class CombatHandlers
         }
 
         if (!press)
-        {
-            // Release of a charge skill (e.g. Arcane Pulse): resolve hits and end cleanly
             return ReleasePressSkillAsync(session, skillId, x, y, z, heading, ct);
-        }
 
-        return PlaySkillActionAsync(session, skillId, x, y, z, heading, moving: false, x, y, z, target: 0, ct);
+        return PlaySkillActionAsync(session, skillId, x, y, z, heading, moving: false, x, y, z, target: 0, ct,
+            heldInput: true);
     }
 
     private async Task ReleasePressSkillAsync(ClientSession session, ulong skillId, float x, float y, float z, short heading, CancellationToken ct)
     {
-        if (ClientSession.IsWorldPosition(x, y, z))
-            session.UpdatePosition(x, y, z, heading);
+        if (session.ActiveCharacter is null || !session.Alive || session.ActiveSkill is not { } active
+            || session.Player.PressedSkillActionId != active.ActionId
+            || (active.SkillId & SkillTemplateMask) != (skillId & SkillTemplateMask))
+            return;
 
-        uint playerSkillId = (uint)(skillId & 0x0FFFFFFF);
+        session.Player.PressedSkillActionId = null;
+        uint playerSkillId = (uint)(skillId & SkillTemplateMask);
         var cast = _catalog.FindPlayerSkill(session.TemplateId, playerSkillId);
-        if (cast?.IsNonDamaging != true)
+        if (cast is { HitOnRelease: true, IsNonDamaging: false })
         {
+            float dx = x - session.X, dy = y - session.Y, dz = z - session.Z;
+            if (dx * dx + dy * dy + dz * dz <= 1500f * 1500f)
+                session.UpdatePosition(x, y, z, heading);
             var hitTargets = _worldHandlers.FindCombatTargets(session, session.X, session.Y, session.Z, 0, cast, session.Heading);
             if (hitTargets.Count > 0)
-                await ResolveSkillHitsAsync(session, skillId, hitTargets, ct);
+                await ResolveSkillHitsAsync(session, active.SkillId, hitTargets, ct);
         }
 
-        if (session.ActiveSkill is { } active)
+        if (session.ActiveSkill == active && cast?.HitOnRelease == true)
             await EndActionAsync(session, active, 0, ct);
     }
 
@@ -229,12 +233,13 @@ public sealed partial class CombatHandlers
         bool moving,
         float destX, float destY, float destZ,
         ulong target,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool heldInput = false)
     {
         if (session.ActiveCharacter is null || !session.Alive)
             return;
 
-        uint playerSkillId = (uint)(skillId & 0x0FFFFFFF);
+        uint playerSkillId = (uint)(skillId & SkillTemplateMask);
         uint mountVehicleId = _catalog.FindMountVehicleBySkillId(playerSkillId);
         if (mountVehicleId > 0)
         {
@@ -322,6 +327,7 @@ public sealed partial class CombatHandlers
 
         uint actionId = Interlocked.Increment(ref _nextActionId);
         session.ActiveSkill = (actionId, skillId);
+        session.Player.PressedSkillActionId = heldInput ? actionId : null;
         int invincibleMs = cast?.InvincibleMs ?? 0;
         session.SkillInvincibleUntil = Environment.TickCount64 + invincibleMs;
         session.UpdatePosition(x, y, z, heading);
@@ -333,7 +339,7 @@ public sealed partial class CombatHandlers
         byte[] stage = BuildPlayerActionStage(session, x, y, z, heading, skillId, stage: 0, actionId, moving, destX, destY, destZ, target);
         await _world.BroadcastInZoneAsync(session.Space, stage, excludeGameId: null, ct);
 
-        if (cast?.IsNonDamaging != true)
+        if (cast?.IsNonDamaging != true && !(heldInput && cast?.HitOnRelease == true))
         {
             if (cast?.Projectile is { } projectile)
                 await LaunchProjectileAsync(session, skillId, projectile, x, y, z, heading, destX, destY, destZ, ct);
@@ -416,8 +422,11 @@ public sealed partial class CombatHandlers
             Target = target
         }.Encode();
 
+    private const uint SkillTemplateMask = 0x0FFFFFFF;
+    private static ulong EncodeActionSkillId(uint skillId) => (1UL << 28) | (skillId & SkillTemplateMask);
+
     private static Task RejectSkillAsync(ClientSession session, uint skillId, CancellationToken ct) =>
-        session.SendPacketAsync(new SCannotStartSkillPacket { SkillId = skillId }.Encode(), ct);
+        session.SendPacketAsync(new SCannotStartSkillPacket { SkillId = EncodeActionSkillId(skillId) }.Encode(), ct);
 
     private static async Task<bool> TryStartCooldownAsync(ClientSession session, uint castSkillId, PlayerSkillInfo cooldown, CancellationToken ct)
     {
@@ -445,7 +454,7 @@ public sealed partial class CombatHandlers
         bool usesStacks = maxStacks > 1;
         await session.SendPacketAsync(new SStartCooltimeSkillPacket
         {
-            SkillId = cooldown.SkillId,
+            SkillId = EncodeActionSkillId(cooldown.SkillId),
             Milliseconds = usesStacks ? cooldown.CooldownMs : remaining,
             UsedStacks = usesStacks ? (uint)recharges.Count : 0,
             NextStackMilliseconds = usesStacks ? remaining : 0

@@ -869,6 +869,69 @@ public sealed record SQuestInfoPacket
     }
 }
 
+public sealed record CompletedMissionEntry
+{
+    public int QuestId { get; init; }
+
+    internal static CompletedMissionEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_QuestId = reader.ReadInt32();
+        return new CompletedMissionEntry
+        {
+            QuestId = v_QuestId,
+        };
+    }
+}
+
+public sealed record SCompletedMissionInfoPacket
+{
+    public IReadOnlyList<CompletedMissionEntry> Missions { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_COMPLETED_MISSION_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Missions.Count);
+        int off_Missions = writer.ReserveOffset();
+        int prev_Missions = -1;
+        for (int idx_Missions = 0; idx_Missions < Missions.Count; idx_Missions++)
+        {
+            var item_Missions = Missions[idx_Missions];
+            if (idx_Missions == 0) writer.PatchOffsetHere(off_Missions); else writer.PatchOffsetHere(prev_Missions);
+            int here_Missions = writer.Position;
+            writer.WriteUInt16((ushort)here_Missions);
+            prev_Missions = writer.ReserveOffset();
+            writer.WriteInt32(item_Missions.QuestId);
+        }
+        return writer.ToArray();
+    }
+
+    public static SCompletedMissionInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Missions = reader.ReadUInt16();
+        ushort off_Missions = reader.ReadUInt16();
+        var v_Missions = new List<CompletedMissionEntry>(cnt_Missions);
+        ushort cur_Missions = off_Missions;
+        for (int i_Missions = 0; i_Missions < cnt_Missions && cur_Missions >= PacketReader.HeaderSize; i_Missions++)
+        {
+            reader.Position = cur_Missions;
+            _ = reader.ReadUInt16();
+            ushort next_Missions = reader.ReadUInt16();
+            v_Missions.Add(CompletedMissionEntry.DecodeFrom(ref reader));
+            if (next_Missions <= cur_Missions) break;
+            cur_Missions = next_Missions;
+        }
+        return new SCompletedMissionInfoPacket
+        {
+            Missions = v_Missions,
+        };
+    }
+}
+
 public sealed record SClearQuestInfoPacket
 {
 

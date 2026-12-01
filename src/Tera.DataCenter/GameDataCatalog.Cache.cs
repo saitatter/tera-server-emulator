@@ -28,12 +28,13 @@ public sealed partial class GameDataCatalog
         string classSkillsPath = Path.Combine(cacheDir, "class_skills.json");
         string itemUsePath = Path.Combine(cacheDir, "item_use.json");
         string npcSkillsPath = Path.Combine(cacheDir, "npc_skills.json");
+        string ambientNpcsPath = Path.Combine(cacheDir, "ambient_npcs.json");
 
         if (File.Exists(metaPath) && File.Exists(skillsPath) && File.Exists(playerSkillsPath) && File.Exists(npcsPath)
             && File.Exists(spawnsPath) && File.Exists(questsPath) && File.Exists(workObjectsPath)
             && File.Exists(questCollectionsPath) && File.Exists(villagerDialoguesPath)
             && File.Exists(achievementsPath) && File.Exists(shopItemsPath)
-            && File.Exists(classSkillsPath) && File.Exists(itemUsePath) && File.Exists(npcSkillsPath)
+            && File.Exists(classSkillsPath) && File.Exists(itemUsePath) && File.Exists(npcSkillsPath) && File.Exists(ambientNpcsPath)
             && File.ReadLines(metaPath).Contains(CacheSchema))
         {
             return LoadFromDirectory(cacheDir);
@@ -95,6 +96,7 @@ public sealed partial class GameDataCatalog
         WriteJson("item_use.json", _itemUseInfo.Values.OrderBy(i => i.TemplateId));
         WriteJson("npc_skills.json", _npcAttackSkills.OrderBy(kv => kv.Key.HuntingZoneId).ThenBy(kv => kv.Key.TemplateId)
             .Select(kv => new NpcAttackSkillSet(kv.Key.HuntingZoneId, kv.Key.TemplateId, kv.Value)));
+        WriteJson("ambient_npcs.json", _ambientNpcsByZone.OrderBy(zone => zone.Key).SelectMany(zone => zone.Value));
         File.WriteAllText(Path.Combine(cacheDir, "meta.txt"), $"version={DataCenterVersion}\n{CacheSchema}\n");
 
         void WriteJson<T>(string name, T value)
@@ -178,6 +180,14 @@ public sealed partial class GameDataCatalog
                     continue;
                 catalog.AddSpawn(new NpcSpawnPoint(cont, hz, tid, x, y, z));
             }
+        }
+
+        string ambientNpcsPath = Path.Combine(cacheDir, "ambient_npcs.json");
+        if (File.Exists(ambientNpcsPath))
+        {
+            using var file = File.OpenRead(ambientNpcsPath);
+            foreach (var placement in JsonSerializer.Deserialize<AmbientNpcPlacement[]>(file) ?? [])
+                catalog.AddAmbientNpcPlacement(placement);
         }
 
         string questsPath = Path.Combine(cacheDir, "quests.json");

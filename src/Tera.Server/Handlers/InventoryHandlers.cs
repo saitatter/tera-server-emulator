@@ -306,7 +306,9 @@ public sealed partial class InventoryHandlers
             return;
         }
 
-        uint targetSlot = useInfo is null ? 1u : ResolveEquipmentSlot(useInfo.Category);
+        uint targetSlot = useInfo is null
+            ? (_catalog.IsQuestObjectiveItem(item.ItemId) ? 0u : 1u)
+            : ResolveEquipmentSlot(useInfo.Category);
         if (targetSlot > 0 && item.Amount == 1 && _inventory.MoveOrSwap(charId, item.Container, item.Slot, SqliteInventoryStore.ContainerEquipment, targetSlot))
         {
             await session.SendPacketAsync(new SEquipItemPacket

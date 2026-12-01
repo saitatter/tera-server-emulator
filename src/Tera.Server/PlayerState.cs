@@ -37,6 +37,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
     public int BonusDefense { get; set; }
 
     internal (uint ActionId, ulong SkillId)? ActiveSkill { get; set; }
+    internal uint? PressedSkillActionId { get; set; }
     internal (int QuestId, int Step, uint MovieId)? QuestMovie { get; set; }
     internal long CollectionRefreshAt { get; set; }
     internal Dictionary<uint, Queue<long>> SkillCooldowns { get; } = [];
@@ -52,6 +53,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
     internal long LastLocationSaveMs { get; set; }
     internal HashSet<ulong> VisibleNpcIds { get; } = [];
     internal HashSet<ulong> VisiblePeerIds { get; } = [];
+    internal bool HasWorldMovement { get; set; }
     internal Dictionary<ulong, short> VisibleQuestMarkers { get; } = [];
     internal float LastAoiX { get; set; } = float.NaN;
     internal float LastAoiY { get; set; } = float.NaN;
@@ -86,7 +88,9 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
     public void BeginWorldLoad(int zoneId, float x, float y, float z)
     {
         ZoneVisit++;
+        HasWorldMovement = false;
         ActiveSkill = null;
+        PressedSkillActionId = null;
         QuestMovie = null;
         CollectionRefreshAt = 0;
         SkillInvincibleUntil = 0;
@@ -106,6 +110,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         BonusAttack = 0;
         BonusDefense = 0;
         ActiveSkill = null;
+        PressedSkillActionId = null;
         QuestMovie = null;
         SkillCooldowns.Clear();
         SharedCooldowns.Clear();

@@ -72,8 +72,12 @@ public sealed partial class QuestHandlers
             return;
 
         await session.SendPacketAsync(new SClearQuestInfoPacket().Encode(), ct, quiet: true);
-        var active = _quests.GetByCharacter(character.Id, includeCompleted: false);
-        if (active.Count > 0)
+        var known = _quests.GetByCharacter(character.Id, includeCompleted: true);
+        var completed = known.Where(q => q.Completed && _catalog.FindQuest(q.QuestId)?.IsMission == true)
+            .Select(q => new CompletedMissionEntry { QuestId = q.QuestId }).ToList();
+        await session.SendPacketAsync(new SCompletedMissionInfoPacket { Missions = completed }.Encode(), ct, quiet: true);
+        var active = known.Where(q => !q.Completed).ToArray();
+        if (active.Length > 0)
             await SendQuestInfoAsync(session, active, ct);
         await SyncQuestTargetsAsync(session, active, ct);
     }

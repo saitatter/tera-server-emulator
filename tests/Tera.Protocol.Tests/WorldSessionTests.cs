@@ -279,7 +279,7 @@ public sealed partial class WorldSessionTests
             await CastAsync();
             var cast = await client.ReadThroughAsync(GameOpcode.S_ACTION_STAGE);
             var timer = SStartCooltimeSkillPacket.Decode(cast.Single(packet => OpcodeOf(packet) == GameOpcode.S_START_COOLTIME_SKILL));
-            Assert.Equal(cooldownId, timer.SkillId);
+            Assert.Equal(0x10000000UL | cooldownId, timer.SkillId);
             Assert.Equal(cooldownMs, timer.Milliseconds);
             Assert.Equal(maxStacks > 1 ? used : 0u, timer.UsedStacks);
             Assert.InRange(timer.NextStackMilliseconds, maxStacks > 1 ? 1 : 0,
@@ -301,7 +301,7 @@ public sealed partial class WorldSessionTests
 
         await CastAsync();
         var rejection = await client.ReadThroughAsync(GameOpcode.S_CANNOT_START_SKILL);
-        Assert.Equal(skillId, SCannotStartSkillPacket.Decode(rejection[^1]).SkillId);
+        Assert.Equal(0x10000000UL | skillId, SCannotStartSkillPacket.Decode(rejection[^1]).SkillId);
         var afterRejection = await client.BarrierAsync();
         Assert.DoesNotContain(GameOpcode.S_ACTION_STAGE, afterRejection);
         Assert.DoesNotContain(GameOpcode.S_START_COOLTIME_SKILL, afterRejection);

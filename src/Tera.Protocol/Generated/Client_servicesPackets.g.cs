@@ -440,6 +440,119 @@ public sealed record SIngameshopProductEndPacket
     }
 }
 
+public sealed record SReplyRequestContractPacket
+{
+    public int Type { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_REPLY_REQUEST_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Type);
+        return writer.ToArray();
+    }
+
+    public static SReplyRequestContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Type = reader.ReadInt32();
+        return new SReplyRequestContractPacket
+        {
+            Type = v_Type,
+        };
+    }
+}
+
+public sealed record SBeginThroughArbiterContractPacket
+{
+    public string SenderName { get; init; } = string.Empty;
+    public byte[] Data { get; init; } = [];
+    public uint ServerId { get; init; } = 2800;
+    public uint Type { get; init; }
+    public uint Id { get; init; }
+    public uint ArbiterId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_BEGIN_THROUGH_ARBITER_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_SenderName = writer.ReserveOffset();
+        int off_Data = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Data.Length);
+        writer.WriteUInt32(ServerId);
+        writer.WriteUInt32(Type);
+        writer.WriteUInt32(Id);
+        writer.WriteUInt32(ArbiterId);
+        writer.PatchOffsetHere(off_SenderName);
+        writer.WriteUtf16String(SenderName);
+        if (Data.Length > 0) { writer.PatchOffsetHere(off_Data); writer.WriteBytes(Data); }
+        return writer.ToArray();
+    }
+
+    public static SBeginThroughArbiterContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_SenderName = reader.ReadUInt16();
+        ushort off_Data = reader.ReadUInt16();
+        ushort cnt_Data = reader.ReadUInt16();
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_Type = reader.ReadUInt32();
+        uint v_Id = reader.ReadUInt32();
+        uint v_ArbiterId = reader.ReadUInt32();
+        string v_SenderName = reader.ReadUtf16StringAt(off_SenderName);
+        byte[] v_Data = reader.ReadBytesAt(off_Data, cnt_Data).ToArray();
+        return new SBeginThroughArbiterContractPacket
+        {
+            SenderName = v_SenderName,
+            Data = v_Data,
+            ServerId = v_ServerId,
+            Type = v_Type,
+            Id = v_Id,
+            ArbiterId = v_ArbiterId,
+        };
+    }
+}
+
+public sealed record SEndThroughArbiterContractPacket
+{
+    public uint Type { get; init; }
+    public uint Id { get; init; }
+    public bool Success { get; init; } = true;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_END_THROUGH_ARBITER_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Type);
+        writer.WriteUInt32(Id);
+        writer.WriteBool(Success);
+        return writer.ToArray();
+    }
+
+    public static SEndThroughArbiterContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Type = reader.ReadUInt32();
+        uint v_Id = reader.ReadUInt32();
+        bool v_Success = reader.ReadBool();
+        return new SEndThroughArbiterContractPacket
+        {
+            Type = v_Type,
+            Id = v_Id,
+            Success = v_Success,
+        };
+    }
+}
+
 public sealed record SRequestContractPacket
 {
     public string SenderName { get; init; } = string.Empty;

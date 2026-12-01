@@ -170,8 +170,67 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             Data = new byte[4],
             Time = 30
         }.Encode();
+        await sender.SendPacketAsync(new SReplyRequestContractPacket { Type = PartyInviteType }.Encode(), ct);
         await sender.SendPacketAsync(requestPkt, ct);
         await recipient.SendPacketAsync(requestPkt, ct);
+        await recipient.SendPacketAsync(new SBeginThroughArbiterContractPacket
+        {
+            SenderName = senderChar.Name,
+            Data = new byte[4],
+            ServerId = 2800,
+            Type = PartyInviteType,
+            Id = (uint)contractId,
+            ArbiterId = (uint)contractId
+        }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_REPLY_THROUGH_ARBITER_CONTRACT)]
+    public async Task OnReplyThroughArbiterContract(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (packet.Length < 13)
+            return;
+        // Read response flag (accept != 0) and contract id from either prefixed or unprefixed layout
+        int contractId = 0;
+        bool accept = true;
+        if (packet.Length >= 21)
+        {
+            var reader = new PacketReader(packet) { Position = 12 };
+            int type = reader.ReadInt32();
+            contractId = reader.ReadInt32();
+            accept = reader.Remaining >= 1 && reader.ReadByte() != 0;
+            if (type != PartyInviteType)
+                return;
+        }
+        else
+        {
+            var reader = new PacketReader(packet);
+            int type = reader.ReadInt32();
+            contractId = reader.ReadInt32();
+            accept = reader.Remaining >= 1 && reader.ReadByte() != 0;
+            if (type != PartyInviteType)
+                return;
+        }
+
+        if (!_pendingPartyInvites.TryRemove(contractId, out var invite))
+            return;
+
+        await invite.Recipient.SendPacketAsync(new SEndThroughArbiterContractPacket
+        {
+            Type = PartyInviteType,
+            Id = (uint)contractId,
+            Success = accept
+        }.Encode(), ct);
+
+        if (accept && Environment.TickCount64 <= invite.ExpiresAtTick
+            && invite.Recipient.GameId == session.GameId
+            && _social is not null && invite.Recipient.ActiveCharacter is { } recipientChar)
+        {
+            await _social.InviteToPartyAsync(invite.Sender, recipientChar.Name, ct);
+        }
+        else
+        {
+            await SendPartyCancelAsync(invite.Sender, invite.Recipient, contractId, ct);
+        }
     }
 
     [PacketHandler(GameOpcode.C_ACCEPT_CONTRACT)]

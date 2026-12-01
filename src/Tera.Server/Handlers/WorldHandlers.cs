@@ -183,11 +183,12 @@ public sealed partial class WorldHandlers
     {
         var req = CEndMoviePacket.Decode(packet);
         Console.WriteLine($"[Session {session.SessionId}] Finished/skipped cinematic movie #{req.Movie}.");
-        // Re-sync peers in the zone after a cinematic movie so players who watched the intro always see everyone nearby
-        await SyncPeersInZoneAsync(session, ct);
+        // Force-resend S_SPAWN_USER for all peers in the zone after a cinematic movie
+        session.Player.VisiblePeerIds.Clear();
+        await SyncPeersInZoneAsync(session, ct, forceResend: true);
     }
 
-    private async Task SyncPeersInZoneAsync(ClientSession session, CancellationToken ct)
+    private async Task SyncPeersInZoneAsync(ClientSession session, CancellationToken ct, bool forceResend = false)
     {
         if (session.ActiveCharacter is null)
             return;
@@ -196,9 +197,12 @@ public sealed partial class WorldHandlers
         byte[]? selfSpawn = null;
         foreach (var peer in peers)
         {
-            if (session.Player.VisiblePeerIds.Add(peer.GameId))
+            bool addedSelf = session.Player.VisiblePeerIds.Add(peer.GameId);
+            if (forceResend || addedSelf)
                 await session.SendPacketAsync(BuildSpawnUserPacket(peer.Session), ct, quiet: true);
-            if (peer.Session.Player.VisiblePeerIds.Add(session.GameId))
+
+            bool addedPeer = peer.Session.Player.VisiblePeerIds.Add(session.GameId);
+            if (forceResend || addedPeer)
             {
                 selfSpawn ??= BuildSpawnUserPacket(session);
                 await _world.SendToPresenceAsync(peer, selfSpawn, ct, quiet: true);

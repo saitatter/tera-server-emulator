@@ -69,6 +69,25 @@ packet S_INGAMESHOP_PRODUCT_END {
     byte Unknown = 1;
 }
 
+packet S_REPLY_REQUEST_CONTRACT {
+    int32 Type;
+}
+
+packet S_BEGIN_THROUGH_ARBITER_CONTRACT {
+    string SenderName;
+    bytes Data;
+    uint32 ServerId = 2800;
+    uint32 Type;
+    uint32 Id;
+    uint32 ArbiterId;
+}
+
+packet S_END_THROUGH_ARBITER_CONTRACT {
+    uint32 Type;
+    uint32 Id;
+    bool Success = true;
+}
+
 packet S_REQUEST_CONTRACT {
     string SenderName;
     string RecipientName;

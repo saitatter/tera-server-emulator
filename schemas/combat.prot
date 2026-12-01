@@ -1,9 +1,8 @@
 # Skills & basic action combat packets (GF 115.02)
 
 struct SkillListEntry {
-    uint32 Id;
+    uint64 Id;
     bool Active = true;
-    bool Union = false;
 }
 
 packet S_SKILL_LIST {

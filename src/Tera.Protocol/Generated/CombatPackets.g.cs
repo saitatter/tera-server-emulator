@@ -8,9 +8,8 @@ namespace Tera.Protocol.Generated;
 
 public sealed record SkillListEntry
 {
-    public uint Id { get; init; }
+    public ulong Id { get; init; }
     public bool Active { get; init; } = true;
-    public bool Union { get; init; } = false;
 }
 
 public sealed record SSkillListPacket
@@ -34,9 +33,8 @@ public sealed record SSkillListPacket
             int here_Skills = writer.Position;
             writer.WriteUInt16((ushort)here_Skills);
             prev_Skills = writer.ReserveOffset();
-            writer.WriteUInt32(item_Skills.Id);
+            writer.WriteUInt64(item_Skills.Id);
             writer.WriteBool(item_Skills.Active);
-            writer.WriteBool(item_Skills.Union);
         }
         return writer.ToArray();
     }

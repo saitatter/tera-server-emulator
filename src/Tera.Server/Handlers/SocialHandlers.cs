@@ -42,12 +42,13 @@ public sealed class SocialHandlers
             return;
 
         var request = CReviveNowPacket.Decode(packet);
-        if (request.Type != 0)
+        if (request.Type is not (0u or 1u or 3u or 5u))
             return;
 
         session.RestoreFullVitals();
         session.PersistProgression();
-        if (Array.Find(session.Config.Gameplay.ReviveLocations, rule => rule.ZoneId == session.CurrentZoneId) is { } revive
+        if (request.Type == 0u
+            && Array.Find(session.Config.Gameplay.ReviveLocations, rule => rule.ZoneId == session.CurrentZoneId) is { } revive
             && await _worldHandlers.TeleportAsync(session, revive.Destination.ZoneId,
                 revive.Destination.X, revive.Destination.Y, revive.Destination.Z, ct))
             return;

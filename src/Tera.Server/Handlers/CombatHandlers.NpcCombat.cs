@@ -173,6 +173,7 @@ public sealed partial class CombatHandlers
         if (died)
         {
             Console.WriteLine($"[Session {session.SessionId}] Player '{session.ActiveCharacter?.Name}' died to '{npc.Template.Name}'.");
+            await _worldHandlers.ClearAbnormalitiesAsync(session, ct);
             byte[] life = new SCreatureLifePacket
             {
                 GameId = session.GameId,

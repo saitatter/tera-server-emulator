@@ -185,11 +185,57 @@ public sealed partial class WorldHandlers
 
                 await Task.WhenAll(attacks.Select(hit => RunNpcAttackAsync(hit.Target, hit.Npc, attack, ct)));
 
+                await ExpireTimedWorldEffectsAsync(ct);
+
                 if (++tickCount % 10 == 0)
                     await RegenerateOnlinePlayersAsync(ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task ExpireTimedWorldEffectsAsync(CancellationToken ct)
+    {
+        long now = Environment.TickCount64;
+        foreach (var (fireId, info) in _activeBonfires)
+        {
+            if (now >= info.ExpiresAtMs && _activeBonfires.TryRemove(fireId, out _))
+            {
+                byte[] despawn = new SDespawnBonfirePacket { GameId = fireId }.Encode();
+                await _world.BroadcastInZoneAsync(info.Space, despawn, excludeGameId: null, ct);
+            }
+        }
+
+        foreach (var session in _world.GetOnlineSessions())
+        {
+            if (session.Player.ActiveAbnormalities.Count == 0)
+                continue;
+            try
+            {
+                await session.RunInWorldAsync(session.ZoneVisit, async () =>
+                {
+                    List<uint>? expired = null;
+                    foreach (var (id, abn) in session.Player.ActiveAbnormalities)
+                    {
+                        if (now >= abn.ExpiresAtMs)
+                            (expired ??= []).Add(id);
+                    }
+                    if (expired is null)
+                        return false;
+                    foreach (uint id in expired)
+                    {
+                        session.Player.ActiveAbnormalities.Remove(id);
+                        byte[] end = new SAbnormalityEndPacket { Target = session.GameId, Id = id }.Encode();
+                        await _world.BroadcastInZoneAsync(session.Space, end, excludeGameId: null, ct);
+                    }
+                    return true;
+                }, false, ct);
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+            {
+                // Ignore disconnecting sessions
+            }
+        }
     }
 
     private async Task RegenerateOnlinePlayersAsync(CancellationToken ct)

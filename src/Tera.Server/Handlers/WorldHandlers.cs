@@ -20,6 +20,7 @@ public sealed partial class WorldHandlers
     private readonly ClientServiceHandlers _services;
     private readonly PartyManager _parties;
     private readonly ICharacterSettingsStore? _settings;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, (WorldSpace Space, long ExpiresAtMs)> _activeBonfires = new();
     private long _nextBonfireGameId = 0x0000B000_00000001L;
     private GmCommandService? _gm;
     private InventoryHandlers? _inventoryHandlers;
@@ -377,37 +378,48 @@ public sealed partial class WorldHandlers
 
     public async Task ApplyAbnormalityAsync(ClientSession session, uint abnormalityId, long durationMs, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null)
+        if (session.ActiveCharacter is null || !session.Alive)
             return;
 
+        long clampedDuration = Math.Clamp(durationMs, 1000, 600_000);
+        long expiresAt = Environment.TickCount64 + clampedDuration;
         ulong gameId = session.GameId;
-        int visit = session.ZoneVisit;
         WorldSpace space = session.Space;
-        byte[] begin = new SAbnormalityBeginPacket
-        {
-            Target = gameId,
-            Source = gameId,
-            Id = abnormalityId,
-            Duration = durationMs,
-            Stacks = 1
-        }.Encode();
-        await _world.BroadcastInZoneAsync(space, begin, excludeGameId: null, ct);
 
-        _ = Task.Run(async () =>
+        bool refreshed = session.Player.ActiveAbnormalities.ContainsKey(abnormalityId);
+        session.Player.ActiveAbnormalities[abnormalityId] = new ActiveAbnormality(abnormalityId, gameId, expiresAt, Stacks: 1);
+
+        byte[] packet = refreshed
+            ? new SAbnormalityRefreshPacket
+            {
+                Target = gameId,
+                Id = abnormalityId,
+                Duration = clampedDuration,
+                Stacks = 1
+            }.Encode()
+            : new SAbnormalityBeginPacket
+            {
+                Target = gameId,
+                Source = gameId,
+                Id = abnormalityId,
+                Duration = clampedDuration,
+                Stacks = 1
+            }.Encode();
+        await _world.BroadcastInZoneAsync(space, packet, excludeGameId: null, ct);
+    }
+
+    internal async Task ClearAbnormalitiesAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.Player.ActiveAbnormalities.Count == 0)
+            return;
+
+        uint[] ids = session.Player.ActiveAbnormalities.Keys.ToArray();
+        session.Player.ActiveAbnormalities.Clear();
+        foreach (uint id in ids)
         {
-            try
-            {
-                await Task.Delay((int)Math.Clamp(durationMs, 1000, 600_000), CancellationToken.None);
-                if (_world.FindPresence(gameId) is not { } current || current.Session != session || current.ZoneVisit != visit)
-                    return;
-                byte[] end = new SAbnormalityEndPacket { Target = gameId, Id = abnormalityId }.Encode();
-                await _world.BroadcastInZoneAsync(space, end, excludeGameId: null, CancellationToken.None);
-            }
-            catch
-            {
-                // Ignore during shutdown
-            }
-        });
+            byte[] end = new SAbnormalityEndPacket { Target = session.GameId, Id = id }.Encode();
+            await _world.BroadcastInZoneAsync(session.Space, end, excludeGameId: null, ct);
+        }
     }
 
     public async Task SpawnCampfireAsync(ClientSession session, CancellationToken ct)
@@ -417,6 +429,7 @@ public sealed partial class WorldHandlers
 
         ulong fireId = (ulong)Interlocked.Increment(ref _nextBonfireGameId);
         WorldSpace space = session.Space;
+        _activeBonfires[fireId] = (space, Environment.TickCount64 + 60_000L);
         byte[] spawn = new SSpawnBonfirePacket
         {
             GameId = fireId,
@@ -431,21 +444,8 @@ public sealed partial class WorldHandlers
         // Apply campfire warmth buff & restore HP/MP
         session.Heal(hpAmount: session.MaxHp / 2, mpAmount: session.MaxMp / 2);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+        await BroadcastPartyVitalsAsync(session, hpChanged: true, mpChanged: true, ct);
         await ApplyAbnormalityAsync(session, abnormalityId: 4000, durationMs: 60_000, ct);
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(60), CancellationToken.None);
-                byte[] despawn = new SDespawnBonfirePacket { GameId = fireId }.Encode();
-                await _world.BroadcastInZoneAsync(space, despawn, excludeGameId: null, CancellationToken.None);
-            }
-            catch
-            {
-                // Ignore during shutdown
-            }
-        });
     }
 
     [PacketHandler(GameOpcode.C_CHAT)]

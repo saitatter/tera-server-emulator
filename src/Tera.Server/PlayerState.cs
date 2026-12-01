@@ -8,6 +8,7 @@ using Tera.Protocol.Packets;
 namespace Tera.Server;
 
 internal readonly record struct PlayerAction(uint ActionId, ulong SkillId, Vector3 Origin, uint Stage = 0);
+internal readonly record struct ActiveAbnormality(uint Id, ulong Source, long ExpiresAtMs, int Stacks);
 
 /// <summary>
 /// Holds the in-world gameplay state for an active character (vitals, progression,
@@ -45,6 +46,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
     internal long CollectionRefreshAt { get; set; }
     internal Dictionary<uint, Queue<long>> SkillCooldowns { get; } = [];
     internal Dictionary<int, long> SharedCooldowns { get; } = [];
+    internal Dictionary<uint, ActiveAbnormality> ActiveAbnormalities { get; } = [];
     internal long SkillInvincibleUntil { get; set; }
     internal (int Type, int Id)? ShopContract { get; set; }
     internal long LastCombatTimeMs { get; private set; }
@@ -98,6 +100,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         CollectionRefreshAt = 0;
         SkillInvincibleUntil = 0;
         ShopContract = null;
+        ActiveAbnormalities.Clear();
         CurrentZoneId = zoneId;
         X = x;
         Y = y;
@@ -117,6 +120,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         QuestMovie = null;
         SkillCooldowns.Clear();
         SharedCooldowns.Clear();
+        ActiveAbnormalities.Clear();
         SkillInvincibleUntil = 0;
         ShopContract = null;
         InCombatStance = false;

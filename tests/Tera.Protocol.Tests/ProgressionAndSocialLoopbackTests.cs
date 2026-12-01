@@ -351,4 +351,36 @@ public sealed partial class WorldSessionTests
         Assert.Equal((uint)aliceId, hpUpdate.PlayerId);
         Assert.True(hpUpdate.CurrentHp > 2000);
     }
+
+    [Fact]
+    public async Task AbnormalitiesRefreshOnReapplyAndExpireOnSimulationTick()
+    {
+        await using var host = new LoopbackGame();
+        int charId = host.CreateCharacter("BuffTester");
+        var client = await host.ConnectAsync();
+        await client.EnterWorldAsync(charId);
+
+        await client.SendAsync(GameOpcode.C_CHAT, w =>
+        {
+            int off = w.ReserveOffset();
+            w.WriteUInt32(0);
+            w.PatchOffsetHere(off);
+            w.WriteUtf16String("!buff 4000 1");
+        });
+        var begin = SAbnormalityBeginPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_ABNORMALITY_BEGIN))[^1]);
+        Assert.Equal(4000u, begin.Id);
+
+        await client.SendAsync(GameOpcode.C_CHAT, w =>
+        {
+            int off = w.ReserveOffset();
+            w.WriteUInt32(0);
+            w.PatchOffsetHere(off);
+            w.WriteUtf16String("!buff 4000 1");
+        });
+        var refresh = SAbnormalityRefreshPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_ABNORMALITY_REFRESH))[^1]);
+        Assert.Equal(4000u, refresh.Id);
+
+        var end = SAbnormalityEndPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_ABNORMALITY_END))[^1]);
+        Assert.Equal(4000u, end.Id);
+    }
 }

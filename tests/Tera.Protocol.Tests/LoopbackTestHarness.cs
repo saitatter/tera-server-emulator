@@ -54,14 +54,18 @@ public sealed partial class WorldSessionTests
         public SqliteInventoryStore Inventory { get; }
 
         public LoopbackGame(bool withMonster = false, bool withOpcodeOverrides = false, int monsterHp = 100,
-            int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null, bool withCollection = false)
+            int respawnDelayMs = 15_000, bool withWork = false, PlayerSkillInfo[]? playerSkills = null,
+            bool withCollection = false, bool withEventChain = false)
         {
             _databasePath = Path.Combine(_data.FullName, "test.db");
             GameDataCatalog catalog = GameDataCatalog.Empty;
             if (withMonster)
             {
+                string extraNpcs = withEventChain
+                    ? "9000\t99\t1\t1\t50\t1\t0\tDynamic Event Mob\n"
+                    : "";
                 File.WriteAllText(Path.Combine(_data.FullName, "npcs.tsv"),
-                    $"hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n9000\t1\t1\t1\t{monsterHp}\t1\t0\tTest monster\n9000\t3\t1\t1\t100\t1\t1\tTest guide\n");
+                    $"hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n9000\t1\t1\t1\t{monsterHp}\t1\t0\tTest monster\n9000\t3\t1\t1\t100\t1\t1\tTest guide\n{extraNpcs}");
                 File.WriteAllText(Path.Combine(_data.FullName, "spawns.tsv"),
                     "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9000\t1\t16300\t1253\t-4410\n5\t9000\t3\t16350\t1253\t-4410\n");
                 QuestNpc guide = new(9000, 3);
@@ -123,6 +127,20 @@ public sealed partial class WorldSessionTests
                     File.WriteAllText(Path.Combine(_data.FullName, "work_objects.json"), JsonSerializer.Serialize(work));
                     File.WriteAllText(Path.Combine(_data.FullName, "quest_collections.json"), JsonSerializer.Serialize(collections));
                     File.WriteAllText(Path.Combine(_data.FullName, "villager_dialogues.json"), JsonSerializer.Serialize(dialogue));
+                }
+                if (withEventChain)
+                {
+                    QuestNpc dynamicMob = new(9000, 99);
+                    quests.Add(new(9200, guide,
+                    [
+                        new(1, null, QuestTaskKind.VisitNpc, [new([guide], 1)], new(5, 16350f, 1253f, -4410f))
+                    ]) { Title = "Event Chain Starter" });
+                    quests.Add(new(9201, null,
+                    [
+                        new(1, 2, QuestTaskKind.Unsupported, [], null),
+                        new(2, 3, QuestTaskKind.Kill, [new([dynamicMob], 1)], new(5, 16400f, 1253f, -4410f)),
+                        new(3, null, QuestTaskKind.Unsupported, [], null)
+                    ]) { RequiredQuestId = 9200, Title = "Auto-Chained Event Quest" });
                 }
                 File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);

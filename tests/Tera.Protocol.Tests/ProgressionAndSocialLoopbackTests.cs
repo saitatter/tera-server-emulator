@@ -158,4 +158,46 @@ public sealed partial class WorldSessionTests
                 writer.WriteUtf16String(targetName);
             });
     }
+
+    [Fact]
+    public async Task EventDrivenQuestChain_AutoChainsAdvancesEventStepsAndSpawnsDynamicTargets()
+    {
+        await using var host = new LoopbackGame(withMonster: true, withEventChain: true);
+        int charId = host.CreateCharacter("EventRunner");
+        Assert.True(host.Quests.Accept(charId, 9200, step: 1, targetCount: 1));
+
+        var client = await host.ConnectAsync();
+        var entryPackets = await client.EnterWorldAsync(charId);
+
+        // Locate Test guide (9000:3) and ensure dynamic mob (9000:99) is NOT spawned yet.
+        var initialSpawns = entryPackets
+            .Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC)
+            .Select(p => SSpawnNpcPacket.Decode(p))
+            .ToArray();
+        var guide = Assert.Single(initialSpawns, s => s.HuntingZoneId == 9000 && s.TemplateId == 3u);
+        Assert.DoesNotContain(initialSpawns, s => s.HuntingZoneId == 9000 && s.TemplateId == 99u);
+
+        // Talk to guide -> credits VisitNpc on 9200 -> 9200 ready to turn in.
+        await client.SendAsync(new CNpcContactPacket { GameId = guide.GameId }.Encode());
+        await client.ReadThroughAsync(GameOpcode.S_DIALOG);
+
+        // Turn in 9200 (choice index 1) -> auto-chains 9201, skips event step 1 -> step 2, dynamically spawns 9000:99!
+        await client.SendAsync(new CDialogPacket { Id = 1, Index = 1 }.Encode());
+        var chainPackets = await client.ReadThroughAsync(GameOpcode.S_DIALOG_CLOSE);
+
+        var q9200 = host.Quests.Get(charId, 9200);
+        Assert.NotNull(q9200);
+        Assert.True(q9200.Completed);
+
+        var q9201 = host.Quests.Get(charId, 9201);
+        Assert.NotNull(q9201);
+        Assert.False(q9201.Completed);
+        Assert.Equal(2, q9201.Step); // Step 1 (Unsupported event) was skipped automatically!
+
+        var dynamicSpawn = chainPackets
+            .Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC)
+            .Select(p => SSpawnNpcPacket.Decode(p))
+            .FirstOrDefault(s => s.HuntingZoneId == 9000 && s.TemplateId == 99u);
+        Assert.NotNull(dynamicSpawn);
+    }
 }

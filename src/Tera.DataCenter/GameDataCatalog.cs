@@ -40,7 +40,7 @@ public sealed record NpcSpawnPoint(
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=13";
+    private const string CacheSchema = "schema=14";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -158,6 +158,29 @@ public sealed partial class GameDataCatalog
         _questsByNpc.TryGetValue(new QuestNpc(huntingZoneId, templateId), out var list) ? list : [];
 
     public QuestTemplateInfo? FindQuest(int questId) => _questsById.GetValueOrDefault(questId);
+
+    /// <summary>
+    /// Returns all quests that automatically chain from <paramref name="completedQuestId"/>
+    /// (i.e., <see cref="QuestTemplateInfo.RequiredQuestId"/> matches and no StartNpc is required).
+    /// </summary>
+    public IReadOnlyList<QuestTemplateInfo> GetAutoChainedQuests(int completedQuestId)
+    {
+        if (completedQuestId <= 0)
+            return [];
+
+        List<QuestTemplateInfo>? result = null;
+        foreach (var quest in _questsById.Values)
+        {
+            if (quest.RequiredQuestId == completedQuestId && quest.StartNpc is null)
+                (result ??= []).Add(quest);
+        }
+
+        if (result is null)
+            return [];
+
+        result.Sort(static (a, b) => a.QuestId.CompareTo(b.QuestId));
+        return result;
+    }
 
     public QuestWorkObject? FindWorkObject(int templateId) => _workObjects.GetValueOrDefault(templateId);
     public QuestCollection? FindQuestCollection(int templateId) => _questCollections.GetValueOrDefault(templateId);

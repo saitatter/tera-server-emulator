@@ -17,6 +17,7 @@ public sealed partial class WorldHandlers
     private readonly HashSet<SpawnedNpc> _activeNpcs = [];
 
     internal readonly record struct NpcHit(long RemainingHp, long AppliedDamage, bool Killed);
+    internal sealed record QuestSpawnRequest(QuestNpc Npc, int DesiredCount, QuestPosition? PreferredPosition);
 
     internal SpawnedNpc? GetInteractableNpc(ClientSession session, ulong gameId)
     {
@@ -363,6 +364,77 @@ public sealed partial class WorldHandlers
         {
             _spatial.AddNpc(session.CurrentZoneId, npc, session.X + offsetX, session.Y + offsetY, session.Z, session.Heading);
             await RefreshZoneNpcsAsync(session.CurrentZoneId, ct);
+        }
+        finally
+        {
+            _npcUpdates.Release();
+        }
+    }
+
+    internal async Task EnsureQuestTargetsSpawnedAsync(
+        ClientSession session,
+        IReadOnlyList<QuestSpawnRequest> requests,
+        CancellationToken ct)
+    {
+        if (requests.Count == 0)
+            return;
+
+        bool spawnedAny = false;
+        await _npcUpdates.WaitAsync(ct);
+        try
+        {
+            int zoneId = session.CurrentZoneId;
+            foreach (var req in requests)
+            {
+                if (!_catalog.TryGetNpc(req.Npc.HuntingZoneId, req.Npc.TemplateId, out var template) || template is null)
+                    continue;
+
+                if (req.PreferredPosition is { } pos && pos.ZoneId != zoneId)
+                    continue;
+
+                // Never duplicate NPCs/monsters that already have static DataCenter spawns in this zone.
+                if (_catalog.GetSpawnsForNpc(req.Npc).Any(sp => sp.ContinentId == zoneId))
+                    continue;
+
+                float anchorX = req.PreferredPosition?.X ?? session.X;
+                float anchorY = req.PreferredPosition?.Y ?? session.Y;
+                float anchorZ = req.PreferredPosition?.Z ?? session.Z;
+
+                const float checkRadius = 1400f;
+                int existing = _spatial.QueryNearby(zoneId, anchorX, anchorY, checkRadius, maxCount: int.MaxValue)
+                    .Count(n => n.Alive
+                        && n.Template.HuntingZoneId == template.HuntingZoneId
+                        && n.Template.TemplateId == template.TemplateId);
+
+                int needed = Math.Clamp(req.DesiredCount, 1, 5) - existing;
+                if (needed <= 0)
+                    continue;
+
+                for (int i = 0; i < needed; i++)
+                {
+                    float offsetX = 0f;
+                    float offsetY = 0f;
+                    if (needed > 1 || existing > 0)
+                    {
+                        float angle = (existing + i) * 2.3999632f;
+                        float dist = template.IsVillager ? 60f : 140f + ((existing + i) % 3) * 80f;
+                        offsetX = MathF.Cos(angle) * dist;
+                        offsetY = MathF.Sin(angle) * dist;
+                    }
+                    else if (req.PreferredPosition is null)
+                    {
+                        offsetX = 160f;
+                    }
+
+                    _spatial.AddNpc(zoneId, template, anchorX + offsetX, anchorY + offsetY, anchorZ, session.Heading);
+                    spawnedAny = true;
+                }
+
+                Console.WriteLine($"[Session {session.SessionId}] Dynamically spawned {needed}x quest target {template.HuntingZoneId}:{template.TemplateId} ('{template.Name}') in zone {zoneId} near ({anchorX:F0}, {anchorY:F0}, {anchorZ:F0}).");
+            }
+
+            if (spawnedAny)
+                await RefreshZoneNpcsAsync(zoneId, ct);
         }
         finally
         {

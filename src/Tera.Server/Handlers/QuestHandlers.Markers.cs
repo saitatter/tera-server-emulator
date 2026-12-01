@@ -108,7 +108,7 @@ public sealed partial class QuestHandlers
     private bool CanOffer(int questId, IReadOnlyDictionary<int, CharacterQuestRecord> known) =>
         !known.ContainsKey(questId)
         && _catalog.FindQuest(questId) is { } quest
-        && quest.Tasks.FirstOrDefault() is { Kind: not QuestTaskKind.Unsupported }
+        && quest.Tasks.Any(t => t.Kind != QuestTaskKind.Unsupported)
         && (quest.RequiredQuestId == 0 || known.GetValueOrDefault(quest.RequiredQuestId) is { Completed: true });
 
 

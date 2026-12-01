@@ -689,9 +689,10 @@ public sealed partial class GameDataCatalog
             int quest = GetIntAttr(doc, item, "isForQuestId");
             if (quest <= 0 || !positions.TryGetValue(id, out var locations) || locations.Count == 0)
                 continue;
-            // Work object 81813 teleports to the quest 59902 task 10 destination in zone 9827.
-            var destination = id == 81813 && quest == 59902 && FindQuest(quest)?.FindTask(10)?.Position is { ZoneId: 9827 } next
-                ? (QuestPosition?)next : null;
+            // Generically resolve cross-zone WorkObject teleport destinations from the next task
+            // (or from an auto-chained follow-up quest when the WorkObject is the final step).
+            QuestPosition? destination = ResolveWorkObjectDestination(quest, GetIntAttr(doc, item, "firstTaskId"),
+                GetIntAttr(doc, item, "lastTaskId"), locations);
             _workObjects[id] = new QuestWorkObject(id, quest, GetIntAttr(doc, item, "firstTaskId"),
                 GetIntAttr(doc, item, "lastTaskId"), GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray())
             {
@@ -699,6 +700,43 @@ public sealed partial class GameDataCatalog
                 Destination = destination
             };
         }
+    }
+
+    private QuestPosition? ResolveWorkObjectDestination(int questId, int firstTaskId, int lastTaskId, List<QuestPosition> locations)
+    {
+        if (FindQuest(questId) is not { } quest || locations.Count == 0)
+            return null;
+
+        int sourceZone = locations[0].ZoneId;
+        var workTask = quest.Tasks.FirstOrDefault(t => t.Id >= firstTaskId && t.Id <= lastTaskId && t.Kind == QuestTaskKind.WorkObject);
+        if (workTask is null)
+            return null;
+
+        // 1. Check the next positioned task in the same quest (walking past intermediate event steps)
+        int? cursor = workTask.NextId;
+        for (int hops = 0; hops < 6 && cursor is { } nextId; hops++)
+        {
+            var nextTask = quest.FindTask(nextId);
+            if (nextTask is null) break;
+            if (nextTask.Position is { } pos && pos.ZoneId != sourceZone)
+                return pos;
+            if (nextTask.Kind != QuestTaskKind.Unsupported)
+                break;
+            cursor = nextTask.NextId;
+        }
+
+        // 2. If this WorkObject ends the quest, check auto-chained follow-up quests for a cross-zone start
+        if (workTask.NextId is null)
+        {
+            foreach (var followUp in GetAutoChainedQuests(questId))
+            {
+                var firstPos = followUp.Tasks.Select(t => t.Position).FirstOrDefault(p => p is not null);
+                if (firstPos is { } pos && pos.ZoneId != sourceZone)
+                    return pos;
+            }
+        }
+
+        return null;
     }
 
     private void ReadQuestCollections(DataCenterDocument doc)

@@ -209,6 +209,36 @@ public sealed class SqliteQuestStore : IQuestStore
         return result;
     }
 
+    public CharacterQuestRecord? AdvanceStep(int characterId, int questId, int expectedStep, int nextStep, int nextTargetCount)
+    {
+        if (expectedStep <= 0)
+            return null;
+
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var tx = conn.BeginTransaction();
+
+        using var update = CreateQuestCommand(conn, tx, characterId, questId);
+        update.CommandText = """
+            UPDATE character_quests
+            SET step = $nextStep, progress = 0, target_count = $goal
+            WHERE character_id = $charId AND quest_id = $questId AND step = $expectedStep AND completed = 0
+            RETURNING character_id, quest_id, step, progress, target_count, completed;
+            """;
+        update.Parameters.AddWithValue("$expectedStep", expectedStep);
+        update.Parameters.AddWithValue("$nextStep", nextStep);
+        update.Parameters.AddWithValue("$goal", nextStep != 0 ? nextTargetCount : 0);
+
+        using var reader = update.ExecuteReader();
+        if (!reader.Read())
+            return null;
+
+        var result = ReadRecord(reader);
+        reader.Close();
+        tx.Commit();
+        return result;
+    }
+
     public bool Complete(int characterId, int questId, CharacterProgression? reward = null)
     {
         using var conn = new SqliteConnection(_connectionString);

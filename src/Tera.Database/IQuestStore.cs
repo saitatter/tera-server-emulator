@@ -12,6 +12,7 @@ public interface IQuestStore
     CharacterQuestRecord? RecordObjectives(int characterId, int questId, int step, int targetCount,
         IReadOnlyList<QuestObjectiveCredit> credits, int nextStep, int nextTargetCount,
         IReadOnlyList<QuestInventoryChange>? completionItems = null);
+    CharacterQuestRecord? AdvanceStep(int characterId, int questId, int expectedStep, int nextStep, int nextTargetCount);
     bool Complete(int characterId, int questId, CharacterProgression? reward = null);
     bool Abandon(int characterId, int questId);
 }

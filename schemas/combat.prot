@@ -141,7 +141,7 @@ packet C_NOTIMELINE_SKILL {
     uint64 SkillId;
 }
 
-# S_EACH_SKILL_RESULT.14 (GF 115.02)
+# S_EACH_SKILL_RESULT.15 (GF 115.02 / patch 110+)
 packet S_EACH_SKILL_RESULT {
     pad<4> ReactionAnimSeq;
     uint64 Source;
@@ -149,31 +149,31 @@ packet S_EACH_SKILL_RESULT {
     uint64 Target;
     uint32 TemplateId;
     uint64 SkillId;
+    uint64 OriginSkill = 0;
     int32 Targeting = 0;
     int32 Area = 0;
     uint32 Id = 1;
     int32 Time = 0;
     int64 Value = 0;
-    uint16 Type = 1;
-    uint16 DamageType = 1;
+    int16 Type = 1;
+    int16 NoctEffect = 0;
     bool Crit = false;
     bool StackExplode = false;
     bool SuperArmor = false;
-    uint32 SuperArmorId = 0;
-    uint32 HitCylinderId = 0;
+    int32 SuperArmorId = 0;
+    int32 HitCylinderId = 0;
     bool ReactionEnable = false;
     bool ReactionPush = false;
     bool ReactionAir = false;
     bool ReactionAirChain = false;
+    int16 DamageType = 0;
     float ReactionX = 0.0f;
     float ReactionY = 0.0f;
     float ReactionZ = 0.0f;
     int16 ReactionHeading = 0;
-    uint32 ReactionSkillId = 0;
-    uint32 ReactionStage = 0;
+    uint64 ReactionSkillId = 0;
+    int32 ReactionStage = 0;
     uint32 ReactionId = 0;
-    uint32 ReactionEffect = 0;
-    uint32 ReactionEffectType = 0;
 }
 
 packet C_NOTIFY_LOCATION_IN_ACTION {

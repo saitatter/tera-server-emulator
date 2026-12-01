@@ -126,8 +126,14 @@ packet S_UNEQUIP_ITEM {
     uint64 ItemDbId;
 }
 
+struct DropItemOwner {
+    uint32 PlayerId;
+}
+
+# S_SPAWN_DROPITEM.9 (GF 115.02 / patch 99+)
 packet S_SPAWN_DROPITEM {
-    pad<4> Owners;
+    array<DropItemOwner> Owners;
+    string OwnerName = "";
     uint64 GameId;
     float X;
     float Y;
@@ -135,10 +141,12 @@ packet S_SPAWN_DROPITEM {
     uint32 Item;
     int32 Amount = 1;
     int32 Expiry = 60000;
-    bool Explode = false;
+    bool Explode = true;
     bool Masterwork = false;
     uint32 Enchant = 0;
     uint64 Source = 0;
+    bool Debug = false;
+    bool AutoLoot = false;
 }
 
 packet S_DESPAWN_DROPITEM {

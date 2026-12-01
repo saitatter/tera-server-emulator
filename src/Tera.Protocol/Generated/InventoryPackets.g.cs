@@ -614,8 +614,24 @@ public sealed record SUnequipItemPacket
     }
 }
 
+public sealed record DropItemOwner
+{
+    public uint PlayerId { get; init; }
+
+    internal static DropItemOwner DecodeFrom(ref PacketReader reader)
+    {
+        uint v_PlayerId = reader.ReadUInt32();
+        return new DropItemOwner
+        {
+            PlayerId = v_PlayerId,
+        };
+    }
+}
+
 public sealed record SSpawnDropitemPacket
 {
+    public IReadOnlyList<DropItemOwner> Owners { get; init; } = [];
+    public string OwnerName { get; init; } = "";
     public ulong GameId { get; init; }
     public float X { get; init; }
     public float Y { get; init; }
@@ -623,10 +639,12 @@ public sealed record SSpawnDropitemPacket
     public uint Item { get; init; }
     public int Amount { get; init; } = 1;
     public int Expiry { get; init; } = 60000;
-    public bool Explode { get; init; } = false;
+    public bool Explode { get; init; } = true;
     public bool Masterwork { get; init; } = false;
     public uint Enchant { get; init; } = 0;
     public ulong Source { get; init; } = 0;
+    public bool Debug { get; init; } = false;
+    public bool AutoLoot { get; init; } = false;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_SPAWN_DROPITEM;
 
@@ -635,7 +653,9 @@ public sealed record SSpawnDropitemPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Owners.Count);
+        int off_Owners = writer.ReserveOffset();
+        int off_OwnerName = writer.ReserveOffset();
         writer.WriteUInt64(GameId);
         writer.WriteSingle(X);
         writer.WriteSingle(Y);
@@ -647,13 +667,29 @@ public sealed record SSpawnDropitemPacket
         writer.WriteBool(Masterwork);
         writer.WriteUInt32(Enchant);
         writer.WriteUInt64(Source);
+        writer.WriteBool(Debug);
+        writer.WriteBool(AutoLoot);
+        int prev_Owners = -1;
+        for (int idx_Owners = 0; idx_Owners < Owners.Count; idx_Owners++)
+        {
+            var item_Owners = Owners[idx_Owners];
+            if (idx_Owners == 0) writer.PatchOffsetHere(off_Owners); else writer.PatchOffsetHere(prev_Owners);
+            int here_Owners = writer.Position;
+            writer.WriteUInt16((ushort)here_Owners);
+            prev_Owners = writer.ReserveOffset();
+            writer.WriteUInt32(item_Owners.PlayerId);
+        }
+        writer.PatchOffsetHere(off_OwnerName);
+        writer.WriteUtf16String(OwnerName);
         return writer.ToArray();
     }
 
     public static SSpawnDropitemPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
+        ushort cnt_Owners = reader.ReadUInt16();
+        ushort off_Owners = reader.ReadUInt16();
+        ushort off_OwnerName = reader.ReadUInt16();
         ulong v_GameId = reader.ReadUInt64();
         float v_X = reader.ReadSingle();
         float v_Y = reader.ReadSingle();
@@ -665,8 +701,24 @@ public sealed record SSpawnDropitemPacket
         bool v_Masterwork = reader.ReadBool();
         uint v_Enchant = reader.ReadUInt32();
         ulong v_Source = reader.ReadUInt64();
+        bool v_Debug = reader.ReadBool();
+        bool v_AutoLoot = reader.ReadBool();
+        var v_Owners = new List<DropItemOwner>(cnt_Owners);
+        ushort cur_Owners = off_Owners;
+        for (int i_Owners = 0; i_Owners < cnt_Owners && cur_Owners >= PacketReader.HeaderSize; i_Owners++)
+        {
+            reader.Position = cur_Owners;
+            _ = reader.ReadUInt16();
+            ushort next_Owners = reader.ReadUInt16();
+            v_Owners.Add(DropItemOwner.DecodeFrom(ref reader));
+            if (next_Owners <= cur_Owners) break;
+            cur_Owners = next_Owners;
+        }
+        string v_OwnerName = reader.ReadUtf16StringAt(off_OwnerName);
         return new SSpawnDropitemPacket
         {
+            Owners = v_Owners,
+            OwnerName = v_OwnerName,
             GameId = v_GameId,
             X = v_X,
             Y = v_Y,
@@ -678,6 +730,8 @@ public sealed record SSpawnDropitemPacket
             Masterwork = v_Masterwork,
             Enchant = v_Enchant,
             Source = v_Source,
+            Debug = v_Debug,
+            AutoLoot = v_AutoLoot,
         };
     }
 }

@@ -752,31 +752,31 @@ public sealed record SEachSkillResultPacket
     public ulong Target { get; init; }
     public uint TemplateId { get; init; }
     public ulong SkillId { get; init; }
+    public ulong OriginSkill { get; init; } = 0;
     public int Targeting { get; init; } = 0;
     public int Area { get; init; } = 0;
     public uint Id { get; init; } = 1;
     public int Time { get; init; } = 0;
     public long Value { get; init; } = 0;
-    public ushort Type { get; init; } = 1;
-    public ushort DamageType { get; init; } = 1;
+    public short Type { get; init; } = 1;
+    public short NoctEffect { get; init; } = 0;
     public bool Crit { get; init; } = false;
     public bool StackExplode { get; init; } = false;
     public bool SuperArmor { get; init; } = false;
-    public uint SuperArmorId { get; init; } = 0;
-    public uint HitCylinderId { get; init; } = 0;
+    public int SuperArmorId { get; init; } = 0;
+    public int HitCylinderId { get; init; } = 0;
     public bool ReactionEnable { get; init; } = false;
     public bool ReactionPush { get; init; } = false;
     public bool ReactionAir { get; init; } = false;
     public bool ReactionAirChain { get; init; } = false;
+    public short DamageType { get; init; } = 0;
     public float ReactionX { get; init; } = 0.0f;
     public float ReactionY { get; init; } = 0.0f;
     public float ReactionZ { get; init; } = 0.0f;
     public short ReactionHeading { get; init; } = 0;
-    public uint ReactionSkillId { get; init; } = 0;
-    public uint ReactionStage { get; init; } = 0;
+    public ulong ReactionSkillId { get; init; } = 0;
+    public int ReactionStage { get; init; } = 0;
     public uint ReactionId { get; init; } = 0;
-    public uint ReactionEffect { get; init; } = 0;
-    public uint ReactionEffectType { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_EACH_SKILL_RESULT;
 
@@ -791,31 +791,31 @@ public sealed record SEachSkillResultPacket
         writer.WriteUInt64(Target);
         writer.WriteUInt32(TemplateId);
         writer.WriteUInt64(SkillId);
+        writer.WriteUInt64(OriginSkill);
         writer.WriteInt32(Targeting);
         writer.WriteInt32(Area);
         writer.WriteUInt32(Id);
         writer.WriteInt32(Time);
         writer.WriteInt64(Value);
-        writer.WriteUInt16(Type);
-        writer.WriteUInt16(DamageType);
+        writer.WriteInt16(Type);
+        writer.WriteInt16(NoctEffect);
         writer.WriteBool(Crit);
         writer.WriteBool(StackExplode);
         writer.WriteBool(SuperArmor);
-        writer.WriteUInt32(SuperArmorId);
-        writer.WriteUInt32(HitCylinderId);
+        writer.WriteInt32(SuperArmorId);
+        writer.WriteInt32(HitCylinderId);
         writer.WriteBool(ReactionEnable);
         writer.WriteBool(ReactionPush);
         writer.WriteBool(ReactionAir);
         writer.WriteBool(ReactionAirChain);
+        writer.WriteInt16(DamageType);
         writer.WriteSingle(ReactionX);
         writer.WriteSingle(ReactionY);
         writer.WriteSingle(ReactionZ);
         writer.WriteInt16(ReactionHeading);
-        writer.WriteUInt32(ReactionSkillId);
-        writer.WriteUInt32(ReactionStage);
+        writer.WriteUInt64(ReactionSkillId);
+        writer.WriteInt32(ReactionStage);
         writer.WriteUInt32(ReactionId);
-        writer.WriteUInt32(ReactionEffect);
-        writer.WriteUInt32(ReactionEffectType);
         return writer.ToArray();
     }
 
@@ -828,31 +828,31 @@ public sealed record SEachSkillResultPacket
         ulong v_Target = reader.ReadUInt64();
         uint v_TemplateId = reader.ReadUInt32();
         ulong v_SkillId = reader.ReadUInt64();
+        ulong v_OriginSkill = reader.ReadUInt64();
         int v_Targeting = reader.ReadInt32();
         int v_Area = reader.ReadInt32();
         uint v_Id = reader.ReadUInt32();
         int v_Time = reader.ReadInt32();
         long v_Value = reader.ReadInt64();
-        ushort v_Type = reader.ReadUInt16();
-        ushort v_DamageType = reader.ReadUInt16();
+        short v_Type = reader.ReadInt16();
+        short v_NoctEffect = reader.ReadInt16();
         bool v_Crit = reader.ReadBool();
         bool v_StackExplode = reader.ReadBool();
         bool v_SuperArmor = reader.ReadBool();
-        uint v_SuperArmorId = reader.ReadUInt32();
-        uint v_HitCylinderId = reader.ReadUInt32();
+        int v_SuperArmorId = reader.ReadInt32();
+        int v_HitCylinderId = reader.ReadInt32();
         bool v_ReactionEnable = reader.ReadBool();
         bool v_ReactionPush = reader.ReadBool();
         bool v_ReactionAir = reader.ReadBool();
         bool v_ReactionAirChain = reader.ReadBool();
+        short v_DamageType = reader.ReadInt16();
         float v_ReactionX = reader.ReadSingle();
         float v_ReactionY = reader.ReadSingle();
         float v_ReactionZ = reader.ReadSingle();
         short v_ReactionHeading = reader.ReadInt16();
-        uint v_ReactionSkillId = reader.ReadUInt32();
-        uint v_ReactionStage = reader.ReadUInt32();
+        ulong v_ReactionSkillId = reader.ReadUInt64();
+        int v_ReactionStage = reader.ReadInt32();
         uint v_ReactionId = reader.ReadUInt32();
-        uint v_ReactionEffect = reader.ReadUInt32();
-        uint v_ReactionEffectType = reader.ReadUInt32();
         return new SEachSkillResultPacket
         {
             Source = v_Source,
@@ -860,13 +860,14 @@ public sealed record SEachSkillResultPacket
             Target = v_Target,
             TemplateId = v_TemplateId,
             SkillId = v_SkillId,
+            OriginSkill = v_OriginSkill,
             Targeting = v_Targeting,
             Area = v_Area,
             Id = v_Id,
             Time = v_Time,
             Value = v_Value,
             Type = v_Type,
-            DamageType = v_DamageType,
+            NoctEffect = v_NoctEffect,
             Crit = v_Crit,
             StackExplode = v_StackExplode,
             SuperArmor = v_SuperArmor,
@@ -876,6 +877,7 @@ public sealed record SEachSkillResultPacket
             ReactionPush = v_ReactionPush,
             ReactionAir = v_ReactionAir,
             ReactionAirChain = v_ReactionAirChain,
+            DamageType = v_DamageType,
             ReactionX = v_ReactionX,
             ReactionY = v_ReactionY,
             ReactionZ = v_ReactionZ,
@@ -883,8 +885,6 @@ public sealed record SEachSkillResultPacket
             ReactionSkillId = v_ReactionSkillId,
             ReactionStage = v_ReactionStage,
             ReactionId = v_ReactionId,
-            ReactionEffect = v_ReactionEffect,
-            ReactionEffectType = v_ReactionEffectType,
         };
     }
 }

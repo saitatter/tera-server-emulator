@@ -25,14 +25,17 @@ public sealed partial class InventoryHandlers
 
     public async Task OnMonsterKilledAsync(ClientSession killer, SpawnedNpc npc, CancellationToken ct)
     {
+        uint ownerPlayerId = (uint)(killer.ActiveCharacter?.Id ?? 0);
+        string ownerName = killer.ActiveCharacter?.Name ?? string.Empty;
+
         int goldAmount = Math.Max(10, npc.Template.Level * 25 + Random.Shared.Next(5, 35));
-        await SpawnDropAsync(npc.ZoneId, GoldItemId, goldAmount, npc.X + 20f, npc.Y, npc.Z, killer.GameId, npc.GameId, ct);
+        await SpawnDropAsync(npc.ZoneId, GoldItemId, goldAmount, npc.X + 20f, npc.Y, npc.Z, killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName);
 
         // 50% chance to drop a health or mana potion
         if (Random.Shared.Next(100) < 50)
         {
             uint potionId = Random.Shared.Next(2) == 0 ? HealthPotionId : ManaPotionId;
-            await SpawnDropAsync(npc.ZoneId, potionId, 1, npc.X - 20f, npc.Y + 15f, npc.Z, killer.GameId, npc.GameId, ct);
+            await SpawnDropAsync(npc.ZoneId, potionId, 1, npc.X - 20f, npc.Y + 15f, npc.Z, killer.GameId, npc.GameId, ct, ownerPlayerId, ownerName);
         }
     }
 
@@ -45,7 +48,9 @@ public sealed partial class InventoryHandlers
         float z,
         ulong ownerGameId,
         ulong sourceGameId,
-        CancellationToken ct)
+        CancellationToken ct,
+        uint ownerPlayerId = 0,
+        string ownerName = "")
     {
         ulong dropId = (ulong)Interlocked.Increment(ref _nextDropGameId);
         var drop = new DroppedLoot(dropId, zoneId, itemId, amount, x, y, z, ownerGameId);
@@ -53,6 +58,8 @@ public sealed partial class InventoryHandlers
 
         byte[] pkt = new SSpawnDropitemPacket
         {
+            Owners = ownerPlayerId > 0 ? [new DropItemOwner { PlayerId = ownerPlayerId }] : [],
+            OwnerName = ownerName,
             GameId = dropId,
             X = x,
             Y = y,
@@ -60,6 +67,7 @@ public sealed partial class InventoryHandlers
             Item = itemId,
             Amount = amount,
             Expiry = 60000,
+            Explode = true,
             Source = sourceGameId
         }.Encode();
 

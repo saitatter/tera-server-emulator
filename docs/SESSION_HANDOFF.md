@@ -23,6 +23,13 @@
   - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 67 tests, including 58 protocol tests.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
 
+## Combat and Tutorial Data Audit on 2026-12-02
+
+- The schema-30 GF catalog gives Varkas attack ranges of 62 to 92 units. The encrypted smoke started 180 units away with local aggression enabled and observed a landed attack, matching damage and HP messages, and a 53-byte `S_CREATURE_CHANGE_HP` packet. `C_SET_TARGET_INFO` returned Varkas's current and maximum HP through `S_SHOW_HP`. Rendered HP and damage feedback still need GF desktop verification.
+- GF quest `59904` grants XP and copper at task 2 and a class weapon at turn-in. The encrypted smoke confirmed that submitting the quest at Emun persists the Sorcerer weapon. Emun's old dialogue mentions a mount. GF places the Bay Gelding and Tulpar books in `59911`, whose remaining events are tracked in the roadmap. The dialogue correction is available as an opt-in client string patch.
+- NPC phase defaults and work-object effect bindings supply fields missing from the GF client export. Visible actors, interactable work objects, and teleport destinations have independent records. Preserve those distinctions when moving defaults into declarative content. [Protocol evidence](PROTOCOL.md#npc-phases-and-work-object-effects)
+- Release build succeeded with zero warnings and errors. The suite passed all 69 tests, including 59 protocol tests.
+
 ## Native Mapping Follow-up on 2026-12-01
 
 - Instance and combo casts validate their linked endpoint and target lists. The projectile resolver associates launch IDs with the caster and zone visit. It accepts a hit report only for the reachable collision selected by the server, with a timed fallback and one terminal result per launch. Dash corrections respect configured world blockers.

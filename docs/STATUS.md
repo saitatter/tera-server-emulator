@@ -41,6 +41,12 @@ The audit compares emulator commit `62d640f` with the installed GF client and Da
 
 The [roadmap](../ROADMAP.md#phase-6--gameplay-fidelity) gives the implementation order. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence) records the current wire and test boundaries.
 
+## Tutorial and Combat Follow-up
+
+- NPC chase uses extracted skill reach for attack selection. A headless run using the schema-30 GF catalog observed Varkas close the gap and apply damage. Target selection returned the full NPC HP values. Desktop verification of damage numbers and HP bars is pending.
+- `To Stop the Ghilliedhus` (`59904`) awards XP and copper at the intermediate visit and a class weapon at final turn-in. A headless turn-in at Emun persisted the Sorcerer weapon. Emun's dialogue string still promises a horse. The Bay Gelding and Tulpar books are in the GF payout for `For the Federation!` (`59911`). The earlier Stepstone events still limit access to that turn-in.
+- The catalog fills missing GF NPC phase bounds and work-object effect links with tutorial defaults. The underlying quest filter and work resolver already operate on data. [Protocol evidence](PROTOCOL.md#npc-phases-and-work-object-effects)
+
 ## Configurable Gameplay Runtime
 
 - Original quest definitions can use territory triggers, acknowledgement-gated movies, durable teleport steps, and private encounters with delayed spawns and phase cleanup. Unknown steps remain active. The shipped GF data still needs confirmed effect parameters for the later Stepstone quests.

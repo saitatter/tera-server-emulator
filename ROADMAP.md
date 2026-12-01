@@ -86,11 +86,12 @@ The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes 
 - [x] Use catalog projectile timing and visual skill IDs for Fireball, apply per-area target caps, reconcile dash movement, and link phased NPC visuals to work objects.
 - [x] Decode linked endpoint and target lists, validate projectile reports against active launches, and reject dash updates through configured blockers.
 - [x] Dispatch work-object scripts, use explicit work teleport bindings, and clear kill markers when their objectives finish.
-- [ ] Observe GF launch and hit timing, quest markers, and work-object effects on desktop with cache schema 19.
+- [ ] Observe GF launch and hit timing, damage numbers, NPC HP bars, quest markers, and work-object effects on desktop with the current cache schema.
+- [ ] Supply missing NPC phase bounds and work-object teleport links as declarative content. Keep work-object effects, placement, and optional visual aliases independent.
 - [x] Read GF normal and class-filtered quest payouts. Support configured XP requirements, party credit, per-template loot and pickup reservations.
 - [x] Provide configurable gathering, crafting, NPC merchant transactions, companion registration and summon state, revive destinations, upgrades, a personal vault and broker settlement.
 - [ ] **Stepstone quest `59906`.** Evaluate the start and objective territories separately. Run the encounter in a solo instance with scripted spawn phases, cleanup, and a boss event. Confirm the cinematic and teleport through GF desktop traces. Check with two simultaneous players and resume at the correct step after reconnect.
-- [ ] **Quest event coverage.** Dispatch supported movement, movie, teleport, item-use, and delivery tasks by type. Preserve unknown objectives for investigation, and persist quest transitions with their required effects. Verify the later Stepstone quests through Velika.
+- [ ] **Quest event coverage.** Dispatch supported movement, movie, teleport, item-use, and delivery tasks by type. Preserve unknown objectives for investigation, and persist quest transitions with their required effects. Verify the later Stepstone quests through Velika and the two riding books from `59911`.
 - [ ] **GF combat and NPC behavior.** Retest Fireball rendering, Backstep and Anya's Doll on desktop. Establish the projection geometry of other skill categories, shared cooldowns, encounter-specific AI and map collision.
 - [ ] **GF progression and loot.** Verify reward-choice UI, XP thresholds, per-template loot rules, pickup rights, and party credit.
 - [ ] **Native GF services.** Verify the merchant basket, companion manager, crafting, equipment upgrades, vault, and broker panels against the configured server flows.

@@ -10,7 +10,7 @@ namespace Tera.Server.Handlers;
 
 public sealed partial class QuestHandlers
 {
-    private sealed record DialogChoice(int QuestId, bool IsTurnIn);
+    private sealed record DialogChoice(int QuestId, bool IsTurnIn, VillagerServiceKind Service = VillagerServiceKind.None);
     private sealed record NpcDialog(ulong NpcId, List<DialogChoice> Choices);
 
     private readonly ConcurrentDictionary<long, NpcDialog> _activeDialogs = new();
@@ -86,6 +86,28 @@ public sealed partial class QuestHandlers
                 break;
             if (CanOffer(questId, existingById))
                 AddChoice(questId, turnIn: false);
+        }
+
+        if (_catalog.FindVillagerService(contact) is { } svc)
+        {
+            if (svc.Services.HasFlag(VillagerServiceKind.Merchant) && choices.Count < 5)
+                AddServiceChoice(VillagerServiceKind.Merchant, "Open Shop");
+            if (svc.Services.HasFlag(VillagerServiceKind.Banker) && choices.Count < 5)
+                AddServiceChoice(VillagerServiceKind.Banker, "Open Bank");
+            if (svc.Services.HasFlag(VillagerServiceKind.SkillTrainer) && choices.Count < 5)
+                AddServiceChoice(VillagerServiceKind.SkillTrainer, "Tactics & Skills");
+        }
+
+        void AddServiceChoice(VillagerServiceKind service, string label)
+        {
+            choices.Add(new DialogChoice(0, false, service));
+            buttons.Add(new DialogButtonEntry
+            {
+                Id = (uint)choices.Count,
+                Index = (uint)choices.Count,
+                Type = 1,
+                Text = label
+            });
         }
 
         void AddChoice(int questId, bool turnIn)
@@ -183,7 +205,19 @@ public sealed partial class QuestHandlers
             var choice = dialog.Choices[(int)req.Index - 1];
             int charId = session.ActiveCharacter.Id;
 
-            if (choice.IsTurnIn)
+            if (choice.Service == VillagerServiceKind.Merchant)
+            {
+                await _inventoryHandlers.OpenMerchantContractAsync(session, ct);
+            }
+            else if (choice.Service == VillagerServiceKind.Banker)
+            {
+                await _inventoryHandlers.OpenWarehouseContractAsync(session, ct);
+            }
+            else if (choice.Service == VillagerServiceKind.SkillTrainer)
+            {
+                await _worldHandlers.SendSkillListAsync(session, ct);
+            }
+            else if (choice.IsTurnIn)
             {
                 await CompleteQuestAndRewardAsync(session, choice.QuestId, ct);
             }

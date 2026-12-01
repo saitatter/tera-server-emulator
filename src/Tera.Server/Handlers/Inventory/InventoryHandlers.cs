@@ -268,7 +268,9 @@ public sealed partial class InventoryHandlers
             return;
         }
 
-        if (item.ItemId == CampfireItemId)
+        var useInfo = _catalog.FindItemUseInfo((int)item.ItemId);
+        if (item.ItemId == CampfireItemId
+            || string.Equals(useInfo?.CombatItemType, "CAMPFIRE", StringComparison.OrdinalIgnoreCase))
         {
             if (!_inventory.ConsumeOrDelete(charId, item.Container, item.Slot, 1))
                 return;
@@ -277,7 +279,6 @@ public sealed partial class InventoryHandlers
             return;
         }
 
-        var useInfo = _catalog.FindItemUseInfo((int)item.ItemId);
         if (useInfo?.Category == "quest")
             return;
 

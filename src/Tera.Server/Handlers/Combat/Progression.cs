@@ -124,8 +124,8 @@ public sealed partial class CombatHandlers
         int[] activeIds = GetActiveCrests(character.Id);
         return session.SendPacketAsync(new SCrestInfoPacket
         {
-            Points = 55,
-            PointsActive = activeIds.Length * 3,
+            Points = _catalog.GetCrestMaxPoints(session.Level),
+            PointsActive = activeIds.Sum(_catalog.GetCrestCost),
             Crests = activeIds.Select(id => new CrestEntry { Id = id, Enable = true }).ToArray()
         }.Encode(), ct);
     }
@@ -169,7 +169,10 @@ public sealed partial class CombatHandlers
         ulong projectileId = 0)
     {
         var cast = _catalog.FindPlayerSkill(session.TemplateId, (uint)(skillId & 0x0FFFFFFF));
-        float multiplier = Math.Clamp((cast?.DamageMultiplier ?? 1f) * impactMultiplier, 0f, 100f);
+        float skillFactor = cast is not null
+            ? Math.Clamp(MathF.Max(cast.PhysicalFactor, cast.MagicalFactor), 0.5f, 4.0f)
+            : 1f;
+        float multiplier = Math.Clamp((cast?.DamageMultiplier ?? 1f) * impactMultiplier * skillFactor, 0f, 100f);
         if (!float.IsFinite(multiplier) || multiplier <= 0f)
             return false;
         bool applied = false;

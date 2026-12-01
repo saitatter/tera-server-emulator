@@ -112,6 +112,8 @@ public sealed partial class InventoryHandlers
             case "!craft" when words.Length == 2 && int.TryParse(words[1], out int recipeId):
             {
                 var recipe = Array.Find(rules.Recipes, recipe => recipe.Id == recipeId);
+                if (recipe is null && _catalog.FindCraftingRecipe(recipeId) is { } dcRecipe)
+                    recipe = new RecipeRule(dcRecipe.Id, dcRecipe.Materials, new Tera.DataCenter.QuestItemAmount(dcRecipe.ResultItemId, dcRecipe.ResultCount));
                 if (recipe is not null && session.Level >= recipe.MinimumLevel
                     && recipe.Output is { ItemId: > 0, Amount: > 0 and <= int.MaxValue }
                     && recipe.Materials is { Length: > 0 }

@@ -269,4 +269,37 @@ public sealed partial class WorldSessionTests
         await client.BarrierAsync();
         Assert.Equal(1, host.Quests.Get(character, 9202)?.Step);
     }
+
+    [Fact]
+    public async Task EquippedGearAppearsInPeerSpawnAndExternalChange()
+    {
+        await using var host = new LoopbackGame();
+        int actorId = host.CreateCharacter("GearActor");
+        int viewerId = host.CreateCharacter("GearViewer");
+        long weaponDbId = host.Inventory.AddItem(actorId, 59053u, 1);
+
+        var actor = await host.ConnectAsync();
+        await actor.EnterWorldAsync(actorId);
+        var viewer = await host.ConnectAsync();
+        await viewer.EnterWorldAsync(viewerId);
+
+        await actor.SendAsync(new CUseItemPacket { ItemId = 59053u, DbId = (ulong)weaponDbId }.Encode());
+        var actorExt = SUserExternalChangePacket.Decode((await actor.ReadThroughAsync(GameOpcode.S_USER_EXTERNAL_CHANGE))[^1]);
+        var viewerExt = SUserExternalChangePacket.Decode((await viewer.ReadThroughAsync(GameOpcode.S_USER_EXTERNAL_CHANGE))[^1]);
+        Assert.Equal(59053u, actorExt.Weapon);
+        Assert.Equal(59053u, viewerExt.Weapon);
+
+        // A third client entering after equip should receive the weapon in S_SPAWN_USER.
+        int lateId = host.CreateCharacter("LateViewer");
+        var late = await host.ConnectAsync();
+        var lateEntry = await late.EnterWorldAsync(lateId);
+        var actorSpawn = lateEntry.Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_USER)
+            .Select(p => SSpawnUserPacket.Decode(p)).Single(u => u.Name == "GearActor");
+        Assert.Equal(59053u, actorSpawn.Weapon);
+
+        // Auto-slot unequip (uint.MaxValue) clears the weapon and broadcasts S_USER_EXTERNAL_CHANGE.
+        await actor.SendAsync(new CUnequipItemPacket { ProfileSlot = 1, InvenSlot = uint.MaxValue, ItemId = 59053u }.Encode());
+        var cleared = SUserExternalChangePacket.Decode((await viewer.ReadThroughAsync(GameOpcode.S_USER_EXTERNAL_CHANGE))[^1]);
+        Assert.Equal(0u, cleared.Weapon);
+    }
 }

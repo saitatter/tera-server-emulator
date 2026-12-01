@@ -27,6 +27,10 @@ public sealed record SLoginPacket
     public required byte[] Shape { get; init; }      // 64 bytes
     public int Appearance2 { get; init; } = 100;
     public short Level { get; init; } = 1;
+    public bool Alive { get; init; } = true;
+    public long Exp { get; init; }
+    public long NextLevelExp { get; init; } = 500;
+    public uint WeaponEnchant { get; init; }
     public IReadOnlyDictionary<uint, uint> EquippedItems { get; init; } = new Dictionary<uint, uint>();
 
     public byte[] Encode(ushort opcode)
@@ -48,7 +52,7 @@ public sealed record SLoginPacket
         writer.WriteInt32(ServerId);
         writer.WriteInt32(DbId);
         writer.WriteInt32(0);   // action_mode
-        writer.WriteBool(true); // alive
+        writer.WriteBool(Alive);
         writer.WriteInt32(0);   // status
         writer.WriteInt32(50);  // walk_speed
         writer.WriteInt32(150); // run_speed
@@ -73,9 +77,9 @@ public sealed record SLoginPacket
         // PvP & EXP
         writer.WriteInt32(0); // pvp_declared_count
         writer.WriteInt32(0); // pvp_kill_count
-        writer.WriteInt64(0); // total_exp
-        writer.WriteInt64(0); // level_exp
-        writer.WriteInt64(1000); // total_level_exp
+        writer.WriteInt64(Exp); // total_exp
+        writer.WriteInt64(Exp); // level_exp
+        writer.WriteInt64(Math.Max(1L, NextLevelExp)); // total_level_exp
         writer.WriteInt32(0); // ep_level
         writer.WriteInt64(0); // ep_exp
         writer.WriteInt32(0); // ep_daily_exp
@@ -95,14 +99,21 @@ public sealed record SLoginPacket
         writer.WriteInt32(0);    // title
 
         // Models (4) + Dyes (8) + weapon_enchant (1) = 13 ints
-        for (int i = 0; i < 13; i++) writer.WriteInt32(0);
+        for (int i = 0; i < 12; i++) writer.WriteInt32(0);
+        writer.WriteUInt32(WeaponEnchant);
 
         writer.WriteBool(false); // is_world_event_target
         writer.WriteInt32(0);    // infamy
         writer.WriteBool(true);  // show_face
 
         // Style items (7 ints: head, face, back, weapon, body, footprint, body_dye)
-        for (int i = 0; i < 7; i++) writer.WriteInt32(0);
+        writer.WriteUInt32(EquippedItems.GetValueOrDefault(14u));
+        writer.WriteUInt32(EquippedItems.GetValueOrDefault(15u));
+        writer.WriteUInt32(EquippedItems.GetValueOrDefault(18u));
+        writer.WriteUInt32(EquippedItems.GetValueOrDefault(16u));
+        writer.WriteUInt32(EquippedItems.GetValueOrDefault(17u));
+        writer.WriteUInt32(EquippedItems.GetValueOrDefault(21u));
+        writer.WriteUInt32(0); // style_body_dye
 
         writer.WriteBool(true);  // show_style
         writer.WriteInt64(0);    // title_count

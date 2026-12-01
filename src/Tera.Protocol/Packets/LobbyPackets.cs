@@ -192,6 +192,7 @@ public sealed record LobbyCharacterEntry
     public float ItemLevel { get; init; }
     public uint AdventureCoins { get; init; } = 1000;
     public uint AdventureCoinsMax { get; init; } = 1000;
+    public uint WeaponEnchant { get; init; }
     public IReadOnlyDictionary<uint, uint>? EquippedItems { get; init; }
 }
 
@@ -290,8 +291,16 @@ public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Chara
             writer.WriteInt32(0);    // banRemainSec
             writer.WriteInt32(0);    // canUseStatus
 
-            // 10 models + 13 dyes + 6 styles + styleBodyDye + weaponEnchant = 31 ints
-            for (int k = 0; k < 31; k++) writer.WriteInt32(0);
+            // 10 models + 13 dyes + 6 styles (head, face, back, weapon, body, footprint) + styleBodyDye + weaponEnchant = 31 ints
+            for (int k = 0; k < 23; k++) writer.WriteInt32(0);
+            writer.WriteInt32(Equip(c.EquippedItems, 14)); // styleHead
+            writer.WriteInt32(Equip(c.EquippedItems, 15)); // styleFace
+            writer.WriteInt32(Equip(c.EquippedItems, 18)); // styleBack
+            writer.WriteInt32(Equip(c.EquippedItems, 16)); // styleWeapon
+            writer.WriteInt32(Equip(c.EquippedItems, 17)); // styleBody
+            writer.WriteInt32(Equip(c.EquippedItems, 21)); // styleFootprint
+            writer.WriteInt32(0);                          // styleBodyDye
+            writer.WriteUInt32(c.WeaponEnchant);           // weaponEnchant
 
             writer.WriteInt64(0);       // restBonusXp
             writer.WriteInt64(100_000); // maxRestBonusXp (non-zero so client doesn't display 0/0 = -nan)

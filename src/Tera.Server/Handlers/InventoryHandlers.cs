@@ -89,6 +89,14 @@ public sealed partial class InventoryHandlers
     public byte[]? GetAccountSettings(string accountName) => _inventory.GetAccountSettings(accountName);
     public void SaveAccountSettings(string accountName, byte[] data) => _inventory.SaveAccountSettings(accountName, data);
 
+    internal CharacterAppearance GetAppearance(int characterId) =>
+        CharacterAppearance.Load(_inventory, characterId);
+
+    private Task BroadcastExternalChangeAsync(ClientSession session, CancellationToken ct) =>
+        session.ActiveCharacter is { } character
+            ? _world.BroadcastInZoneAsync(session.Space, GetAppearance(character.Id).ToExternalChangePacket(session.GameId).Encode(), excludeGameId: null, ct)
+            : Task.CompletedTask;
+
     internal void SyncEquippedStats(ClientSession session)
     {
         if (session.ActiveCharacter is not { } character)
@@ -305,6 +313,7 @@ public sealed partial class InventoryHandlers
                 ItemDbId = (ulong)item.DbId
             }.Encode(), ct);
             await SendInventoryAsync(session, ct);
+            await BroadcastExternalChangeAsync(session, ct);
             await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
             await SendItemLevelInfoAsync(session, ct);
         }
@@ -326,15 +335,16 @@ public sealed partial class InventoryHandlers
             "earring" => 6,
             "ring" => 8,
             "necklace" => 10,
-            "belt" => 11,
-            "underwear" => 12,
+            "underwear" => 11,
             "circlet" or "head" => 12,
             "mask" or "face" => 13,
             "style_hair" => 14,
             "style_face" => 15,
             "style_body" => 17,
             "style_back" => 18,
-            "style_foot_print" => 20,
+            "brooch" => 19,
+            "belt" => 20,
+            "style_foot_print" => 21,
             var s when s.StartsWith("style_", StringComparison.Ordinal) => 16,
             _ => 0
         };
@@ -377,6 +387,7 @@ public sealed partial class InventoryHandlers
                 ItemDbId = (ulong)equipped.DbId
             }.Encode(), ct);
             await SendInventoryAsync(session, ct);
+            await BroadcastExternalChangeAsync(session, ct);
             await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
             await SendItemLevelInfoAsync(session, ct);
         }
@@ -401,6 +412,7 @@ public sealed partial class InventoryHandlers
             await SendInventoryAsync(session, ct, requestedContainer: touchedEquip ? null : req.ToContainer);
             if (touchedEquip)
             {
+                await BroadcastExternalChangeAsync(session, ct);
                 await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
                 await SendItemLevelInfoAsync(session, ct);
             }

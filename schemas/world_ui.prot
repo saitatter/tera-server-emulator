@@ -97,6 +97,46 @@ packet S_SPAWN_USER {
     uint32 HeroSkin = 0;
 }
 
+# S_USER_EXTERNAL_CHANGE.7 (GF 115.02 / TW 100.02 verified)
+packet S_USER_EXTERNAL_CHANGE {
+    uint64 GameId;
+    uint32 Weapon = 0;
+    uint32 Body = 0;
+    uint32 Hand = 0;
+    uint32 Feet = 0;
+    uint32 Underwear = 0;
+    uint32 Head = 0;
+    uint32 Face = 0;
+    uint32 WeaponModel = 0;
+    uint32 BodyModel = 0;
+    uint32 HandModel = 0;
+    uint32 FeetModel = 0;
+    uint32 WeaponDye = 0;
+    uint32 BodyDye = 0;
+    uint32 HandDye = 0;
+    uint32 FeetDye = 0;
+    uint32 UnderwearDye = 0;
+    uint32 StyleBackDye = 0;
+    uint32 StyleHeadDye = 0;
+    uint32 StyleFaceDye = 0;
+    uint32 WeaponEnchant = 0;
+    uint32 StyleHead = 0;
+    uint32 StyleFace = 0;
+    uint32 StyleBack = 0;
+    uint32 StyleWeapon = 0;
+    uint32 StyleBody = 0;
+    uint32 StyleFootprint = 0;
+    float StyleHeadScale = 1.0f;
+    pad<36> StyleHeadTransform;
+    float StyleFaceScale = 1.0f;
+    pad<36> StyleFaceTransform;
+    float StyleBackScale = 1.0f;
+    pad<36> StyleBackTransform;
+    bool UsedStyleHeadTransform = false;
+    uint32 StyleBodyDye = 0;
+    bool ShowStyle = true;
+}
+
 packet S_PLAY_MOVIE {
     uint32 Movie;
 }

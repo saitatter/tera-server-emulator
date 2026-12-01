@@ -469,6 +469,7 @@ public sealed partial class WorldHandlers
         var ch = peer.ActiveCharacter!;
         byte[] app = new byte[8];
         Array.Copy(ch.Appearance, app, Math.Min(ch.Appearance.Length, 8));
+        var gear = _inventoryHandlers?.GetAppearance(ch.Id) ?? CharacterAppearance.Empty;
 
         return new SSpawnUserPacket
         {
@@ -484,13 +485,28 @@ public sealed partial class WorldHandlers
             Heading = peer.Heading,
             Relation = 1,
             TemplateId = peer.TemplateId,
-            WalkSpeed = 110,
-            RunSpeed = (short)(peer.MountId > 0 ? 240 : 110),
+            WalkSpeed = 50,
+            RunSpeed = (short)(peer.MountId > 0 ? 280 : 150),
+            Status = (short)(peer.InCombatStance ? 1 : 0),
             Visible = true,
             Alive = peer.Alive,
             Appearance = app,
+            Weapon = gear.Weapon,
+            Body = gear.Body,
+            Hand = gear.Hand,
+            Feet = gear.Feet,
+            Underwear = gear.Underwear,
+            Head = gear.Head,
+            Face = gear.Face,
             Mount = (int)peer.MountId,
+            WeaponEnchant = gear.WeaponEnchant,
             Level = peer.Level,
+            StyleHead = gear.StyleHead,
+            StyleFace = gear.StyleFace,
+            StyleBack = gear.StyleBack,
+            StyleWeapon = gear.StyleWeapon,
+            StyleBody = gear.StyleBody,
+            StyleFootprint = gear.StyleFootprint,
             PartyId = _parties.GetPartyId(peer.GameId),
             Appearance2 = ch.Appearance2,
             Scale = 1.0f

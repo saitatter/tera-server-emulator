@@ -440,6 +440,166 @@ public sealed record SSpawnUserPacket
     }
 }
 
+public sealed record SUserExternalChangePacket
+{
+    public ulong GameId { get; init; }
+    public uint Weapon { get; init; } = 0;
+    public uint Body { get; init; } = 0;
+    public uint Hand { get; init; } = 0;
+    public uint Feet { get; init; } = 0;
+    public uint Underwear { get; init; } = 0;
+    public uint Head { get; init; } = 0;
+    public uint Face { get; init; } = 0;
+    public uint WeaponModel { get; init; } = 0;
+    public uint BodyModel { get; init; } = 0;
+    public uint HandModel { get; init; } = 0;
+    public uint FeetModel { get; init; } = 0;
+    public uint WeaponDye { get; init; } = 0;
+    public uint BodyDye { get; init; } = 0;
+    public uint HandDye { get; init; } = 0;
+    public uint FeetDye { get; init; } = 0;
+    public uint UnderwearDye { get; init; } = 0;
+    public uint StyleBackDye { get; init; } = 0;
+    public uint StyleHeadDye { get; init; } = 0;
+    public uint StyleFaceDye { get; init; } = 0;
+    public uint WeaponEnchant { get; init; } = 0;
+    public uint StyleHead { get; init; } = 0;
+    public uint StyleFace { get; init; } = 0;
+    public uint StyleBack { get; init; } = 0;
+    public uint StyleWeapon { get; init; } = 0;
+    public uint StyleBody { get; init; } = 0;
+    public uint StyleFootprint { get; init; } = 0;
+    public float StyleHeadScale { get; init; } = 1.0f;
+    public float StyleFaceScale { get; init; } = 1.0f;
+    public float StyleBackScale { get; init; } = 1.0f;
+    public bool UsedStyleHeadTransform { get; init; } = false;
+    public uint StyleBodyDye { get; init; } = 0;
+    public bool ShowStyle { get; init; } = true;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_USER_EXTERNAL_CHANGE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Weapon);
+        writer.WriteUInt32(Body);
+        writer.WriteUInt32(Hand);
+        writer.WriteUInt32(Feet);
+        writer.WriteUInt32(Underwear);
+        writer.WriteUInt32(Head);
+        writer.WriteUInt32(Face);
+        writer.WriteUInt32(WeaponModel);
+        writer.WriteUInt32(BodyModel);
+        writer.WriteUInt32(HandModel);
+        writer.WriteUInt32(FeetModel);
+        writer.WriteUInt32(WeaponDye);
+        writer.WriteUInt32(BodyDye);
+        writer.WriteUInt32(HandDye);
+        writer.WriteUInt32(FeetDye);
+        writer.WriteUInt32(UnderwearDye);
+        writer.WriteUInt32(StyleBackDye);
+        writer.WriteUInt32(StyleHeadDye);
+        writer.WriteUInt32(StyleFaceDye);
+        writer.WriteUInt32(WeaponEnchant);
+        writer.WriteUInt32(StyleHead);
+        writer.WriteUInt32(StyleFace);
+        writer.WriteUInt32(StyleBack);
+        writer.WriteUInt32(StyleWeapon);
+        writer.WriteUInt32(StyleBody);
+        writer.WriteUInt32(StyleFootprint);
+        writer.WriteSingle(StyleHeadScale);
+        writer.WriteBytes(new byte[36]);
+        writer.WriteSingle(StyleFaceScale);
+        writer.WriteBytes(new byte[36]);
+        writer.WriteSingle(StyleBackScale);
+        writer.WriteBytes(new byte[36]);
+        writer.WriteBool(UsedStyleHeadTransform);
+        writer.WriteUInt32(StyleBodyDye);
+        writer.WriteBool(ShowStyle);
+        return writer.ToArray();
+    }
+
+    public static SUserExternalChangePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Weapon = reader.ReadUInt32();
+        uint v_Body = reader.ReadUInt32();
+        uint v_Hand = reader.ReadUInt32();
+        uint v_Feet = reader.ReadUInt32();
+        uint v_Underwear = reader.ReadUInt32();
+        uint v_Head = reader.ReadUInt32();
+        uint v_Face = reader.ReadUInt32();
+        uint v_WeaponModel = reader.ReadUInt32();
+        uint v_BodyModel = reader.ReadUInt32();
+        uint v_HandModel = reader.ReadUInt32();
+        uint v_FeetModel = reader.ReadUInt32();
+        uint v_WeaponDye = reader.ReadUInt32();
+        uint v_BodyDye = reader.ReadUInt32();
+        uint v_HandDye = reader.ReadUInt32();
+        uint v_FeetDye = reader.ReadUInt32();
+        uint v_UnderwearDye = reader.ReadUInt32();
+        uint v_StyleBackDye = reader.ReadUInt32();
+        uint v_StyleHeadDye = reader.ReadUInt32();
+        uint v_StyleFaceDye = reader.ReadUInt32();
+        uint v_WeaponEnchant = reader.ReadUInt32();
+        uint v_StyleHead = reader.ReadUInt32();
+        uint v_StyleFace = reader.ReadUInt32();
+        uint v_StyleBack = reader.ReadUInt32();
+        uint v_StyleWeapon = reader.ReadUInt32();
+        uint v_StyleBody = reader.ReadUInt32();
+        uint v_StyleFootprint = reader.ReadUInt32();
+        float v_StyleHeadScale = reader.ReadSingle();
+        reader.Skip(36);
+        float v_StyleFaceScale = reader.ReadSingle();
+        reader.Skip(36);
+        float v_StyleBackScale = reader.ReadSingle();
+        reader.Skip(36);
+        bool v_UsedStyleHeadTransform = reader.ReadBool();
+        uint v_StyleBodyDye = reader.ReadUInt32();
+        bool v_ShowStyle = reader.ReadBool();
+        return new SUserExternalChangePacket
+        {
+            GameId = v_GameId,
+            Weapon = v_Weapon,
+            Body = v_Body,
+            Hand = v_Hand,
+            Feet = v_Feet,
+            Underwear = v_Underwear,
+            Head = v_Head,
+            Face = v_Face,
+            WeaponModel = v_WeaponModel,
+            BodyModel = v_BodyModel,
+            HandModel = v_HandModel,
+            FeetModel = v_FeetModel,
+            WeaponDye = v_WeaponDye,
+            BodyDye = v_BodyDye,
+            HandDye = v_HandDye,
+            FeetDye = v_FeetDye,
+            UnderwearDye = v_UnderwearDye,
+            StyleBackDye = v_StyleBackDye,
+            StyleHeadDye = v_StyleHeadDye,
+            StyleFaceDye = v_StyleFaceDye,
+            WeaponEnchant = v_WeaponEnchant,
+            StyleHead = v_StyleHead,
+            StyleFace = v_StyleFace,
+            StyleBack = v_StyleBack,
+            StyleWeapon = v_StyleWeapon,
+            StyleBody = v_StyleBody,
+            StyleFootprint = v_StyleFootprint,
+            StyleHeadScale = v_StyleHeadScale,
+            StyleFaceScale = v_StyleFaceScale,
+            StyleBackScale = v_StyleBackScale,
+            UsedStyleHeadTransform = v_UsedStyleHeadTransform,
+            StyleBodyDye = v_StyleBodyDye,
+            ShowStyle = v_ShowStyle,
+        };
+    }
+}
+
 public sealed record SPlayMoviePacket
 {
     public uint Movie { get; init; }

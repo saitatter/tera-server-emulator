@@ -29,7 +29,7 @@ This report scans server source. Client compatibility is tracked in [Status](doc
 
 | System | Routed | Ignored | Schema only | Mapped only |
 | :--- | ---: | ---: | ---: | ---: |
-| misc | 39 | 1 | 2 | 765 |
+| misc | 39 | 1 | 3 | 764 |
 | combat | 25 | 3 | 3 | 44 |
 | inventory | 23 | 1 | 0 | 235 |
 | quests | 23 | 0 | 1 | 108 |
@@ -67,7 +67,7 @@ This report scans server source. Client compatibility is tracked in [Status](doc
 | social progression | 0 | 0 | 0 | 26 |
 | stats quests | 0 | 0 | 0 | 2 |
 | world progression | 0 | 0 | 0 | 1 |
-| **Total** | **205** | **13** | **9** | **1929** |
+| **Total** | **205** | **13** | **10** | **1928** |
 
 See the [full opcode registry](docs/OPCODE_REGISTRY.md).
 <!-- PROGRESS:END -->

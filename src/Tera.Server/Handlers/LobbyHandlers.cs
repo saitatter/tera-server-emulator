@@ -37,9 +37,7 @@ public sealed class LobbyHandlers
         var entries = stored.Select(c =>
         {
             var equippedItems = _inventory.GetByCharacter(c.Id, SqliteInventoryStore.ContainerEquipment);
-            var equipped = equippedItems
-                .GroupBy(item => item.Slot)
-                .ToDictionary(slot => slot.Key, slot => slot.First().ItemId);
+            var appearance = CharacterAppearance.FromItems(equippedItems);
 
             float itemLevel = equippedItems.Count == 0 ? 0f : 100f + equippedItems.Sum(i => 15f + i.Enchant * 5f);
             int achievementPoints = ComputeAchievementPoints(c.Id);
@@ -69,7 +67,8 @@ public sealed class LobbyHandlers
                 ItemLevel = itemLevel,
                 AdventureCoins = 1000,
                 AdventureCoinsMax = 1000,
-                EquippedItems = equipped
+                WeaponEnchant = appearance.WeaponEnchant,
+                EquippedItems = appearance.Equipped
             };
         }).ToList();
 
@@ -81,7 +80,7 @@ public sealed class LobbyHandlers
     {
         if (_quests is null)
             return 0;
-        int completedQuests = _quests.GetByCharacter(characterId).Count(q => q.Completed);
+        int completedQuests = _quests.GetByCharacter(characterId, includeCompleted: true).Count(q => q.Completed);
         return completedQuests * 15;
     }
 
@@ -180,6 +179,7 @@ public sealed class LobbyHandlers
         if (_seedStarterEquipment)
             _inventory.EnsureStarterEquipment(character.Id, character.Class);
 
+        var appearance = CharacterAppearance.Load(_inventory, character.Id);
         await session.SendPacketAsync(new SSelectUserPacket().Encode((ushort)GameOpcode.S_SELECT_USER), ct);
         await session.SendPacketAsync(new SLoginPacket
         {
@@ -192,8 +192,11 @@ public sealed class LobbyHandlers
             Details = character.Details,
             Shape = character.Shape,
             Appearance2 = character.Appearance2,
-            EquippedItems = _inventory.GetByCharacter(character.Id, SqliteInventoryStore.ContainerEquipment)
-                .GroupBy(item => item.Slot).ToDictionary(slot => slot.Key, slot => slot.First().ItemId),
+            Alive = session.Alive,
+            Exp = session.Exp,
+            NextLevelExp = session.Player.ExperienceThreshold(session.Level),
+            WeaponEnchant = appearance.WeaponEnchant,
+            EquippedItems = appearance.Equipped,
             Level = (short)character.Level
         }.Encode((ushort)GameOpcode.S_LOGIN), ct);
 

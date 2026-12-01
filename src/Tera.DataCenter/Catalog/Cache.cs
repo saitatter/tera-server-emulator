@@ -94,6 +94,7 @@ public sealed partial class GameDataCatalog
         WriteJson("class_skills.json", _classSkills);
         WriteJson("player_skills.json", _playerSkills.Values.OrderBy(skill => skill.TemplateId).ThenBy(skill => skill.SkillId));
         WriteJson("item_use.json", _itemUseInfo.Values.OrderBy(i => i.TemplateId));
+        WriteJson("equipment_stats.json", _equipmentStats.Values.OrderBy(i => i.ItemId));
         WriteJson("npc_skills.json", _npcAttackSkills.OrderBy(kv => kv.Key.HuntingZoneId).ThenBy(kv => kv.Key.TemplateId)
             .Select(kv => new NpcAttackSkillSet(kv.Key.HuntingZoneId, kv.Key.TemplateId, kv.Value)));
         WriteJson("ambient_npcs.json", _ambientNpcsByZone.OrderBy(zone => zone.Key).SelectMany(zone => zone.Value));
@@ -256,6 +257,12 @@ public sealed partial class GameDataCatalog
         {
             using var file = File.OpenRead(itemUsePath);
             catalog.SetItemUseInfo(JsonSerializer.Deserialize<ItemUseInfo[]>(file) ?? []);
+        }
+        string equipStatsPath = Path.Combine(cacheDir, "equipment_stats.json");
+        if (File.Exists(equipStatsPath))
+        {
+            using var file = File.OpenRead(equipStatsPath);
+            catalog.SetEquipmentStats(JsonSerializer.Deserialize<EquipmentStatsInfo[]>(file) ?? []);
         }
         string npcSkillsPath = Path.Combine(cacheDir, "npc_skills.json");
         if (File.Exists(npcSkillsPath))

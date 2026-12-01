@@ -44,7 +44,7 @@ internal sealed class CharacterPersistence(ICharacterStore characters, PlayerSta
     public void SetLevel(int newLevel)
     {
         int level = Math.Clamp(newLevel, 1, 70);
-        SaveProgression(new CharacterProgression(level, 0, PlayerState.MaxHpAt(level), PlayerState.MaxMpAt(level), player.Money));
+        SaveProgression(new CharacterProgression(level, 0, player.ClassStats.MaxHpAt(level), player.ClassStats.MaxMpAt(level), player.Money));
     }
 
     public void AddMoney(long delta) => SaveProgression(player.CalculateReward(0, delta, out _));

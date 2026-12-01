@@ -28,9 +28,10 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
 
     public int Level { get; private set; } = 1;
     public long Exp { get; private set; }
-    public long MaxHp => MaxHpAt(Level);
+    public ClassBaseStats ClassStats => ActiveCharacter is { } ch ? ClassBaseStats.ForClass(ch.Class) : ClassBaseStats.Default;
+    public long MaxHp => ClassStats.MaxHpAt(Level);
     public long CurrentHp { get; private set; } = 5000;
-    public int MaxMp => MaxMpAt(Level);
+    public int MaxMp => ClassStats.MaxMpAt(Level);
     public int CurrentMp { get; private set; } = 2000;
     public const int MaxStamina = 1000;
     public int CurrentStamina { get; set; }
@@ -38,7 +39,11 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
     public bool Alive { get; private set; } = true;
     public uint MountId { get; set; }
     public int BonusAttack { get; set; }
+    public int BonusAttackMin { get; set; }
     public int BonusDefense { get; set; }
+    public int BonusImpact { get; set; }
+    public int BonusBalance { get; set; }
+    public float EquipmentItemLevel { get; set; }
 
     internal PlayerAction? ActiveSkill { get; set; }
     internal uint? PressedSkillActionId { get; set; }
@@ -114,7 +119,11 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         TemplateId = 0;
         MountId = 0;
         BonusAttack = 0;
+        BonusAttackMin = 0;
         BonusDefense = 0;
+        BonusImpact = 0;
+        BonusBalance = 0;
+        EquipmentItemLevel = 0;
         ActiveSkill = null;
         PressedSkillActionId = null;
         QuestMovie = null;
@@ -206,8 +215,8 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
             levelsGained = level - Level;
         }
         long money = moneyDelta > long.MaxValue - Money ? long.MaxValue : Math.Max(0, Money + moneyDelta);
-        return new CharacterProgression(level, exp, levelsGained > 0 ? MaxHpAt(level) : CurrentHp,
-            levelsGained > 0 ? MaxMpAt(level) : CurrentMp, money);
+        return new CharacterProgression(level, exp, levelsGained > 0 ? ClassStats.MaxHpAt(level) : CurrentHp,
+            levelsGained > 0 ? ClassStats.MaxMpAt(level) : CurrentMp, money);
     }
 
     public void ApplyProgression(CharacterProgression state)
@@ -234,33 +243,50 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         return true;
     }
 
-    public SPlayerStatUpdatePacket BuildStatUpdatePacket() => new()
+    public SPlayerStatUpdatePacket BuildStatUpdatePacket()
     {
-        Hp = CurrentHp,
-        Mp = CurrentMp,
-        Drain = 0,
-        MaxHp = MaxHp,
-        MaxMp = MaxMp,
-        Power = 50 + Level * 2,
-        Endurance = 50 + Level * 2,
-        AttackMin = 80 + Level * 25 + BonusAttack,
-        AttackMax = 120 + Level * 35 + BonusAttack,
-        AttackPhysicalMin = 80 + Level * 25 + BonusAttack,
-        AttackPhysicalMax = 120 + Level * 35 + BonusAttack,
-        AttackMagicalMin = 80 + Level * 25 + BonusAttack,
-        AttackMagicalMax = 120 + Level * 35 + BonusAttack,
-        TotalAttack = 120 + Level * 35 + BonusAttack,
-        Defense = 80 + Level * 15 + BonusDefense,
-        DefensePhysical = 80 + Level * 15 + BonusDefense,
-        DefenseMagical = 80 + Level * 15 + BonusDefense,
-        TotalDefense = 80 + Level * 15 + BonusDefense,
-        RunSpeedBonus = MountId != 0 ? (short)130 : (short)0,
-        Level = (ushort)Level,
-        TrueLevel = Level,
-        Alive = Alive,
-        Condition = 120,
-        ConditionMax = 120,
-        Stamina = 1000,
-        StaminaMax = 1000
-    };
+        var cls = ClassStats;
+        int power = cls.Power + Level * 2;
+        int endurance = cls.Endurance + Level * 2;
+        int atkMin = 80 + Level * 25 + (BonusAttackMin > 0 ? BonusAttackMin : BonusAttack);
+        int atkMax = 120 + Level * 35 + BonusAttack;
+        int def = 80 + Level * 15 + BonusDefense;
+        return new()
+        {
+            Hp = CurrentHp,
+            Mp = CurrentMp,
+            Drain = 0,
+            MaxHp = MaxHp,
+            MaxMp = MaxMp,
+            Power = power,
+            Endurance = endurance,
+            CritRate = cls.CritRate,
+            CritResist = cls.CritResist,
+            AttackSpeed = cls.AttackSpeed,
+            RunSpeed = cls.RunSpeed,
+            ImpactFactor = cls.ImpactFactor + BonusImpact,
+            BalanceFactor = cls.BalanceFactor + BonusBalance,
+            AttackMin = atkMin,
+            AttackMax = atkMax,
+            AttackPhysicalMin = atkMin,
+            AttackPhysicalMax = atkMax,
+            AttackMagicalMin = atkMin,
+            AttackMagicalMax = atkMax,
+            TotalAttack = atkMax,
+            Defense = def,
+            DefensePhysical = def,
+            DefenseMagical = def,
+            TotalDefense = def,
+            RunSpeedBonus = MountId != 0 ? (short)130 : (short)0,
+            Level = (ushort)Level,
+            TrueLevel = Level,
+            Alive = Alive,
+            Condition = 120,
+            ConditionMax = 120,
+            Stamina = 1000,
+            StaminaMax = 1000,
+            ItemLevel = EquipmentItemLevel,
+            ItemLevelInventory = EquipmentItemLevel
+        };
+    }
 }

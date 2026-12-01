@@ -98,17 +98,51 @@ public sealed partial class InventoryHandlers
             return;
 
         var equipped = _inventory.GetByCharacter(character.Id, SqliteInventoryStore.ContainerEquipment);
-        int bonusAtk = 0;
+        int bonusAtkMin = 0;
+        int bonusAtkMax = 0;
         int bonusDef = 0;
+        int bonusImpact = 0;
+        int bonusBalance = 0;
+        float itemLevelSum = 0f;
+        int itemLevelCount = 0;
+
         foreach (var gear in equipped)
         {
-            if (gear.Slot == 1)
-                bonusAtk += 65 + (int)gear.Enchant * 15;
+            var stats = _catalog.FindEquipmentStats((int)gear.ItemId);
+            if (stats is not null && (stats.MaxAtk > 0 || stats.Defense > 0 || stats.ItemLevel > 0))
+            {
+                float enchantMul = 1f + gear.Enchant * 0.03f;
+                bonusAtkMin += (int)MathF.Round(stats.MinAtk * enchantMul);
+                bonusAtkMax += (int)MathF.Round(stats.MaxAtk * enchantMul);
+                bonusDef += (int)MathF.Round(stats.Defense * enchantMul);
+                bonusImpact += stats.Impact;
+                bonusBalance += stats.Balance;
+                if (stats.ItemLevel > 0)
+                {
+                    itemLevelSum += stats.ItemLevel + gear.Enchant * 2f;
+                    itemLevelCount++;
+                }
+            }
+            else if (gear.Slot == 1)
+            {
+                int atk = 65 + (int)gear.Enchant * 15;
+                bonusAtkMin += atk;
+                bonusAtkMax += atk;
+            }
             else if (gear.Slot is 3 or 4 or 5)
+            {
                 bonusDef += 25 + (int)gear.Enchant * 8;
+            }
         }
-        session.BonusAttack = bonusAtk;
+
+        session.Player.BonusAttackMin = bonusAtkMin;
+        session.BonusAttack = bonusAtkMax;
         session.BonusDefense = bonusDef;
+        session.Player.BonusImpact = bonusImpact;
+        session.Player.BonusBalance = bonusBalance;
+        session.Player.EquipmentItemLevel = itemLevelCount > 0
+            ? itemLevelSum / itemLevelCount
+            : (equipped.Count == 0 ? 0f : 100f + equipped.Sum(i => 15f + i.Enchant * 5f));
     }
 
     [PacketHandler(GameOpcode.C_SHOW_ITEM_TOOLTIP_EX, quiet: true)]
@@ -147,11 +181,11 @@ public sealed partial class InventoryHandlers
 
     public Task SendItemLevelInfoAsync(ClientSession session, CancellationToken ct)
     {
-        if (session.ActiveCharacter is not { } character)
+        if (session.ActiveCharacter is null)
             return Task.CompletedTask;
 
-        var equipped = _inventory.GetByCharacter(character.Id, SqliteInventoryStore.ContainerEquipment);
-        float itemLevel = equipped.Count == 0 ? 0f : 100f + equipped.Sum(i => 15f + i.Enchant * 5f);
+        SyncEquippedStats(session);
+        float itemLevel = session.Player.EquipmentItemLevel;
         return session.SendPacketAsync(new SUserItemlevelInfoPacket
         {
             ItemLevelInventory = itemLevel,
@@ -293,7 +327,8 @@ public sealed partial class InventoryHandlers
                 Target = session.GameId,
                 Source = session.GameId
             }.Encode(), ct);
-            await session.SendPacketAsync(new SStartCooltimeItemPacket { ItemId = item.ItemId, Cooldown = 10 }.Encode(), ct, quiet: true);
+            int cooldownSec = _catalog.GetItemCooldownSec((int)item.ItemId, fallbackSec: 10);
+            await session.SendPacketAsync(new SStartCooltimeItemPacket { ItemId = item.ItemId, Cooldown = cooldownSec }.Encode(), ct, quiet: true);
             await SendInventoryAsync(session, ct);
             return;
         }

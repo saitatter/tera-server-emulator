@@ -132,6 +132,30 @@ switch (command)
         }
         break;
     }
+    case "probe-sheet":
+    {
+        string filter = args.Length > 1 ? args[1] : "";
+        string dcPath = ResolveDataCenterPath(args.Length > 2 ? args[2] : null, repoRoot);
+        var doc = DataCenterReader.LoadEncryptedFile(dcPath, DataCenterCrypto.Gf115Key, DataCenterCrypto.Gf115Iv);
+        var matched = doc.GetSheetNames().Where(s => s.Contains(filter, StringComparison.OrdinalIgnoreCase)).OrderBy(s => s).ToList();
+        Console.WriteLine($"Matched {matched.Count} sheets for '{filter}': {string.Join(", ", matched.Take(40))}");
+        foreach (string name in matched.Take(10))
+        {
+            var sheet = doc.GetSheets(name).FirstOrDefault();
+            if (sheet.NameIndex == 0) continue;
+            var sAttrs = doc.GetAttributes(sheet).Select(a => $"{a.Name}={a.Value}").Take(8);
+            var child = doc.GetChildren(sheet).FirstOrDefault();
+            var cAttrs = child.NameIndex != 0 ? doc.GetAttributes(child).Select(a => $"{a.Name}={a.Value}").Take(16) : [];
+            Console.WriteLine($"  {name} ({string.Join(", ", sAttrs)}) -> <{doc.GetName(child.NameIndex)}> {string.Join(", ", cAttrs)}");
+            var grand = child.NameIndex != 0 ? doc.GetChildren(child).FirstOrDefault() : default;
+            if (grand.NameIndex != 0)
+            {
+                var gAttrs = doc.GetAttributes(grand).Select(a => $"{a.Name}={a.Value}").Take(16);
+                Console.WriteLine($"    <{doc.GetName(grand.NameIndex)}> {string.Join(", ", gAttrs)}");
+            }
+        }
+        break;
+    }
     case "all":
         OpcodeGenerator.Generate(tsvPath, opcodeOut);
         PacketGenerator.GenerateAll(schemasDir, packetsOut);

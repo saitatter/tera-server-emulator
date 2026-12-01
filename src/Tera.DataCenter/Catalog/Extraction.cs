@@ -167,6 +167,7 @@ public sealed partial class GameDataCatalog
         catalog.SetShopItems(ReadShopItems(doc));
         catalog.ReadClassSkills(doc);
         catalog.ReadItemUseInfo(doc);
+        catalog.ReadEquipmentStats(doc);
 
         return catalog;
     }

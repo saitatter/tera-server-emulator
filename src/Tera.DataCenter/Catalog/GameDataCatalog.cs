@@ -46,7 +46,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=20";
+    private const string CacheSchema = "schema=21";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -54,6 +54,7 @@ public sealed partial class GameDataCatalog
     private readonly Dictionary<uint, uint> _mountVehiclesBySkillId = new();
     private readonly Dictionary<int, List<ClassSkillGrant>> _classSkills = new();
     private readonly Dictionary<int, ItemUseInfo> _itemUseInfo = new();
+    private readonly Dictionary<int, EquipmentStatsInfo> _equipmentStats = new();
     private readonly Dictionary<(int HuntingZoneId, int TemplateId), NpcTemplateInfo> _npcs = new();
     private readonly Dictionary<int, List<NpcSpawnPoint>> _spawnsByContinent = new();
     private readonly Dictionary<QuestNpc, List<NpcSpawnPoint>> _spawnsByNpc = new();
@@ -112,6 +113,19 @@ public sealed partial class GameDataCatalog
 
     public ItemUseInfo? FindItemUseInfo(int templateId) =>
         _itemUseInfo.GetValueOrDefault(templateId);
+
+    public EquipmentStatsInfo? FindEquipmentStats(int itemId) =>
+        _equipmentStats.GetValueOrDefault(itemId);
+
+    public int GetItemCooldownSec(int itemId, int fallbackSec = 10) =>
+        _equipmentStats.TryGetValue(itemId, out var info) && info.CoolTimeSec > 0 ? info.CoolTimeSec : fallbackSec;
+
+    public void SetEquipmentStats(IEnumerable<EquipmentStatsInfo> stats)
+    {
+        _equipmentStats.Clear();
+        foreach (var entry in stats)
+            _equipmentStats[entry.ItemId] = entry;
+    }
 
     public PlayerSkillInfo? FindPlayerSkill(uint templateId, uint skillId) =>
         _playerSkills.GetValueOrDefault((templateId, skillId));

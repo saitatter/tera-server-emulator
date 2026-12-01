@@ -71,6 +71,54 @@ public sealed partial class GameDataCatalog
         }
     }
 
+    private void ReadEquipmentStats(DataCenterDocument doc)
+    {
+        var byEquipmentId = new Dictionary<int, (int MinAtk, int MaxAtk, int Def, int Impact, int Balance, int Level)>();
+        foreach (var sheet in doc.GetSheets("EquipmentData"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int eqId = GetIntAttr(doc, elem, "equipmentId");
+                if (eqId <= 0)
+                    continue;
+                byEquipmentId[eqId] = (
+                    Math.Max(0, GetIntAttr(doc, elem, "minAtk")),
+                    Math.Max(0, GetIntAttr(doc, elem, "maxAtk")),
+                    Math.Max(0, GetIntAttr(doc, elem, "def")),
+                    Math.Max(0, GetIntAttr(doc, elem, "impact")),
+                    Math.Max(0, GetIntAttr(doc, elem, "balance")),
+                    Math.Max(0, GetIntAttr(doc, elem, "level")));
+            }
+        }
+
+        foreach (var sheet in doc.GetSheets("ItemData"))
+        {
+            foreach (var elem in doc.GetChildren(sheet))
+            {
+                int id = GetIntAttr(doc, elem, "id");
+                if (id <= 0)
+                    continue;
+                int linkEqId = GetIntAttr(doc, elem, "linkEquipmentId");
+                int coolTime = Math.Max(0, GetIntAttr(doc, elem, "coolTime"));
+                int itemLevel = Math.Max(0, GetIntAttr(doc, elem, "level"));
+                bool hasEq = (linkEqId > 0 && byEquipmentId.TryGetValue(linkEqId, out var eq))
+                    || byEquipmentId.TryGetValue(id, out eq);
+                if (!hasEq && coolTime == 0)
+                    continue;
+
+                _equipmentStats[id] = new EquipmentStatsInfo(
+                    id,
+                    hasEq ? eq.MinAtk : 0,
+                    hasEq ? eq.MaxAtk : 0,
+                    hasEq ? eq.Def : 0,
+                    hasEq ? eq.Impact : 0,
+                    hasEq ? eq.Balance : 0,
+                    hasEq && eq.Level > 0 ? eq.Level : itemLevel,
+                    coolTime);
+            }
+        }
+    }
+
     private static ShopCatalogItem[] ReadShopItems(DataCenterDocument doc)
     {
         var itemStrings = new Dictionary<int, (string Name, string Tooltip)>();

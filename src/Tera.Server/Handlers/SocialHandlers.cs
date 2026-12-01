@@ -42,7 +42,7 @@ public sealed class SocialHandlers
             return;
 
         var request = CReviveNowPacket.Decode(packet);
-        if (request.Type is not (0u or 1u or 3u or 5u))
+        if (request.Type is not (0u or 3u))
             return;
 
         session.RestoreFullVitals();

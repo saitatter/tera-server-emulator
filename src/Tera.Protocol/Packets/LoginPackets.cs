@@ -93,24 +93,3 @@ public sealed record SLoginArbiterPacket(bool Success = true)
         return writer.ToArray();
     }
 }
-
-/// <summary>
-/// S_GET_USER_LIST (empty): Minimal empty character list so the client enters the character lobby.
-/// </summary>
-public sealed record SGetUserListEmptyPacket(int MaxCharacters = 8)
-{
-    public byte[] Encode(ushort opcode)
-    {
-        var writer = new PacketWriter(opcode, 64);
-        writer.WriteUInt16(0); // characters count
-        writer.WriteUInt16(0); // characters offset
-        writer.WriteByte(0);   // unk
-        writer.WriteInt32(MaxCharacters);
-        writer.WriteInt32(1);  // unk1
-        writer.WriteInt16(0);  // unk2
-        writer.WriteInt32(40); // max level / account tier hint
-        writer.WriteInt32(0);  // unk3
-        writer.WriteInt32(24); // unk4
-        return writer.ToArray();
-    }
-}

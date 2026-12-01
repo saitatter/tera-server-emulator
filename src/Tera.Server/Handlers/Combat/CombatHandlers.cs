@@ -384,8 +384,16 @@ public sealed partial class CombatHandlers
             }
         }
 
+        float effectiveRootMotion = cast?.RootMotionDistance ?? 0f;
+        if (cast?.MovesCaster == true && MathF.Abs(effectiveRootMotion) < 10f)
+        {
+            float evadeDist = cast.AttackRange > 0f ? Math.Clamp(cast.AttackRange, 150f, 300f) : 250f;
+            // Sorcerer (70100), Archer (60100), and Priest (260100) Backstep evade backward along -heading.
+            bool isBackwardEvade = playerSkillId is 70100 or 60100 or 260100;
+            effectiveRootMotion = isBackwardEvade ? -evadeDist : evadeDist;
+        }
         _ = AdvanceActionStagesAsync(session, session.ZoneVisit, actionId, skillId, stageDurations, invincibleMs,
-            moving, cast?.MovesCaster == true, cast?.RootMotionDistance ?? 0f, cast?.StageAnimSeqs,
+            moving, cast?.MovesCaster == true, effectiveRootMotion, cast?.StageAnimSeqs,
             destX, destY, destZ, target, ct);
     }
 

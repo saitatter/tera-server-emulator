@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Numerics;
 using Tera.Database;
 using Tera.DataCenter;
 using Tera.Protocol;
@@ -171,35 +172,31 @@ public sealed partial class CombatHandlers
     }
 
     [PacketHandler(GameOpcode.C_NOTIFY_LOCATION_IN_ACTION, quiet: true)]
+    [PacketHandler(GameOpcode.C_NOTIFY_LOCATION_IN_DASH, quiet: true)]
     public Task OnNotifyLocationInAction(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (session.ActiveCharacter is null || !session.Alive || packet.Length < 30)
+        if (session.ActiveCharacter is null || !session.Alive || session.ActiveSkill is not { } action
+            || packet.Length is not (30 or 38))
             return Task.CompletedTask;
 
-        float x, y, z;
-        short heading;
-        // GF 115.02 C_NOTIFY_LOCATION_IN_ACTION carries an 8-byte prefix before skillId (38 bytes total)
-        if (packet.Length >= 38)
-        {
-            var reader = new PacketReader(packet);
-            reader.Position = 24; // 4 header + 8 prefix + 8 skillId + 4 stage
-            x = reader.ReadSingle();
-            y = reader.ReadSingle();
-            z = reader.ReadSingle();
-            heading = reader.ReadInt16();
-        }
-        else
-        {
-            var req = CNotifyLocationInActionPacket.Decode(packet);
-            x = req.X;
-            y = req.Y;
-            z = req.Z;
-            heading = req.Heading;
-        }
+        var reader = new PacketReader(packet) { Position = packet.Length - 26 };
+        ulong skillId = reader.ReadUInt64();
+        uint stage = reader.ReadUInt32();
+        if ((skillId & SkillTemplateMask) != (action.SkillId & SkillTemplateMask) || stage != action.Stage)
+            return Task.CompletedTask;
+        float x = reader.ReadSingle();
+        float y = reader.ReadSingle();
+        float z = reader.ReadSingle();
+        short heading = reader.ReadInt16();
 
-        if (ClientSession.IsWorldPosition(x, y, z))
-            session.UpdatePosition(x, y, z, heading);
-        return Task.CompletedTask;
+        if (!(Vector3.DistanceSquared(action.Origin, new(x, y, z)) <= 800f * 800f)
+            || !session.UpdatePosition(x, y, z, heading))
+            return Task.CompletedTask;
+
+        return _world.BroadcastInZoneAsync(session.Space, new SUserLocationInActionPacket
+        {
+            GameId = session.GameId, X = x, Y = y, Z = z, Heading = heading
+        }.Encode(), excludeGameId: session.GameId, ct);
     }
 
     private Task CancelActionAsync(ClientSession session, ulong skillId, uint type, CancellationToken ct) =>
@@ -207,7 +204,7 @@ public sealed partial class CombatHandlers
             ? EndActionAsync(session, action, type, ct)
             : Task.CompletedTask;
 
-    private Task EndActionAsync(ClientSession session, (uint ActionId, ulong SkillId) action, uint type, CancellationToken ct)
+    private Task EndActionAsync(ClientSession session, PlayerAction action, uint type, CancellationToken ct)
     {
         session.ActiveSkill = null;
         session.SkillInvincibleUntil = 0;
@@ -327,7 +324,7 @@ public sealed partial class CombatHandlers
         }
 
         uint actionId = Interlocked.Increment(ref _nextActionId);
-        session.ActiveSkill = (actionId, skillId);
+        session.ActiveSkill = new PlayerAction(actionId, skillId, new(x, y, z));
         session.Player.PressedSkillActionId = heldInput ? actionId : null;
         int invincibleMs = cast?.InvincibleMs ?? 0;
         session.SkillInvincibleUntil = Environment.TickCount64 + invincibleMs;
@@ -343,7 +340,12 @@ public sealed partial class CombatHandlers
         if (cast?.IsNonDamaging != true && !(heldInput && cast?.HitOnRelease == true))
         {
             if (cast?.Projectile is { } projectile)
-                await LaunchProjectileAsync(session, skillId, projectile, x, y, z, heading, destX, destY, destZ, ct);
+            {
+                if (projectile.LaunchDelayMs > 0)
+                    _ = LaunchProjectileAfterDelayAsync(session, session.ZoneVisit, actionId, skillId, projectile, heading, destX, destY, destZ, target, ct);
+                else
+                    await LaunchProjectileAsync(session, skillId, projectile, x, y, z, heading, destX, destY, destZ, target, ct);
+            }
             else
             {
                 var impacts = cast?.Impacts is { Length: > 0 } configuredImpacts
@@ -371,7 +373,8 @@ public sealed partial class CombatHandlers
             }
         }
 
-        _ = AdvanceActionStagesAsync(session, session.ZoneVisit, actionId, skillId, stageDurations, invincibleMs, moving, x, y, z, destX, destY, destZ, target, ct);
+        _ = AdvanceActionStagesAsync(session, session.ZoneVisit, actionId, skillId, stageDurations, invincibleMs,
+            moving, cast?.MovesCaster == true, destX, destY, destZ, target, ct);
     }
 
     private async Task ResolveSkillHitsAfterDelayAsync(
@@ -465,8 +468,7 @@ public sealed partial class CombatHandlers
 
     private async Task AdvanceActionStagesAsync(
         ClientSession session, int zoneVisit, uint actionId, ulong skillId,
-        int[] stageDurations, int invincibleMs, bool moving,
-        float startX, float startY, float startZ,
+        int[] stageDurations, int invincibleMs, bool moving, bool movesCaster,
         float destX, float destY, float destZ, ulong target, CancellationToken ct)
     {
         try
@@ -485,6 +487,7 @@ public sealed partial class CombatHandlers
 
                     if (i + 1 < stageDurations.Length)
                     {
+                        session.ActiveSkill = action with { Stage = (uint)(i + 1) };
                         byte[] nextStage = BuildPlayerActionStage(session, session.X, session.Y, session.Z, session.Heading,
                             skillId, stage: (uint)(i + 1), actionId, moving, destX, destY, destZ, target);
                         await _world.BroadcastInZoneAsync(session.Space, nextStage, excludeGameId: null, ct);
@@ -493,9 +496,10 @@ public sealed partial class CombatHandlers
 
                     // If this was a movement/dodge skill (e.g. Backstep) and the client didn't send an intermediate
                     // location update before S_ACTION_END, advance to the requested destination instead of snapping back
-                    float movedSq = (session.X - startX) * (session.X - startX) + (session.Y - startY) * (session.Y - startY);
-                    float destDistSq = (destX - startX) * (destX - startX) + (destY - startY) * (destY - startY);
-                    if (movedSq < 25f && destDistSq is >= 100f and <= 800f * 800f && ClientSession.IsWorldPosition(destX, destY, destZ))
+                    float movedSq = Vector3.DistanceSquared(action.Origin, new(session.X, session.Y, session.Z));
+                    float destDistSq = Vector3.DistanceSquared(action.Origin, new(destX, destY, destZ));
+                    if (movesCaster && movedSq < 25f && destDistSq is >= 100f and <= 800f * 800f
+                        && ClientSession.IsWorldPosition(destX, destY, destZ))
                         session.UpdatePosition(destX, destY, destZ, session.Heading);
 
                     await EndActionAsync(session, action, 0, ct);

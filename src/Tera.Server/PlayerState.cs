@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Numerics;
 using Tera.Database;
 using Tera.Protocol.Generated;
 using Tera.Protocol.Packets;
 
 namespace Tera.Server;
+
+internal readonly record struct PlayerAction(uint ActionId, ulong SkillId, Vector3 Origin, uint Stage = 0);
 
 /// <summary>
 /// Holds the in-world gameplay state for an active character (vitals, progression,
@@ -36,7 +39,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
     public int BonusAttack { get; set; }
     public int BonusDefense { get; set; }
 
-    internal (uint ActionId, ulong SkillId)? ActiveSkill { get; set; }
+    internal PlayerAction? ActiveSkill { get; set; }
     internal uint? PressedSkillActionId { get; set; }
     internal (int QuestId, int Step, uint MovieId)? QuestMovie { get; set; }
     internal long CollectionRefreshAt { get; set; }

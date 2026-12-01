@@ -42,7 +42,7 @@ public sealed class ClientSession
     public SessionPhase Phase { get; private set; } = SessionPhase.Connecting;
 
     internal int ZoneVisit => Player.ZoneVisit;
-    internal (uint ActionId, ulong SkillId)? ActiveSkill { get => Player.ActiveSkill; set => Player.ActiveSkill = value; }
+    internal PlayerAction? ActiveSkill { get => Player.ActiveSkill; set => Player.ActiveSkill = value; }
     internal Dictionary<uint, Queue<long>> SkillCooldowns => Player.SkillCooldowns;
     internal long SkillInvincibleUntil { get => Player.SkillInvincibleUntil; set => Player.SkillInvincibleUntil = value; }
     internal (int Type, int Id)? ShopContract { get => Player.ShopContract; set => Player.ShopContract = value; }

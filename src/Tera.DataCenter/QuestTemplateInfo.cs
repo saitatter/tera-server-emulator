@@ -65,6 +65,7 @@ public sealed record QuestArea(int ZoneId, int TerritoryId, QuestPosition[] Fenc
 public sealed record QuestWorkObject(int TemplateId, int QuestId, int FirstTask, int LastTask, int PrepareMs, QuestPosition[] Locations)
 {
     public int SocialMotionId { get; init; }
+    public QuestNpc? VisualNpc { get; init; }
     public QuestPosition? Destination { get; init; }
 }
 

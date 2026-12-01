@@ -15,7 +15,7 @@ public sealed partial class WorldSessionTests
         PlayerSkillInfo[] skills =
         [
             new(10705, 12345) { Impacts = [new(0, [new(100)]), new(120, [new(100)])], CooldownGroup = 1, SharedCooldownMs = 900 },
-            new(10705, 23456) { Projectile = new(1000, 500, 35), CooldownGroup = 1 }
+            new(10705, 23456) { Projectile = new(1000, 500, 35, VisualSkillId: 23457), CooldownGroup = 1 }
         ];
         await using var host = new LoopbackGame(withMonster: true, monsterHp: 24_000, playerSkills: skills);
         int character = host.CreateCharacter("CombatRules");
@@ -33,16 +33,24 @@ public sealed partial class WorldSessionTests
         await Task.Delay(350);
         await client.SendAsync(ProjectileCast());
         var launched = SStartUserProjectilePacket.Decode((await client.ReadThroughAsync(GameOpcode.S_START_USER_PROJECTILE))[^1]);
+        Assert.Equal(23457UL, launched.SkillId);
         await client.SendAsync(GameOpcode.C_HIT_USER_PROJECTILE);
         var hits = await client.ReadThroughAsync(GameOpcode.S_END_USER_PROJECTILE);
         var end = SEndUserProjectilePacket.Decode(hits[^1]);
         Assert.Equal(launched.Id, end.Id);
         Assert.Equal(mob.GameId, end.Target);
         Assert.Single(hits, p => OpcodeOf(p) == GameOpcode.S_EACH_SKILL_RESULT && SEachSkillResultPacket.Decode(p).Target == mob.GameId);
+        SActionEndPacket actionEnd;
+        do
+        {
+            actionEnd = SActionEndPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_ACTION_END))[^1]);
+        }
+        while (actionEnd.GameId != launched.GameId);
+        Assert.Equal(16260f, actionEnd.X);
 
         static byte[] ProjectileCast() => new CStartSkillPacket
         {
-            SkillId = 23456, X = 16260, Y = 1253, Z = -4410, DestX = 16500, DestY = 1253, DestZ = -4410
+            SkillId = 0x10000000 | 23456, X = 16260, Y = 1253, Z = -4410, DestX = 16500, DestY = 1253, DestZ = -4410
         }.Encode();
     }
 

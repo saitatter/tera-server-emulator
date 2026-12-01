@@ -24,11 +24,12 @@ public sealed record PlayerSkillInfo(
     public float DamageMultiplier { get; init; } = 1f;
     public int CriticalChanceBasisPoints { get; init; } = 2500;
     public bool HitOnRelease { get; init; }
+    public bool MovesCaster { get; init; }
 }
 
 public sealed record SkillImpact(int DelayMs, SkillArea[] Areas, float DamageMultiplier = 1f);
 
-public readonly record struct SkillArea(float Radius, float Angle = 360f, float Offset = 0f)
+public readonly record struct SkillArea(float Radius, float Angle = 360f, float Offset = 0f, int MaxTargets = 0)
 {
     public bool Contains(float x, float y, float z, short heading, float targetX, float targetY, float targetZ)
     {
@@ -46,4 +47,4 @@ public readonly record struct SkillArea(float Radius, float Angle = 360f, float 
     }
 }
 
-public sealed record ProjectileSpec(float Speed, float Range, float Radius);
+public sealed record ProjectileSpec(float Speed, float Range, float Radius, int LaunchDelayMs = 0, uint VisualSkillId = 0);

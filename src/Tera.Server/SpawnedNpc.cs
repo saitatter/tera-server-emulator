@@ -38,7 +38,7 @@ public sealed class SpawnedNpc
     internal QuestPosition? RoamTarget { get; set; }
 
     public bool IsHostile => !IsAmbientCritter && !Template.IsVillager;
-    internal bool CanBeAttacked => !IsCompanion && (IsHostile || IsAmbientCritter);
+    internal bool CanBeAttacked => !IsCompanion && !Template.IsVillager;
     public bool IsAmbientCritter { get; }
     internal bool IsEncounterNpc { get; set; }
     internal bool IsEncounterBoss { get; set; }

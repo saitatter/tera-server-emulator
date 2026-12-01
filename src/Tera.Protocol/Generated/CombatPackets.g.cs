@@ -996,6 +996,48 @@ public sealed record CNotifyLocationInActionPacket
     }
 }
 
+public sealed record SUserLocationInActionPacket
+{
+    public ulong GameId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_USER_LOCATION_IN_ACTION;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        return writer.ToArray();
+    }
+
+    public static SUserLocationInActionPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        return new SUserLocationInActionPacket
+        {
+            GameId = v_GameId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+        };
+    }
+}
+
 public sealed record SUserStatusPacket
 {
     public ulong GameId { get; init; }

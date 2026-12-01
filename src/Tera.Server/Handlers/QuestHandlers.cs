@@ -389,6 +389,13 @@ public sealed partial class QuestHandlers
 
         var npc = instance.Template;
         var contact = new QuestNpc(npc.HuntingZoneId, npc.TemplateId);
+        if (_visibleWorkObjects.GetValueOrDefault(session.SessionId)?.Find(work => work.Template.VisualNpc == contact
+            && CanUseWorkObject(session, work)) is { } visualWork)
+        {
+            await PrepareWorkObjectAsync(session, visualWork, ct);
+            return;
+        }
+
         int charId = session.ActiveCharacter.Id;
         var story = _quests.GetByCharacter(charId)
             .Select(state => (_catalog.FindQuest(state.QuestId), state.Step))

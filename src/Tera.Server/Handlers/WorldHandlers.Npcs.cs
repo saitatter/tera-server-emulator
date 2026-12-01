@@ -65,9 +65,13 @@ public sealed partial class WorldHandlers
         if (areas is { Length: > 0 })
         {
             float radius = areas.Max(area => MathF.Abs(area.Offset) + area.Radius);
-            return _spatial.QueryNearby(session.Space, x, y, radius, maxCount: int.MaxValue)
-                .Where(npc => npc.CanBeAttacked && areas.Any(area => area.Contains(x, y, z, heading, npc.X, npc.Y, npc.Z)))
-                .Take(6).ToArray();
+            var nearby = _spatial.QueryNearby(session.Space, x, y, radius, maxCount: int.MaxValue)
+                .Where(npc => npc.CanBeAttacked && session.VisibleNpcIds.Contains(npc.GameId)).ToArray();
+            var selected = areas.SelectMany(area => nearby
+                .Where(npc => area.Contains(x, y, z, heading, npc.X, npc.Y, npc.Z))
+                .Take(area.MaxTargets > 0 ? area.MaxTargets : 6)).ToHashSet();
+            int impactLimit = areas.Any(area => area.MaxTargets > 0) ? int.MaxValue : 6;
+            return nearby.Where(selected.Contains).Take(impactLimit).ToArray();
         }
 
         float baseRadius = skill is { AttackRange: > 0f } ? skill.AttackRange : 180f;
@@ -99,6 +103,14 @@ public sealed partial class WorldHandlers
                 return delta <= coneHalfRad;
             })
             .OrderBy(npc => npc.DistanceSqTo(centerX, centerY, z)).Take(6).ToArray();
+    }
+
+    internal SpawnedNpc? GetProjectileAimTarget(ClientSession caster, ulong gameId, float range)
+    {
+        var npc = _spatial.FindNpc(gameId);
+        return npc is { Alive: true, CanBeAttacked: true } && npc.Space == caster.Space
+            && caster.VisibleNpcIds.Contains(gameId) && npc.DistanceSqTo(caster.X, caster.Y, caster.Z) <= range * range
+            ? npc : null;
     }
 
     internal SpawnedNpc? FindProjectileTarget(ClientSession caster, System.Numerics.Vector3 origin,

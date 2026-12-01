@@ -10,8 +10,30 @@ public sealed partial class CombatHandlers
 {
     private long _nextProjectileId;
 
+    private async Task LaunchProjectileAfterDelayAsync(ClientSession session, int visit, uint actionId, ulong skillId,
+        ProjectileSpec projectile, short heading, float destX, float destY, float destZ, ulong target, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(Math.Clamp(projectile.LaunchDelayMs, 1, 4000), ct);
+            await session.RunInWorldAsync(visit, async () =>
+            {
+                if (!session.Alive || session.ActiveSkill?.ActionId != actionId)
+                    return false;
+                await LaunchProjectileAsync(session, skillId, projectile, session.X, session.Y, session.Z,
+                    heading, destX, destY, destZ, target, ct);
+                return true;
+            }, false, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Combat] Projectile launch for action {actionId} failed: {ex.Message}");
+        }
+    }
+
     private async Task LaunchProjectileAsync(ClientSession session, ulong skillId, ProjectileSpec projectile,
-        float x, float y, float z, short heading, float destX, float destY, float destZ, CancellationToken ct)
+        float x, float y, float z, short heading, float destX, float destY, float destZ, ulong target, CancellationToken ct)
     {
         if (projectile.Speed is not (>= 20f and <= 100_000f) || projectile.Range is not (> 0f and <= 10_000f)
             || projectile.Radius is not (> 0f and <= 500f))
@@ -21,8 +43,12 @@ public sealed partial class CombatHandlers
             return;
 
         var origin = new Vector3(x, y, z);
-        var direction = new Vector3(destX, destY, destZ) - origin;
-        if (direction.LengthSquared() < 0.01f || new Vector3(destX, destY, destZ).LengthSquared() < 0.01f)
+        var aim = new Vector3(destX, destY, destZ);
+        var direction = aim.LengthSquared() < 0.01f ? Vector3.Zero : aim - origin;
+        if (direction.LengthSquared() < 0.01f && target != 0
+            && _worldHandlers.GetProjectileAimTarget(session, target, projectile.Range) is { } npc)
+            direction = new Vector3(npc.X, npc.Y, npc.Z) - origin;
+        if (direction.LengthSquared() < 0.01f)
         {
             float angle = heading * MathF.PI / 32768f;
             direction = new Vector3(MathF.Cos(angle), MathF.Sin(angle), 0);
@@ -36,7 +62,8 @@ public sealed partial class CombatHandlers
         WorldSpace space = session.Space;
         await _world.BroadcastInZoneAsync(space, new SStartUserProjectilePacket
         {
-            GameId = session.GameId, TemplateId = (int)session.TemplateId, Id = id, SkillId = skillId,
+            GameId = session.GameId, TemplateId = (int)session.TemplateId, Id = id,
+            SkillId = projectile.VisualSkillId == 0 ? skillId & SkillTemplateMask : projectile.VisualSkillId & SkillTemplateMask,
             X = x, Y = y, Z = z, DestX = destination.X, DestY = destination.Y, DestZ = destination.Z,
             Speed = projectile.Speed, Distance = projectile.Range
         }.Encode(), excludeGameId: null, ct);
@@ -59,7 +86,7 @@ public sealed partial class CombatHandlers
                 return hit.GameId;
             }, 0UL, ct);
             await _world.BroadcastInZoneAsync(space,
-                new SEndUserProjectilePacket { Id = id, Target = target, Unk2 = true }.Encode(), excludeGameId: null, ct);
+                new SEndUserProjectilePacket { Id = id, Target = target }.Encode(), excludeGameId: null, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)

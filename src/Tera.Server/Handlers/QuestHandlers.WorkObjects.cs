@@ -74,7 +74,13 @@ public sealed partial class QuestHandlers
     {
         var req = CPrepareWorkobjectPacket.Decode(packet);
         var work = FindVisibleWorkObject(session, req.GameId);
-        if (work is null || work.InUse || !CanUseWorkObject(session, work))
+        if (work is not null)
+            await PrepareWorkObjectAsync(session, work, ct);
+    }
+
+    private async Task PrepareWorkObjectAsync(ClientSession session, VisibleWorkObject work, CancellationToken ct)
+    {
+        if (work.InUse || !CanUseWorkObject(session, work))
             return;
 
         work.InUse = true;

@@ -45,7 +45,9 @@ The server keys world presence, NPCs, drops, and broadcasts by world space. A so
 
 The explicit catalog in `TERA_GAME_DATA_PATH` loads the same normalized tables as the cache. Use `quests.json` for original definitions. A quest can carry a `StartArea` with a polygon fence and vertical bounds. Set task `Kind` to 9 for a movie with `MovieId` or 10 for teleport with `Destination`. A `Teleport` commits the step and location together. `EncounterSpawns` entries carry an NPC pair, a position, an optional delay in milliseconds, and an optional boss flag. Mark a kill task with `ShareKills` to accept party credit within the configured range. Tasks with unknown types remain at their current step.
 
-Use `player_skills.json` for explicit `CooldownGroup`, `SharedCooldownMs`, `DamageMultiplier`, and `Projectile` settings. A projectile specifies `Speed`, `Range`, and `Radius` in world units. The server sends its launch, evaluates the path against visible monsters in the same world space, and sends the matching end. Impact areas and damage multipliers are also available on individual `Impacts` entries.
+Use `player_skills.json` for explicit `CooldownGroup`, `SharedCooldownMs`, `DamageMultiplier`, and `Projectile` settings. A projectile specifies `Speed`, `Range`, and `Radius` in world units, with optional `LaunchDelayMs` and `VisualSkillId`. The server sends its launch, evaluates the path against visible monsters in the same world space, and sends the matching end. Impact areas support `MaxTargets`. Individual `Impacts` have their own damage multipliers.
+
+A `work_objects.json` record may bind a dedicated NPC template through `VisualNpc` with `HuntingZoneId` and `TemplateId`. The NPC inherits the work object's quest window when it has no explicit phase. The server uses authored NPC placements when available and the work-object positions otherwise. Contact with the visual NPC starts the same range-checked work interaction.
 
 `TERA_GAMEPLAY_RULES_PATH` accepts a JSON object with optional fields. Prices use integer game currency and times use milliseconds.
 

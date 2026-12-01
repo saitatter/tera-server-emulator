@@ -66,7 +66,9 @@ public sealed partial class WorldSessionTests
                     ? "9000\t99\t1\t1\t50\t1\t0\tDynamic Event Mob\n"
                     : "";
                 if (withAmbientCritter)
-                    extraNpcs += "9000\t20\t1\t1\t100\t1\t1\tPassive critter\n";
+                    extraNpcs += "9000\t20\t1\t1\t100\t1\t0\tPassive critter\n9000\t21\t1\t1\t100\t1\t1\tAmbient villager\n";
+                if (withWork)
+                    extraNpcs += "9000\t22\t1\t1\t100\t1\t1\tWork object visual\n";
                 if (withDeliveryPhase)
                     extraNpcs += "599\t116\t1\t1\t100\t1\t1\tDelivery NPC\n599\t122\t1\t1\t100\t1\t1\tEarlier NPC\n";
                 File.WriteAllText(Path.Combine(_data.FullName, "npcs.tsv"),
@@ -76,7 +78,11 @@ public sealed partial class WorldSessionTests
                     + (withDeliveryPhase ? "5\t599\t116\t16340\t1253\t-4410\n5\t599\t122\t16310\t1253\t-4410\n" : ""));
                 if (withAmbientCritter)
                 {
-                    AmbientNpcPlacement[] ambient = [new(new(5, 9000, 20, 16290, 1300, -4393), 123, [])];
+                    AmbientNpcPlacement[] ambient =
+                    [
+                        new(new(5, 9000, 20, 16290, 1300, -4393), 123, []),
+                        new(new(5, 9000, 21, 16310, 1253, -4410), 321, [])
+                    ];
                     File.WriteAllText(Path.Combine(_data.FullName, "ambient_npcs.json"), JsonSerializer.Serialize(ambient));
                 }
                 QuestNpc guide = new(9000, 3);
@@ -107,7 +113,13 @@ public sealed partial class WorldSessionTests
                         new(2, 3, QuestTaskKind.WorkObject, [new([], 1, 81234)], null),
                         new(3, null, QuestTaskKind.DeliverWorkSample, [new([guide], 1)], null)
                     ]) { IsMission = true });
-                    QuestWorkObject[] work = [new(81234, 9102, 2, 2, 10, [new QuestPosition(5, 17000f, 1253f, -4410f)])];
+                    QuestWorkObject[] work =
+                    [
+                        new(81234, 9102, 2, 2, 10, [new QuestPosition(5, 17000f, 1253f, -4410f)])
+                        {
+                            VisualNpc = new(9000, 22)
+                        }
+                    ];
                     File.WriteAllText(Path.Combine(_data.FullName, "work_objects.json"), JsonSerializer.Serialize(work));
                     AchievementTemplate[] achievements = [new(101, "common", 9102), new(102, "Lancer", 9102)];
                     File.WriteAllText(Path.Combine(_data.FullName, "achievements.json"), JsonSerializer.Serialize(achievements));

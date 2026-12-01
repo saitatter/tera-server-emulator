@@ -266,10 +266,11 @@ public sealed partial class GameDataCatalog
                     continue;
                 float angle = GetFloatAttr(doc, area, "rangeAngle", 360f);
                 float offset = GetFloatAttr(doc, area, "offsetDistance", 0f);
+                int maxTargets = Math.Clamp(GetIntAttr(doc, area, "maxCount"), 0, 64);
                 if (!timings.TryGetValue(delay, out var areas))
                     timings.Add(delay, areas = []);
                 areas.Add(new SkillArea(radius, angle is > 0f and <= 360f ? angle : 360f,
-                    float.IsFinite(offset) ? Math.Clamp(offset, -10_000f, 10_000f) : 0f));
+                    float.IsFinite(offset) ? Math.Clamp(offset, -10_000f, 10_000f) : 0f, maxTargets));
             }
         }
 
@@ -288,7 +289,7 @@ public sealed partial class GameDataCatalog
             ? Math.Clamp(GetIntAttr(doc, invincibility, "endTime"), 0, 30_000) : 0;
         string type = GetStringAttr(doc, skill, "type");
         uint redirect = type == "change" ? (uint)Math.Max(0, GetIntAttr(doc, Child(skill, "ConnectSkill"), "redirectSkill")) : 0;
-        bool isNonDamaging = type == "counter"
+        bool isNonDamaging = (type is "counter" or "evade")
             && float.TryParse(GetStringAttr(doc, skill, "totalAtk"), CultureInfo.InvariantCulture, out float attack)
             && attack == 0f;
 
@@ -316,8 +317,37 @@ public sealed partial class GameDataCatalog
             hitDelayMs, areaRange, largestArea.Angle > 0 ? largestArea.Angle : 360f, largestArea.Offset)
         {
             Impacts = impacts,
-            HitOnRelease = type is "charge" or "movingCharge"
+            HitOnRelease = type is "charge" or "movingCharge",
+            MovesCaster = type == "evade",
+            Projectile = ReadProjectile(doc, skill, skillId, timeRate)
         };
+    }
+
+    // Bullet rows provide timing and the visual skill ID. Their range and collision radius require separate evidence.
+    private static readonly Dictionary<int, (float Range, float Radius)> ProjectileGeometryByCategory = new()
+    {
+        [5001] = (1800f, 45f)
+    };
+
+    private static ProjectileSpec? ReadProjectile(DataCenterDocument doc, DcElement skill, uint skillId, float timeRate)
+    {
+        var bullet = doc.GetChildren(skill).FirstOrDefault(element => doc.GetName(element.NameIndex) == "Bullet");
+        float flightMs = GetFloatAttr(doc, bullet, "flyingDuration");
+        int visualSkill = GetIntAttr(doc, bullet, "shotSkill");
+        if (!(flightMs > 0) || visualSkill <= 0 || (uint)GetIntAttr(doc, bullet, "startSkill") != skillId)
+            return null;
+
+        foreach (string token in GetStringAttr(doc, skill, "category").Split(','))
+        {
+            if (!int.TryParse(token, CultureInfo.InvariantCulture, out int category)
+                || !ProjectileGeometryByCategory.TryGetValue(category, out var geometry))
+                continue;
+
+            float detachMs = GetFloatAttr(doc, bullet, "detachTime");
+            return new ProjectileSpec(geometry.Range * 1000f * timeRate / flightMs, geometry.Range, geometry.Radius,
+                Math.Max(0, (int)MathF.Round(detachMs / timeRate)), (uint)visualSkill);
+        }
+        return null;
     }
 
     internal static bool TryParseClassId(string className, out int classId)
@@ -688,14 +718,21 @@ public sealed partial class GameDataCatalog
             // (or from an auto-chained follow-up quest when the WorkObject is the final step).
             QuestPosition? destination = ResolveWorkObjectDestination(quest, GetIntAttr(doc, item, "firstTaskId"),
                 GetIntAttr(doc, item, "lastTaskId"), locations);
-            _workObjects[id] = new QuestWorkObject(id, quest, GetIntAttr(doc, item, "firstTaskId"),
+            AddWorkObject(new QuestWorkObject(id, quest, GetIntAttr(doc, item, "firstTaskId"),
                 GetIntAttr(doc, item, "lastTaskId"), GetIntAttr(doc, item, "prepareDuration"), locations.Distinct().ToArray())
             {
                 SocialMotionId = GetIntAttr(doc, item, "socialMotionId"),
+                VisualNpc = WorkObjectVisuals.TryGetValue(id, out var actor) ? actor : null,
                 Destination = destination
-            };
+            });
         }
     }
+
+    // Client work-object templates and separate visual NPCs have independent IDs.
+    private static readonly Dictionary<int, QuestNpc> WorkObjectVisuals = new()
+    {
+        [81813] = new(599, 202)
+    };
 
     private QuestPosition? ResolveWorkObjectDestination(int questId, int firstTaskId, int lastTaskId, List<QuestPosition> locations)
     {

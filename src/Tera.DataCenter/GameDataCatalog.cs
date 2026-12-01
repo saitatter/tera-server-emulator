@@ -46,7 +46,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=17";
+    private const string CacheSchema = "schema=18";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -199,6 +199,28 @@ public sealed partial class GameDataCatalog
     }
 
     public QuestWorkObject? FindWorkObject(int templateId) => _workObjects.GetValueOrDefault(templateId);
+
+    private void AddWorkObject(QuestWorkObject work)
+    {
+        _workObjects[work.TemplateId] = work;
+        if (work.VisualNpc is not { } visual || !_npcs.TryGetValue((visual.HuntingZoneId, visual.TemplateId), out var npc))
+            return;
+
+        if (npc.AppearQuestId == 0 && npc.HideQuestId == 0)
+        {
+            _npcs[(visual.HuntingZoneId, visual.TemplateId)] = npc with
+            {
+                AppearQuestId = work.QuestId,
+                AppearQuestTaskId = work.FirstTask,
+                HideQuestId = work.QuestId,
+                HideQuestTaskId = work.LastTask
+            };
+        }
+
+        if (GetSpawnsForNpc(visual).Count == 0)
+            foreach (var position in work.Locations.Distinct())
+                AddSpawn(new NpcSpawnPoint(position.ZoneId, visual.HuntingZoneId, visual.TemplateId, position.X, position.Y, position.Z));
+    }
     public QuestCollection? FindQuestCollection(int templateId) => _questCollections.GetValueOrDefault(templateId);
     public bool IsQuestObjectiveItem(uint itemId) => _questObjectiveItems.Contains(itemId);
     public int FindVillagerDialogue(QuestNpc npc) => _villagerDialogues.GetValueOrDefault(npc).TextId;

@@ -203,7 +203,7 @@ public sealed partial class GameDataCatalog
         {
             using var file = File.OpenRead(workObjectsPath);
             foreach (var item in JsonSerializer.Deserialize<QuestWorkObject[]>(file) ?? [])
-                catalog._workObjects[item.TemplateId] = item;
+                catalog.AddWorkObject(item);
         }
 
         string questCollectionsPath = Path.Combine(cacheDir, "quest_collections.json");

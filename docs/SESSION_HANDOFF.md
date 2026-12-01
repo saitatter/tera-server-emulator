@@ -3,13 +3,20 @@
 ## Current Setup
 - **Repository:** `tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0). Machine-specific paths and local-only notes live in the gitignored `docs/LOCAL_NOTES.md`.
 - **Target Client:** GF EU `115.02` x64 (`TERA.exe`, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`), configured via `--client` / `TERA_CLIENT_EXE` and `TERA_DATACENTER_PATH`.
-- **Server Capabilities:** `Tera.Server` defaults to `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **200** routes or send sites. Cache schema 17 includes the Torn Zo-Zo quest phase.
+- **Server Capabilities:** `Tera.Server` defaults to `127.0.0.1:7801` and `http://127.0.0.1:7802/`. The source registers 2,156 mapped opcodes with **202** routes or send sites. Cache schema 18 includes native bullet timing, impact target caps, and work-object visual actors.
 - **Latest Additions (2026-12-01):**
   - **DataCenter quests**: Permits configured territory starts, explicit scripted effects and prerequisite-linked follow-ups. Unknown effects remain at the active step. The later Stepstone quests still need their declared triggers and effects. [Gameplay fidelity audit](STATUS.md#gameplay-fidelity-audit)
   - **Multiplayer, Combat & Protocol Fixes**: Peer reappearance uses ordered despawn and spawn packets. Cooldown updates and rejections use packed action skill IDs. Ambient critters use terrain-relative GF territory data. The server sends completed mission history and exposes the correct NPC for the saved toy delivery.
   - **Avalonia `Tera.Launcher`**: Native Avalonia UI 11.2.5 (`net9.0`) with 1–4 client windowed multiboxing (`SCREENMODE=2`, primary-monitor clamping).
-  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 56 tests, including 47 protocol tests.
+  - **Verification**: Release build succeeded with zero warnings and errors. The suite passed all 58 tests, including 49 protocol tests.
 - **User Preference:** Never launch `TERA.exe` / `Tera.Launcher` from the agent's non-interactive background session (the game window does not appear on the user's desktop). The user launches `Tera.Launcher` from their own desktop PowerShell.
+
+## Fireball, Backstep and Anya's Doll on 2026-12-01
+
+- Both desktop characters had reached quest `59902` task 9. Work object `81813` uses a transparent mesh in GF. The visible repaired doll is NPC `599:202`. A configurable work-object visual binding phases the NPC by the work object's task window and routes contact to the same interaction as the transparent object.
+- Fireball's `Bullet` row supplies the native visual skill, detach time, and flight time. The server uses one collision along the projectile path. The current calibrated category is Fireball. Other categories need range and collision evidence. Parsed area target caps also apply to direct impacts.
+- Action and dash movement requests use the same validated update path. The action end uses the accepted position. The goats near Sticky Grass are present in the GF territory data and retain their noncombat villager flag. The moles remain passive combat targets.
+- The GF catalog smoke verified one Fireball hit, a Backstep end at the reported position, the ten goat spawn flags, and reaching zone `9827` through the doll. Desktop projectile and doll rendering and the client-generated Backstep request still need a retest. [Protocol evidence](PROTOCOL.md#projectile-dash-and-work-object-evidence)
 
 ## Second Desktop Retest on 2026-12-01
 
@@ -133,7 +140,7 @@
    - Added mounts (`S_MOUNT_VEHICLE`, `S_UNMOUNT_VEHICLE`, `C_UNMOUNT_VEHICLE`, `+130` run speed bonus, `!mount`), abnormalities (`S_ABNORMALITY_BEGIN`, `S_ABNORMALITY_REFRESH`, `S_ABNORMALITY_END`, `!buff`), and interactive campfires (`S_SPAWN_BONFIRE`, `S_DESPAWN_BONFIRE`, item `600` & `!campfire`).
 
 ## Next Investigation Target
-1. Retest both desktop peer views, the party panel, visible cooldown sweeps, the level 1 passive label, Zo-Zo and abandon on the new build. Record the client request, if any, immediately after clicking Add to Quest Tracker.
+1. Retest the Fireball effect, Backstep end position and the visible doll on the new build. Continue the two-client checks for peers, party, visible cooldowns and passive labels. Record any client request at the Add to Quest Tracker click.
 2. Establish the GF desktop event parameters for `59906`. The generic runtime now verifies solo isolation, event scheduling and persisted travel with original test definitions. [Roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
 3. Exercise `59903` and `59904` end to end in the GF desktop client. Retest implemented combat timing, hotbar usage, and NPC attack feedback. Continue with per-hit combat and the remaining tutorial quest effects.
 4. Confirm native Tikat Shop / Dressing Room activation and validate one category and one product before streaming the full catalog. See [First Login and Client Panels](CLIENT_UI.md).

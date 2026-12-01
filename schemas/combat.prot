@@ -198,6 +198,14 @@ packet C_NOTIFY_LOCATION_IN_ACTION {
     int16 Heading;
 }
 
+packet S_USER_LOCATION_IN_ACTION {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+}
+
 packet S_USER_STATUS {
     uint64 GameId;
     uint32 Status;

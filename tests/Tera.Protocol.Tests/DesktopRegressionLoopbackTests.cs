@@ -175,6 +175,66 @@ public sealed partial class WorldSessionTests
     }
 
     [Fact]
+    public async Task WorkObjectVisualFollowsTheTaskAndStartsItsInteraction()
+    {
+        await using var host = new LoopbackGame(withMonster: true, withWork: true);
+        int character = host.CreateCharacter("ActiveWork");
+        Assert.True(host.Quests.Accept(character, 9102, 2, 1));
+        var client = await host.ConnectAsync();
+        var entry = await client.EnterWorldAsync(character);
+        var work = SSpawnWorkobjectPacket.Decode(Assert.Single(entry, p => OpcodeOf(p) == GameOpcode.S_SPAWN_WORKOBJECT));
+        var prop = Assert.Single(entry.Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC).Select(p => SSpawnNpcPacket.Decode(p)),
+            npc => npc.TemplateId == 22);
+        Assert.Equal((work.X, work.Y, work.Z), (prop.X, prop.Y, prop.Z));
+
+        var other = await host.ConnectAsync();
+        var withoutTask = await other.EnterWorldAsync(host.CreateCharacter("NoWork"));
+        Assert.DoesNotContain(withoutTask, p => OpcodeOf(p) == GameOpcode.S_SPAWN_WORKOBJECT
+            || OpcodeOf(p) == GameOpcode.S_SPAWN_NPC && SSpawnNpcPacket.Decode(p).TemplateId == 22);
+
+        await client.SendLocationAsync(work.X);
+        await client.SendAsync(new CNpcContactPacket { GameId = prop.GameId }.Encode());
+        var preparation = SPrepareWorkobjectPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_PREPARE_WORKOBJECT))[^1]);
+        Assert.Equal(work.GameId, preparation.WorkObject);
+        await client.ReadThroughAsync(GameOpcode.S_PREPARE_DONE_WORKOBJECT);
+        await client.BarrierAsync();
+        Assert.Equal(3, host.Quests.Get(character, 9102)?.Step);
+    }
+
+    [Fact]
+    public async Task DashLocationUpdatesOnlyItsActiveStageAndSurvivesActionEnd()
+    {
+        const ulong skill = 0x10000000 | 70100;
+        PlayerSkillInfo[] skills = [new(10705, 70100, StageDurationsMs: [700], IsNonDamaging: true) { MovesCaster = true }];
+        await using var host = new LoopbackGame(playerSkills: skills);
+        var client = await host.ConnectAsync();
+        var other = await host.ConnectAsync();
+        await client.EnterWorldAsync(host.CreateCharacter("DashCaster"));
+        await other.EnterWorldAsync(host.CreateCharacter("DashObserver"));
+
+        await client.SendAsync(new CStartSkillPacket { SkillId = skill, X = 16260, Y = 1253, Z = -4410 }.Encode());
+        await client.ReadThroughAsync(GameOpcode.S_ACTION_STAGE);
+        await SendDashAsync(stage: 1, x: 16100);
+        await SendDashAsync(stage: 0, x: 15000);
+        await SendDashAsync(stage: 0, x: 15960);
+        var peerPackets = await other.ReadThroughAsync(GameOpcode.S_USER_LOCATION_IN_ACTION);
+        var peerLocation = SUserLocationInActionPacket.Decode(peerPackets[^1]);
+        Assert.Equal(15960, peerLocation.X);
+        var end = SActionEndPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_ACTION_END))[^1]);
+        Assert.Equal((15960f, 1253f, -4410f), (end.X, end.Y, end.Z));
+
+        Task SendDashAsync(uint stage, float x) => client.SendAsync(GameOpcode.C_NOTIFY_LOCATION_IN_DASH, writer =>
+        {
+            writer.WriteUInt64(skill);
+            writer.WriteUInt32(stage);
+            writer.WriteSingle(x);
+            writer.WriteSingle(1253);
+            writer.WriteSingle(-4410);
+            writer.WriteInt16(0);
+        });
+    }
+
+    [Fact]
     public async Task GroundedAmbientNpcCanBeAttackedWithoutAggro()
     {
         await using var host = new LoopbackGame(withMonster: true, withAmbientCritter: true);
@@ -185,6 +245,13 @@ public sealed partial class WorldSessionTests
         Assert.Equal((16290f, 1300f, -4393f), (critter.X, critter.Y, critter.Z));
         Assert.False(critter.Villager);
         Assert.False(critter.Aggressive);
+        var villager = entry.Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC).Select(p => SSpawnNpcPacket.Decode(p))
+            .Single(p => p.TemplateId == 21);
+        Assert.True(villager.Villager);
+        Assert.False(villager.Aggressive);
+        await client.CastAtAsync(villager.GameId, 16260);
+        Assert.DoesNotContain(await client.ReadThroughAsync(GameOpcode.S_ACTION_END),
+            p => OpcodeOf(p) == GameOpcode.S_EACH_SKILL_RESULT);
         await client.CastAtAsync(critter.GameId, 16260);
         var damage = SEachSkillResultPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_EACH_SKILL_RESULT))[^1]);
         Assert.Equal(critter.GameId, damage.Target);

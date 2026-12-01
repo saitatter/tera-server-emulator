@@ -26,8 +26,7 @@ public sealed partial class QuestHandlers
 
     internal bool IsNpcVisible(ClientSession session, NpcTemplateInfo template)
     {
-        if (template.AppearQuestId == 0 && template.HideQuestId == 0
-            && !(template.HuntingZoneId == 599 && template.TemplateId is 116 or 122))
+        if (template.AppearQuestId == 0 && template.HideQuestId == 0)
             return true;
         if (session.ActiveCharacter is not { } character)
             return true;
@@ -38,14 +37,6 @@ public sealed partial class QuestHandlers
 
     internal static bool IsNpcVisible(NpcTemplateInfo template, IReadOnlyDictionary<int, CharacterQuestRecord> known)
     {
-        // The delivery task itself targets the second Anya template.
-        if (template.HuntingZoneId == 599 && template.TemplateId is 116 or 122)
-        {
-            bool deliveryPhase = known.TryGetValue(59902, out var q59902)
-                && (q59902.Completed || q59902.ReadyToTurnIn || q59902.Step >= 8);
-            return template.TemplateId == 116 ? deliveryPhase : !deliveryPhase;
-        }
-
         if (template.AppearQuestId > 0)
         {
             if (!known.TryGetValue(template.AppearQuestId, out var appear))
@@ -61,6 +52,7 @@ public sealed partial class QuestHandlers
         {
             bool hidden = template.HideQuestTaskId > 0
                 ? hide.Completed || hide.ReadyToTurnIn || hide.Step > template.HideQuestTaskId
+                    || (template.HideAtTaskStart && hide.Step == template.HideQuestTaskId)
                 : hide.Completed;
             if (hidden)
                 return false;

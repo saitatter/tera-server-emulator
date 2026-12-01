@@ -45,7 +45,7 @@ The [roadmap](../ROADMAP.md#phase-6--gameplay-fidelity) gives the implementation
 
 - NPC chase uses extracted skill reach for attack selection. A headless run using the schema-30 GF catalog observed Varkas close the gap and apply damage. Target selection returned the full NPC HP values. Desktop verification of damage numbers and HP bars is pending.
 - `To Stop the Ghilliedhus` (`59904`) awards XP and copper at the intermediate visit and a class weapon at final turn-in. A headless turn-in at Emun persisted the Sorcerer weapon. Emun's dialogue string still promises a horse. The Bay Gelding and Tulpar books are in the GF payout for `For the Federation!` (`59911`). The earlier Stepstone events still limit access to that turn-in.
-- The catalog fills missing GF NPC phase bounds and work-object effect links with tutorial defaults. The underlying quest filter and work resolver already operate on data. [Protocol evidence](PROTOCOL.md#npc-phases-and-work-object-effects)
+- Cache schema 31 keeps GF extraction independent of server world content. The configuration supplies NPC phases, fallback placements, visual contact aliases, teleport links, and work effects. A local import added 809 compatible NPC phases and 30 work definitions to the checked-in defaults. It skipped 338 NPC phase records with missing or incompatible GF references. [Protocol evidence](PROTOCOL.md#npc-phases-and-work-object-effects)
 
 ## Configurable Gameplay Runtime
 

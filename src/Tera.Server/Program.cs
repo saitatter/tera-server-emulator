@@ -30,22 +30,42 @@ OpcodeMap opcodes = !string.IsNullOrWhiteSpace(config.OpcodeMapPath) && File.Exi
 
 GameDataCatalog catalog = GameDataCatalog.Empty;
 string gameDataCacheDir = Path.Combine("data", "game_data");
+bool useDefaultWorldContent = false;
 if (Environment.GetEnvironmentVariable("TERA_GAME_DATA_PATH") is { Length: > 0 } catalogPath)
 {
     if (!Directory.Exists(catalogPath))
         throw new DirectoryNotFoundException(catalogPath);
     catalog = GameDataCatalog.LoadFromDirectory(catalogPath);
+    useDefaultWorldContent = catalog.DataCenterVersion == 387463;
 }
 else if (Directory.Exists(gameDataCacheDir) || File.Exists(config.DataCenterPath))
 {
     var sw = System.Diagnostics.Stopwatch.StartNew();
     catalog = GameDataCatalog.LoadOrBuildCache(config.DataCenterPath, gameDataCacheDir);
+    useDefaultWorldContent = true;
     sw.Stop();
     Console.WriteLine($"DataCenter  : v{catalog.DataCenterVersion} ({catalog.SkillTemplateCount} skill sets, {catalog.NpcTemplateCount} NPCs, {catalog.SpawnPointCount} spawns, {catalog.QuestCount} quests, {catalog.ShopItemCount} shop items) loaded in {sw.ElapsedMilliseconds} ms");
 }
 else
 {
     Console.WriteLine("DataCenter  : not found (running with fallback starter skills)");
+}
+
+string? worldContentPath = Environment.GetEnvironmentVariable("TERA_WORLD_CONTENT_PATH");
+WorldContent? worldContent = null;
+if (!string.IsNullOrWhiteSpace(worldContentPath))
+    worldContent = WorldContent.Load(worldContentPath);
+else if (useDefaultWorldContent)
+{
+    string localContent = Path.Combine("data", "world_content.local.json");
+    string defaultContent = Path.Combine("config", "world_content.json");
+    worldContent = File.Exists(localContent) ? WorldContent.Load(localContent)
+        : File.Exists(defaultContent) ? WorldContent.Load(defaultContent) : WorldContent.LoadDefault();
+}
+if (worldContent is not null)
+{
+    catalog.ApplyWorldContent(worldContent);
+    Console.WriteLine($"World content: {worldContent.NpcPhases.Length} NPC phase entries, {worldContent.WorkEffects.Length} work effect entries");
 }
 
 var game = new GameServer(config, opcodes, catalog);

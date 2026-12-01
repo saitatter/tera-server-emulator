@@ -319,7 +319,7 @@ public sealed partial class QuestHandlers
         CreditObjectivesAsync(session, kind, objective => objective.Targets.Contains(new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId)), ct);
 
     private async Task<bool> CreditObjectivesAsync(ClientSession session, QuestTaskKind kind, Func<QuestObjective, bool> matches,
-        CancellationToken ct, ulong collectedGameId = 0, QuestPosition? destination = null, bool sharedKill = false)
+        CancellationToken ct, ulong collectedGameId = 0, VisibleWorkObject? work = null, bool sharedKill = false)
     {
         if (session.ActiveCharacter is not { } character)
             return false;
@@ -329,11 +329,11 @@ public sealed partial class QuestHandlers
         var updated = new List<CharacterQuestRecord>();
         bool inventoryChanged = false;
         bool rebuildQuestMarkers = false;
-        QuestTravel? travel = destination is { ZoneId: > 0 } pos && ClientSession.IsWorldPosition(pos.X, pos.Y, pos.Z)
-            ? new QuestTravel(pos.ZoneId, pos.X, pos.Y, pos.Z, session.Heading) : null;
+        QuestTravel? travel = work?.Template.Destination is { ZoneId: > 0 } pos && ClientSession.IsWorldPosition(pos.X, pos.Y, pos.Z)
+            ? new QuestTravel(pos.ZoneId, pos.X, pos.Y, pos.Z, work.Template.TeleportHeading ?? session.Heading) : null;
         foreach (var q in active)
         {
-            if (_catalog.FindQuest(q.QuestId) is not { } template
+            if ((work is not null && work.Template.QuestId != q.QuestId) || _catalog.FindQuest(q.QuestId) is not { } template
                 || template.FindTask(q.Step) is not { } task || task.Kind != kind || (sharedKill && !task.ShareKills))
                 continue;
 
@@ -367,6 +367,7 @@ public sealed partial class QuestHandlers
                 ..task.ConsumedItems.Select(item => new QuestInventoryChange(item.ItemId, -(int)item.Amount)),
                 ..task.GrantedItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount)),
                 ..task.RestoredItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount, RestoreMissing: true)),
+                ..(work?.Template.GrantItems ?? []).Select(item => new QuestInventoryChange(item.ItemId, checked((int)item.Amount))),
                 ..RewardItems(stepReward, character.Class),
                 ..(stepPatch?.GrantItems ?? []).Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount))
             ];
@@ -374,6 +375,9 @@ public sealed partial class QuestHandlers
                 nextTask?.Id ?? 0, nextTask?.TargetCount ?? 0, changes.Length == 0 ? null : changes, progression, travel);
             if (next is null)
                 continue;
+
+            if (work is not null)
+                await ApplyWorkOutcomeAsync(session, work, ct);
 
             if (kind == QuestTaskKind.Kill)
                 rebuildQuestMarkers |= next.Step != task.Id
@@ -384,7 +388,12 @@ public sealed partial class QuestHandlers
             {
                 if (progression is { } earnedState)
                     session.ApplyPersistedProgression(earnedState);
-                await _worldHandlers.LoadPersistedLocationAsync(session, exit.ZoneId, exit.X, exit.Y, exit.Z, ct);
+                if (work?.Template is { DepartureScriptId: > 0 } departure)
+                    await session.SendPacketAsync(new SStartActionScriptPacket
+                    {
+                        GameId = session.GameId, ScriptId = departure.DepartureScriptId
+                    }.Encode(), ct);
+                await _worldHandlers.LoadPersistedLocationAsync(session, exit.ZoneId, exit.X, exit.Y, exit.Z, ct, exit.Heading);
                 return true;
             }
 

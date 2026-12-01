@@ -1,0 +1,40 @@
+{
+  "npcPhases": [
+    { "npc": { "huntingZoneId": 599, "templateId": 116 }, "shapeId": 400020, "appear": { "questId": 59902, "taskId": 8 }, "hide": { "questId": 59902, "taskId": 10 } },
+    { "npc": { "huntingZoneId": 599, "templateId": 117 }, "shapeId": 400010, "hide": { "questId": 59902, "taskId": 10 } },
+    { "npc": { "huntingZoneId": 599, "templateId": 118 }, "shapeId": 400090, "hide": { "questId": 59902, "taskId": 10 } },
+    { "npc": { "huntingZoneId": 599, "templateId": 119 }, "shapeId": 400050, "hide": { "questId": 59902, "taskId": 10 } },
+    { "npc": { "huntingZoneId": 599, "templateId": 120 }, "shapeId": 400040, "hide": { "questId": 59902, "taskId": 10 } },
+    { "npc": { "huntingZoneId": 599, "templateId": 121 }, "shapeId": 530980, "hide": { "questId": 59902, "taskId": 10 } },
+    { "npc": { "huntingZoneId": 599, "templateId": 122 }, "shapeId": 400020, "hide": { "questId": 59902, "taskId": 8 } },
+    { "npc": { "huntingZoneId": 599, "templateId": 123 }, "shapeId": 800120, "hide": { "questId": 59902, "taskId": 10 } },
+    { "npc": { "huntingZoneId": 599, "templateId": 201 }, "shapeId": 905721, "appear": { "questId": 59902, "taskId": 4 }, "hide": { "questId": 59902, "taskId": 4 }, "hideAfterTask": true },
+    { "npc": { "huntingZoneId": 599, "templateId": 202 }, "shapeId": 905720, "appear": { "questId": 59902, "taskId": 8 }, "hide": { "questId": 59902, "taskId": 10 } },
+    { "npc": { "huntingZoneId": 827, "templateId": 100 }, "hide": { "questId": 59902 } },
+    { "npc": { "huntingZoneId": 827, "templateId": 105 }, "appear": { "questId": 59902 }, "hide": { "questId": 59903, "taskId": 1 }, "hideAfterTask": true },
+    { "npc": { "huntingZoneId": 827, "templateId": 106 }, "shapeId": 400020, "appear": { "questId": 59903, "taskId": 2 }, "hide": { "questId": 59904, "taskId": 2 } },
+    { "npc": { "huntingZoneId": 827, "templateId": 109 }, "shapeId": 400020, "appear": { "questId": 59905, "taskId": 4 }, "hide": { "questId": 59905, "taskId": 4 }, "hideAfterTask": true },
+    { "npc": { "huntingZoneId": 827, "templateId": 222 }, "shapeId": 530011, "appear": { "questId": 59903, "taskId": 2 }, "hide": { "questId": 59904, "taskId": 2 } },
+    { "npc": { "huntingZoneId": 827, "templateId": 223 }, "shapeId": 530011, "appear": { "questId": 59904, "taskId": 3 }, "hide": { "questId": 59905, "taskId": 1 } },
+    { "npc": { "huntingZoneId": 827, "templateId": 241 }, "shapeId": 730250, "appear": { "questId": 59905, "taskId": 2 }, "hide": { "questId": 59905, "taskId": 2 }, "hideAfterTask": true },
+    { "npc": { "huntingZoneId": 827, "templateId": 242 }, "shapeId": 530011, "appear": { "questId": 59904, "taskId": 2 }, "hide": { "questId": 59904, "taskId": 3 } }
+  ],
+  "npcPlacements": [
+    { "continentId": 5, "huntingZoneId": 599, "templateId": 202, "x": 18487.5, "y": 2956, "z": -4390.5 },
+    { "continentId": 9827, "huntingZoneId": 827, "templateId": 241, "x": -11455.6, "y": -21933.4, "z": -3317.3 }
+  ],
+  "workVisuals": [
+    { "templateId": 81813, "npc": { "huntingZoneId": 599, "templateId": 202 } },
+    { "templateId": 81818, "npc": { "huntingZoneId": 827, "templateId": 241 } }
+  ],
+  "workEffects": [
+    { "templateId": 81812, "questId": 59910, "firstTask": 2, "lastTask": 3, "teleportId": 5990100, "departureScriptId": 40000 },
+    { "templateId": 81813, "questId": 59902, "firstTask": 9, "lastTask": 9, "teleportId": 5990200, "departureScriptId": 5990001 },
+    { "templateId": 81818, "questId": 59905, "firstTask": 2, "lastTask": 2, "teleportId": 8270100, "departureScriptId": 5990009 }
+  ],
+  "teleports": [
+    { "id": 5990100, "zoneId": 9829, "destination": { "zoneId": 9829, "x": 52076, "y": -145739, "z": 560 } },
+    { "id": 5990200, "zoneId": 9827, "destination": { "zoneId": 9827, "x": -12142, "y": -27790, "z": -4393 } },
+    { "id": 8270100, "zoneId": 9828, "destination": { "zoneId": 9828, "x": 19551, "y": 8799, "z": -3265 }, "heading": -32768 }
+  ]
+}

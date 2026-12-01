@@ -215,6 +215,8 @@ public sealed partial class WorldHandlers
                 if (npc.IsEncounterNpc)
                 {
                     _activeNpcs.Remove(npc);
+                    if (npc.WorkOrigin is not null)
+                        _spatial.RemoveNpc(npc);
                     continue;
                 }
                 if (now >= npc.RespawnAtMs)

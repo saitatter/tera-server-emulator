@@ -512,8 +512,12 @@ public sealed partial class WorldSessionTests
         var work = SSpawnWorkobjectPacket.Decode(contacted.Single(packet => OpcodeOf(packet) == GameOpcode.S_SPAWN_WORKOBJECT));
         Assert.True(host.Quests.Accept(character, 9104, step: 1, targetCount: 1));
         await client.SendAsync(new CPrepareWorkobjectPacket { GameId = work.GameId }.Encode());
-        var target = new PacketReader((await client.ReadThroughAsync(GameOpcode.S_LOAD_TOPO))[^1]);
+        var travelPackets = await client.ReadThroughAsync(GameOpcode.S_LOAD_TOPO);
+        var departure = SStartActionScriptPacket.Decode(Assert.Single(travelPackets, p => OpcodeOf(p) == GameOpcode.S_START_ACTION_SCRIPT));
+        Assert.Equal(900003u, departure.ScriptId);
+        var target = new PacketReader(travelPackets[^1]);
         Assert.Equal(9827, target.ReadInt32());
+        Assert.Equal(16384, host.Characters.GetById(character)!.Heading);
         await client.FinishLoadingAsync();
         Assert.Equal(10, host.Quests.Get(character, 9103)!.Step);
         await client.SendLocationAsync(-13900f, -22100f, -4500f);

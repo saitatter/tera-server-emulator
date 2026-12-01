@@ -107,23 +107,26 @@ public sealed partial class QuestHandlers
                 if (FindVisibleWorkObject(session, work.GameId) != work)
                     return false;
 
-                bool inRange = CanUseWorkObject(session, work);
+                bool travelReady = work.Template.Destination is { } position
+                    ? position.ZoneId > 0 && ClientSession.IsWorldPosition(position.X, position.Y, position.Z)
+                    : work.Template.TeleportId == 0;
+                bool canFinish = travelReady && CanUseWorkObject(session, work);
                 await session.SendPacketAsync(new SPrepareDoneWorkobjectPacket
                 {
                     User = session.GameId,
                     WorkObject = work.GameId,
-                    Success = inRange
+                    Success = canFinish
                 }.Encode(), ct);
                 if (work.Template.SocialMotionId > 0)
                     await session.SendPacketAsync(new SSocialCancelPacket { Target = session.GameId }.Encode(), ct);
 
-                if (inRange)
+                if (canFinish)
                 {
                     if (work.Template.EndScriptId > 0)
                         await session.SendPacketAsync(new SStartActionScriptPacket { GameId = work.GameId, ScriptId = work.Template.EndScriptId }.Encode(), ct);
                     await CreditObjectivesAsync(session, QuestTaskKind.WorkObject,
                         objective => objective.WorkObjectId == work.Template.TemplateId, ct,
-                        destination: work.Template.Destination);
+                        work: work);
                 }
 
                 work.InUse = false;
@@ -136,6 +139,21 @@ public sealed partial class QuestHandlers
         catch (Exception ex)
         {
             Console.WriteLine($"[Session {session.SessionId}] Work object {work.Template.TemplateId}: {ex.Message}");
+        }
+    }
+
+    private async Task ApplyWorkOutcomeAsync(ClientSession session, VisibleWorkObject work, CancellationToken ct)
+    {
+        if (work.Template.Outcomes.Length == 0)
+            return;
+        float roll = Random.Shared.NextSingle();
+        foreach (var outcome in work.Template.Outcomes)
+        {
+            roll -= outcome.Probability;
+            if (roll >= 0f)
+                continue;
+            await _worldHandlers.ApplyWorkOutcomeAsync(session, work.Template.TemplateId, work.Position, outcome, ct);
+            break;
         }
     }
 

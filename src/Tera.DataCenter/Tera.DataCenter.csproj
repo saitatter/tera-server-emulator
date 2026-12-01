@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../config/world_content.json" LogicalName="Tera.WorldContent.json" />
+  </ItemGroup>
+
 </Project>

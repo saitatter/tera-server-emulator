@@ -62,12 +62,27 @@ public sealed record QuestArea(int ZoneId, int TerritoryId, QuestPosition[] Fenc
     }
 }
 
+public sealed record WorkNpcSpawn(QuestNpc Npc, int Count, float MinDistance, float MaxDistance);
+
+public sealed record WorkAreaAbnormality(uint Id, float Radius);
+
+public sealed record WorkOutcome(float Probability)
+{
+    public WorkNpcSpawn[] Spawns { get; init; } = [];
+    public WorkAreaAbnormality[] Abnormalities { get; init; } = [];
+}
+
 public sealed record QuestWorkObject(int TemplateId, int QuestId, int FirstTask, int LastTask, int PrepareMs, QuestPosition[] Locations)
 {
     public int SocialMotionId { get; init; }
     public QuestNpc? VisualNpc { get; init; }
     public uint StartScriptId { get; init; }
     public uint EndScriptId { get; init; }
+    public int TeleportId { get; init; }
+    public uint DepartureScriptId { get; init; }
+    public short? TeleportHeading { get; init; }
+    public QuestItemAmount[] GrantItems { get; init; } = [];
+    public WorkOutcome[] Outcomes { get; init; } = [];
     public QuestPosition? Destination { get; init; }
 }
 

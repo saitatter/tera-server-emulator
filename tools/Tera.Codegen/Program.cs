@@ -47,6 +47,18 @@ switch (command)
         Console.WriteLine($"[export-data] Exported {catalog.SkillTemplateCount} skill sets, {catalog.NpcTemplateCount} NPC templates, {catalog.SpawnPointCount} spawns, and {catalog.QuestCount} quests to {outDir} in {sw.ElapsedMilliseconds} ms.");
         break;
     }
+    case "import-world-content":
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: import-world-content <local-datasheet-directory> [DataCenter path]");
+            return 1;
+        }
+        string dcPath = ResolveDataCenterPath(args.Length > 2 ? args[2] : null, repoRoot);
+        var catalog = GameDataCatalog.LoadFromEncryptedFile(dcPath);
+        WorldContentImporter.Import(args[1], catalog, Path.Combine(repoRoot, "data", "world_content.local.json"));
+        break;
+    }
     case "probe-dc":
     {
         string dcPath = ResolveDataCenterPath(args.Length > 1 ? args[1] : null, repoRoot);

@@ -19,7 +19,10 @@ public sealed record NpcTemplateInfo(
     int AppearQuestTaskId = 0,
     int HideQuestId = 0,
     int HideQuestTaskId = 0,
-    long Exp = 0);
+    long Exp = 0)
+{
+    public bool HideAtTaskStart { get; init; }
+}
 
 public sealed record NpcAttackSkillInfo(int SkillId, int DurationMs, int HitDelayMs, float AttackRange)
 {
@@ -48,7 +51,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=30";
+    private const string CacheSchema = "schema=31";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -77,6 +80,7 @@ public sealed partial class GameDataCatalog
     private readonly HashSet<(int ZoneId, QuestNpc Npc)> _encounterTemplates = [];
     private readonly HashSet<uint> _questObjectiveItems = [];
     private readonly Dictionary<int, QuestWorkObject> _workObjects = new();
+    private readonly Dictionary<int, WorldTeleport> _teleports = new();
     private readonly Dictionary<int, QuestCollection> _questCollections = new();
     private readonly Dictionary<QuestNpc, VillagerDialogue> _villagerDialogues = new();
     private AchievementTemplate[] _achievements = [];
@@ -287,27 +291,6 @@ public sealed partial class GameDataCatalog
 
     public QuestWorkObject? FindWorkObject(int templateId) => _workObjects.GetValueOrDefault(templateId);
 
-    private void AddWorkObject(QuestWorkObject work)
-    {
-        _workObjects[work.TemplateId] = work;
-        if (work.VisualNpc is not { } visual || !_npcs.TryGetValue((visual.HuntingZoneId, visual.TemplateId), out var npc))
-            return;
-
-        if (npc.AppearQuestId == 0 && npc.HideQuestId == 0)
-        {
-            _npcs[(visual.HuntingZoneId, visual.TemplateId)] = npc with
-            {
-                AppearQuestId = work.QuestId,
-                AppearQuestTaskId = work.FirstTask,
-                HideQuestId = work.QuestId,
-                HideQuestTaskId = work.LastTask
-            };
-        }
-
-        if (GetSpawnsForNpc(visual).Count == 0)
-            foreach (var position in work.Locations.Distinct())
-                AddSpawn(new NpcSpawnPoint(position.ZoneId, visual.HuntingZoneId, visual.TemplateId, position.X, position.Y, position.Z));
-    }
     public QuestCollection? FindQuestCollection(int templateId) => _questCollections.GetValueOrDefault(templateId);
     public bool IsQuestObjectiveItem(uint itemId) => _questObjectiveItems.Contains(itemId);
     public int FindVillagerDialogue(QuestNpc npc) => _villagerDialogues.GetValueOrDefault(npc).TextId;
@@ -330,36 +313,6 @@ public sealed partial class GameDataCatalog
         }
         _shopItems = list.ToArray();
         _shopItemsById = deduped;
-    }
-
-    private void ApplyTutorialNpcPhasing()
-    {
-        // Client DataCenter strips server-only appearQuestId/hideQuestId attributes from NpcData.
-        // Apply the verified zone 9827 (Stepstone tutorial) phasing windows so phased variants of
-        // Anya (827:100 vs 827:105) and Edmund White (827:222, 827:242, 827:223) never overlap.
-        SetPhase(827, 100, appearQuestId: 0, appearQuestTaskId: 0, hideQuestId: 59902, hideQuestTaskId: 0);
-        SetPhase(827, 105, appearQuestId: 59902, appearQuestTaskId: 0, hideQuestId: 59903, hideQuestTaskId: 1);
-        SetPhase(827, 106, appearQuestId: 59904, appearQuestTaskId: 1, hideQuestId: 59904, hideQuestTaskId: 2);
-        SetPhase(827, 109, appearQuestId: 59905, appearQuestTaskId: 4, hideQuestId: 59905, hideQuestTaskId: 4);
-        SetPhase(827, 222, appearQuestId: 59903, appearQuestTaskId: 2, hideQuestId: 59904, hideQuestTaskId: 1);
-        SetPhase(827, 242, appearQuestId: 59904, appearQuestTaskId: 2, hideQuestId: 59904, hideQuestTaskId: 2);
-        SetPhase(827, 223, appearQuestId: 59904, appearQuestTaskId: 3, hideQuestId: 59905, hideQuestTaskId: 1);
-        SetPhase(599, 201, appearQuestId: 59902, appearQuestTaskId: 4, hideQuestId: 59902, hideQuestTaskId: 4);
-        SetPhase(599, 123, appearQuestId: 0, appearQuestTaskId: 0, hideQuestId: 59902, hideQuestTaskId: 10);
-
-        void SetPhase(int hz, int tid, int appearQuestId, int appearQuestTaskId, int hideQuestId, int hideQuestTaskId)
-        {
-            if (_npcs.TryGetValue((hz, tid), out var npc) && npc.AppearQuestId == 0 && npc.HideQuestId == 0)
-            {
-                _npcs[(hz, tid)] = npc with
-                {
-                    AppearQuestId = appearQuestId,
-                    AppearQuestTaskId = appearQuestTaskId,
-                    HideQuestId = hideQuestId,
-                    HideQuestTaskId = hideQuestTaskId
-                };
-            }
-        }
     }
 
     public IReadOnlyList<NpcSpawnPoint> GetSpawnsForNpc(QuestNpc npc) =>

@@ -139,6 +139,7 @@ dotnet run --project src/Tera.Portal
 | :--- | :--- |
 | `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
 | `TERA_GAME_DATA_PATH` | Directory containing an explicitly selected normalized catalog. Use this with original quest and combat definitions. |
+| `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings, and teleport destinations. |
 | `TERA_GAMEPLAY_RULES_PATH` | JSON file with local XP thresholds, NPC behavior, loot, gathering, recipes, merchants, companions, upgrades, revive points, and navigation blockers. |
 
 See [Local gameplay rules](docs/ARCHITECTURE.md#local-gameplay-rules) for the configuration fields and chat commands.

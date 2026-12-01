@@ -109,7 +109,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         BeginWorldLoad(character.ZoneId, character.X, character.Y, character.Z);
     }
 
-    public void BeginWorldLoad(int zoneId, float x, float y, float z)
+    public void BeginWorldLoad(int zoneId, float x, float y, float z, short? heading = null)
     {
         ZoneVisit++;
         HasWorldMovement = false;
@@ -124,6 +124,7 @@ public sealed class PlayerState(IReadOnlyDictionary<int, long>? experienceThresh
         X = x;
         Y = y;
         Z = z;
+        Heading = heading ?? Heading;
     }
 
     public void Reset()

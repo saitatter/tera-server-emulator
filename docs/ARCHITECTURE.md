@@ -49,7 +49,23 @@ The explicit catalog in `TERA_GAME_DATA_PATH` loads the same normalized tables a
 
 Use `player_skills.json` for explicit `CooldownGroup`, `SharedCooldownMs`, `DamageMultiplier`, and `Projectile` settings. A projectile specifies `Speed`, `Range`, and `Radius` in world units, with optional `LaunchDelayMs` and `VisualSkillId`. The server sends its launch, evaluates the path against visible monsters in the same world space, and sends the matching end. Impact areas support `MaxTargets`. Individual `Impacts` have their own damage multipliers.
 
-A `work_objects.json` record may bind a dedicated NPC template through `VisualNpc` with `HuntingZoneId` and `TemplateId`. The NPC inherits the work object's quest window when it has no explicit phase. The server uses authored NPC placements when available and the work-object positions otherwise. Contact with the visual NPC starts the same range-checked work interaction. Use `StartScriptId` and `EndScriptId` for client action scripts and `Destination` for an explicit world transition.
+The GF server loads [`config/world_content.json`](../config/world_content.json) at startup. An explicit `TERA_WORLD_CONTENT_PATH` takes precedence, followed by a generated `data/world_content.local.json` and the checked-in defaults. Published builds embed the defaults for use outside the repository. An original catalog with no GF revision metadata can opt in through `TERA_WORLD_CONTENT_PATH`. The generated DataCenter cache stores extracted fields. A configuration edit takes effect after a server restart.
+
+| World content field | Contents |
+| :--- | :--- |
+| `NpcPhases` | NPC pair, optional shape guard, and independent `Appear` and `Hide` quest/task points. Task zero means quest completion. `HideAfterTask` keeps the actor visible through the named task. The server evaluates the phase for each character. |
+| `NpcPlacements` | Fallback positions per NPC and world zone. The catalog retains an available GF placement. |
+| `WorkVisuals` | Optional NPC contact alias for a work-object template. The same range and preparation checks apply to both interaction paths. |
+| `WorkEffects` | Exact work template, owning quest, and task window. Supports a teleport ID, departure script, fixed item grants, and weighted outcomes with NPC spawns or area abnormalities. |
+| `Teleports` | Teleport ID, zone, position, and optional packed heading. GF coordinates take precedence when present. A quest position can fill missing coordinates for a declared teleport when its zone matches. |
+
+Use the local importer to extend the defaults with compatible entries from a local datasheet directory. It compares NPC shapes and quest references, validates work template ownership and task windows, and writes the combined configuration to the ignored `data/world_content.local.json`.
+
+```powershell
+dotnet run --project tools/Tera.Codegen -- import-world-content "<local-datasheet-directory>" "<client-DataCenter-path>"
+```
+
+In an original normalized catalog, `work_objects.json` can still declare `StartScriptId`, `EndScriptId`, and an explicit `Destination`. Authors can provide the visual actor's position in `spawns.tsv` and its phase independently in `npcs.tsv` or the server configuration.
 
 `TERA_GAMEPLAY_RULES_PATH` accepts a JSON object with optional fields. Prices use integer game currency and times use milliseconds.
 

@@ -71,6 +71,8 @@ public sealed partial class WorldSessionTests
                     extraNpcs += "9000\t2\t1\t1\t100\t1\t0\tOther monster\n";
                 if (withWork)
                     extraNpcs += "9000\t22\t1\t1\t100\t1\t1\tWork object visual\n";
+                if (withWork && !withEventChain)
+                    extraNpcs += "9000\t99\t1\t1\t50\t1\t0\tWork spawned mob\n";
                 if (withDeliveryPhase)
                     extraNpcs += "599\t116\t1\t1\t100\t1\t1\tDelivery NPC\n599\t122\t1\t1\t100\t1\t1\tEarlier NPC\n";
                 File.WriteAllText(Path.Combine(_data.FullName, "npcs.tsv"),
@@ -129,7 +131,6 @@ public sealed partial class WorldSessionTests
                     [
                         new(81234, 9102, 2, 2, 10, [new QuestPosition(5, 17000f, 1253f, -4410f)])
                         {
-                            VisualNpc = new(9000, 22),
                             StartScriptId = 900001,
                             EndScriptId = 900002
                         }
@@ -167,8 +168,7 @@ public sealed partial class WorldSessionTests
                         },
                         new(2, null, QuestTaskKind.VisitNpc, [new([guide], 1)], null)
                     ]));
-                    QuestWorkObject[] work = [new(81813, 9103, 9, 9, 10, [new(5, 16350, 1253, -4410)])
-                        { Destination = new(9827, -12142, -27790, -4393) }];
+                    QuestWorkObject[] work = [new(81813, 9103, 9, 9, 10, [new(5, 16350, 1253, -4410)])];
                     QuestCollection[] collections = [new(402, [new(5, 17000, 1253, -4410)])];
                     VillagerDialogue[] dialogue = [new(9000, 3, 1)];
                     File.WriteAllText(Path.Combine(_data.FullName, "work_objects.json"), JsonSerializer.Serialize(work));
@@ -212,6 +212,39 @@ public sealed partial class WorldSessionTests
                 }
                 File.WriteAllText(Path.Combine(_data.FullName, "quests.json"), JsonSerializer.Serialize(quests));
                 catalog = GameDataCatalog.LoadFromDirectory(_data.FullName);
+                var content = new WorldContent
+                {
+                    NpcPhases =
+                    [
+                        ..(withWork ? new NpcPhaseContent[] { new(new(9000, 22), new(9102, 2), new(9102, 3)) } : []),
+                        ..(withDeliveryPhase ? new NpcPhaseContent[]
+                        {
+                            new(new(599, 116), new(59902, 8)),
+                            new(new(599, 122), Hide: new(59902, 8))
+                        } : [])
+                    ],
+                    NpcPlacements = withWork ? [new(5, 9000, 22, 16995, 1253, -4410)] : [],
+                    WorkVisuals = withWork ? [new(81234, new(9000, 22))] : [],
+                    WorkEffects = withCollection
+                        ? [new(81813, 9103, 9, 9) { TeleportId = 5990200, DepartureScriptId = 900003 }]
+                        : withWork ?
+                        [
+                            new(81234, 9102, 2, 2)
+                            {
+                                GrantItems = [new(130031, 1)],
+                                Outcomes = [new(1f)
+                                {
+                                    Spawns = [new(new(9000, 99), 1, 25f, 25f)],
+                                    Abnormalities = [new(920004, 200f)]
+                                }]
+                            }
+                        ] : [],
+                    Teleports = withCollection ? [new(5990200, 9827, new(9827, -12142, -27790, -4393), Heading: 16384)] : []
+                };
+                string contentPath = Path.Combine(_data.FullName, "world_content.json");
+                using (var file = File.Create(contentPath))
+                    content.Write(file);
+                catalog.ApplyWorldContent(WorldContent.Load(contentPath));
             }
             if (playerSkills is not null)
             {

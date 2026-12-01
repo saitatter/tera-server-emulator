@@ -37,8 +37,10 @@ public sealed partial class QuestHandlers
 
         var npc = instance.Template;
         var contact = new QuestNpc(npc.HuntingZoneId, npc.TemplateId);
-        if (_visibleWorkObjects.GetValueOrDefault(session.SessionId)?.Find(work => work.Template.VisualNpc == contact
-            && CanUseWorkObject(session, work)) is { } visualWork)
+        var visualWork = _visibleWorkObjects.GetValueOrDefault(session.SessionId)?
+            .Where(work => work.Template.VisualNpc == contact && CanUseWorkObject(session, work))
+            .MinBy(work => instance.DistanceSqTo(work.Position.X, work.Position.Y, work.Position.Z));
+        if (visualWork is not null)
         {
             await PrepareWorkObjectAsync(session, visualWork, ct);
             return;

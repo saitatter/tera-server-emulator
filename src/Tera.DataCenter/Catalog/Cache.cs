@@ -35,13 +35,17 @@ public sealed partial class GameDataCatalog
             && File.Exists(questCollectionsPath) && File.Exists(villagerDialoguesPath)
             && File.Exists(achievementsPath) && File.Exists(shopItemsPath)
             && File.Exists(classSkillsPath) && File.Exists(itemUsePath) && File.Exists(npcSkillsPath) && File.Exists(ambientNpcsPath)
-            && File.ReadLines(metaPath).Contains(CacheSchema))
+            && File.Exists(Path.Combine(cacheDir, "teleports.json")) && File.ReadLines(metaPath).Contains(CacheSchema))
         {
             return LoadFromDirectory(cacheDir);
         }
 
         if (!File.Exists(dataCenterPath))
+        {
+            if (File.Exists(metaPath))
+                throw new FileNotFoundException("The generated catalog must be rebuilt from the client DataCenter.", dataCenterPath);
             return Directory.Exists(cacheDir) ? LoadFromDirectory(cacheDir) : Empty;
+        }
 
         var catalog = LoadFromEncryptedFile(dataCenterPath);
         catalog.ExportToDirectory(cacheDir);
@@ -63,12 +67,12 @@ public sealed partial class GameDataCatalog
 
         using (var sw = new StreamWriter(Path.Combine(cacheDir, "npcs.tsv"), false, Encoding.UTF8))
         {
-            sw.WriteLine("hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp");
+            sw.WriteLine("hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start");
             foreach (var n in _npcs.Values.OrderBy(x => x.HuntingZoneId).ThenBy(x => x.TemplateId))
             {
                 string safeName = n.Name.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
                 sw.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"{n.HuntingZoneId}\t{n.TemplateId}\t{n.ShapeId}\t{n.Level}\t{n.MaxHp}\t{n.Scale:F3}\t{(n.IsVillager ? 1 : 0)}\t{safeName}\t{n.AppearQuestId}\t{n.AppearQuestTaskId}\t{n.HideQuestId}\t{n.HideQuestTaskId}\t{n.Exp}"));
+                    $"{n.HuntingZoneId}\t{n.TemplateId}\t{n.ShapeId}\t{n.Level}\t{n.MaxHp}\t{n.Scale:F3}\t{(n.IsVillager ? 1 : 0)}\t{safeName}\t{n.AppearQuestId}\t{n.AppearQuestTaskId}\t{n.HideQuestId}\t{n.HideQuestTaskId}\t{n.Exp}\t{(n.HideAtTaskStart ? 1 : 0)}"));
             }
         }
 
@@ -86,6 +90,7 @@ public sealed partial class GameDataCatalog
         }
 
         WriteJson("quests.json", _questsById.Values.OrderBy(quest => quest.QuestId));
+        WriteJson("teleports.json", _teleports.Values.OrderBy(teleport => teleport.Id));
         WriteJson("work_objects.json", _workObjects.Values.OrderBy(obj => obj.TemplateId));
         WriteJson("quest_collections.json", _questCollections.Values.OrderBy(collection => collection.TemplateId));
         WriteJson("villager_dialogues.json", _villagerDialogues.Values.OrderBy(dialog => dialog.HuntingZoneId).ThenBy(dialog => dialog.TemplateId));
@@ -171,7 +176,7 @@ public sealed partial class GameDataCatalog
                 int hideTask = parts.Length > 11 && int.TryParse(parts[11], out int hqt) ? hqt : 0;
                 long exp = parts.Length > 12 && long.TryParse(parts[12], out long parsedExp) ? parsedExp : 0;
                 catalog._npcs[(hz, tid)] = new NpcTemplateInfo(hz, tid, shape, parts[7], lv, hp, scale, villager,
-                    appearQuest, appearTask, hideQuest, hideTask, exp);
+                    appearQuest, appearTask, hideQuest, hideTask, exp) { HideAtTaskStart = parts.Length > 13 && parts[13] == "1" };
             }
         }
 
@@ -209,12 +214,20 @@ public sealed partial class GameDataCatalog
                 catalog.AddQuest(quest);
         }
 
+        string teleportsPath = Path.Combine(cacheDir, "teleports.json");
+        if (File.Exists(teleportsPath))
+        {
+            using var file = File.OpenRead(teleportsPath);
+            foreach (var teleport in JsonSerializer.Deserialize<WorldTeleport[]>(file) ?? [])
+                catalog._teleports[teleport.Id] = teleport;
+        }
+
         string workObjectsPath = Path.Combine(cacheDir, "work_objects.json");
         if (File.Exists(workObjectsPath))
         {
             using var file = File.OpenRead(workObjectsPath);
             foreach (var item in JsonSerializer.Deserialize<QuestWorkObject[]>(file) ?? [])
-                catalog.AddWorkObject(item);
+                catalog._workObjects[item.TemplateId] = item;
         }
 
         string questCollectionsPath = Path.Combine(cacheDir, "quest_collections.json");

@@ -139,10 +139,10 @@ public sealed class ClientSession
         Phase = SessionPhase.LoadingWorld;
     }
 
-    internal void BeginWorldLoad(int zoneId, float x, float y, float z)
+    internal void BeginWorldLoad(int zoneId, float x, float y, float z, short? heading = null)
     {
         Phase = SessionPhase.LoadingWorld;
-        Player.BeginWorldLoad(zoneId, x, y, z);
+        Player.BeginWorldLoad(zoneId, x, y, z, heading);
     }
 
     internal void CompleteWorldLoad() => Phase = SessionPhase.InWorld;

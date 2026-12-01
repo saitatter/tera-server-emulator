@@ -41,6 +41,7 @@ public sealed class SpawnedNpc
     internal bool CanBeAttacked => !IsCompanion && !Template.IsVillager;
     public bool IsAmbientCritter { get; }
     internal bool IsEncounterNpc { get; set; }
+    internal (int TemplateId, QuestPosition Position)? WorkOrigin { get; set; }
     internal bool IsEncounterBoss { get; set; }
     internal bool IsCompanion { get; set; }
     internal NpcBehavior? Behavior { get; init; }

@@ -263,7 +263,7 @@ public sealed partial class WorldSessionTests
         var work = SSpawnWorkobjectPacket.Decode(Assert.Single(entry, p => OpcodeOf(p) == GameOpcode.S_SPAWN_WORKOBJECT));
         var prop = Assert.Single(entry.Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC).Select(p => SSpawnNpcPacket.Decode(p)),
             npc => npc.TemplateId == 22);
-        Assert.Equal((work.X, work.Y, work.Z), (prop.X, prop.Y, prop.Z));
+        Assert.Equal((work.X - 5, work.Y, work.Z), (prop.X, prop.Y, prop.Z));
 
         var other = await host.ConnectAsync();
         var withoutTask = await other.EnterWorldAsync(host.CreateCharacter("NoWork"));
@@ -279,8 +279,16 @@ public sealed partial class WorldSessionTests
         await client.ReadThroughAsync(GameOpcode.S_PREPARE_DONE_WORKOBJECT);
         var end = SStartActionScriptPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_START_ACTION_SCRIPT))[^1]);
         Assert.Equal((work.GameId, 900002u), (end.GameId, end.ScriptId));
+        var spawned = SSpawnNpcPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SPAWN_NPC))[^1]);
+        Assert.Equal(99u, spawned.TemplateId);
+        Assert.InRange(MathF.Abs(MathF.Sqrt(MathF.Pow(spawned.X - work.X, 2) + MathF.Pow(spawned.Y - work.Y, 2)) - 25f), 0f, 0.1f);
+        await client.ReadThroughAsync(GameOpcode.S_ABNORMALITY_BEGIN);
         await client.BarrierAsync();
         Assert.Equal(3, host.Quests.Get(character, 9102)?.Step);
+        Assert.Equal(1u, Assert.Single(host.Inventory.GetByCharacter(character), item => item.ItemId == 130031).Amount);
+        await client.SendAsync(new CPrepareWorkobjectPacket { GameId = work.GameId }.Encode());
+        await client.BarrierAsync();
+        Assert.Equal(1u, Assert.Single(host.Inventory.GetByCharacter(character), item => item.ItemId == 130031).Amount);
     }
 
     [Fact]

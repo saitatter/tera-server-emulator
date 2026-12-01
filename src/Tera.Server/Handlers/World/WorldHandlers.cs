@@ -567,10 +567,11 @@ public sealed partial class WorldHandlers
         return true;
     }
 
-    internal async Task LoadPersistedLocationAsync(ClientSession session, int zone, float x, float y, float z, CancellationToken ct)
+    internal async Task LoadPersistedLocationAsync(ClientSession session, int zone, float x, float y, float z,
+        CancellationToken ct, short? heading = null)
     {
         var previousSpace = session.Space;
-        session.BeginWorldLoad(zone, x, y, z);
+        session.BeginWorldLoad(zone, x, y, z, heading);
         try
         {
             await _world.HideAsync(session, ct);

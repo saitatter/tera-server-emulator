@@ -70,7 +70,6 @@ public sealed partial class GameDataCatalog
                     appearQuestId, appearQuestTaskId, hideQuestId, hideQuestTaskId, exp);
             }
         }
-        catalog.ApplyTutorialNpcPhasing();
 
         // 3. Index SkillData by player templateId (base rank skills: id % 100 == 0) and NPC attack skills
         var seenPerTemplate = new Dictionary<uint, HashSet<uint>>();

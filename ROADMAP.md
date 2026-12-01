@@ -87,7 +87,8 @@ The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes 
 - [x] Decode linked endpoint and target lists, validate projectile reports against active launches, and reject dash updates through configured blockers.
 - [x] Dispatch work-object scripts, use explicit work teleport bindings, and clear kill markers when their objectives finish.
 - [ ] Observe GF launch and hit timing, damage numbers, NPC HP bars, quest markers, and work-object effects on desktop with the current cache schema.
-- [ ] Supply missing NPC phase bounds and work-object teleport links as declarative content. Keep work-object effects, placement, and optional visual aliases independent.
+- [x] Load declarative NPC phase bounds, fallback placement, work effects, and optional visual aliases. Import compatible NPC and work definitions from local data.
+- [ ] Resolve remaining phase records with missing or incompatible GF quest references as their quests gain runtime support. Verify work spawn positioning and area effects in desktop play.
 - [x] Read GF normal and class-filtered quest payouts. Support configured XP requirements, party credit, per-template loot and pickup reservations.
 - [x] Provide configurable gathering, crafting, NPC merchant transactions, companion registration and summon state, revive destinations, upgrades, a personal vault and broker settlement.
 - [ ] **Stepstone quest `59906`.** Evaluate the start and objective territories separately. Run the encounter in a solo instance with scripted spawn phases, cleanup, and a boss event. Confirm the cinematic and teleport through GF desktop traces. Check with two simultaneous players and resume at the correct step after reconnect.

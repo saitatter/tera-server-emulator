@@ -19,4 +19,7 @@ public interface IInventoryStore
     byte[]? GetUserSettings(int characterId);
     void SaveAccountSettings(string accountName, byte[] data);
     byte[]? GetAccountSettings(string accountName);
+    IReadOnlyList<int> GetActiveCrests(int characterId);
+    void SetCrestActive(int characterId, int crestId, bool enabled);
+    void ReplaceActiveCrests(int characterId, IEnumerable<int> crestIds);
 }

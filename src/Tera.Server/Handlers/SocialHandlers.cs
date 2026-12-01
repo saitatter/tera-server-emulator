@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Collections.Concurrent;
 using Tera.Database;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
@@ -13,8 +12,6 @@ public sealed class SocialHandlers
     private readonly WorldManager _world;
     private readonly PartyManager _parties;
     private readonly IFriendStore _friends;
-    private readonly ConcurrentDictionary<int, Dictionary<uint, BlockedUserEntry>> _blockedUsers = new();
-    private uint _nextBlockId = 1;
     private readonly SemaphoreSlim _partyUpdates = new(1, 1);
 
     public SocialHandlers(WorldManager world, PartyManager parties, IFriendStore friends)
@@ -74,6 +71,12 @@ public sealed class SocialHandlers
         if (target?.ActiveCharacter is not { } recipient)
         {
             await session.SendSystemChatAsync($"Player '{req.Target}' is not online.", ct);
+            return;
+        }
+
+        if (target != session && IsBlockedBy(target, session.ActiveCharacter.Name))
+        {
+            await session.SendSystemChatAsync($"Player '{recipient.Name}' is not accepting messages from you.", ct);
             return;
         }
 
@@ -209,28 +212,11 @@ public sealed class SocialHandlers
 
         var req = CBlockUserPacket.Decode(packet);
         string name = req.Name.Trim();
-        if (string.IsNullOrEmpty(name))
+        if (string.IsNullOrEmpty(name) || string.Equals(name, character.Name, StringComparison.OrdinalIgnoreCase))
             return Task.CompletedTask;
 
-        var map = _blockedUsers.GetOrAdd(character.Id, _ => new Dictionary<uint, BlockedUserEntry>());
-        BlockedUserEntry[] snapshot;
-        lock (map)
-        {
-            if (!map.Values.Any(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)))
-            {
-                uint id = Interlocked.Increment(ref _nextBlockId);
-                var online = _world.FindByCharacterName(name);
-                map[id] = new BlockedUserEntry
-                {
-                    Id = id,
-                    Name = name,
-                    Level = online?.Level ?? 1,
-                    Class = online?.ActiveCharacter?.Class ?? 0
-                };
-            }
-            snapshot = map.Values.ToArray();
-        }
-        return session.SendPacketAsync(new SUserBlockListPacket { BlockList = snapshot }.Encode(), ct);
+        _friends.BlockUser(character.Id, name);
+        return SendBlockListAsync(session, ct);
     }
 
     [PacketHandler(GameOpcode.C_REMOVE_BLOCKED_USER)]
@@ -240,24 +226,55 @@ public sealed class SocialHandlers
             return Task.CompletedTask;
 
         var req = CRemoveBlockedUserPacket.Decode(packet);
-        var map = _blockedUsers.GetOrAdd(character.Id, _ => new Dictionary<uint, BlockedUserEntry>());
-        BlockedUserEntry[] snapshot;
-        lock (map)
-        {
-            map.Remove(req.PlayerId);
-            snapshot = map.Values.ToArray();
-        }
-        return session.SendPacketAsync(new SUserBlockListPacket { BlockList = snapshot }.Encode(), ct);
+        _friends.UnblockUser(character.Id, (int)req.PlayerId);
+        return SendBlockListAsync(session, ct);
+    }
+
+    public bool IsBlockedBy(ClientSession recipient, string senderName) =>
+        recipient.ActiveCharacter is { } character && _friends.IsBlocked(character.Id, senderName);
+
+    public Task SendBlockListAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+
+        var entries = _friends.GetBlockedUsers(character.Id)
+            .Select(b =>
+            {
+                var online = _world.FindByCharacterName(b.BlockedName);
+                return new BlockedUserEntry
+                {
+                    Id = (uint)b.BlockId,
+                    Name = b.BlockedName,
+                    Level = online?.Level ?? 1,
+                    Class = online?.ActiveCharacter?.Class ?? 0
+                };
+            })
+            .ToArray();
+
+        return session.SendPacketAsync(new SUserBlockListPacket { BlockList = entries }.Encode(), ct, quiet: true);
     }
 
     [PacketHandler(GameOpcode.C_CHANGE_PARTY_MANAGER)]
-    public Task OnChangePartyManager(ClientSession session, byte[] packet, CancellationToken ct)
+    public async Task OnChangePartyManager(ClientSession session, byte[] packet, CancellationToken ct)
     {
         if (session.ActiveCharacter is null)
-            return Task.CompletedTask;
+            return;
+
         var req = CChangePartyManagerPacket.Decode(packet);
-        Console.WriteLine($"[Session {session.SessionId}] Requested party manager change to player #{req.PlayerId}.");
-        return Task.CompletedTask;
+        await _partyUpdates.WaitAsync(ct);
+        try
+        {
+            var updated = _parties.TransferLeadership(session, req.PlayerId);
+            if (updated is null)
+                return;
+
+            await BroadcastPartyStateAsync(updated, ct);
+        }
+        finally
+        {
+            _partyUpdates.Release();
+        }
     }
 
     public Task SendFriendListAsync(ClientSession session, CancellationToken ct)

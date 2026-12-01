@@ -17,7 +17,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
     private int _nextShopContract;
     private WorldManager? _world;
     private SocialHandlers? _social;
-    private readonly ConcurrentDictionary<int, (ClientSession Sender, ClientSession Recipient)> _pendingPartyInvites = new();
+    private readonly ConcurrentDictionary<int, (ClientSession Sender, ClientSession Recipient, long ExpiresAtTick)> _pendingPartyInvites = new();
 
     internal void AttachSocial(WorldManager world, SocialHandlers social)
     {
@@ -148,8 +148,15 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
             return;
         }
 
+        if (_social?.IsBlockedBy(recipient, senderChar.Name) == true)
+        {
+            await sender.SendSystemChatAsync($"[Party] Player '{recipientChar.Name}' is not accepting invitations from you.", ct);
+            return;
+        }
+
+        PruneExpiredPartyInvites();
         int contractId = Interlocked.Increment(ref _nextShopContract);
-        _pendingPartyInvites[contractId] = (sender, recipient);
+        _pendingPartyInvites[contractId] = (sender, recipient, Environment.TickCount64 + 30_000L);
         byte[] requestPkt = new SRequestContractPacket
         {
             SenderId = sender.GameId,
@@ -172,6 +179,11 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         var req = CAcceptContractPacket.Decode(packet);
         if (req.Type != PartyInviteType || !_pendingPartyInvites.TryRemove(req.Id, out var invite))
             return;
+        if (Environment.TickCount64 > invite.ExpiresAtTick)
+        {
+            await SendPartyCancelAsync(invite.Sender, invite.Recipient, req.Id, ct);
+            return;
+        }
         if (invite.Recipient.GameId != session.GameId || _social is null || invite.Recipient.ActiveCharacter is not { } recipientChar)
             return;
 
@@ -187,15 +199,45 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         if (req.Type != PartyInviteType || !_pendingPartyInvites.TryRemove(req.Id, out var invite))
             return;
 
+        await SendPartyCancelAsync(invite.Sender, invite.Recipient, req.Id, ct);
+    }
+
+    internal async Task CancelPendingInvitesAsync(ClientSession departing, CancellationToken ct)
+    {
+        foreach (var (id, invite) in _pendingPartyInvites)
+        {
+            if (invite.Sender == departing || invite.Recipient == departing)
+            {
+                if (_pendingPartyInvites.TryRemove(id, out var removed))
+                    await SendPartyCancelAsync(removed.Sender, removed.Recipient, id, ct);
+            }
+        }
+    }
+
+    private void PruneExpiredPartyInvites()
+    {
+        long now = Environment.TickCount64;
+        foreach (var (id, invite) in _pendingPartyInvites)
+        {
+            if (now > invite.ExpiresAtTick)
+                _pendingPartyInvites.TryRemove(id, out _);
+        }
+    }
+
+    private async Task SendPartyCancelAsync(ClientSession sender, ClientSession recipient, int contractId, CancellationToken ct)
+    {
         byte[] cancelPkt = new SCancelContractPacket
         {
-            SenderId = invite.Sender.GameId,
-            RecipientId = invite.Recipient.GameId,
+            SenderId = sender.GameId,
+            RecipientId = recipient.GameId,
             Type = PartyInviteType,
-            Id = req.Id
+            Id = contractId
         }.Encode();
-        await invite.Sender.SendPacketAsync(cancelPkt, ct);
-        await invite.Recipient.SendPacketAsync(cancelPkt, ct);
+        if (_world is not null)
+        {
+            await _world.SendToOnlineAsync(sender, sender.GameId, cancelPkt, ct);
+            await _world.SendToOnlineAsync(recipient, recipient.GameId, cancelPkt, ct);
+        }
     }
 
     public Task<bool> OpenStyleShopAsync(ClientSession session, CancellationToken ct) =>
@@ -236,6 +278,14 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         if (packet.Length != 20)
             return Task.CompletedTask;
         var request = CCancelContractPacket.Decode(packet);
+        if (request.Type == PartyInviteType
+            && _pendingPartyInvites.TryGetValue(request.Id, out var invite)
+            && (invite.Sender == session || invite.Recipient == session)
+            && _pendingPartyInvites.TryRemove(request.Id, out var removed))
+        {
+            return SendPartyCancelAsync(removed.Sender, removed.Recipient, request.Id, ct);
+        }
+
         return session.ShopContract == (request.Type, request.Id)
             ? CloseShopContractAsync(session, request.Type, request.Id, ct)
             : Task.CompletedTask;

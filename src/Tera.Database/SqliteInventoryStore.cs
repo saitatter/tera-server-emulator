@@ -64,6 +64,11 @@ public sealed class SqliteInventoryStore : IInventoryStore
                 account_name TEXT PRIMARY KEY,
                 settings_blob BLOB NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS character_active_crests (
+                character_id INTEGER NOT NULL,
+                crest_id INTEGER NOT NULL,
+                PRIMARY KEY (character_id, crest_id)
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -527,6 +532,59 @@ public sealed class SqliteInventoryStore : IInventoryStore
         cmd.CommandText = "SELECT settings_blob FROM account_client_settings WHERE account_name = $acc;";
         cmd.Parameters.AddWithValue("$acc", accountName);
         return cmd.ExecuteScalar() as byte[];
+    }
+
+    public IReadOnlyList<int> GetActiveCrests(int characterId)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT crest_id FROM character_active_crests WHERE character_id = $charId ORDER BY crest_id ASC;";
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        var list = new List<int>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(r.GetInt32(0));
+        return list;
+    }
+
+    public void SetCrestActive(int characterId, int crestId, bool enabled)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = enabled
+            ? "INSERT OR IGNORE INTO character_active_crests (character_id, crest_id) VALUES ($charId, $crestId);"
+            : "DELETE FROM character_active_crests WHERE character_id = $charId AND crest_id = $crestId;";
+        cmd.Parameters.AddWithValue("$charId", characterId);
+        cmd.Parameters.AddWithValue("$crestId", crestId);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void ReplaceActiveCrests(int characterId, IEnumerable<int> crestIds)
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        conn.Open();
+        using var tx = conn.BeginTransaction();
+        using (var clear = conn.CreateCommand())
+        {
+            clear.Transaction = tx;
+            clear.CommandText = "DELETE FROM character_active_crests WHERE character_id = $charId;";
+            clear.Parameters.AddWithValue("$charId", characterId);
+            clear.ExecuteNonQuery();
+        }
+        foreach (int crestId in crestIds.Distinct())
+        {
+            if (crestId <= 0)
+                continue;
+            using var insert = conn.CreateCommand();
+            insert.Transaction = tx;
+            insert.CommandText = "INSERT OR IGNORE INTO character_active_crests (character_id, crest_id) VALUES ($charId, $crestId);";
+            insert.Parameters.AddWithValue("$charId", characterId);
+            insert.Parameters.AddWithValue("$crestId", crestId);
+            insert.ExecuteNonQuery();
+        }
+        tx.Commit();
     }
 
     private static uint GetCapacity(uint container) => container switch

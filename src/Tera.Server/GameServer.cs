@@ -15,6 +15,7 @@ internal sealed class GameServer
     private readonly ServerConfig _config;
     private readonly OpcodeMap _opcodes;
     private readonly ICharacterStore _characters;
+    private readonly ClientServiceHandlers _services;
     private readonly QuestHandlers _quests;
     private readonly SocialHandlers _social;
     private readonly WorldHandlers _worldHandlers;
@@ -31,7 +32,7 @@ internal sealed class GameServer
         _dispatcher = new PacketDispatcher(opcodes);
         _characters = new SqliteCharacterStore(config.DatabasePath);
         var questStore = new SqliteQuestStore(config.DatabasePath);
-        var services = new ClientServiceHandlers(catalog, questStore);
+        var services = _services = new ClientServiceHandlers(catalog, questStore);
         var world = _worldHandlers = new WorldHandlers(_characters, World, catalog, services);
         var inventoryStore = new SqliteInventoryStore(config.DatabasePath);
         var inventory = new InventoryHandlers(inventoryStore, World, world, catalog);
@@ -41,12 +42,14 @@ internal sealed class GameServer
         world.AttachGmService(Gm);
         world.AttachInventoryHandlers(inventory);
         world.AttachQuestHandlers(_quests);
+        world.AttachSocialHandlers(_social);
         inventory.AttachQuestHandlers(_quests);
         Gm.AttachInventoryHandlers(inventory);
         Gm.AttachSocialHandlers(_social);
         services.AttachSocial(World, _social);
 
-        var combat = _combat = new CombatHandlers(World, world, catalog);
+        var combat = _combat = new CombatHandlers(World, world, catalog, inventoryStore, inventory);
+        world.AttachCombatHandlers(combat);
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);
         _dispatcher.RegisterModule(new SystemHandlers());
@@ -65,10 +68,11 @@ internal sealed class GameServer
     public Task RunSimulationAsync(CancellationToken ct) =>
         _worldHandlers.RunNpcSimulationAsync(_combat.HandleMonsterRetaliationAsync, ct);
 
-    private Task OnCharacterLeavingAsync(ClientSession session, CancellationToken ct)
+    private async Task OnCharacterLeavingAsync(ClientSession session, CancellationToken ct)
     {
         _quests.ClearDialog(session);
         _quests.ClearQuestObjects(session);
-        return _social.RemoveDepartingMemberAsync(session, ct);
+        await _services.CancelPendingInvitesAsync(session, ct);
+        await _social.RemoveDepartingMemberAsync(session, ct);
     }
 }

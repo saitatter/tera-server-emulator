@@ -530,6 +530,7 @@ public sealed partial class QuestHandlers
                 new SUserLevelupPacket { GameId = session.GameId, Level = session.Level }.Encode(),
                 excludeGameId: null, ct);
             await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+            await _worldHandlers.SendSkillListAsync(session, ct);
         }
 
         await _inventoryHandlers.SendInventoryAsync(session, ct);

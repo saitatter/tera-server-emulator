@@ -341,6 +341,25 @@ public sealed class GameplayAndPersistenceTests
             Assert.Equal(500L, Tera.Server.ClientSession.ExpRequiredForLevel(1));
             Assert.True(Tera.Server.ClientSession.ExpRequiredForLevel(2) > 2000L);
             Assert.True(Tera.Server.ClientSession.ExpRequiredForLevel(6) > 20000L);
+
+            inv.SetCrestActive(7, 21001, true);
+            inv.SetCrestActive(7, 21002, true);
+            Assert.Equal([21001, 21002], inv.GetActiveCrests(7));
+            inv.SetCrestActive(7, 21001, false);
+            Assert.Equal([21002], inv.GetActiveCrests(7));
+            inv.ReplaceActiveCrests(7, [22001, 22003, 22001]);
+            Assert.Equal([22001, 22003], inv.GetActiveCrests(7));
+            inv.ReplaceActiveCrests(7, []);
+            Assert.Empty(inv.GetActiveCrests(7));
+
+            var friends = new SqliteFriendStore(tempDb);
+            int blockId = friends.BlockUser(7, "Spammer");
+            Assert.True(blockId > 0);
+            Assert.True(friends.IsBlocked(7, "spammer"));
+            Assert.Single(friends.GetBlockedUsers(7));
+            Assert.True(friends.UnblockUser(7, blockId));
+            Assert.False(friends.IsBlocked(7, "Spammer"));
+            Assert.Empty(friends.GetBlockedUsers(7));
         }
         finally
         {

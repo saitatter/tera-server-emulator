@@ -84,6 +84,22 @@ public sealed class PartyManager(WorldManager world)
         }
     }
 
+    public PartyGroup? TransferLeadership(ClientSession leader, uint targetCharacterId)
+    {
+        lock (_lock)
+        {
+            if (!_byMember.TryGetValue(leader.GameId, out var party) || party.LeaderGameId != leader.GameId)
+                return null;
+
+            var nextLeader = party.Members.Find(m => m.CharacterId == targetCharacterId && m.GameId != leader.GameId);
+            if (nextLeader is null)
+                return null;
+
+            party.LeaderGameId = nextLeader.GameId;
+            return party.Snapshot();
+        }
+    }
+
     private (PartyGroup? Remaining, IReadOnlyList<PartyMember> Removed) Remove(Party party, PartyMember member)
     {
         _byMember.Remove(member.GameId);

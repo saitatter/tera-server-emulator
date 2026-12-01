@@ -686,6 +686,206 @@ public sealed class WorldSessionTests
         }
     }
 
+    [Fact]
+    public async Task CrestsSkillLearningAndEquipmentStats_PersistAndRefresh()
+    {
+        await using var host = new LoopbackGame();
+        int charId = host.CreateCharacter("GlyphTester");
+        long weaponDbId = host.Inventory.AddItem(charId, 59053, 1);
+
+        var client = await host.ConnectAsync();
+        await client.EnterWorldAsync(charId);
+
+        // Apply single crest
+        await client.SendAsync(new CCrestApplyPacket { Id = 21001, Enable = true }.Encode());
+        var applyAck = SCrestApplyPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_CREST_APPLY))[^1]);
+        Assert.Equal(21001, applyAck.Id);
+        Assert.True(applyAck.Enable);
+
+        // Apply preset crest list (linked array of int32 crest IDs)
+        await client.SendAsync(GameOpcode.C_CREST_APPLY_LIST, writer =>
+        {
+            int[] ids = [22001, 22002];
+            writer.WriteUInt16((ushort)ids.Length);
+            int firstOff = writer.ReserveOffset();
+            writer.WriteBool(false); // UseResetItem
+            writer.PatchOffsetHere(firstOff);
+            for (int i = 0; i < ids.Length; i++)
+            {
+                ushort here = (ushort)writer.Position;
+                writer.WriteUInt16(here);
+                int nextOff = writer.ReserveOffset();
+                writer.WriteInt32(ids[i]);
+                if (i + 1 < ids.Length)
+                    writer.PatchOffsetHere(nextOff);
+            }
+        });
+        var crestInfo = ReadCrestIds((await client.ReadThroughAsync(GameOpcode.S_CREST_INFO))[^1]);
+        Assert.Equal([22001, 22002], crestInfo);
+
+        // Tooltip request for inventory weapon
+        await client.SendAsync(new CShowItemTooltipExPacket { Type = 1, DbId = (ulong)weaponDbId }.Encode());
+        var tooltip = SShowItemTooltipPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SHOW_ITEM_TOOLTIP))[^1]);
+        Assert.Equal(59053u, tooltip.Id);
+        Assert.Equal((ulong)weaponDbId, tooltip.DbId);
+
+        // Equip weapon -> refreshes S_PLAYER_STAT_UPDATE and S_USER_ITEMLEVEL_INFO
+        await client.SendAsync(new CUseItemPacket { ItemId = 59053u, DbId = (ulong)weaponDbId }.Encode());
+        var equipPackets = await client.ReadThroughAsync(GameOpcode.S_USER_ITEMLEVEL_INFO);
+        Assert.Contains(equipPackets, p => OpcodeOf(p) == GameOpcode.S_EQUIP_ITEM);
+        Assert.Contains(equipPackets, p => OpcodeOf(p) == GameOpcode.S_PLAYER_STAT_UPDATE);
+        var ilvlEquipped = SUserItemlevelInfoPacket.Decode(equipPackets[^1]);
+        Assert.True(ilvlEquipped.ItemLevel > 100f);
+
+        // Unequip weapon -> item level drops back to 0
+        await client.SendAsync(new CUnequipItemPacket { ProfileSlot = 1, InvenSlot = 10 }.Encode());
+        var unequipPackets = await client.ReadThroughAsync(GameOpcode.S_USER_ITEMLEVEL_INFO);
+        Assert.Contains(unequipPackets, p => OpcodeOf(p) == GameOpcode.S_UNEQUIP_ITEM);
+        Assert.Equal(0f, SUserItemlevelInfoPacket.Decode(unequipPackets[^1]).ItemLevel);
+
+        // Skill learn request -> succeeds and sends S_SKILL_LEARN_RESULT
+        await client.SendAsync(new CSkillLearnRequestPacket { Contract = 0, Id = 14100062u, Active = true }.Encode());
+        var learnResult = SSkillLearnResultPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SKILL_LEARN_RESULT))[^1]);
+        Assert.True(learnResult.Success);
+        Assert.Equal(14100062u, learnResult.NewSkill);
+
+        // Reconnect -> persisted crests are sent on world entry
+        await client.DisconnectAsync();
+        var reconnected = await host.ConnectAsync();
+        var entry = await reconnected.EnterWorldAsync(charId);
+        var entryCrests = ReadCrestIds(entry.Last(p => OpcodeOf(p) == GameOpcode.S_CREST_INFO));
+        Assert.Equal([22001, 22002], entryCrests);
+
+        // Disapply all clears crests
+        await reconnected.SendAsync(new CCrestDisapplyAllPacket().Encode());
+        var cleared = ReadCrestIds((await reconnected.ReadThroughAsync(GameOpcode.S_CREST_INFO))[^1]);
+        Assert.Empty(cleared);
+    }
+
+    [Fact]
+    public async Task PartyInviteContractsLeadershipTransferAndBlocklist_EnforceRules()
+    {
+        await using var host = new LoopbackGame();
+        int alphaId = host.CreateCharacter("Alpha");
+        int betaId = host.CreateCharacter("Beta");
+        var alpha = await host.ConnectAsync();
+        var beta = await host.ConnectAsync();
+        await alpha.EnterWorldAsync(alphaId);
+        await beta.EnterWorldAsync(betaId);
+        await alpha.ReadThroughAsync(GameOpcode.S_SPAWN_USER);
+
+        // Beta blocks Alpha
+        await beta.SendAsync(new CBlockUserPacket { Name = "Alpha", ServerId = 1 }.Encode());
+        var blockList = ReadBlockedUsers((await beta.ReadThroughAsync(GameOpcode.S_USER_BLOCK_LIST))[^1]);
+        var blockedEntry = Assert.Single(blockList);
+        Assert.Equal("Alpha", blockedEntry.Name);
+
+        // Alpha's whisper is blocked
+        await alpha.SendAsync(new CWhisperPacket { Target = "Beta", Message = "hi" }.Encode());
+        await alpha.ReadThroughAsync(GameOpcode.S_CHAT);
+        Assert.DoesNotContain(GameOpcode.S_WHISPER, await beta.BarrierAsync());
+
+        // Alpha's party invite is blocked
+        await SendPartyInviteAsync(alpha, "Beta");
+        await alpha.ReadThroughAsync(GameOpcode.S_CHAT);
+        Assert.DoesNotContain(GameOpcode.S_REQUEST_CONTRACT, await beta.BarrierAsync());
+
+        // Beta unblocks Alpha
+        await beta.SendAsync(new CRemoveBlockedUserPacket { PlayerId = blockedEntry.Id, ServerId = 1 }.Encode());
+        var unblocked = ReadBlockedUsers((await beta.ReadThroughAsync(GameOpcode.S_USER_BLOCK_LIST))[^1]);
+        Assert.Empty(unblocked);
+
+        // Alpha sends party invite, then cancels it via C_CANCEL_CONTRACT
+        await SendPartyInviteAsync(alpha, "Beta");
+        var inviteReq = SRequestContractPacket.Decode((await alpha.ReadThroughAsync(GameOpcode.S_REQUEST_CONTRACT))[^1]);
+        Assert.Equal(4, inviteReq.Type);
+        await beta.ReadThroughAsync(GameOpcode.S_REQUEST_CONTRACT);
+
+        await alpha.SendAsync(new CCancelContractPacket { Type = 4, Id = inviteReq.Id }.Encode());
+        Assert.Equal(inviteReq.Id, SCancelContractPacket.Decode((await alpha.ReadThroughAsync(GameOpcode.S_CANCEL_CONTRACT))[^1]).Id);
+        Assert.Equal(inviteReq.Id, SCancelContractPacket.Decode((await beta.ReadThroughAsync(GameOpcode.S_CANCEL_CONTRACT))[^1]).Id);
+
+        // Alpha re-invites Beta, Beta accepts via C_ACCEPT_CONTRACT
+        await SendPartyInviteAsync(alpha, "Beta");
+        var inviteReq2 = SRequestContractPacket.Decode((await beta.ReadThroughAsync(GameOpcode.S_REQUEST_CONTRACT))[^1]);
+        await alpha.ReadThroughAsync(GameOpcode.S_REQUEST_CONTRACT);
+
+        await beta.SendAsync(new CAcceptContractPacket { Type = 4, Id = inviteReq2.Id }.Encode());
+        var (memberCount, leaderId) = ReadPartyHeader((await alpha.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST))[^1]);
+        Assert.Equal((uint)alphaId, leaderId);
+        Assert.Equal(2, memberCount);
+        await beta.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST);
+
+        // Alpha transfers party leadership to Beta via C_CHANGE_PARTY_MANAGER
+        await alpha.SendAsync(new CChangePartyManagerPacket { ServerId = 1, PlayerId = (uint)betaId }.Encode());
+        var (_, transferredAlphaLeader) = ReadPartyHeader((await alpha.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST))[^1]);
+        var (_, transferredBetaLeader) = ReadPartyHeader((await beta.ReadThroughAsync(GameOpcode.S_PARTY_MEMBER_LIST))[^1]);
+        Assert.Equal((uint)betaId, transferredAlphaLeader);
+        Assert.Equal((uint)betaId, transferredBetaLeader);
+
+        static Task SendPartyInviteAsync(LoopbackClient sender, string targetName) =>
+            sender.SendAsync(GameOpcode.C_REQUEST_CONTRACT, writer =>
+            {
+                writer.WriteUInt64(0);
+                writer.WriteUInt16(34);
+                writer.WriteUInt16(0);
+                writer.WriteUInt16(0);
+                writer.WriteInt32(4);
+                writer.WriteInt32(0);
+                writer.WriteInt32(0);
+                writer.WriteInt32(0);
+                writer.WriteUtf16String(targetName);
+            });
+    }
+
+    private static int[] ReadCrestIds(byte[] packet)
+    {
+        var reader = new PacketReader(packet);
+        ushort count = reader.ReadUInt16();
+        ushort offset = reader.ReadUInt16();
+        var ids = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            reader.Position = offset;
+            _ = reader.ReadUInt16();
+            offset = reader.ReadUInt16();
+            ids[i] = reader.ReadInt32();
+        }
+        return ids;
+    }
+
+    private static (uint Id, string Name)[] ReadBlockedUsers(byte[] packet)
+    {
+        var reader = new PacketReader(packet);
+        ushort count = reader.ReadUInt16();
+        ushort offset = reader.ReadUInt16();
+        var result = new (uint, string)[count];
+        for (int i = 0; i < count; i++)
+        {
+            reader.Position = offset;
+            _ = reader.ReadUInt16();
+            offset = reader.ReadUInt16();
+            ushort nameOff = reader.ReadUInt16();
+            _ = reader.ReadUInt16(); // MyNote offset
+            uint id = reader.ReadUInt32();
+            string name = nameOff > 0 ? reader.ReadUtf16StringAt(nameOff) : string.Empty;
+            result[i] = (id, name);
+        }
+        return result;
+    }
+
+    private static (int MemberCount, uint LeaderPlayerId) ReadPartyHeader(byte[] packet)
+    {
+        var reader = new PacketReader(packet);
+        int count = reader.ReadUInt16();
+        _ = reader.ReadUInt16(); // firstOffset
+        _ = reader.ReadBool(); // Im
+        _ = reader.ReadBool(); // Raid
+        _ = reader.ReadUInt32(); // LeaderServerId
+        uint leaderPlayerId = reader.ReadUInt32();
+        return (count, leaderPlayerId);
+    }
+
     private static GameOpcode OpcodeOf(byte[] packet) => (GameOpcode)new PacketReader(packet).Opcode;
 
     private static void AssertQuestMarker(byte[] packet, int huntingZoneId, int templateId, float x)

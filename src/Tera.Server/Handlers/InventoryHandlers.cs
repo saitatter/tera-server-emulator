@@ -220,7 +220,10 @@ public sealed class InventoryHandlers
     }
 
     [PacketHandler(GameOpcode.C_REQUEST_USER_ITEMLEVEL_INFO, quiet: true)]
-    public Task OnRequestUserItemLevelInfo(ClientSession session, byte[] packet, CancellationToken ct)
+    public Task OnRequestUserItemLevelInfo(ClientSession session, byte[] packet, CancellationToken ct) =>
+        SendItemLevelInfoAsync(session, ct);
+
+    public Task SendItemLevelInfoAsync(ClientSession session, CancellationToken ct)
     {
         if (session.ActiveCharacter is not { } character)
             return Task.CompletedTask;
@@ -418,6 +421,8 @@ public sealed class InventoryHandlers
                 ItemDbId = (ulong)item.DbId
             }.Encode(), ct);
             await SendInventoryAsync(session, ct);
+            await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+            await SendItemLevelInfoAsync(session, ct);
         }
         else
         {
@@ -464,6 +469,8 @@ public sealed class InventoryHandlers
                 ItemDbId = (ulong)equipped.DbId
             }.Encode(), ct);
             await SendInventoryAsync(session, ct);
+            await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
+            await SendItemLevelInfoAsync(session, ct);
         }
     }
 

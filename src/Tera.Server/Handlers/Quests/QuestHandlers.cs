@@ -12,24 +12,14 @@ namespace Tera.Server.Handlers;
 
 public sealed partial class QuestHandlers
 {
-    private sealed record DialogChoice(int QuestId, bool IsTurnIn);
-    private sealed record NpcDialog(ulong NpcId, List<DialogChoice> Choices);
-
     private readonly WorldHandlers _worldHandlers;
     private readonly WorldManager _world;
     private readonly GameDataCatalog _catalog;
     private readonly IQuestStore _quests;
     private readonly InventoryHandlers _inventoryHandlers;
     private readonly ClientServiceHandlers _services;
-    private readonly ConcurrentDictionary<long, NpcDialog> _activeDialogs = new();
     private readonly ConcurrentDictionary<long, QuestArea[]> _activeQuestAreas = new();
     private readonly ConcurrentDictionary<long, int> _pendingQuestShares = new();
-
-    internal void ClearDialog(ClientSession session)
-    {
-        _activeDialogs.TryRemove(session.SessionId, out _);
-        _pendingQuestShares.TryRemove(session.SessionId, out _);
-    }
 
     internal QuestHandlers(
         WorldHandlers worldHandlers,
@@ -318,11 +308,8 @@ public sealed partial class QuestHandlers
         return false;
     }
 
-    private Task CreditNpcObjectivesAsync(ClientSession session, SpawnedNpc npc, QuestTaskKind kind, CancellationToken ct)
-    {
-        var target = new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId);
-        return CreditObjectivesAsync(session, kind, objective => objective.Targets.Contains(target), ct);
-    }
+    private Task<bool> CreditNpcObjectivesAsync(ClientSession session, SpawnedNpc npc, QuestTaskKind kind, CancellationToken ct) =>
+        CreditObjectivesAsync(session, kind, objective => objective.Targets.Contains(new QuestNpc(npc.Template.HuntingZoneId, npc.Template.TemplateId)), ct);
 
     private async Task<bool> CreditObjectivesAsync(ClientSession session, QuestTaskKind kind, Func<QuestObjective, bool> matches,
         CancellationToken ct, ulong collectedGameId = 0, QuestPosition? destination = null, bool sharedKill = false)
@@ -430,195 +417,6 @@ public sealed partial class QuestHandlers
             }
         }
         return updated.Count > 0;
-    }
-
-    [PacketHandler(GameOpcode.C_NPC_CONTACT)]
-    public async Task OnNpcContact(ClientSession session, byte[] packet, CancellationToken ct)
-    {
-        if (session.ActiveCharacter is null)
-            return;
-
-        var req = CNpcContactPacket.Decode(packet);
-        ClearDialog(session);
-        if (_worldHandlers.GetInteractableNpc(session, req.GameId) is not { } instance)
-        {
-            Console.WriteLine($"[Session {session.SessionId}] NPC contact unavailable for gameId=0x{req.GameId:X}");
-            return;
-        }
-
-        var npc = instance.Template;
-        var contact = new QuestNpc(npc.HuntingZoneId, npc.TemplateId);
-        if (_visibleWorkObjects.GetValueOrDefault(session.SessionId)?.Find(work => work.Template.VisualNpc == contact
-            && CanUseWorkObject(session, work)) is { } visualWork)
-        {
-            await PrepareWorkObjectAsync(session, visualWork, ct);
-            return;
-        }
-
-        int charId = session.ActiveCharacter.Id;
-        var story = _quests.GetByCharacter(charId)
-            .Select(state => (_catalog.FindQuest(state.QuestId), state.Step))
-            .Select(entry => (Template: entry.Item1, Task: entry.Step == 0 ? entry.Item1?.FinalTask : entry.Item1?.FindTask(entry.Step)))
-            .FirstOrDefault(entry => entry.Task is { DialogTextId: > 0 }
-                && entry.Task.Objectives.Any(goal => goal.Targets.Contains(contact)));
-        await CreditNpcObjectivesAsync(session, instance, QuestTaskKind.VisitNpc, ct);
-        await CreditNpcObjectivesAsync(session, instance, QuestTaskKind.DeliverWorkSample, ct);
-        await CreditNpcObjectivesAsync(session, instance, QuestTaskKind.DeliverItem, ct);
-
-        var npcQuests = _catalog.GetQuestsForNpc(npc.HuntingZoneId, npc.TemplateId);
-        var existingById = _quests.GetByCharacter(charId, includeCompleted: true)
-            .ToDictionary(q => q.QuestId);
-
-        Console.WriteLine($"[Session {session.SessionId}] Contacted NPC '{npc.Name}' (hz={npc.HuntingZoneId}, tid={npc.TemplateId}, quests={npcQuests.Count})");
-
-        var buttons = new List<DialogButtonEntry>();
-        var choices = new List<DialogChoice>();
-
-        foreach (var quest in existingById.Values.Where(q => q.ReadyToTurnIn))
-        {
-            if (_catalog.FindQuest(quest.QuestId)?.TurnInNpc == contact && choices.Count < 5)
-                AddChoice(quest.QuestId, turnIn: true);
-        }
-
-        foreach (int questId in npcQuests)
-        {
-            if (choices.Count == 5)
-                break;
-            if (CanOffer(questId, existingById))
-                AddChoice(questId, turnIn: false);
-        }
-
-        void AddChoice(int questId, bool turnIn)
-        {
-            string title = _catalog.FindQuest(questId)?.Title ?? $"Quest {questId}";
-            // The client treats '#' as the start of a keyboard shortcut suffix.
-            title = title.Replace('#', ' ').Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
-            choices.Add(new DialogChoice(questId, turnIn));
-            buttons.Add(new DialogButtonEntry
-            {
-                Id = (uint)choices.Count,
-                Index = (uint)choices.Count,
-                Type = 2,
-                Text = $"{(turnIn ? "Complete" : "Accept")} {title}"
-            });
-        }
-
-        uint type = 0;
-        uint key1 = (uint)contact.TemplateId;
-        uint key2 = (uint)contact.HuntingZoneId;
-        uint taskId = 0;
-        uint textId = (uint)_catalog.FindVillagerDialogue(contact);
-        if (story is ({ } storyQuest, { } task))
-        {
-            type = 3;
-            key1 = (uint)storyQuest.QuestId;
-            key2 = 0;
-            taskId = (uint)task.Id;
-            textId = (uint)task.DialogTextId;
-        }
-        else if (choices.FirstOrDefault() is { IsTurnIn: false } offer
-            && _catalog.FindQuest(offer.QuestId) is { OfferTextId: > 0 } offered)
-        {
-            type = 2;
-            key1 = (uint)offered.QuestId;
-            key2 = 0;
-            textId = (uint)offered.OfferTextId;
-        }
-
-        string closeLabel = type == 3 && choices.Count == 0 ? "Continue" : "Goodbye";
-        buttons.Add(new DialogButtonEntry { Id = (uint)choices.Count + 1, Index = (uint)choices.Count + 1, Type = 1, Text = closeLabel });
-        _activeDialogs[session.SessionId] = new NpcDialog(req.GameId, choices);
-        var rewards = new List<DialogRewardEntry>();
-        var rewardChoice = choices.FirstOrDefault(c => c.IsTurnIn) ?? (type == 2 ? choices.FirstOrDefault() : null);
-        if (rewardChoice is not null && _catalog.FindQuest(rewardChoice.QuestId) is { } rewardQuest)
-        {
-            var reward = GetFinalReward(session, rewardQuest);
-            rewards.Add(new DialogRewardEntry
-            {
-                Mode = 0,
-                Type = 0,
-                Exp = (ulong)reward.Exp,
-                Money = (ulong)reward.Money,
-                Items = reward.ItemsForClass(session.ActiveCharacter!.Class)
-                    .Select(item => new DialogRewardItem { Id = item.ItemId, Amount = item.Amount }).ToList()
-            });
-        }
-
-        await session.SendPacketAsync(new SDialogPacket
-        {
-            Buttons = buttons,
-            QuestRewards = rewards,
-            GameId = req.GameId,
-            Id = 1,
-            Type = type,
-            Key1 = key1,
-            Key2 = key2,
-            QuestTaskId = taskId,
-            TextId = textId
-        }.Encode(), ct);
-    }
-
-    [PacketHandler(GameOpcode.C_DIALOG)]
-    public async Task OnDialogSelect(ClientSession session, byte[] packet, CancellationToken ct)
-    {
-        if (session.ActiveCharacter is null)
-            return;
-
-        if (!_activeDialogs.TryGetValue(session.SessionId, out var dialog)
-            || _worldHandlers.GetInteractableNpc(session, dialog.NpcId) is null)
-            return;
-
-        if (packet.Length != 28)
-            return;
-
-        var req = CDialogPacket.Decode(packet);
-        Console.WriteLine($"[Session {session.SessionId}] Dialog choice id={req.Id}, index={req.Index}.");
-
-        if (req.Id != 1 || req.Index == 0 || req.Index > dialog.Choices.Count + 1)
-            return;
-
-        ClearDialog(session);
-        if (req.Index <= dialog.Choices.Count)
-        {
-            var choice = dialog.Choices[(int)req.Index - 1];
-            int charId = session.ActiveCharacter.Id;
-
-            if (choice.IsTurnIn)
-            {
-                await CompleteQuestAndRewardAsync(session, choice.QuestId, ct);
-            }
-            else if (CanOffer(choice.QuestId, _quests.GetByCharacter(charId, includeCompleted: true).ToDictionary(q => q.QuestId))
-                && _catalog.FindQuest(choice.QuestId)?.Tasks.FirstOrDefault() is { } first
-                && _quests.Accept(charId, choice.QuestId, first.Id, first.TargetCount))
-            {
-                var (eventChanged, teleported) = await AdvanceEventTasksAsync(session, ct);
-                if (teleported)
-                {
-                    await session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
-                    return;
-                }
-
-                if (eventChanged)
-                {
-                    await SendActiveQuestsAsync(session, ct);
-                }
-                else if (_quests.Get(charId, choice.QuestId) is { } rec)
-                {
-                    await SendQuestInfoAsync(session, [rec], ct);
-                    await SyncQuestTargetsAsync(session, _quests.GetByCharacter(charId), ct);
-                }
-            }
-        }
-
-        await session.SendPacketAsync(new SDialogClosePacket { Target = session.GameId, Type = 0 }.Encode(), ct);
-    }
-
-    [PacketHandler(GameOpcode.C_DIALOG_EVENT)]
-    public Task OnDialogEvent(ClientSession session, byte[] packet, CancellationToken ct)
-    {
-        var request = CDialogEventPacket.Decode(packet);
-        Console.WriteLine($"[Session {session.SessionId}] Dialog event ({request.Page}, {request.DialogId}, {request.Unk}).");
-        return Task.CompletedTask;
     }
 
     [PacketHandler(GameOpcode.C_CANCEL_QUEST)]

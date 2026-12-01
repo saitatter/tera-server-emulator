@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using Tera.Database;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
@@ -12,6 +13,8 @@ public sealed class SocialHandlers
     private readonly WorldManager _world;
     private readonly PartyManager _parties;
     private readonly IFriendStore _friends;
+    private readonly ConcurrentDictionary<int, Dictionary<uint, BlockedUserEntry>> _blockedUsers = new();
+    private uint _nextBlockId = 1;
     private readonly SemaphoreSlim _partyUpdates = new(1, 1);
 
     public SocialHandlers(WorldManager world, PartyManager parties, IFriendStore friends)
@@ -196,6 +199,65 @@ public sealed class SocialHandlers
             await session.SendPacketAsync(new SDeleteFriendPacket { Id = req.Id }.Encode(), ct);
             await SendFriendListAsync(session, ct);
         }
+    }
+
+    [PacketHandler(GameOpcode.C_BLOCK_USER)]
+    public Task OnBlockUser(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+
+        var req = CBlockUserPacket.Decode(packet);
+        string name = req.Name.Trim();
+        if (string.IsNullOrEmpty(name))
+            return Task.CompletedTask;
+
+        var map = _blockedUsers.GetOrAdd(character.Id, _ => new Dictionary<uint, BlockedUserEntry>());
+        BlockedUserEntry[] snapshot;
+        lock (map)
+        {
+            if (!map.Values.Any(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                uint id = Interlocked.Increment(ref _nextBlockId);
+                var online = _world.FindByCharacterName(name);
+                map[id] = new BlockedUserEntry
+                {
+                    Id = id,
+                    Name = name,
+                    Level = online?.Level ?? 1,
+                    Class = online?.ActiveCharacter?.Class ?? 0
+                };
+            }
+            snapshot = map.Values.ToArray();
+        }
+        return session.SendPacketAsync(new SUserBlockListPacket { BlockList = snapshot }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_REMOVE_BLOCKED_USER)]
+    public Task OnRemoveBlockedUser(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+
+        var req = CRemoveBlockedUserPacket.Decode(packet);
+        var map = _blockedUsers.GetOrAdd(character.Id, _ => new Dictionary<uint, BlockedUserEntry>());
+        BlockedUserEntry[] snapshot;
+        lock (map)
+        {
+            map.Remove(req.PlayerId);
+            snapshot = map.Values.ToArray();
+        }
+        return session.SendPacketAsync(new SUserBlockListPacket { BlockList = snapshot }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CHANGE_PARTY_MANAGER)]
+    public Task OnChangePartyManager(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null)
+            return Task.CompletedTask;
+        var req = CChangePartyManagerPacket.Decode(packet);
+        Console.WriteLine($"[Session {session.SessionId}] Requested party manager change to player #{req.PlayerId}.");
+        return Task.CompletedTask;
     }
 
     public Task SendFriendListAsync(ClientSession session, CancellationToken ct)

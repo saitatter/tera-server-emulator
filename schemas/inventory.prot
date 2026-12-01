@@ -233,3 +233,11 @@ packet S_SHOW_ITEM_TOOLTIP {
     uint32 DungeonResonanceEtching = 0;
     bool FromMonthlyPassStyleShop = false;
 }
+
+packet C_REQUEST_USER_ITEMLEVEL_INFO {
+}
+
+packet S_USER_ITEMLEVEL_INFO {
+    float ItemLevelInventory = 0.0f;
+    float ItemLevel = 0.0f;
+}

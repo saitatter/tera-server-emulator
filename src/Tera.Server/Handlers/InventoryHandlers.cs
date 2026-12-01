@@ -219,6 +219,21 @@ public sealed class InventoryHandlers
         return session.SendPacketAsync(tooltip.Encode(), ct, quiet: true);
     }
 
+    [PacketHandler(GameOpcode.C_REQUEST_USER_ITEMLEVEL_INFO, quiet: true)]
+    public Task OnRequestUserItemLevelInfo(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return Task.CompletedTask;
+
+        var equipped = _inventory.GetByCharacter(character.Id, SqliteInventoryStore.ContainerEquipment);
+        float itemLevel = equipped.Count == 0 ? 0f : 100f + equipped.Sum(i => 15f + i.Enchant * 5f);
+        return session.SendPacketAsync(new SUserItemlevelInfoPacket
+        {
+            ItemLevelInventory = itemLevel,
+            ItemLevel = itemLevel
+        }.Encode(), ct, quiet: true);
+    }
+
     [PacketHandler(GameOpcode.C_SHOW_ITEMLIST)]
     public Task OnShowItemList(ClientSession session, byte[] packet, CancellationToken ct)
     {

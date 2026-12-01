@@ -112,3 +112,57 @@ packet C_SAVE_CLIENT_ACCOUNT_SETTING {
 packet S_LOAD_CLIENT_ACCOUNT_SETTING {
     bytes Data;
 }
+
+# Target selection, movement sync, flying, and visibility (GF 115.02)
+packet C_SET_TARGET_INFO {
+    uint64 Target;
+}
+
+packet C_FACIAL_ATTACHMENT {
+    bool Show;
+}
+
+packet C_SET_VISIBLE_RANGE {
+    uint32 Range;
+}
+
+packet S_INSTANT_MOVE {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading = 0;
+}
+
+packet S_INSTANT_DASH {
+    uint64 GameId;
+    uint64 Target = 0;
+    uint32 Unk = 0;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading = 0;
+}
+
+packet S_CREATURE_ROTATE {
+    uint64 GameId;
+    int16 Heading;
+    uint32 Time = 200;
+}
+
+packet C_PLAYER_FLYING_LOCATION {
+    int32 Type;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    uint32 Time;
+    float ControlX;
+    float ControlY;
+    float ControlZ;
+    float DirX;
+    float DirY;
+    float DirZ;
+}

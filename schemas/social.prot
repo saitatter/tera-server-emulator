@@ -129,3 +129,31 @@ packet C_DELETE_FRIEND {
 packet S_DELETE_FRIEND {
     uint32 Id;
 }
+
+# Block list & party leader transfer (GF 115.02)
+struct BlockedUserEntry {
+    string Name = "";
+    string MyNote = "";
+    uint32 Id;
+    int32 Level = 1;
+    int32 Class = 0;
+}
+
+packet S_USER_BLOCK_LIST {
+    array<BlockedUserEntry> BlockList;
+}
+
+packet C_BLOCK_USER {
+    string Name = "";
+    uint32 ServerId;
+}
+
+packet C_REMOVE_BLOCKED_USER {
+    uint32 PlayerId;
+    uint32 ServerId;
+}
+
+packet C_CHANGE_PARTY_MANAGER {
+    uint32 ServerId;
+    uint32 PlayerId;
+}

@@ -50,7 +50,6 @@ public sealed class SystemHandlers
         return session.SendPacketAsync(new SSimpleTipRepeatCheckPacket(req.TipId, false).Encode((ushort)GameOpcode.S_SIMPLE_TIP_REPEAT_CHECK), ct, quiet: true);
     }
 
-    [PacketHandler(GameOpcode.C_SET_VISIBLE_RANGE, quiet: true)]
     [PacketHandler(GameOpcode.C_HARDWARE_INFO, quiet: true)]
     [PacketHandler(GameOpcode.C_LOAD_TOPO_PROGRESS, quiet: true)]
     [PacketHandler(GameOpcode.C_VISIT_NEW_SECTION, quiet: true)]

@@ -631,3 +631,140 @@ public sealed record SDeleteFriendPacket
         };
     }
 }
+
+public sealed record BlockedUserEntry
+{
+    public string Name { get; init; } = "";
+    public string MyNote { get; init; } = "";
+    public uint Id { get; init; }
+    public int Level { get; init; } = 1;
+    public int Class { get; init; } = 0;
+}
+
+public sealed record SUserBlockListPacket
+{
+    public IReadOnlyList<BlockedUserEntry> BlockList { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_USER_BLOCK_LIST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)BlockList.Count);
+        int off_BlockList = writer.ReserveOffset();
+        int prev_BlockList = -1;
+        for (int idx_BlockList = 0; idx_BlockList < BlockList.Count; idx_BlockList++)
+        {
+            var item_BlockList = BlockList[idx_BlockList];
+            if (idx_BlockList == 0) writer.PatchOffsetHere(off_BlockList); else writer.PatchOffsetHere(prev_BlockList);
+            int here_BlockList = writer.Position;
+            writer.WriteUInt16((ushort)here_BlockList);
+            prev_BlockList = writer.ReserveOffset();
+            int off_Name = writer.ReserveOffset();
+            int off_MyNote = writer.ReserveOffset();
+            writer.WriteUInt32(item_BlockList.Id);
+            writer.WriteInt32(item_BlockList.Level);
+            writer.WriteInt32(item_BlockList.Class);
+            writer.PatchOffsetHere(off_Name);
+            writer.WriteUtf16String(item_BlockList.Name);
+            writer.PatchOffsetHere(off_MyNote);
+            writer.WriteUtf16String(item_BlockList.MyNote);
+        }
+        return writer.ToArray();
+    }
+}
+
+public sealed record CBlockUserPacket
+{
+    public string Name { get; init; } = "";
+    public uint ServerId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_BLOCK_USER;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Name = writer.ReserveOffset();
+        writer.WriteUInt32(ServerId);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        return writer.ToArray();
+    }
+
+    public static CBlockUserPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Name = reader.ReadUInt16();
+        uint v_ServerId = reader.ReadUInt32();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        return new CBlockUserPacket
+        {
+            Name = v_Name,
+            ServerId = v_ServerId,
+        };
+    }
+}
+
+public sealed record CRemoveBlockedUserPacket
+{
+    public uint PlayerId { get; init; }
+    public uint ServerId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REMOVE_BLOCKED_USER;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(PlayerId);
+        writer.WriteUInt32(ServerId);
+        return writer.ToArray();
+    }
+
+    public static CRemoveBlockedUserPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_PlayerId = reader.ReadUInt32();
+        uint v_ServerId = reader.ReadUInt32();
+        return new CRemoveBlockedUserPacket
+        {
+            PlayerId = v_PlayerId,
+            ServerId = v_ServerId,
+        };
+    }
+}
+
+public sealed record CChangePartyManagerPacket
+{
+    public uint ServerId { get; init; }
+    public uint PlayerId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_CHANGE_PARTY_MANAGER;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(ServerId);
+        writer.WriteUInt32(PlayerId);
+        return writer.ToArray();
+    }
+
+    public static CChangePartyManagerPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_ServerId = reader.ReadUInt32();
+        uint v_PlayerId = reader.ReadUInt32();
+        return new CChangePartyManagerPacket
+        {
+            ServerId = v_ServerId,
+            PlayerId = v_PlayerId,
+        };
+    }
+}

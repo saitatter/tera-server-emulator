@@ -967,3 +967,55 @@ public sealed record SShowItemTooltipPacket
         };
     }
 }
+
+public sealed record CRequestUserItemlevelInfoPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REQUEST_USER_ITEMLEVEL_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static CRequestUserItemlevelInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new CRequestUserItemlevelInfoPacket
+        {
+        };
+    }
+}
+
+public sealed record SUserItemlevelInfoPacket
+{
+    public float ItemLevelInventory { get; init; } = 0.0f;
+    public float ItemLevel { get; init; } = 0.0f;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_USER_ITEMLEVEL_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteSingle(ItemLevelInventory);
+        writer.WriteSingle(ItemLevel);
+        return writer.ToArray();
+    }
+
+    public static SUserItemlevelInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        float v_ItemLevelInventory = reader.ReadSingle();
+        float v_ItemLevel = reader.ReadSingle();
+        return new SUserItemlevelInfoPacket
+        {
+            ItemLevelInventory = v_ItemLevelInventory,
+            ItemLevel = v_ItemLevel,
+        };
+    }
+}

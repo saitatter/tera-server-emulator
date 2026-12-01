@@ -152,6 +152,52 @@ public sealed partial class WorldHandlers
         return Task.CompletedTask;
     }
 
+    [PacketHandler(GameOpcode.C_SET_TARGET_INFO, quiet: true)]
+    public Task OnSetTargetInfo(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (packet.Length < 12)
+            return Task.CompletedTask;
+        var req = CSetTargetInfoPacket.Decode(packet);
+        var npc = _spatial.FindNpc(req.Target);
+        if (npc is { Alive: true, IsBoss: true } && npc.ZoneId == session.CurrentZoneId)
+        {
+            return session.SendPacketAsync(new SBossGageInfoPacket
+            {
+                GameId = npc.GameId,
+                HuntingZoneId = (uint)npc.Template.HuntingZoneId,
+                TemplateId = (uint)npc.Template.TemplateId,
+                Target = npc.AggroTargetGameId,
+                HpDiff = 0,
+                CurHp = npc.CurrentHp,
+                MaxHp = npc.MaxHp
+            }.Encode(), ct, quiet: true);
+        }
+        return Task.CompletedTask;
+    }
+
+    [PacketHandler(GameOpcode.C_FACIAL_ATTACHMENT, quiet: true)]
+    public Task OnFacialAttachment(ClientSession session, byte[] packet, CancellationToken ct) =>
+        Task.CompletedTask;
+
+    [PacketHandler(GameOpcode.C_SET_VISIBLE_RANGE, quiet: true)]
+    public Task OnSetVisibleRange(ClientSession session, byte[] packet, CancellationToken ct) =>
+        Task.CompletedTask;
+
+    [PacketHandler(GameOpcode.C_PLAYER_FLYING_LOCATION, quiet: true)]
+    public async Task OnPlayerFlyingLocation(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null || !session.Alive || packet.Length < 60)
+            return;
+
+        var req = CPlayerFlyingLocationPacket.Decode(packet);
+        if (!ClientSession.IsWorldPosition(req.X, req.Y, req.Z))
+            return;
+
+        short heading = (short)(MathF.Atan2(req.DirY, req.DirX) * (32768f / MathF.PI));
+        session.UpdatePosition(req.X, req.Y, req.Z, heading);
+        await RefreshNpcVisibilityAsync(session, ct);
+    }
+
     [PacketHandler(GameOpcode.C_UNMOUNT_VEHICLE)]
     public Task OnUnmountVehicle(ClientSession session, byte[] packet, CancellationToken ct) =>
         UnmountAsync(session, ct);

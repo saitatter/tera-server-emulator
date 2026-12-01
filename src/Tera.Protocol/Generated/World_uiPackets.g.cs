@@ -630,3 +630,285 @@ public sealed record SLoadClientAccountSettingPacket
         };
     }
 }
+
+public sealed record CSetTargetInfoPacket
+{
+    public ulong Target { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_SET_TARGET_INFO;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(Target);
+        return writer.ToArray();
+    }
+
+    public static CSetTargetInfoPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_Target = reader.ReadUInt64();
+        return new CSetTargetInfoPacket
+        {
+            Target = v_Target,
+        };
+    }
+}
+
+public sealed record CFacialAttachmentPacket
+{
+    public bool Show { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_FACIAL_ATTACHMENT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBool(Show);
+        return writer.ToArray();
+    }
+
+    public static CFacialAttachmentPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        bool v_Show = reader.ReadBool();
+        return new CFacialAttachmentPacket
+        {
+            Show = v_Show,
+        };
+    }
+}
+
+public sealed record CSetVisibleRangePacket
+{
+    public uint Range { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_SET_VISIBLE_RANGE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Range);
+        return writer.ToArray();
+    }
+
+    public static CSetVisibleRangePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Range = reader.ReadUInt32();
+        return new CSetVisibleRangePacket
+        {
+            Range = v_Range,
+        };
+    }
+}
+
+public sealed record SInstantMovePacket
+{
+    public ulong GameId { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_INSTANT_MOVE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        return writer.ToArray();
+    }
+
+    public static SInstantMovePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        return new SInstantMovePacket
+        {
+            GameId = v_GameId,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+        };
+    }
+}
+
+public sealed record SInstantDashPacket
+{
+    public ulong GameId { get; init; }
+    public ulong Target { get; init; } = 0;
+    public uint Unk { get; init; } = 0;
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_INSTANT_DASH;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt64(Target);
+        writer.WriteUInt32(Unk);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        return writer.ToArray();
+    }
+
+    public static SInstantDashPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        ulong v_Target = reader.ReadUInt64();
+        uint v_Unk = reader.ReadUInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        return new SInstantDashPacket
+        {
+            GameId = v_GameId,
+            Target = v_Target,
+            Unk = v_Unk,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+        };
+    }
+}
+
+public sealed record SCreatureRotatePacket
+{
+    public ulong GameId { get; init; }
+    public short Heading { get; init; }
+    public uint Time { get; init; } = 200;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CREATURE_ROTATE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt16(Heading);
+        writer.WriteUInt32(Time);
+        return writer.ToArray();
+    }
+
+    public static SCreatureRotatePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        short v_Heading = reader.ReadInt16();
+        uint v_Time = reader.ReadUInt32();
+        return new SCreatureRotatePacket
+        {
+            GameId = v_GameId,
+            Heading = v_Heading,
+            Time = v_Time,
+        };
+    }
+}
+
+public sealed record CPlayerFlyingLocationPacket
+{
+    public int Type { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public float DestX { get; init; }
+    public float DestY { get; init; }
+    public float DestZ { get; init; }
+    public uint Time { get; init; }
+    public float ControlX { get; init; }
+    public float ControlY { get; init; }
+    public float ControlZ { get; init; }
+    public float DirX { get; init; }
+    public float DirY { get; init; }
+    public float DirZ { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_PLAYER_FLYING_LOCATION;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Type);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteSingle(DestX);
+        writer.WriteSingle(DestY);
+        writer.WriteSingle(DestZ);
+        writer.WriteUInt32(Time);
+        writer.WriteSingle(ControlX);
+        writer.WriteSingle(ControlY);
+        writer.WriteSingle(ControlZ);
+        writer.WriteSingle(DirX);
+        writer.WriteSingle(DirY);
+        writer.WriteSingle(DirZ);
+        return writer.ToArray();
+    }
+
+    public static CPlayerFlyingLocationPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Type = reader.ReadInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        float v_DestX = reader.ReadSingle();
+        float v_DestY = reader.ReadSingle();
+        float v_DestZ = reader.ReadSingle();
+        uint v_Time = reader.ReadUInt32();
+        float v_ControlX = reader.ReadSingle();
+        float v_ControlY = reader.ReadSingle();
+        float v_ControlZ = reader.ReadSingle();
+        float v_DirX = reader.ReadSingle();
+        float v_DirY = reader.ReadSingle();
+        float v_DirZ = reader.ReadSingle();
+        return new CPlayerFlyingLocationPacket
+        {
+            Type = v_Type,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            DestX = v_DestX,
+            DestY = v_DestY,
+            DestZ = v_DestZ,
+            Time = v_Time,
+            ControlX = v_ControlX,
+            ControlY = v_ControlY,
+            ControlZ = v_ControlZ,
+            DirX = v_DirX,
+            DirY = v_DirY,
+            DirZ = v_DirZ,
+        };
+    }
+}

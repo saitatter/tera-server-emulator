@@ -86,9 +86,37 @@ public sealed record AttendanceWeek
     }
 }
 
+public sealed record EventGuideEntry
+{
+    public int Id { get; init; }
+    public long StartTime { get; init; } = 0;
+    public long EndTime { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteInt64(StartTime);
+        writer.WriteInt64(EndTime);
+    }
+
+    internal static EventGuideEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_Id = reader.ReadInt32();
+        long v_StartTime = reader.ReadInt64();
+        long v_EndTime = reader.ReadInt64();
+        return new EventGuideEntry
+        {
+            Id = v_Id,
+            StartTime = v_StartTime,
+            EndTime = v_EndTime,
+        };
+    }
+}
+
 public sealed record SEventGuidePacket
 {
     public IReadOnlyList<AttendanceWeek> Weeks { get; init; } = [];
+    public IReadOnlyList<EventGuideEntry> Events { get; init; } = [];
     public uint Online { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_EVENT_GUIDE;
@@ -100,7 +128,8 @@ public sealed record SEventGuidePacket
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt16((ushort)Weeks.Count);
         int off_Weeks = writer.ReserveOffset();
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Events.Count);
+        int off_Events = writer.ReserveOffset();
         writer.WriteUInt32(Online);
         int prev_Weeks = -1;
         for (int idx_Weeks = 0; idx_Weeks < Weeks.Count; idx_Weeks++)
@@ -127,6 +156,18 @@ public sealed record SEventGuidePacket
                 writer.WriteInt32(item_Days.Amount);
             }
         }
+        int prev_Events = -1;
+        for (int idx_Events = 0; idx_Events < Events.Count; idx_Events++)
+        {
+            var item_Events = Events[idx_Events];
+            if (idx_Events == 0) writer.PatchOffsetHere(off_Events); else writer.PatchOffsetHere(prev_Events);
+            int here_Events = writer.Position;
+            writer.WriteUInt16((ushort)here_Events);
+            prev_Events = writer.ReserveOffset();
+            writer.WriteInt32(item_Events.Id);
+            writer.WriteInt64(item_Events.StartTime);
+            writer.WriteInt64(item_Events.EndTime);
+        }
         return writer.ToArray();
     }
 
@@ -135,7 +176,8 @@ public sealed record SEventGuidePacket
         var reader = new PacketReader(fullPacket);
         ushort cnt_Weeks = reader.ReadUInt16();
         ushort off_Weeks = reader.ReadUInt16();
-        reader.Skip(4);
+        ushort cnt_Events = reader.ReadUInt16();
+        ushort off_Events = reader.ReadUInt16();
         uint v_Online = reader.ReadUInt32();
         var v_Weeks = new List<AttendanceWeek>(cnt_Weeks);
         ushort cur_Weeks = off_Weeks;
@@ -148,9 +190,21 @@ public sealed record SEventGuidePacket
             if (next_Weeks <= cur_Weeks) break;
             cur_Weeks = next_Weeks;
         }
+        var v_Events = new List<EventGuideEntry>(cnt_Events);
+        ushort cur_Events = off_Events;
+        for (int i_Events = 0; i_Events < cnt_Events && cur_Events >= PacketReader.HeaderSize; i_Events++)
+        {
+            reader.Position = cur_Events;
+            _ = reader.ReadUInt16();
+            ushort next_Events = reader.ReadUInt16();
+            v_Events.Add(EventGuideEntry.DecodeFrom(ref reader));
+            if (next_Events <= cur_Events) break;
+            cur_Events = next_Events;
+        }
         return new SEventGuidePacket
         {
             Weeks = v_Weeks,
+            Events = v_Events,
             Online = v_Online,
         };
     }
@@ -179,9 +233,33 @@ public sealed record AchievementCompletion
     }
 }
 
+public sealed record AchievementHistoryEntry
+{
+    public uint Id { get; init; }
+    public ulong CompletionTime { get; init; }
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Id);
+        writer.WriteUInt64(CompletionTime);
+    }
+
+    internal static AchievementHistoryEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Id = reader.ReadUInt32();
+        ulong v_CompletionTime = reader.ReadUInt64();
+        return new AchievementHistoryEntry
+        {
+            Id = v_Id,
+            CompletionTime = v_CompletionTime,
+        };
+    }
+}
+
 public sealed record SLoadAchievementListPacket
 {
     public IReadOnlyList<AchievementCompletion> Achievements { get; init; } = [];
+    public IReadOnlyList<AchievementHistoryEntry> History { get; init; } = [];
     public ulong GameId { get; init; }
     public uint ServerId { get; init; } = 2800;
     public uint Possible { get; init; }
@@ -198,7 +276,8 @@ public sealed record SLoadAchievementListPacket
         var writer = new PacketWriter(opcode, 128);
         writer.WriteUInt16((ushort)Achievements.Count);
         int off_Achievements = writer.ReserveOffset();
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)History.Count);
+        int off_History = writer.ReserveOffset();
         writer.WriteUInt64(GameId);
         writer.WriteUInt32(ServerId);
         writer.WriteUInt32(Possible);
@@ -216,6 +295,17 @@ public sealed record SLoadAchievementListPacket
             writer.WriteUInt32(item_Achievements.Id);
             writer.WriteUInt64(item_Achievements.CompletionTime);
         }
+        int prev_History = -1;
+        for (int idx_History = 0; idx_History < History.Count; idx_History++)
+        {
+            var item_History = History[idx_History];
+            if (idx_History == 0) writer.PatchOffsetHere(off_History); else writer.PatchOffsetHere(prev_History);
+            int here_History = writer.Position;
+            writer.WriteUInt16((ushort)here_History);
+            prev_History = writer.ReserveOffset();
+            writer.WriteUInt32(item_History.Id);
+            writer.WriteUInt64(item_History.CompletionTime);
+        }
         return writer.ToArray();
     }
 
@@ -224,7 +314,8 @@ public sealed record SLoadAchievementListPacket
         var reader = new PacketReader(fullPacket);
         ushort cnt_Achievements = reader.ReadUInt16();
         ushort off_Achievements = reader.ReadUInt16();
-        reader.Skip(4);
+        ushort cnt_History = reader.ReadUInt16();
+        ushort off_History = reader.ReadUInt16();
         ulong v_GameId = reader.ReadUInt64();
         uint v_ServerId = reader.ReadUInt32();
         uint v_Possible = reader.ReadUInt32();
@@ -242,9 +333,21 @@ public sealed record SLoadAchievementListPacket
             if (next_Achievements <= cur_Achievements) break;
             cur_Achievements = next_Achievements;
         }
+        var v_History = new List<AchievementHistoryEntry>(cnt_History);
+        ushort cur_History = off_History;
+        for (int i_History = 0; i_History < cnt_History && cur_History >= PacketReader.HeaderSize; i_History++)
+        {
+            reader.Position = cur_History;
+            _ = reader.ReadUInt16();
+            ushort next_History = reader.ReadUInt16();
+            v_History.Add(AchievementHistoryEntry.DecodeFrom(ref reader));
+            if (next_History <= cur_History) break;
+            cur_History = next_History;
+        }
         return new SLoadAchievementListPacket
         {
             Achievements = v_Achievements,
+            History = v_History,
             GameId = v_GameId,
             ServerId = v_ServerId,
             Possible = v_Possible,
@@ -281,8 +384,39 @@ public sealed record CRequestCouponListPacket
     }
 }
 
+public sealed record CouponEntry
+{
+    public string Title { get; init; } = "";
+    public long CouponId { get; init; } = 0;
+    public int DiscountRate { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        int off_Title = writer.ReserveOffset();
+        writer.WriteInt64(CouponId);
+        writer.WriteInt32(DiscountRate);
+        writer.PatchOffsetHere(off_Title);
+        writer.WriteUtf16String(Title);
+    }
+
+    internal static CouponEntry DecodeFrom(ref PacketReader reader)
+    {
+        ushort off_Title = reader.ReadUInt16();
+        long v_CouponId = reader.ReadInt64();
+        int v_DiscountRate = reader.ReadInt32();
+        string v_Title = reader.ReadUtf16StringAt(off_Title);
+        return new CouponEntry
+        {
+            Title = v_Title,
+            CouponId = v_CouponId,
+            DiscountRate = v_DiscountRate,
+        };
+    }
+}
+
 public sealed record SCouponListPacket
 {
+    public IReadOnlyList<CouponEntry> Coupons { get; init; } = [];
     public int Page { get; init; } = 0;
     public int LastPage { get; init; } = 0;
     public bool Error { get; init; } = false;
@@ -294,22 +428,50 @@ public sealed record SCouponListPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Coupons.Count);
+        int off_Coupons = writer.ReserveOffset();
         writer.WriteInt32(Page);
         writer.WriteInt32(LastPage);
         writer.WriteBool(Error);
+        int prev_Coupons = -1;
+        for (int idx_Coupons = 0; idx_Coupons < Coupons.Count; idx_Coupons++)
+        {
+            var item_Coupons = Coupons[idx_Coupons];
+            if (idx_Coupons == 0) writer.PatchOffsetHere(off_Coupons); else writer.PatchOffsetHere(prev_Coupons);
+            int here_Coupons = writer.Position;
+            writer.WriteUInt16((ushort)here_Coupons);
+            prev_Coupons = writer.ReserveOffset();
+            int off_Title = writer.ReserveOffset();
+            writer.WriteInt64(item_Coupons.CouponId);
+            writer.WriteInt32(item_Coupons.DiscountRate);
+            writer.PatchOffsetHere(off_Title);
+            writer.WriteUtf16String(item_Coupons.Title);
+        }
         return writer.ToArray();
     }
 
     public static SCouponListPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
+        ushort cnt_Coupons = reader.ReadUInt16();
+        ushort off_Coupons = reader.ReadUInt16();
         int v_Page = reader.ReadInt32();
         int v_LastPage = reader.ReadInt32();
         bool v_Error = reader.ReadBool();
+        var v_Coupons = new List<CouponEntry>(cnt_Coupons);
+        ushort cur_Coupons = off_Coupons;
+        for (int i_Coupons = 0; i_Coupons < cnt_Coupons && cur_Coupons >= PacketReader.HeaderSize; i_Coupons++)
+        {
+            reader.Position = cur_Coupons;
+            _ = reader.ReadUInt16();
+            ushort next_Coupons = reader.ReadUInt16();
+            v_Coupons.Add(CouponEntry.DecodeFrom(ref reader));
+            if (next_Coupons <= cur_Coupons) break;
+            cur_Coupons = next_Coupons;
+        }
         return new SCouponListPacket
         {
+            Coupons = v_Coupons,
             Page = v_Page,
             LastPage = v_LastPage,
             Error = v_Error,
@@ -317,8 +479,32 @@ public sealed record SCouponListPacket
     }
 }
 
+public sealed record RightItemEntry
+{
+    public uint ItemId { get; init; }
+    public uint Amount { get; init; } = 1;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(ItemId);
+        writer.WriteUInt32(Amount);
+    }
+
+    internal static RightItemEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_ItemId = reader.ReadUInt32();
+        uint v_Amount = reader.ReadUInt32();
+        return new RightItemEntry
+        {
+            ItemId = v_ItemId,
+            Amount = v_Amount,
+        };
+    }
+}
+
 public sealed record SRightItemListPacket
 {
+    public IReadOnlyList<RightItemEntry> Items { get; init; } = [];
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_RIGHT_ITEM_LIST;
 
@@ -327,16 +513,41 @@ public sealed record SRightItemListPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Items.Count);
+        int off_Items = writer.ReserveOffset();
+        int prev_Items = -1;
+        for (int idx_Items = 0; idx_Items < Items.Count; idx_Items++)
+        {
+            var item_Items = Items[idx_Items];
+            if (idx_Items == 0) writer.PatchOffsetHere(off_Items); else writer.PatchOffsetHere(prev_Items);
+            int here_Items = writer.Position;
+            writer.WriteUInt16((ushort)here_Items);
+            prev_Items = writer.ReserveOffset();
+            writer.WriteUInt32(item_Items.ItemId);
+            writer.WriteUInt32(item_Items.Amount);
+        }
         return writer.ToArray();
     }
 
     public static SRightItemListPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
+        ushort cnt_Items = reader.ReadUInt16();
+        ushort off_Items = reader.ReadUInt16();
+        var v_Items = new List<RightItemEntry>(cnt_Items);
+        ushort cur_Items = off_Items;
+        for (int i_Items = 0; i_Items < cnt_Items && cur_Items >= PacketReader.HeaderSize; i_Items++)
+        {
+            reader.Position = cur_Items;
+            _ = reader.ReadUInt16();
+            ushort next_Items = reader.ReadUInt16();
+            v_Items.Add(RightItemEntry.DecodeFrom(ref reader));
+            if (next_Items <= cur_Items) break;
+            cur_Items = next_Items;
+        }
         return new SRightItemListPacket
         {
+            Items = v_Items,
         };
     }
 }
@@ -846,8 +1057,32 @@ public sealed record CRejectContractPacket
     }
 }
 
+public sealed record StyleShopMarkProduct
+{
+    public uint ProductId { get; init; }
+    public uint MarkType { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(ProductId);
+        writer.WriteUInt32(MarkType);
+    }
+
+    internal static StyleShopMarkProduct DecodeFrom(ref PacketReader reader)
+    {
+        uint v_ProductId = reader.ReadUInt32();
+        uint v_MarkType = reader.ReadUInt32();
+        return new StyleShopMarkProduct
+        {
+            ProductId = v_ProductId,
+            MarkType = v_MarkType,
+        };
+    }
+}
+
 public sealed record SRequestStyleShopMarkProductlistPacket
 {
+    public IReadOnlyList<StyleShopMarkProduct> Products { get; init; } = [];
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST;
 
@@ -856,16 +1091,41 @@ public sealed record SRequestStyleShopMarkProductlistPacket
     public byte[] Encode(ushort opcode)
     {
         var writer = new PacketWriter(opcode, 128);
-        writer.WriteBytes(new byte[4]);
+        writer.WriteUInt16((ushort)Products.Count);
+        int off_Products = writer.ReserveOffset();
+        int prev_Products = -1;
+        for (int idx_Products = 0; idx_Products < Products.Count; idx_Products++)
+        {
+            var item_Products = Products[idx_Products];
+            if (idx_Products == 0) writer.PatchOffsetHere(off_Products); else writer.PatchOffsetHere(prev_Products);
+            int here_Products = writer.Position;
+            writer.WriteUInt16((ushort)here_Products);
+            prev_Products = writer.ReserveOffset();
+            writer.WriteUInt32(item_Products.ProductId);
+            writer.WriteUInt32(item_Products.MarkType);
+        }
         return writer.ToArray();
     }
 
     public static SRequestStyleShopMarkProductlistPacket Decode(ReadOnlySpan<byte> fullPacket)
     {
         var reader = new PacketReader(fullPacket);
-        reader.Skip(4);
+        ushort cnt_Products = reader.ReadUInt16();
+        ushort off_Products = reader.ReadUInt16();
+        var v_Products = new List<StyleShopMarkProduct>(cnt_Products);
+        ushort cur_Products = off_Products;
+        for (int i_Products = 0; i_Products < cnt_Products && cur_Products >= PacketReader.HeaderSize; i_Products++)
+        {
+            reader.Position = cur_Products;
+            _ = reader.ReadUInt16();
+            ushort next_Products = reader.ReadUInt16();
+            v_Products.Add(StyleShopMarkProduct.DecodeFrom(ref reader));
+            if (next_Products <= cur_Products) break;
+            cur_Products = next_Products;
+        }
         return new SRequestStyleShopMarkProductlistPacket
         {
+            Products = v_Products,
         };
     }
 }

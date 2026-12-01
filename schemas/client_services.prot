@@ -12,9 +12,15 @@ struct AttendanceWeek {
     int64 Time;
 }
 
+struct EventGuideEntry {
+    int32 Id;
+    int64 StartTime = 0;
+    int64 EndTime = 0;
+}
+
 packet S_EVENT_GUIDE {
     array<AttendanceWeek> Weeks;
-    pad<4> Events;
+    array<EventGuideEntry> Events;
     uint32 Online = 0;
 }
 
@@ -23,9 +29,14 @@ struct AchievementCompletion {
     uint64 CompletionTime;
 }
 
+struct AchievementHistoryEntry {
+    uint32 Id;
+    uint64 CompletionTime;
+}
+
 packet S_LOAD_ACHIEVEMENT_LIST {
     array<AchievementCompletion> Achievements;
-    pad<4> History;
+    array<AchievementHistoryEntry> History;
     uint64 GameId;
     uint32 ServerId = 2800;
     uint32 Possible;
@@ -38,15 +49,26 @@ packet C_REQUEST_COUPON_LIST {
     int32 Page;
 }
 
+struct CouponEntry {
+    string Title = "";
+    int64 CouponId = 0;
+    int32 DiscountRate = 0;
+}
+
 packet S_COUPON_LIST {
-    pad<4> Coupons;
+    array<CouponEntry> Coupons;
     int32 Page = 0;
     int32 LastPage = 0;
     bool Error = false;
 }
 
+struct RightItemEntry {
+    uint32 ItemId;
+    uint32 Amount = 1;
+}
+
 packet S_RIGHT_ITEM_LIST {
-    pad<4> Items;
+    array<RightItemEntry> Items;
 }
 
 packet S_SHOW_AWESOMIUMWEB_SHOP {
@@ -135,8 +157,13 @@ packet C_REJECT_CONTRACT {
     int32 Id;
 }
 
+struct StyleShopMarkProduct {
+    uint32 ProductId;
+    uint32 MarkType = 0;
+}
+
 packet S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST {
-    pad<4> Products;
+    array<StyleShopMarkProduct> Products;
 }
 
 # Native NPC Merchant store basket (contract type 9, TW 100.02 / GF 115.02 verified)

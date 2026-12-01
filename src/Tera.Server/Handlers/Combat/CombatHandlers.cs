@@ -165,13 +165,34 @@ public sealed partial class CombatHandlers
     public Task OnNotifyLocationInAction(ClientSession session, byte[] packet, CancellationToken ct)
     {
         if (session.ActiveCharacter is null || !session.Alive || session.ActiveSkill is not { } action
-            || packet.Length is not (30 or 38))
+            || packet.Length < 30)
             return Task.CompletedTask;
 
-        var reader = new PacketReader(packet) { Position = packet.Length - 26 };
-        ulong skillId = reader.ReadUInt64();
+        // TW-100.02 / standard layout starts at +4 (min 30B); GF 115.02 padded layout starts at +12 (min 38B).
+        // Parse from the front so any trailing fields appended in newer builds never shift our offsets.
+        uint activeTemplate = (uint)(action.SkillId & SkillTemplateMask);
+        int bodyOffset = -1;
+        var probe = new PacketReader(packet) { Position = 4 };
+        if ((probe.ReadUInt64() & SkillTemplateMask) == activeTemplate)
+        {
+            bodyOffset = 4;
+        }
+        else if (packet.Length >= 38)
+        {
+            probe.Position = 12;
+            if ((probe.ReadUInt64() & SkillTemplateMask) == activeTemplate)
+                bodyOffset = 12;
+        }
+        if (bodyOffset < 0)
+        {
+            Console.WriteLine($"[Session {session.SessionId}] Action location skill mismatch (len={packet.Length}, active=0x{action.SkillId:X}, stage={action.Stage}).");
+            return Task.CompletedTask;
+        }
+
+        var reader = new PacketReader(packet) { Position = bodyOffset };
+        reader.ReadUInt64(); // skillId (already matched)
         uint stage = reader.ReadUInt32();
-        if ((skillId & SkillTemplateMask) != (action.SkillId & SkillTemplateMask) || stage != action.Stage)
+        if (stage != action.Stage)
             return Task.CompletedTask;
         float x = reader.ReadSingle();
         float y = reader.ReadSingle();

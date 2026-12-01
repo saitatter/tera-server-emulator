@@ -25,7 +25,7 @@ public sealed partial class GameDataCatalog
         if (timeRate <= 0.1f || !float.IsFinite(timeRate))
             timeRate = 1.0f;
 
-        int[]? stageDurations = ReadStageDurations(doc, action, timeRate);
+        int[]? stageDurations = ReadStageDurations(doc, action, timeRate, out var stageAnimSeqs);
         if (stageDurations is null || stageDurations.Length == 0)
             return false;
 
@@ -47,23 +47,33 @@ public sealed partial class GameDataCatalog
 
         if (impacts.Length > 0)
             totalDuration = Math.Max(totalDuration, impacts[^1].DelayMs + 80);
-        info = new NpcAttackSkillInfo(skillId, totalDuration, effectiveHitDelay, range) { Impacts = impacts };
+        var firstStageSeqs = stageAnimSeqs.Length > 0 ? stageAnimSeqs[0] : [];
+        float rootMotionDistance = stageAnimSeqs.SelectMany(s => s).Sum(s => s.Distance);
+        info = new NpcAttackSkillInfo(skillId, totalDuration, effectiveHitDelay, range)
+        {
+            Impacts = impacts,
+            AnimSeqs = firstStageSeqs,
+            RootMotionDistance = float.IsFinite(rootMotionDistance) ? Math.Clamp(rootMotionDistance, -800f, 800f) : 0f
+        };
         return true;
     }
 
-    private static int[]? ReadStageDurations(DataCenterDocument doc, DcElement action, float timeRate)
+    private static int[]? ReadStageDurations(DataCenterDocument doc, DcElement action, float timeRate, out SkillAnimSeq[][] stageAnimSeqs)
     {
+        stageAnimSeqs = [];
         var stageList = doc.GetChildren(action).FirstOrDefault(e => doc.GetName(e.NameIndex) == "StageList");
         if (stageList.NameIndex == 0)
             return null;
 
         var durations = new List<int>();
+        var animStages = new List<SkillAnimSeq[]>();
         foreach (var stage in doc.GetChildren(stageList))
         {
             if (doc.GetName(stage.NameIndex) != "Stage")
                 continue;
             int maxReadOnly = 0;
             int sumExplicit = 0;
+            var seqs = new List<SkillAnimSeq>();
             foreach (var seq in doc.GetChildren(stage))
             {
                 if (doc.GetName(seq.NameIndex) != "AnimSeq")
@@ -76,11 +86,32 @@ public sealed partial class GameDataCatalog
                     ro = parsedRo;
                 if (ro > maxReadOnly)
                     maxReadOnly = (int)MathF.Round(ro);
+
+                int seqMs = explicitDur > 0 ? explicitDur : (int)MathF.Round(ro);
+                float xyRate = GetFloatAttr(doc, seq, "rootMotionXYRate", float.NaN);
+                if (!float.IsFinite(xyRate))
+                    xyRate = GetFloatAttr(doc, seq, "xyRate", 1.0f);
+                float zRate = GetFloatAttr(doc, seq, "rootMotionZRate", float.NaN);
+                if (!float.IsFinite(zRate))
+                    zRate = GetFloatAttr(doc, seq, "zRate", 1.0f);
+                float dist = GetFloatAttr(doc, seq, "movingDistance", float.NaN);
+                if (!float.IsFinite(dist))
+                    dist = GetFloatAttr(doc, seq, "distance", 0f);
+                if (seqMs > 0 || MathF.Abs(dist) > 0.01f)
+                {
+                    seqs.Add(new SkillAnimSeq(
+                        (uint)Math.Clamp(seqMs > 0 ? (int)MathF.Round(seqMs / timeRate) : 0, 0, 10_000),
+                        float.IsFinite(xyRate) ? xyRate : 1.0f,
+                        float.IsFinite(zRate) ? zRate : 1.0f,
+                        float.IsFinite(dist) ? Math.Clamp(dist, -1000f, 1000f) : 0f));
+                }
             }
             int rawMs = sumExplicit > 0 ? sumExplicit : maxReadOnly;
             int scaledMs = rawMs > 0 ? Math.Clamp((int)MathF.Round(rawMs / timeRate), 250, 4000) : 650;
             durations.Add(scaledMs);
+            animStages.Add(seqs.ToArray());
         }
+        stageAnimSeqs = animStages.ToArray();
         return durations.Count > 0 ? durations.ToArray() : null;
     }
 
@@ -134,7 +165,8 @@ public sealed partial class GameDataCatalog
         float timeRate = GetFloatAttr(doc, skill, "timeRate", 1.0f);
         if (timeRate <= 0.05f || !float.IsFinite(timeRate))
             timeRate = 1.0f;
-        int[]? stageDurations = ReadStageDurations(doc, action, timeRate);
+        int[]? stageDurations = ReadStageDurations(doc, action, timeRate, out var stageAnimSeqs);
+        float rootMotionDistance = stageAnimSeqs.SelectMany(s => s).Sum(s => s.Distance);
         var impacts = ReadSkillImpacts(doc, skill, timeRate);
         var largestArea = impacts.SelectMany(impact => impact.Areas).OrderByDescending(area => area.Radius).FirstOrDefault();
         int hitDelayMs = impacts.FirstOrDefault()?.DelayMs ?? 0;
@@ -155,16 +187,18 @@ public sealed partial class GameDataCatalog
             hitDelayMs, areaRange, largestArea.Angle > 0 ? largestArea.Angle : 360f, largestArea.Offset)
         {
             Impacts = impacts,
+            StageAnimSeqs = stageAnimSeqs,
+            RootMotionDistance = float.IsFinite(rootMotionDistance) ? Math.Clamp(rootMotionDistance, -800f, 800f) : 0f,
             HitOnRelease = type is "charge" or "movingCharge",
             MovesCaster = type == "evade",
             Projectile = ReadProjectile(doc, skill, skillId, timeRate)
         };
     }
 
-    // Bullet rows provide timing and the visual skill ID. Their range and collision radius require separate evidence.
+    // Bullet rows provide timing and the visual skill ID. 1 meter = 25 world units (18.6m Fireball = 465u).
     private static readonly Dictionary<int, (float Range, float Radius)> ProjectileGeometryByCategory = new()
     {
-        [5001] = (1800f, 45f)
+        [5001] = (465f, 45f)
     };
 
     private static ProjectileSpec? ReadProjectile(DataCenterDocument doc, DcElement skill, uint skillId, float timeRate)

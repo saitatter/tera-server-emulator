@@ -2,6 +2,8 @@
 
 namespace Tera.DataCenter;
 
+public sealed record SkillAnimSeq(uint DurationMs, float XyRate = 1.0f, float ZRate = 1.0f, float Distance = 0f);
+
 public sealed record PlayerSkillInfo(
     uint TemplateId,
     uint SkillId,
@@ -18,6 +20,8 @@ public sealed record PlayerSkillInfo(
     float OffsetDistance = 0f)
 {
     public SkillImpact[] Impacts { get; init; } = [];
+    public SkillAnimSeq[][] StageAnimSeqs { get; init; } = [];
+    public float RootMotionDistance { get; init; }
     public ProjectileSpec? Projectile { get; init; }
     public int CooldownGroup { get; init; }
     public int SharedCooldownMs { get; init; }

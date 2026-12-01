@@ -324,7 +324,7 @@ public sealed partial class CombatHandlers
             ? configured
             : [Math.Max(700, invincibleMs)];
 
-        byte[] stage = BuildPlayerActionStage(session, x, y, z, heading, skillId, stage: 0, actionId, moving, destX, destY, destZ, target);
+        byte[] stage = BuildPlayerActionStage(session, x, y, z, heading, skillId, stage: 0, actionId, moving, destX, destY, destZ, target, cast?.StageAnimSeqs);
         await _world.BroadcastInZoneAsync(session.Space, stage, excludeGameId: null, ct);
 
         if (cast?.IsNonDamaging != true && !(heldInput && cast?.HitOnRelease == true))
@@ -364,7 +364,8 @@ public sealed partial class CombatHandlers
         }
 
         _ = AdvanceActionStagesAsync(session, session.ZoneVisit, actionId, skillId, stageDurations, invincibleMs,
-            moving, cast?.MovesCaster == true, destX, destY, destZ, target, ct);
+            moving, cast?.MovesCaster == true, cast?.RootMotionDistance ?? 0f, cast?.StageAnimSeqs,
+            destX, destY, destZ, target, ct);
     }
 
     private async Task ResolveSkillHitsAfterDelayAsync(
@@ -394,9 +395,11 @@ public sealed partial class CombatHandlers
     private static byte[] BuildPlayerActionStage(
         ClientSession session, float x, float y, float z, short heading,
         ulong skillId, uint stage, uint actionId, bool moving,
-        float destX, float destY, float destZ, ulong target) =>
+        float destX, float destY, float destZ, ulong target,
+        SkillAnimSeq[][]? stageAnimSeqs = null) =>
         new SActionStagePacket
         {
+            AnimSeq = ToWireAnimSeq(stageAnimSeqs, (int)stage),
             GameId = session.GameId,
             X = x,
             Y = y,
@@ -415,6 +418,19 @@ public sealed partial class CombatHandlers
             DestZ = destZ,
             Target = target
         }.Encode();
+
+    private static ActionStageAnimSeq[] ToWireAnimSeq(SkillAnimSeq[][]? stages, int stageIndex)
+    {
+        if (stages is null || stageIndex < 0 || stageIndex >= stages.Length || stages[stageIndex].Length == 0)
+            return [];
+        return stages[stageIndex].Select(s => new ActionStageAnimSeq
+        {
+            Duration = s.DurationMs,
+            XyRate = s.XyRate,
+            ZRate = s.ZRate,
+            Distance = s.Distance
+        }).ToArray();
+    }
 
     private const uint SkillTemplateMask = 0x0FFFFFFF;
     private static ulong EncodeActionSkillId(uint skillId) => (1UL << 28) | (skillId & SkillTemplateMask);
@@ -459,16 +475,26 @@ public sealed partial class CombatHandlers
     private async Task AdvanceActionStagesAsync(
         ClientSession session, int zoneVisit, uint actionId, ulong skillId,
         int[] stageDurations, int invincibleMs, bool moving, bool movesCaster,
+        float rootMotionDistance, SkillAnimSeq[][]? stageAnimSeqs,
         float destX, float destY, float destZ, ulong target, CancellationToken ct)
     {
         try
         {
             for (int i = 0; i < stageDurations.Length; i++)
             {
-                int delayMs = i == stageDurations.Length - 1
+                bool isLastStage = i == stageDurations.Length - 1;
+                int delayMs = isLastStage
                     ? Math.Max(stageDurations[i], invincibleMs)
                     : stageDurations[i];
                 await Task.Delay(Math.Clamp(delayMs, 150, 4000), ct);
+
+                // For evade/movement skills (e.g. Sorcerer Backstep), allow a brief grace window if the client's
+                // C_NOTIFY_LOCATION_IN_ACTION hasn't arrived yet so S_ACTION_END doesn't snap the player back to origin.
+                if (isLastStage && movesCaster && session.ActiveSkill is { } pending && pending.ActionId == actionId
+                    && Vector3.DistanceSquared(pending.Origin, new(session.X, session.Y, session.Z)) < 25f)
+                {
+                    await Task.Delay(120, ct);
+                }
 
                 bool stillActive = await session.RunInWorldAsync(zoneVisit, async () =>
                 {
@@ -479,18 +505,30 @@ public sealed partial class CombatHandlers
                     {
                         session.ActiveSkill = action with { Stage = (uint)(i + 1) };
                         byte[] nextStage = BuildPlayerActionStage(session, session.X, session.Y, session.Z, session.Heading,
-                            skillId, stage: (uint)(i + 1), actionId, moving, destX, destY, destZ, target);
+                            skillId, stage: (uint)(i + 1), actionId, moving, destX, destY, destZ, target, stageAnimSeqs);
                         await _world.BroadcastInZoneAsync(session.Space, nextStage, excludeGameId: null, ct);
                         return true;
                     }
 
                     // If this was a movement/dodge skill (e.g. Backstep) and the client didn't send an intermediate
-                    // location update before S_ACTION_END, advance to the requested destination instead of snapping back
+                    // location update before S_ACTION_END, advance to the requested destination or root-motion offset
+                    // instead of snapping back to origin.
                     float movedSq = Vector3.DistanceSquared(action.Origin, new(session.X, session.Y, session.Z));
-                    float destDistSq = Vector3.DistanceSquared(action.Origin, new(destX, destY, destZ));
-                    if (movesCaster && movedSq < 25f && destDistSq is >= 100f and <= 800f * 800f
-                        && ClientSession.IsWorldPosition(destX, destY, destZ))
-                        _worldHandlers.TryUpdateActionPosition(session, destX, destY, destZ, session.Heading);
+                    if (movesCaster && movedSq < 25f)
+                    {
+                        float destDistSq = Vector3.DistanceSquared(action.Origin, new(destX, destY, destZ));
+                        if (destDistSq is >= 100f and <= 800f * 800f && ClientSession.IsWorldPosition(destX, destY, destZ))
+                        {
+                            _worldHandlers.TryUpdateActionPosition(session, destX, destY, destZ, session.Heading);
+                        }
+                        else if (MathF.Abs(rootMotionDistance) is >= 10f and <= 800f)
+                        {
+                            float rad = session.Heading * (MathF.PI / 32768f);
+                            float endX = session.X + MathF.Cos(rad) * rootMotionDistance;
+                            float endY = session.Y + MathF.Sin(rad) * rootMotionDistance;
+                            _worldHandlers.TryUpdateActionPosition(session, endX, endY, session.Z, session.Heading);
+                        }
+                    }
 
                     await EndActionAsync(session, action, 0, ct);
                     return false;

@@ -24,6 +24,8 @@ public sealed record NpcTemplateInfo(
 public sealed record NpcAttackSkillInfo(int SkillId, int DurationMs, int HitDelayMs, float AttackRange)
 {
     public SkillImpact[] Impacts { get; init; } = [];
+    public SkillAnimSeq[] AnimSeqs { get; init; } = [];
+    public float RootMotionDistance { get; init; }
     public float DamageMultiplier { get; init; } = 1f;
 }
 
@@ -46,7 +48,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=21";
+    private const string CacheSchema = "schema=22";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();

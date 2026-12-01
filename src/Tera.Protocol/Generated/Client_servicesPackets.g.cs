@@ -869,3 +869,252 @@ public sealed record SRequestStyleShopMarkProductlistPacket
         };
     }
 }
+
+public sealed record CStoreBuyAddBasketPacket
+{
+    public ulong GameId { get; init; }
+    public int ContractId { get; init; }
+    public uint ItemId { get; init; }
+    public uint Amount { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_STORE_BUY_ADD_BASKET;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(ContractId);
+        writer.WriteUInt32(ItemId);
+        writer.WriteUInt32(Amount);
+        return writer.ToArray();
+    }
+
+    public static CStoreBuyAddBasketPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_ContractId = reader.ReadInt32();
+        uint v_ItemId = reader.ReadUInt32();
+        uint v_Amount = reader.ReadUInt32();
+        return new CStoreBuyAddBasketPacket
+        {
+            GameId = v_GameId,
+            ContractId = v_ContractId,
+            ItemId = v_ItemId,
+            Amount = v_Amount,
+        };
+    }
+}
+
+public sealed record CStoreSellAddBasketPacket
+{
+    public ulong GameId { get; init; }
+    public int ContractId { get; init; }
+    public uint ItemId { get; init; }
+    public uint Amount { get; init; }
+    public uint Pocket { get; init; }
+    public uint Slot { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_STORE_SELL_ADD_BASKET;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(ContractId);
+        writer.WriteUInt32(ItemId);
+        writer.WriteUInt32(Amount);
+        writer.WriteUInt32(Pocket);
+        writer.WriteUInt32(Slot);
+        return writer.ToArray();
+    }
+
+    public static CStoreSellAddBasketPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_ContractId = reader.ReadInt32();
+        uint v_ItemId = reader.ReadUInt32();
+        uint v_Amount = reader.ReadUInt32();
+        uint v_Pocket = reader.ReadUInt32();
+        uint v_Slot = reader.ReadUInt32();
+        return new CStoreSellAddBasketPacket
+        {
+            GameId = v_GameId,
+            ContractId = v_ContractId,
+            ItemId = v_ItemId,
+            Amount = v_Amount,
+            Pocket = v_Pocket,
+            Slot = v_Slot,
+        };
+    }
+}
+
+public sealed record CStoreCommitPacket
+{
+    public ulong GameId { get; init; }
+    public int ContractId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_STORE_COMMIT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(ContractId);
+        return writer.ToArray();
+    }
+
+    public static CStoreCommitPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_ContractId = reader.ReadInt32();
+        return new CStoreCommitPacket
+        {
+            GameId = v_GameId,
+            ContractId = v_ContractId,
+        };
+    }
+}
+
+public sealed record StoreBasketItem
+{
+    public uint Index { get; init; }
+    public uint ItemId { get; init; }
+    public uint Amount { get; init; }
+    public uint Price { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteUInt32(Index);
+        writer.WriteUInt32(ItemId);
+        writer.WriteUInt32(Amount);
+        writer.WriteUInt32(Price);
+    }
+
+    internal static StoreBasketItem DecodeFrom(ref PacketReader reader)
+    {
+        uint v_Index = reader.ReadUInt32();
+        uint v_ItemId = reader.ReadUInt32();
+        uint v_Amount = reader.ReadUInt32();
+        uint v_Price = reader.ReadUInt32();
+        return new StoreBasketItem
+        {
+            Index = v_Index,
+            ItemId = v_ItemId,
+            Amount = v_Amount,
+            Price = v_Price,
+        };
+    }
+}
+
+public sealed record SStoreBasketPacket
+{
+    public IReadOnlyList<StoreBasketItem> BuyItems { get; init; } = [];
+    public IReadOnlyList<StoreBasketItem> SellItems { get; init; } = [];
+    public ulong GameId { get; init; }
+    public int ContractId { get; init; }
+    public long Cost { get; init; } = 0;
+    public long Profit { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_STORE_BASKET;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)BuyItems.Count);
+        int off_BuyItems = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)SellItems.Count);
+        int off_SellItems = writer.ReserveOffset();
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(ContractId);
+        writer.WriteInt64(Cost);
+        writer.WriteInt64(Profit);
+        int prev_BuyItems = -1;
+        for (int idx_BuyItems = 0; idx_BuyItems < BuyItems.Count; idx_BuyItems++)
+        {
+            var item_BuyItems = BuyItems[idx_BuyItems];
+            if (idx_BuyItems == 0) writer.PatchOffsetHere(off_BuyItems); else writer.PatchOffsetHere(prev_BuyItems);
+            int here_BuyItems = writer.Position;
+            writer.WriteUInt16((ushort)here_BuyItems);
+            prev_BuyItems = writer.ReserveOffset();
+            writer.WriteUInt32(item_BuyItems.Index);
+            writer.WriteUInt32(item_BuyItems.ItemId);
+            writer.WriteUInt32(item_BuyItems.Amount);
+            writer.WriteUInt32(item_BuyItems.Price);
+        }
+        int prev_SellItems = -1;
+        for (int idx_SellItems = 0; idx_SellItems < SellItems.Count; idx_SellItems++)
+        {
+            var item_SellItems = SellItems[idx_SellItems];
+            if (idx_SellItems == 0) writer.PatchOffsetHere(off_SellItems); else writer.PatchOffsetHere(prev_SellItems);
+            int here_SellItems = writer.Position;
+            writer.WriteUInt16((ushort)here_SellItems);
+            prev_SellItems = writer.ReserveOffset();
+            writer.WriteUInt32(item_SellItems.Index);
+            writer.WriteUInt32(item_SellItems.ItemId);
+            writer.WriteUInt32(item_SellItems.Amount);
+            writer.WriteUInt32(item_SellItems.Price);
+        }
+        return writer.ToArray();
+    }
+
+    public static SStoreBasketPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_BuyItems = reader.ReadUInt16();
+        ushort off_BuyItems = reader.ReadUInt16();
+        ushort cnt_SellItems = reader.ReadUInt16();
+        ushort off_SellItems = reader.ReadUInt16();
+        ulong v_GameId = reader.ReadUInt64();
+        int v_ContractId = reader.ReadInt32();
+        long v_Cost = reader.ReadInt64();
+        long v_Profit = reader.ReadInt64();
+        var v_BuyItems = new List<StoreBasketItem>(cnt_BuyItems);
+        ushort cur_BuyItems = off_BuyItems;
+        for (int i_BuyItems = 0; i_BuyItems < cnt_BuyItems && cur_BuyItems >= PacketReader.HeaderSize; i_BuyItems++)
+        {
+            reader.Position = cur_BuyItems;
+            _ = reader.ReadUInt16();
+            ushort next_BuyItems = reader.ReadUInt16();
+            v_BuyItems.Add(StoreBasketItem.DecodeFrom(ref reader));
+            if (next_BuyItems <= cur_BuyItems) break;
+            cur_BuyItems = next_BuyItems;
+        }
+        var v_SellItems = new List<StoreBasketItem>(cnt_SellItems);
+        ushort cur_SellItems = off_SellItems;
+        for (int i_SellItems = 0; i_SellItems < cnt_SellItems && cur_SellItems >= PacketReader.HeaderSize; i_SellItems++)
+        {
+            reader.Position = cur_SellItems;
+            _ = reader.ReadUInt16();
+            ushort next_SellItems = reader.ReadUInt16();
+            v_SellItems.Add(StoreBasketItem.DecodeFrom(ref reader));
+            if (next_SellItems <= cur_SellItems) break;
+            cur_SellItems = next_SellItems;
+        }
+        return new SStoreBasketPacket
+        {
+            BuyItems = v_BuyItems,
+            SellItems = v_SellItems,
+            GameId = v_GameId,
+            ContractId = v_ContractId,
+            Cost = v_Cost,
+            Profit = v_Profit,
+        };
+    }
+}

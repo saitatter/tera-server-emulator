@@ -12,6 +12,7 @@ namespace Tera.Server.Handlers;
 internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore quests, WorldManager world, WorldHooks hooks)
 {
     private const int PartyInviteType = 4;
+    private const int MerchantType = 9;
     private const int InGameShopType = 63;
     private const int StyleShopType = 77;
     private int _nextShopContract;
@@ -98,6 +99,11 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         if (req.Type == PartyInviteType)
         {
             await HandlePartyInviteContractAsync(session, req.Name.Trim(), ct);
+            return;
+        }
+        if (req.Type == MerchantType && hooks.OpenMerchantContract is not null)
+        {
+            await hooks.OpenMerchantContract(session, ct);
             return;
         }
         if (req.Type is not (InGameShopType or StyleShopType))

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Tera.Database;
+using Tera.DataCenter;
 using Tera.Protocol.Generated;
+using Tera.Server;
 
 namespace Tera.Protocol.Tests;
 
@@ -388,5 +390,59 @@ public sealed partial class WorldSessionTests
 
         var end = SAbnormalityEndPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_ABNORMALITY_END))[^1]);
         Assert.Equal(4000u, end.Id);
+    }
+
+    [Fact]
+    public async Task NativeMerchantContractBuySellAndCommit()
+    {
+        var rules = new GameplayRules
+        {
+            Vendors =
+            [
+                new VendorRule(new QuestNpc(9000, 3),
+                [
+                    new VendorOffer(6550u, BuyPrice: 250, SellPrice: 100)
+                ])
+            ]
+        };
+        await using var host = new LoopbackGame(withMonster: true, gameplay: rules);
+        int charId = host.CreateCharacter("Shopper");
+        var client = await host.ConnectAsync();
+        await client.EnterWorldAsync(charId);
+        ulong gameId = 0x00008000_00000000UL | (uint)charId;
+
+        await client.SendAsync(new CRequestContractPacket { Type = 9 }.Encode());
+        var contract = SRequestContractPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_REQUEST_CONTRACT))[^1]);
+        Assert.Equal(9, contract.Type);
+        await client.ReadThroughAsync(GameOpcode.S_STORE_BASKET);
+
+        await client.SendAsync(new CStoreBuyAddBasketPacket { GameId = gameId, ContractId = contract.Id, ItemId = 6550u, Amount = 2 }.Encode());
+        var buyBasket = SStoreBasketPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_STORE_BASKET))[^1]);
+        Assert.Equal(500L, buyBasket.Cost);
+        Assert.Single(buyBasket.BuyItems);
+
+        long moneyBefore = host.Characters.GetById(charId)!.Money;
+        await client.SendAsync(new CStoreCommitPacket { GameId = gameId, ContractId = contract.Id }.Encode());
+        var afterBuy = SStoreBasketPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_STORE_BASKET))[^1]);
+        Assert.Empty(afterBuy.BuyItems);
+        Assert.Equal(moneyBefore - 500L, host.Characters.GetById(charId)!.Money);
+
+        var boughtItem = host.Inventory.GetByCharacter(charId, SqliteInventoryStore.ContainerInventory)
+            .First(i => i.ItemId == 6550u);
+        await client.SendAsync(new CStoreSellAddBasketPacket
+        {
+            GameId = gameId,
+            ContractId = contract.Id,
+            ItemId = 6550u,
+            Amount = 1,
+            Pocket = 0,
+            Slot = boughtItem.Slot
+        }.Encode());
+        var sellBasket = SStoreBasketPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_STORE_BASKET))[^1]);
+        Assert.Equal(100L, sellBasket.Profit);
+
+        await client.SendAsync(new CStoreCommitPacket { GameId = gameId, ContractId = contract.Id }.Encode());
+        await client.ReadThroughAsync(GameOpcode.S_STORE_BASKET);
+        Assert.Equal(moneyBefore - 400L, host.Characters.GetById(charId)!.Money);
     }
 }

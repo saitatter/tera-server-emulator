@@ -138,3 +138,44 @@ packet C_REJECT_CONTRACT {
 packet S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST {
     pad<4> Products;
 }
+
+# Native NPC Merchant store basket (contract type 9, TW 100.02 / GF 115.02 verified)
+packet C_STORE_BUY_ADD_BASKET {
+    pad<8> Prefix;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    uint32 Amount;
+}
+
+packet C_STORE_SELL_ADD_BASKET {
+    pad<8> Prefix;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    uint32 Amount;
+    uint32 Pocket;
+    uint32 Slot;
+}
+
+packet C_STORE_COMMIT {
+    pad<8> Prefix;
+    uint64 GameId;
+    int32 ContractId;
+}
+
+struct StoreBasketItem {
+    uint32 Index;
+    uint32 ItemId;
+    uint32 Amount;
+    uint32 Price = 0;
+}
+
+packet S_STORE_BASKET {
+    array<StoreBasketItem> BuyItems;
+    array<StoreBasketItem> SellItems;
+    uint64 GameId;
+    int32 ContractId;
+    int64 Cost = 0;
+    int64 Profit = 0;
+}

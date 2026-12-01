@@ -60,6 +60,7 @@ internal sealed class GameServer
         {
             _quests.ClearDialog(session);
             _quests.ClearQuestObjects(session);
+            inventory.ClearMerchantSession(session);
         };
         hooks.IsNpcVisible = _quests.IsNpcVisible;
         hooks.CreateNpcVisibilityFilter = _quests.CreateNpcVisibilityFilter;
@@ -67,6 +68,7 @@ internal sealed class GameServer
         hooks.OnQuestItemUsed = _quests.OnQuestItemUsedAsync;
         hooks.IsBlockedBy = _social.IsBlockedBy;
         hooks.InviteToParty = _social.InviteToPartyAsync;
+        hooks.OpenMerchantContract = inventory.OpenMerchantContractAsync;
 
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);

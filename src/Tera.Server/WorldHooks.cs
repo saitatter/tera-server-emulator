@@ -25,4 +25,5 @@ internal sealed class WorldHooks
     public Func<ClientSession, uint, CancellationToken, Task<bool>>? OnQuestItemUsed { get; set; }
     public Func<ClientSession, string, bool>? IsBlockedBy { get; set; }
     public Func<ClientSession, string, CancellationToken, Task<string>>? InviteToParty { get; set; }
+    public Func<ClientSession, CancellationToken, Task<bool>>? OpenMerchantContract { get; set; }
 }

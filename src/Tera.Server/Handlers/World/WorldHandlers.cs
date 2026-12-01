@@ -80,8 +80,8 @@ public sealed partial class WorldHandlers
         if (session.ActiveCharacter is not { } character)
             return Task.CompletedTask;
 
-        // In S_SKILL_LIST.2, Active=true for active skills and Active=false for passive skills
-        var skills = _catalog.GetSkillsForClass(character.Class, session.Level, session.TemplateId)
+        // In S_SKILL_LIST.2, Active=true for active skills and Active=false for passive skills.
+        var skills = _catalog.GetSkillsForClass(character.Class, session.Level, session.TemplateId, character.Race, character.Gender)
             .Select(s => new SkillListEntry { Id = s.SkillId, Active = s.IsActive })
             .ToList();
         if (_settings is not null)

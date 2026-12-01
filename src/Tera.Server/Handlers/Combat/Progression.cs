@@ -18,7 +18,7 @@ public sealed partial class CombatHandlers
             return session.SendPacketAsync(new SSkillLearnListPacket().Encode(), ct);
 
         var learned = _settings?.GetLearnedSkills(character.Id).ToHashSet() ?? [];
-        var entries = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId)
+        var entries = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId, character.Race, character.Gender)
             .Where(s => s.RequiredLevel > session.Level && !learned.Contains(s.SkillId))
             .Select(s => new SkillLearnEntry
             {
@@ -40,8 +40,8 @@ public sealed partial class CombatHandlers
         if (req.Id == 0)
             return;
 
-        var match = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId)
-            .FirstOrDefault(s => s.SkillId == req.Id);
+        var match = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId, character.Race, character.Gender)
+            .FirstOrDefault(s => s.SkillId == req.Id && s.IsActive == req.Active);
         if (match is not null)
         {
             bool available = session.Level >= match.RequiredLevel && match.IsActive == req.Active;

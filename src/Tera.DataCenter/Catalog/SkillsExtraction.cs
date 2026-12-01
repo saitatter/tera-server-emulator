@@ -222,6 +222,8 @@ public sealed partial class GameDataCatalog
         return null;
     }
 
+    internal const int CommonClassId = -1;
+
     internal static bool TryParseClassId(string className, out int classId)
     {
         classId = className.Trim().ToLowerInvariant() switch
@@ -244,38 +246,71 @@ public sealed partial class GameDataCatalog
         return classId >= 0;
     }
 
+    private static (int Race, int Gender) ParseRaceAndGender(string raceName, string genderName)
+    {
+        int gender = genderName.Trim().ToLowerInvariant() switch
+        {
+            "male" => 0,
+            "female" => 1,
+            _ => -1
+        };
+        int race = raceName.Trim().ToLowerInvariant() switch
+        {
+            "human" => 0,
+            "highelf" => 1,
+            "aman" => 2,
+            "castanic" => 3,
+            "popori" => 4,
+            "baraka" => 5,
+            "elin" => 4,
+            _ => -1
+        };
+        if (raceName.Trim().Equals("elin", StringComparison.OrdinalIgnoreCase))
+            gender = 1;
+        return (race, gender);
+    }
+
     private void ReadClassSkills(DataCenterDocument doc)
     {
-        var byClass = new Dictionary<int, Dictionary<uint, ClassSkillGrant>>();
+        var byClass = new Dictionary<int, Dictionary<(uint SkillId, bool IsActive, int Race, int Gender), ClassSkillGrant>>();
 
-        void Record(int classId, int requiredLevel, uint skillId, bool isActive)
+        void Record(int classId, int requiredLevel, uint skillId, bool isActive, int race, int gender)
         {
             if (skillId == 0)
                 return;
             if (!byClass.TryGetValue(classId, out var map))
-                byClass[classId] = map = new Dictionary<uint, ClassSkillGrant>();
+                byClass[classId] = map = new();
             int lvl = Math.Max(1, requiredLevel);
-            if (!map.TryGetValue(skillId, out var existing) || lvl < existing.RequiredLevel)
-                map[skillId] = new ClassSkillGrant(lvl, skillId, isActive);
+            var key = (skillId, isActive, race, gender);
+            if (!map.TryGetValue(key, out var existing) || lvl < existing.RequiredLevel)
+                map[key] = new ClassSkillGrant(lvl, skillId, isActive, race, gender);
         }
 
         foreach (var sheet in doc.GetSheets("DefaultSkillSet"))
         {
             foreach (var elem in doc.GetChildren(sheet))
             {
-                if (!TryParseClassId(GetStringAttr(doc, elem, "class"), out int classId))
+                string rawClass = GetStringAttr(doc, elem, "class");
+                int classId;
+                if (rawClass.Trim().Equals("common", StringComparison.OrdinalIgnoreCase))
+                    classId = CommonClassId;
+                else if (!TryParseClassId(rawClass, out classId))
                     continue;
+
+                var (race, gender) = ParseRaceAndGender(
+                    GetStringAttr(doc, elem, "race"),
+                    GetStringAttr(doc, elem, "gender"));
                 string raw = GetStringAttr(doc, elem, "activeSkillIdList");
                 foreach (string token in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (uint.TryParse(token.Trim(), out uint sid))
-                        Record(classId, 1, sid, true);
+                        Record(classId, 1, sid, true, race, gender);
                 }
                 string rawPassive = GetStringAttr(doc, elem, "passiveSkillIdList");
                 foreach (string token in rawPassive.Split(';', StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (uint.TryParse(token.Trim(), out uint sid))
-                        Record(classId, 1, sid, false);
+                        Record(classId, 1, sid, false, race, gender);
                 }
             }
         }
@@ -284,12 +319,20 @@ public sealed partial class GameDataCatalog
         {
             foreach (var elem in doc.GetChildren(sheet))
             {
-                if (!TryParseClassId(GetStringAttr(doc, elem, "class"), out int classId))
+                string rawClass = GetStringAttr(doc, elem, "class");
+                int classId;
+                if (rawClass.Trim().Equals("common", StringComparison.OrdinalIgnoreCase))
+                    classId = CommonClassId;
+                else if (!TryParseClassId(rawClass, out classId))
                     continue;
+
+                var (race, gender) = ParseRaceAndGender(
+                    GetStringAttr(doc, elem, "race"),
+                    GetStringAttr(doc, elem, "gender"));
                 int reqLevel = GetIntAttr(doc, elem, "level", 1);
                 uint skillId = (uint)GetIntAttr(doc, elem, "skillId");
                 bool isActive = GetBoolAttr(doc, elem, "isActive");
-                Record(classId, reqLevel, skillId, isActive);
+                Record(classId, reqLevel, skillId, isActive, race, gender);
             }
         }
 

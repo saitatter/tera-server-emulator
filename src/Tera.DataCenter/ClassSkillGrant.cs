@@ -5,7 +5,9 @@ namespace Tera.DataCenter;
 public sealed record ClassSkillGrant(
     int RequiredLevel,
     uint SkillId,
-    bool IsActive);
+    bool IsActive,
+    int Race = -1,
+    int Gender = -1);
 
 public sealed record ItemUseInfo(
     int TemplateId,

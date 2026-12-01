@@ -48,7 +48,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=22";
+    private const string CacheSchema = "schema=23";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();
@@ -98,15 +98,33 @@ public sealed partial class GameDataCatalog
         return [10100u, 20100u, 30100u, 40100u];
     }
 
-    public IReadOnlyList<ClassSkillGrant> GetSkillsForClass(int characterClass, int level, uint fallbackTemplateId)
+    public IReadOnlyList<ClassSkillGrant> GetSkillsForClass(int characterClass, int level, uint fallbackTemplateId, int race = -1, int gender = -1)
     {
-        if (_classSkills.TryGetValue(characterClass, out var list) && list.Count > 0)
+        int effectiveLevel = Math.Max(1, level);
+        bool Matches(ClassSkillGrant s) =>
+            s.RequiredLevel <= effectiveLevel
+            && (s.Race < 0 || race < 0 || s.Race == race)
+            && (s.Gender < 0 || gender < 0 || s.Gender == gender);
+
+        var unlocked = new List<ClassSkillGrant>();
+        var seen = new HashSet<(uint SkillId, bool IsActive)>();
+
+        void Collect(int classKey)
         {
-            int effectiveLevel = Math.Max(1, level);
-            var unlocked = list.Where(s => s.RequiredLevel <= effectiveLevel).ToList();
-            if (unlocked.Count > 0)
-                return unlocked;
+            if (!_classSkills.TryGetValue(classKey, out var list))
+                return;
+            foreach (var skill in list)
+            {
+                if (Matches(skill) && seen.Add((skill.SkillId, skill.IsActive)))
+                    unlocked.Add(skill);
+            }
         }
+
+        Collect(characterClass);
+        Collect(CommonClassId);
+
+        if (unlocked.Count > 0)
+            return unlocked;
 
         return GetStarterSkills(fallbackTemplateId, maxCount: 24)
             .Select(id => new ClassSkillGrant(1, id, true))

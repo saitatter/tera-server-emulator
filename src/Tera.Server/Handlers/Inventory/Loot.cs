@@ -154,6 +154,13 @@ public sealed partial class InventoryHandlers
             _drops.TryRemove(drop.GameId, out _);
         }
 
+        await SendToDropViewersAsync(drop, new SLootDropitemPacket
+        {
+            DropId = drop.GameId,
+            LooterId = session.GameId,
+            OwnerId = drop.OwnerGameId,
+            Success = true
+        }.Encode(), ct);
         await SendDropDespawnAsync(drop, ct);
         await session.SendSystemChatAsync(gold
             ? $"Looted {drop.Amount} gold (Total: {session.Money})."

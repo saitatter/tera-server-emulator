@@ -176,6 +176,13 @@ packet S_SPAWN_DROPITEM {
     bool AutoLoot = false;
 }
 
+packet S_LOOT_DROPITEM {
+    uint64 DropId;
+    uint64 LooterId;
+    uint64 OwnerId = 0;
+    bool Success = true;
+}
+
 packet S_DESPAWN_DROPITEM {
     uint64 GameId;
 }

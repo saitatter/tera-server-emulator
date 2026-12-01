@@ -1099,6 +1099,44 @@ public sealed record SSpawnDropitemPacket
     }
 }
 
+public sealed record SLootDropitemPacket
+{
+    public ulong DropId { get; init; }
+    public ulong LooterId { get; init; }
+    public ulong OwnerId { get; init; } = 0;
+    public bool Success { get; init; } = true;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_LOOT_DROPITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(DropId);
+        writer.WriteUInt64(LooterId);
+        writer.WriteUInt64(OwnerId);
+        writer.WriteBool(Success);
+        return writer.ToArray();
+    }
+
+    public static SLootDropitemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_DropId = reader.ReadUInt64();
+        ulong v_LooterId = reader.ReadUInt64();
+        ulong v_OwnerId = reader.ReadUInt64();
+        bool v_Success = reader.ReadBool();
+        return new SLootDropitemPacket
+        {
+            DropId = v_DropId,
+            LooterId = v_LooterId,
+            OwnerId = v_OwnerId,
+            Success = v_Success,
+        };
+    }
+}
+
 public sealed record SDespawnDropitemPacket
 {
     public ulong GameId { get; init; }

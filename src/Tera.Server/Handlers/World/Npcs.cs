@@ -123,17 +123,36 @@ public sealed partial class WorldHandlers
     {
         var direction = destination - origin;
         float distanceSquared = direction.LengthSquared();
-        return _spatial.QueryNearby(caster.Space, origin.X, origin.Y, MathF.Sqrt(distanceSquared) + radius, maxCount: int.MaxValue)
+        if (distanceSquared < 0.0001f)
+            return null;
+
+        float maxRange = MathF.Sqrt(distanceSquared) + radius + 180f;
+        return _spatial.QueryNearby(caster.Space, origin.X, origin.Y, maxRange, maxCount: int.MaxValue)
             .Where(npc => npc.CanBeAttacked && caster.VisibleNpcIds.Contains(npc.GameId)
                 && _navigation.CanTravelDirectly(npc.ZoneId, new(origin.X, origin.Y), new(npc.X, npc.Y)))
             .Select(npc =>
             {
-                var offset = new System.Numerics.Vector3(npc.X, npc.Y, npc.Z) - origin;
-                float fraction = System.Numerics.Vector3.Dot(offset, direction) / distanceSquared;
-                return (Npc: npc, Fraction: fraction,
-                    Distance: (offset - direction * Math.Clamp(fraction, 0f, 1f)).LengthSquared());
+                float scale = Math.Clamp(npc.Template.Scale, 0.5f, 4.0f);
+                float hitRadius = radius + MathF.Max(35f, 55f * scale);
+                float maxHeight = 180f * MathF.Max(1f, scale);
+
+                // Match TERA's vertical HitCylinder: project onto XY segment and check Z separately so tall/large
+                // bosses (e.g. Varkas at scale 1.6) and sloped terrain don't fail a ground-level sphere check.
+                float dx = direction.X;
+                float dy = direction.Y;
+                float xyLenSq = dx * dx + dy * dy;
+                float fraction = xyLenSq > 0.0001f
+                    ? ((npc.X - origin.X) * dx + (npc.Y - origin.Y) * dy) / xyLenSq
+                    : 0f;
+                float clamped = Math.Clamp(fraction, 0f, 1f);
+                float projX = origin.X + dx * clamped;
+                float projY = origin.Y + dy * clamped;
+                float projZ = origin.Z + direction.Z * clamped;
+                float xyDistSq = (npc.X - projX) * (npc.X - projX) + (npc.Y - projY) * (npc.Y - projY);
+                float zDiff = MathF.Abs(npc.Z - projZ);
+                return (Npc: npc, Fraction: fraction, XyDistSq: xyDistSq, HitRadiusSq: hitRadius * hitRadius, ZDiff: zDiff, MaxHeight: maxHeight);
             })
-            .Where(hit => hit.Fraction is >= 0f and <= 1f && hit.Distance <= radius * radius)
+            .Where(hit => hit.Fraction is >= -0.05f and <= 1.05f && hit.XyDistSq <= hit.HitRadiusSq && hit.ZDiff <= hit.MaxHeight)
             .OrderBy(hit => hit.Fraction).Select(hit => hit.Npc).FirstOrDefault();
     }
 

@@ -692,3 +692,278 @@ public sealed record CShowItemTooltipExPacket
         };
     }
 }
+
+public sealed record SShowItemTooltipPacket
+{
+    public string SoulboundName { get; init; } = "";
+    public int Type { get; init; } = 20;
+    public ulong DbId { get; init; }
+    public uint Id { get; init; }
+    public ulong DbId2 { get; init; }
+    public ulong OwnerId { get; init; }
+    public int Container { get; init; } = 0;
+    public int Pocket { get; init; } = 0;
+    public uint Slot { get; init; } = 0;
+    public int AmountTotal { get; init; } = 1;
+    public int Amount { get; init; } = 1;
+    public int Enchant { get; init; } = 0;
+    public int Durability { get; init; } = 0;
+    public bool Soulbound { get; init; } = false;
+    public int Unk3 { get; init; } = 0;
+    public int PassivitySet { get; init; } = 0;
+    public int ExtraPassivitySets { get; init; } = 0;
+    public int Etching1 { get; init; } = 0;
+    public int Etching2 { get; init; } = 0;
+    public int Etching3 { get; init; } = 0;
+    public int Etching4 { get; init; } = 0;
+    public int Etching5 { get; init; } = 0;
+    public int Etching6 { get; init; } = 0;
+    public int Etching7 { get; init; } = 0;
+    public int Etching8 { get; init; } = 0;
+    public long EtchingSecRemaining1 { get; init; } = 0;
+    public long EtchingSecRemaining2 { get; init; } = 0;
+    public long EtchingSecRemaining3 { get; init; } = 0;
+    public long EtchingSecRemaining4 { get; init; } = 0;
+    public long EtchingSecRemaining5 { get; init; } = 0;
+    public long EtchingSecRemaining6 { get; init; } = 0;
+    public long EtchingSecRemaining7 { get; init; } = 0;
+    public long EtchingSecRemaining8 { get; init; } = 0;
+    public int Enigma { get; init; } = 0;
+    public bool Masterwork { get; init; } = false;
+    public float CurrentEquippedItemLevel { get; init; } = 0.0f;
+    public int Remodel { get; init; } = 0;
+    public uint Dye { get; init; } = 0;
+    public int DyeSecRemaining { get; init; } = -1;
+    public long DyeDate { get; init; } = 0;
+    public long DyeExpiryDate { get; init; } = 0;
+    public long AcquisitionDate { get; init; } = 0;
+    public long SecRemaining { get; init; } = -2;
+    public int SetId { get; init; } = 0;
+    public int SetIdForStatComparison { get; init; } = 0;
+    public int EnchantAdvantage { get; init; } = 0;
+    public int EnchantBonus { get; init; } = 0;
+    public int EnchantBonusMaxPlus { get; init; } = 0;
+    public long AverageBrokerPrice { get; init; } = 0;
+    public int Feedstock { get; init; } = 0;
+    public long DismantlePrice { get; init; } = 0;
+    public long Xp { get; init; } = 0;
+    public bool Awakened { get; init; } = false;
+    public int LiberationStatus { get; init; } = 0;
+    public int BoundToItem { get; init; } = 0;
+    public bool Pcbang { get; init; } = false;
+    public bool Damaged { get; init; } = false;
+    public uint DungeonResonanceEtching { get; init; } = 0;
+    public bool FromMonthlyPassStyleShop { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SHOW_ITEM_TOOLTIP;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
+        writer.WriteBytes(new byte[4]);
+        int off_SoulboundName = writer.ReserveOffset();
+        writer.WriteInt32(Type);
+        writer.WriteUInt64(DbId);
+        writer.WriteUInt32(Id);
+        writer.WriteUInt64(DbId2);
+        writer.WriteUInt64(OwnerId);
+        writer.WriteInt32(Container);
+        writer.WriteInt32(Pocket);
+        writer.WriteUInt32(Slot);
+        writer.WriteInt32(AmountTotal);
+        writer.WriteInt32(Amount);
+        writer.WriteInt32(Enchant);
+        writer.WriteInt32(Durability);
+        writer.WriteBool(Soulbound);
+        writer.WriteInt32(Unk3);
+        writer.WriteInt32(PassivitySet);
+        writer.WriteInt32(ExtraPassivitySets);
+        writer.WriteInt32(Etching1);
+        writer.WriteInt32(Etching2);
+        writer.WriteInt32(Etching3);
+        writer.WriteInt32(Etching4);
+        writer.WriteInt32(Etching5);
+        writer.WriteInt32(Etching6);
+        writer.WriteInt32(Etching7);
+        writer.WriteInt32(Etching8);
+        writer.WriteInt64(EtchingSecRemaining1);
+        writer.WriteInt64(EtchingSecRemaining2);
+        writer.WriteInt64(EtchingSecRemaining3);
+        writer.WriteInt64(EtchingSecRemaining4);
+        writer.WriteInt64(EtchingSecRemaining5);
+        writer.WriteInt64(EtchingSecRemaining6);
+        writer.WriteInt64(EtchingSecRemaining7);
+        writer.WriteInt64(EtchingSecRemaining8);
+        writer.WriteInt32(Enigma);
+        writer.WriteBool(Masterwork);
+        writer.WriteSingle(CurrentEquippedItemLevel);
+        writer.WriteInt32(Remodel);
+        writer.WriteUInt32(Dye);
+        writer.WriteInt32(DyeSecRemaining);
+        writer.WriteInt64(DyeDate);
+        writer.WriteInt64(DyeExpiryDate);
+        writer.WriteInt64(AcquisitionDate);
+        writer.WriteInt64(SecRemaining);
+        writer.WriteInt32(SetId);
+        writer.WriteInt32(SetIdForStatComparison);
+        writer.WriteInt32(EnchantAdvantage);
+        writer.WriteInt32(EnchantBonus);
+        writer.WriteInt32(EnchantBonusMaxPlus);
+        writer.WriteInt64(AverageBrokerPrice);
+        writer.WriteInt32(Feedstock);
+        writer.WriteInt64(DismantlePrice);
+        writer.WriteInt64(Xp);
+        writer.WriteBool(Awakened);
+        writer.WriteInt32(LiberationStatus);
+        writer.WriteInt32(BoundToItem);
+        writer.WriteBool(Pcbang);
+        writer.WriteBool(Damaged);
+        writer.WriteUInt32(DungeonResonanceEtching);
+        writer.WriteBool(FromMonthlyPassStyleShop);
+        writer.PatchOffsetHere(off_SoulboundName);
+        writer.WriteUtf16String(SoulboundName);
+        return writer.ToArray();
+    }
+
+    public static SShowItemTooltipPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(4);
+        reader.Skip(4);
+        reader.Skip(4);
+        reader.Skip(4);
+        reader.Skip(4);
+        reader.Skip(4);
+        reader.Skip(4);
+        ushort off_SoulboundName = reader.ReadUInt16();
+        int v_Type = reader.ReadInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        uint v_Id = reader.ReadUInt32();
+        ulong v_DbId2 = reader.ReadUInt64();
+        ulong v_OwnerId = reader.ReadUInt64();
+        int v_Container = reader.ReadInt32();
+        int v_Pocket = reader.ReadInt32();
+        uint v_Slot = reader.ReadUInt32();
+        int v_AmountTotal = reader.ReadInt32();
+        int v_Amount = reader.ReadInt32();
+        int v_Enchant = reader.ReadInt32();
+        int v_Durability = reader.ReadInt32();
+        bool v_Soulbound = reader.ReadBool();
+        int v_Unk3 = reader.ReadInt32();
+        int v_PassivitySet = reader.ReadInt32();
+        int v_ExtraPassivitySets = reader.ReadInt32();
+        int v_Etching1 = reader.ReadInt32();
+        int v_Etching2 = reader.ReadInt32();
+        int v_Etching3 = reader.ReadInt32();
+        int v_Etching4 = reader.ReadInt32();
+        int v_Etching5 = reader.ReadInt32();
+        int v_Etching6 = reader.ReadInt32();
+        int v_Etching7 = reader.ReadInt32();
+        int v_Etching8 = reader.ReadInt32();
+        long v_EtchingSecRemaining1 = reader.ReadInt64();
+        long v_EtchingSecRemaining2 = reader.ReadInt64();
+        long v_EtchingSecRemaining3 = reader.ReadInt64();
+        long v_EtchingSecRemaining4 = reader.ReadInt64();
+        long v_EtchingSecRemaining5 = reader.ReadInt64();
+        long v_EtchingSecRemaining6 = reader.ReadInt64();
+        long v_EtchingSecRemaining7 = reader.ReadInt64();
+        long v_EtchingSecRemaining8 = reader.ReadInt64();
+        int v_Enigma = reader.ReadInt32();
+        bool v_Masterwork = reader.ReadBool();
+        float v_CurrentEquippedItemLevel = reader.ReadSingle();
+        int v_Remodel = reader.ReadInt32();
+        uint v_Dye = reader.ReadUInt32();
+        int v_DyeSecRemaining = reader.ReadInt32();
+        long v_DyeDate = reader.ReadInt64();
+        long v_DyeExpiryDate = reader.ReadInt64();
+        long v_AcquisitionDate = reader.ReadInt64();
+        long v_SecRemaining = reader.ReadInt64();
+        int v_SetId = reader.ReadInt32();
+        int v_SetIdForStatComparison = reader.ReadInt32();
+        int v_EnchantAdvantage = reader.ReadInt32();
+        int v_EnchantBonus = reader.ReadInt32();
+        int v_EnchantBonusMaxPlus = reader.ReadInt32();
+        long v_AverageBrokerPrice = reader.ReadInt64();
+        int v_Feedstock = reader.ReadInt32();
+        long v_DismantlePrice = reader.ReadInt64();
+        long v_Xp = reader.ReadInt64();
+        bool v_Awakened = reader.ReadBool();
+        int v_LiberationStatus = reader.ReadInt32();
+        int v_BoundToItem = reader.ReadInt32();
+        bool v_Pcbang = reader.ReadBool();
+        bool v_Damaged = reader.ReadBool();
+        uint v_DungeonResonanceEtching = reader.ReadUInt32();
+        bool v_FromMonthlyPassStyleShop = reader.ReadBool();
+        string v_SoulboundName = reader.ReadUtf16StringAt(off_SoulboundName);
+        return new SShowItemTooltipPacket
+        {
+            SoulboundName = v_SoulboundName,
+            Type = v_Type,
+            DbId = v_DbId,
+            Id = v_Id,
+            DbId2 = v_DbId2,
+            OwnerId = v_OwnerId,
+            Container = v_Container,
+            Pocket = v_Pocket,
+            Slot = v_Slot,
+            AmountTotal = v_AmountTotal,
+            Amount = v_Amount,
+            Enchant = v_Enchant,
+            Durability = v_Durability,
+            Soulbound = v_Soulbound,
+            Unk3 = v_Unk3,
+            PassivitySet = v_PassivitySet,
+            ExtraPassivitySets = v_ExtraPassivitySets,
+            Etching1 = v_Etching1,
+            Etching2 = v_Etching2,
+            Etching3 = v_Etching3,
+            Etching4 = v_Etching4,
+            Etching5 = v_Etching5,
+            Etching6 = v_Etching6,
+            Etching7 = v_Etching7,
+            Etching8 = v_Etching8,
+            EtchingSecRemaining1 = v_EtchingSecRemaining1,
+            EtchingSecRemaining2 = v_EtchingSecRemaining2,
+            EtchingSecRemaining3 = v_EtchingSecRemaining3,
+            EtchingSecRemaining4 = v_EtchingSecRemaining4,
+            EtchingSecRemaining5 = v_EtchingSecRemaining5,
+            EtchingSecRemaining6 = v_EtchingSecRemaining6,
+            EtchingSecRemaining7 = v_EtchingSecRemaining7,
+            EtchingSecRemaining8 = v_EtchingSecRemaining8,
+            Enigma = v_Enigma,
+            Masterwork = v_Masterwork,
+            CurrentEquippedItemLevel = v_CurrentEquippedItemLevel,
+            Remodel = v_Remodel,
+            Dye = v_Dye,
+            DyeSecRemaining = v_DyeSecRemaining,
+            DyeDate = v_DyeDate,
+            DyeExpiryDate = v_DyeExpiryDate,
+            AcquisitionDate = v_AcquisitionDate,
+            SecRemaining = v_SecRemaining,
+            SetId = v_SetId,
+            SetIdForStatComparison = v_SetIdForStatComparison,
+            EnchantAdvantage = v_EnchantAdvantage,
+            EnchantBonus = v_EnchantBonus,
+            EnchantBonusMaxPlus = v_EnchantBonusMaxPlus,
+            AverageBrokerPrice = v_AverageBrokerPrice,
+            Feedstock = v_Feedstock,
+            DismantlePrice = v_DismantlePrice,
+            Xp = v_Xp,
+            Awakened = v_Awakened,
+            LiberationStatus = v_LiberationStatus,
+            BoundToItem = v_BoundToItem,
+            Pcbang = v_Pcbang,
+            Damaged = v_Damaged,
+            DungeonResonanceEtching = v_DungeonResonanceEtching,
+            FromMonthlyPassStyleShop = v_FromMonthlyPassStyleShop,
+        };
+    }
+}

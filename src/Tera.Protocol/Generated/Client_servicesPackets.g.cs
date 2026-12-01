@@ -475,6 +475,66 @@ public sealed record SCancelContractPacket
     }
 }
 
+public sealed record CAcceptContractPacket
+{
+    public int Type { get; init; }
+    public int Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_ACCEPT_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static CAcceptContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Type = reader.ReadInt32();
+        int v_Id = reader.ReadInt32();
+        return new CAcceptContractPacket
+        {
+            Type = v_Type,
+            Id = v_Id,
+        };
+    }
+}
+
+public sealed record CRejectContractPacket
+{
+    public int Type { get; init; }
+    public int Id { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_REJECT_CONTRACT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static CRejectContractPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Type = reader.ReadInt32();
+        int v_Id = reader.ReadInt32();
+        return new CRejectContractPacket
+        {
+            Type = v_Type,
+            Id = v_Id,
+        };
+    }
+}
+
 public sealed record SRequestStyleShopMarkProductlistPacket
 {
 

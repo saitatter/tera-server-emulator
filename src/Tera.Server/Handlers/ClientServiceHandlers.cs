@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using Tera.DataCenter;
 using Tera.Database;
 using Tera.Protocol;
@@ -10,9 +11,19 @@ namespace Tera.Server.Handlers;
 
 internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore quests)
 {
+    private const int PartyInviteType = 4;
     private const int InGameShopType = 63;
     private const int StyleShopType = 77;
     private int _nextShopContract;
+    private WorldManager? _world;
+    private SocialHandlers? _social;
+    private readonly ConcurrentDictionary<int, (ClientSession Sender, ClientSession Recipient)> _pendingPartyInvites = new();
+
+    internal void AttachSocial(WorldManager world, SocialHandlers social)
+    {
+        _world = world;
+        _social = social;
+    }
 
     [PacketHandler(GameOpcode.C_REQUEST_ACHIEVEMENT_LIST)]
     public Task OnRequestAchievements(ClientSession session, byte[] packet, CancellationToken ct) =>
@@ -90,11 +101,17 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         if (packet.Length < 34 || !session.Alive || session.ActiveCharacter is null)
             return;
 
-        var reader = new PacketReader(packet) { Position = 14 };
+        var reader = new PacketReader(packet) { Position = 12 };
+        int nameOffset = reader.ReadUInt16();
         int dataOffset = reader.ReadUInt16();
         int dataLength = reader.ReadUInt16();
         int type = reader.ReadInt32();
         Console.WriteLine($"[Session {session.SessionId}] Requested contract type {type}.");
+        if (type == PartyInviteType)
+        {
+            await HandlePartyInviteContractAsync(session, packet, nameOffset, ct);
+            return;
+        }
         if (type is not (InGameShopType or StyleShopType))
             return;
 
@@ -112,6 +129,73 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         }
 
         await OpenShopContractAsync(session, type, data, ct);
+    }
+
+    private async Task HandlePartyInviteContractAsync(ClientSession sender, byte[] packet, int nameOffset, CancellationToken ct)
+    {
+        if (_world is null || sender.ActiveCharacter is not { } senderChar || nameOffset < 34 || nameOffset >= packet.Length)
+            return;
+
+        var nameReader = new PacketReader(packet);
+        string targetName = nameReader.ReadUtf16StringAt((ushort)nameOffset).Trim();
+        if (string.IsNullOrEmpty(targetName))
+            return;
+
+        var recipient = _world.FindByCharacterName(targetName);
+        if (recipient is null || recipient.ActiveCharacter is not { } recipientChar || recipient.GameId == sender.GameId)
+        {
+            await sender.SendSystemChatAsync($"[Party] Player '{targetName}' is not online.", ct);
+            return;
+        }
+
+        int contractId = Interlocked.Increment(ref _nextShopContract);
+        _pendingPartyInvites[contractId] = (sender, recipient);
+        byte[] requestPkt = new SRequestContractPacket
+        {
+            SenderId = sender.GameId,
+            RecipientId = recipient.GameId,
+            Type = PartyInviteType,
+            Id = contractId,
+            SenderName = senderChar.Name,
+            RecipientName = recipientChar.Name,
+            Time = 30
+        }.Encode();
+        await sender.SendPacketAsync(requestPkt, ct);
+        await recipient.SendPacketAsync(requestPkt, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_ACCEPT_CONTRACT)]
+    public async Task OnAcceptContract(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (packet.Length < 12)
+            return;
+        var req = CAcceptContractPacket.Decode(packet);
+        if (req.Type != PartyInviteType || !_pendingPartyInvites.TryRemove(req.Id, out var invite))
+            return;
+        if (invite.Recipient.GameId != session.GameId || _social is null || invite.Recipient.ActiveCharacter is not { } recipientChar)
+            return;
+
+        await _social.InviteToPartyAsync(invite.Sender, recipientChar.Name, ct);
+    }
+
+    [PacketHandler(GameOpcode.C_REJECT_CONTRACT)]
+    public async Task OnRejectContract(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (packet.Length < 12)
+            return;
+        var req = CRejectContractPacket.Decode(packet);
+        if (req.Type != PartyInviteType || !_pendingPartyInvites.TryRemove(req.Id, out var invite))
+            return;
+
+        byte[] cancelPkt = new SCancelContractPacket
+        {
+            SenderId = invite.Sender.GameId,
+            RecipientId = invite.Recipient.GameId,
+            Type = PartyInviteType,
+            Id = req.Id
+        }.Encode();
+        await invite.Sender.SendPacketAsync(cancelPkt, ct);
+        await invite.Recipient.SendPacketAsync(cancelPkt, ct);
     }
 
     public Task<bool> OpenStyleShopAsync(ClientSession session, CancellationToken ct) =>

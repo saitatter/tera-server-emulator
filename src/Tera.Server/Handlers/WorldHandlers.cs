@@ -123,6 +123,21 @@ public sealed partial class WorldHandlers
         return Task.CompletedTask;
     }
 
+    public Task<bool> LearnSkillAsync(ClientSession session, uint skillId, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character || _inventoryHandlers is null || skillId == 0)
+            return Task.FromResult(false);
+
+        bool learned = _inventoryHandlers.LearnSkill(character.Id, skillId);
+        return SendAfterAsync(learned);
+
+        async Task<bool> SendAfterAsync(bool ok)
+        {
+            await SendSkillListAsync(session, ct);
+            return ok;
+        }
+    }
+
     public Task<bool> OpenDressingRoomAsync(ClientSession session, CancellationToken ct) =>
         _services.OpenStyleShopAsync(session, ct);
 

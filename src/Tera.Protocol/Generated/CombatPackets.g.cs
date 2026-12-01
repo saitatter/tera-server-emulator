@@ -829,3 +829,75 @@ public sealed record SUserStatusPacket
         };
     }
 }
+
+public sealed record CSkillLearnRequestPacket
+{
+    public uint Contract { get; init; }
+    public uint Id { get; init; }
+    public bool Active { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_SKILL_LEARN_REQUEST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Contract);
+        writer.WriteUInt32(Id);
+        writer.WriteBool(Active);
+        return writer.ToArray();
+    }
+
+    public static CSkillLearnRequestPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Contract = reader.ReadUInt32();
+        uint v_Id = reader.ReadUInt32();
+        bool v_Active = reader.ReadBool();
+        return new CSkillLearnRequestPacket
+        {
+            Contract = v_Contract,
+            Id = v_Id,
+            Active = v_Active,
+        };
+    }
+}
+
+public sealed record SSkillLearnResultPacket
+{
+    public bool Success { get; init; }
+    public bool Forced { get; init; } = false;
+    public uint OldSkill { get; init; } = 0;
+    public uint NewSkill { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SKILL_LEARN_RESULT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBool(Success);
+        writer.WriteBool(Forced);
+        writer.WriteUInt32(OldSkill);
+        writer.WriteUInt32(NewSkill);
+        return writer.ToArray();
+    }
+
+    public static SSkillLearnResultPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        bool v_Success = reader.ReadBool();
+        bool v_Forced = reader.ReadBool();
+        uint v_OldSkill = reader.ReadUInt32();
+        uint v_NewSkill = reader.ReadUInt32();
+        return new SSkillLearnResultPacket
+        {
+            Success = v_Success,
+            Forced = v_Forced,
+            OldSkill = v_OldSkill,
+            NewSkill = v_NewSkill,
+        };
+    }
+}

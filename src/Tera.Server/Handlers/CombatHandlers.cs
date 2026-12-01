@@ -27,8 +27,41 @@ public sealed class CombatHandlers
         _onMonsterKilled.Add(hook);
 
     [PacketHandler(GameOpcode.C_SKILL_LEARN_LIST)]
-    public Task OnSkillLearnList(ClientSession session, byte[] packet, CancellationToken ct) =>
-        session.SendPacketAsync(new SSkillLearnListPacket().Encode(), ct);
+    public Task OnSkillLearnList(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return session.SendPacketAsync(new SSkillLearnListPacket().Encode(), ct);
+
+        var entries = _catalog.GetSkillsForClass(character.Class, 70, session.TemplateId)
+            .Select(s => new SkillLearnEntry
+            {
+                Id = s.SkillId,
+                Active = s.IsActive,
+                Cost = (uint)(s.RequiredLevel * 100),
+                RequiredLevel = (uint)s.RequiredLevel
+            }).ToArray();
+        return session.SendPacketAsync(new SSkillLearnListPacket { Skills = entries }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_SKILL_LEARN_REQUEST)]
+    public async Task OnSkillLearnRequest(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null || packet.Length < 13)
+            return;
+
+        var req = CSkillLearnRequestPacket.Decode(packet);
+        if (req.Id == 0)
+            return;
+
+        await _worldHandlers.LearnSkillAsync(session, req.Id, ct);
+        await session.SendPacketAsync(new SSkillLearnResultPacket
+        {
+            Success = true,
+            Forced = false,
+            OldSkill = 0,
+            NewSkill = req.Id
+        }.Encode(), ct);
+    }
 
     [PacketHandler(GameOpcode.C_START_SKILL)]
     public Task OnStartSkill(ClientSession session, byte[] packet, CancellationToken ct)
@@ -369,7 +402,7 @@ public sealed class CombatHandlers
         foreach (var npc in targets)
         {
             bool isCrit = Random.Shared.Next(100) < 25;
-            long baseDamage = 150L + session.Level * 85L + Random.Shared.Next(0, 80 + session.Level * 15);
+            long baseDamage = 150L + session.Level * 85L + session.BonusAttack + Random.Shared.Next(0, 80 + session.Level * 15);
             long damage = isCrit ? baseDamage * 2 : baseDamage;
 
             var hit = await _worldHandlers.HitNpcAsync(session, npc, damage,
@@ -544,7 +577,8 @@ public sealed class CombatHandlers
                 new SUserStatusPacket { GameId = session.GameId, Status = 1, BySkill = false }.Encode(), excludeGameId: null, ct);
         }
 
-        long mobDamage = Math.Max(25L, npc.Template.Level * 30L + Random.Shared.Next(10, 40));
+        long rawMobDamage = Math.Max(25L, npc.Template.Level * 30L + Random.Shared.Next(10, 40));
+        long mobDamage = Math.Max(10L, rawMobDamage - session.BonusDefense / 4);
         long oldHp = session.CurrentHp;
         var (newHp, died) = session.ApplyDamage(mobDamage);
         if (newHp == oldHp)

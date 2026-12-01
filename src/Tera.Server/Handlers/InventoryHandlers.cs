@@ -54,6 +54,7 @@ public sealed class InventoryHandlers
 
         int charId = session.ActiveCharacter.Id;
         _inventory.EnsureStarterItems(charId);
+        SyncEquippedStats(session);
         await session.SendPacketAsync(new SInvenUserdataPacket { GameId = session.GameId }.Encode(), ct);
 
         uint[] containers = requestedContainer is { } selected
@@ -163,19 +164,59 @@ public sealed class InventoryHandlers
     }
 
     public IReadOnlyList<uint> GetLearnedSkills(int characterId) => _inventory.GetLearnedSkills(characterId);
+    public bool LearnSkill(int characterId, uint skillId) => _inventory.LearnSkill(characterId, skillId);
     public byte[]? GetUserSettings(int characterId) => _inventory.GetUserSettings(characterId);
     public void SaveUserSettings(int characterId, byte[] data) => _inventory.SaveUserSettings(characterId, data);
     public byte[]? GetAccountSettings(string accountName) => _inventory.GetAccountSettings(accountName);
     public void SaveAccountSettings(string accountName, byte[] data) => _inventory.SaveAccountSettings(accountName, data);
 
+    internal void SyncEquippedStats(ClientSession session)
+    {
+        if (session.ActiveCharacter is not { } character)
+            return;
+
+        var equipped = _inventory.GetByCharacter(character.Id, SqliteInventoryStore.ContainerEquipment);
+        int bonusAtk = 0;
+        int bonusDef = 0;
+        foreach (var gear in equipped)
+        {
+            if (gear.Slot == 1)
+                bonusAtk += 65 + (int)gear.Enchant * 15;
+            else if (gear.Slot is 3 or 4 or 5)
+                bonusDef += 25 + (int)gear.Enchant * 8;
+        }
+        session.BonusAttack = bonusAtk;
+        session.BonusDefense = bonusDef;
+    }
+
     [PacketHandler(GameOpcode.C_SHOW_ITEM_TOOLTIP_EX, quiet: true)]
     public Task OnShowItemTooltipEx(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (packet.Length < 34)
+        if (session.ActiveCharacter is not { } character || packet.Length < 34)
             return Task.CompletedTask;
+
         var req = CShowItemTooltipExPacket.Decode(packet);
-        Console.WriteLine($"[Session {session.SessionId}] Tooltip request type={req.Type}, dbId={req.DbId}.");
-        return Task.CompletedTask;
+        var item = _inventory.GetByDbId(character.Id, (long)req.DbId);
+        if (item is null)
+            return Task.CompletedTask;
+
+        var tooltip = new SShowItemTooltipPacket
+        {
+            Type = (int)req.Type,
+            DbId = (ulong)item.DbId,
+            Id = item.ItemId,
+            DbId2 = (ulong)item.DbId,
+            OwnerId = session.GameId,
+            Container = (int)item.Container,
+            Pocket = 0,
+            Slot = item.Slot,
+            AmountTotal = (int)item.Amount,
+            Amount = (int)item.Amount,
+            Enchant = (int)item.Enchant,
+            Soulbound = item.Soulbound,
+            SoulboundName = item.Soulbound ? character.Name : string.Empty
+        };
+        return session.SendPacketAsync(tooltip.Encode(), ct, quiet: true);
     }
 
     [PacketHandler(GameOpcode.C_SHOW_ITEMLIST)]

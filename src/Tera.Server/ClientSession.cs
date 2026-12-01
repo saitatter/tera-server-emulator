@@ -62,6 +62,8 @@ public sealed class ClientSession
     public long Money { get; private set; } = 100000;
     public bool Alive { get; private set; } = true;
     public uint MountId { get; set; }
+    public int BonusAttack { get; set; }
+    public int BonusDefense { get; set; }
     internal long LastCombatTimeMs { get; private set; }
     internal bool InCombatStance { get; set; }
     internal float LastSavedX { get; set; } = float.NaN;
@@ -312,17 +314,17 @@ public sealed class ClientSession
         MaxMp = MaxMp,
         Power = 50 + Level * 2,
         Endurance = 50 + Level * 2,
-        AttackMin = 80 + Level * 25,
-        AttackMax = 120 + Level * 35,
-        AttackPhysicalMin = 80 + Level * 25,
-        AttackPhysicalMax = 120 + Level * 35,
-        AttackMagicalMin = 80 + Level * 25,
-        AttackMagicalMax = 120 + Level * 35,
-        TotalAttack = 120 + Level * 35,
-        Defense = 80 + Level * 15,
-        DefensePhysical = 80 + Level * 15,
-        DefenseMagical = 80 + Level * 15,
-        TotalDefense = 80 + Level * 15,
+        AttackMin = 80 + Level * 25 + BonusAttack,
+        AttackMax = 120 + Level * 35 + BonusAttack,
+        AttackPhysicalMin = 80 + Level * 25 + BonusAttack,
+        AttackPhysicalMax = 120 + Level * 35 + BonusAttack,
+        AttackMagicalMin = 80 + Level * 25 + BonusAttack,
+        AttackMagicalMax = 120 + Level * 35 + BonusAttack,
+        TotalAttack = 120 + Level * 35 + BonusAttack,
+        Defense = 80 + Level * 15 + BonusDefense,
+        DefensePhysical = 80 + Level * 15 + BonusDefense,
+        DefenseMagical = 80 + Level * 15 + BonusDefense,
+        TotalDefense = 80 + Level * 15 + BonusDefense,
         RunSpeedBonus = MountId != 0 ? (short)130 : (short)0,
         Level = (ushort)Level,
         TrueLevel = Level,

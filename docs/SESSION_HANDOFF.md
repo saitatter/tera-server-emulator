@@ -15,7 +15,7 @@
 
 - Both installed GF client file hashes matched [Status](STATUS.md). A fresh schema-14 catalog export found 2,822 unsupported tasks in 1,619 quests. In `59906`, GF defines a territory start, a different territory objective, a movie, and a teleport. The current reader and handler skip those effects, and the world initializes the encounter's combat spawns as shared zone NPCs.
 - Prioritize `59906` event dispatch, solo encounter state, timed spawns and cleanup, then the remaining tutorial quest types. Exercise two clients and reconnect at a phase boundary. Compare the movie and destination with a GF desktop trace. [Roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
-- The audit also identified missing projectile launch state, per-hit targeting, GF quest reward payouts, and native merchant and companion flows. The Release build had zero warnings and errors, and all 41 tests passed. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)
+- The audit also identified missing projectile launch state, per-hit targeting, GF quest reward payouts, and native merchant and companion flows. Both the audit baseline and `1af4a4f` built in Release with zero warnings and errors, and all 41 tests passed on each. Commit `1af4a4f` updated arbiter invite acceptance, peer resynchronization, and ambient critter roaming. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)
 
 ## Latest Work on 2026-12-01
 

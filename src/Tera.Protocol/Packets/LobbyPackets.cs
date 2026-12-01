@@ -293,9 +293,9 @@ public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Chara
             // 10 models + 13 dyes + 6 styles + styleBodyDye + weaponEnchant = 31 ints
             for (int k = 0; k < 31; k++) writer.WriteInt32(0);
 
-            writer.WriteInt64(0); // restBonusXp
-            writer.WriteInt64(0); // maxRestBonusXp
-            writer.WriteBool(true); // showFace
+            writer.WriteInt64(0);       // restBonusXp
+            writer.WriteInt64(100_000); // maxRestBonusXp (non-zero so client doesn't display 0/0 = -nan)
+            writer.WriteBool(true);     // showFace
 
             // 3x style transforms (head, face, back): scale(f32=1.0), rot(3xi16), trans(3xf32), debugTrans(3xf32)
             for (int t = 0; t < 3; t++)
@@ -313,6 +313,8 @@ public sealed record SGetUserListPacket(IReadOnlyList<LobbyCharacterEntry> Chara
             writer.WriteInt32(c.Appearance2);
             writer.WriteInt32(c.AchievementPoints);
             writer.WriteInt32(c.Laurel);
+            // GF 115.02 has 18 additional fixed bytes between laurel and position (verified live via C_CHANGE_USER_LOBBY_SLOT_ID)
+            writer.WriteBytes(new byte[18]);
             writer.WriteInt32(c.LobbySlot); // position (1..characterCount)
             writer.WriteInt32(0);           // guildLogoId
             writer.WriteInt32(0);           // awakeningLevel

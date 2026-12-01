@@ -119,18 +119,77 @@ public sealed partial class CombatHandlers
     [PacketHandler(GameOpcode.C_PRESS_SKILL)]
     public Task OnPressSkill(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        var req = CPressSkillPacket.Decode(packet);
-        if (!req.Press)
-            return CancelActionAsync(session, req.SkillId, 10, ct);
+        ulong skillId;
+        bool press;
+        float x, y, z;
+        short heading;
 
-        return PlaySkillActionAsync(session, req.SkillId, req.X, req.Y, req.Z, req.Heading, moving: false, req.X, req.Y, req.Z, target: 0, ct);
+        // GF 115.02 C_PRESS_SKILL.5 carries an 8-byte prefix before skillId (49 bytes total);
+        // fallback to legacy 27-byte layout for synthetic tests.
+        if (packet.Length >= 41)
+        {
+            var reader = new PacketReader(packet);
+            reader.Position = 12; // 4-byte header + 8-byte prefix
+            skillId = reader.ReadUInt64();
+            press = reader.ReadBool();
+            x = reader.ReadSingle();
+            y = reader.ReadSingle();
+            z = reader.ReadSingle();
+            heading = reader.ReadInt16();
+        }
+        else
+        {
+            var req = CPressSkillPacket.Decode(packet);
+            skillId = req.SkillId;
+            press = req.Press;
+            x = req.X;
+            y = req.Y;
+            z = req.Z;
+            heading = req.Heading;
+        }
+
+        if (!press)
+        {
+            // Release of a charge skill (e.g. Arcane Pulse): resolve hits and end cleanly
+            return ReleasePressSkillAsync(session, skillId, x, y, z, heading, ct);
+        }
+
+        return PlaySkillActionAsync(session, skillId, x, y, z, heading, moving: false, x, y, z, target: 0, ct);
+    }
+
+    private async Task ReleasePressSkillAsync(ClientSession session, ulong skillId, float x, float y, float z, short heading, CancellationToken ct)
+    {
+        if (ClientSession.IsWorldPosition(x, y, z))
+            session.UpdatePosition(x, y, z, heading);
+
+        uint playerSkillId = (uint)(skillId & 0x0FFFFFFF);
+        var cast = _catalog.FindPlayerSkill(session.TemplateId, playerSkillId);
+        if (cast?.IsNonDamaging != true)
+        {
+            var hitTargets = _worldHandlers.FindCombatTargets(session, session.X, session.Y, session.Z, 0, cast, session.Heading);
+            if (hitTargets.Count > 0)
+                await ResolveSkillHitsAsync(session, skillId, hitTargets, ct);
+        }
+
+        if (session.ActiveSkill is { } active)
+            await EndActionAsync(session, active, 0, ct);
     }
 
     [PacketHandler(GameOpcode.C_NOTIMELINE_SKILL)]
     public Task OnNoTimelineSkill(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        var req = CNotimelineSkillPacket.Decode(packet);
-        return PlaySkillActionAsync(session, req.SkillId, session.X, session.Y, session.Z, session.Heading, moving: false, session.X, session.Y, session.Z, target: 0, ct);
+        ulong skillId;
+        if (packet.Length >= 20)
+        {
+            var reader = new PacketReader(packet);
+            reader.Position = 12; // 4-byte header + 8-byte prefix
+            skillId = reader.ReadUInt64();
+        }
+        else
+        {
+            skillId = CNotimelineSkillPacket.Decode(packet).SkillId;
+        }
+        return PlaySkillActionAsync(session, skillId, session.X, session.Y, session.Z, session.Heading, moving: false, session.X, session.Y, session.Z, target: 0, ct);
     }
 
     [PacketHandler(GameOpcode.C_CANCEL_SKILL)]
@@ -148,9 +207,29 @@ public sealed partial class CombatHandlers
         if (session.ActiveCharacter is null || !session.Alive || packet.Length < 30)
             return Task.CompletedTask;
 
-        var req = CNotifyLocationInActionPacket.Decode(packet);
-        if (ClientSession.IsWorldPosition(req.X, req.Y, req.Z))
-            session.UpdatePosition(req.X, req.Y, req.Z, req.Heading);
+        float x, y, z;
+        short heading;
+        // GF 115.02 C_NOTIFY_LOCATION_IN_ACTION carries an 8-byte prefix before skillId (38 bytes total)
+        if (packet.Length >= 38)
+        {
+            var reader = new PacketReader(packet);
+            reader.Position = 24; // 4 header + 8 prefix + 8 skillId + 4 stage
+            x = reader.ReadSingle();
+            y = reader.ReadSingle();
+            z = reader.ReadSingle();
+            heading = reader.ReadInt16();
+        }
+        else
+        {
+            var req = CNotifyLocationInActionPacket.Decode(packet);
+            x = req.X;
+            y = req.Y;
+            z = req.Z;
+            heading = req.Heading;
+        }
+
+        if (ClientSession.IsWorldPosition(x, y, z))
+            session.UpdatePosition(x, y, z, heading);
         return Task.CompletedTask;
     }
 

@@ -83,8 +83,9 @@ public sealed partial class WorldHandlers
         if (session.ActiveCharacter is not { } character)
             return Task.CompletedTask;
 
+        // In S_SKILL_LIST, Active=true means the skill is learned/unlocked (both active and passive skills)
         var skills = _catalog.GetSkillsForClass(character.Class, session.Level, session.TemplateId)
-            .Select(s => new SkillListEntry { Id = s.SkillId, Active = s.IsActive })
+            .Select(s => new SkillListEntry { Id = s.SkillId, Active = true })
             .ToList();
         if (_inventoryHandlers is not null)
         {

@@ -50,6 +50,14 @@ public sealed partial class WorldHandlers
         _inventoryHandlers?.SyncEquippedStats(session);
         await session.SendPacketAsync(new SSpawnMePacket(session.GameId, session.X, session.Y, session.Z, session.Heading).Encode((ushort)GameOpcode.S_SPAWN_ME), ct);
         await session.SendPacketAsync(new SCurrentChannelPacket(session.CurrentZoneId).Encode((ushort)GameOpcode.S_CURRENT_CHANNEL), ct);
+        await session.SendPacketAsync(new SVisitedSectionListPacket
+        {
+            Sections =
+            [
+                new VisitedSectionEntry { MapId = 1, GuardId = 2, SectionId = 8 },
+                new VisitedSectionEntry { MapId = (uint)session.ActiveCharacter.WorldId, GuardId = (uint)session.ActiveCharacter.GuardId, SectionId = (uint)session.ActiveCharacter.SectionId }
+            ]
+        }.Encode(), ct, quiet: true);
         await session.SendPacketAsync(new SServerTimePacket { Time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }.Encode(), ct);
         await session.SendPacketAsync(new SGuardPkPolicyPacket { CanCombat = true }.Encode(), ct);
         await session.SendPacketAsync(session.BuildStatUpdatePacket().Encode(), ct);
@@ -241,6 +249,26 @@ public sealed partial class WorldHandlers
 
         short heading = (short)(MathF.Atan2(req.DirY, req.DirX) * (32768f / MathF.PI));
         session.UpdatePosition(req.X, req.Y, req.Z, heading);
+        byte[] flyWire = new SUserFlyingLocationPacket
+        {
+            GameId = session.GameId,
+            Type = req.Type,
+            X = req.X,
+            Y = req.Y,
+            Z = req.Z,
+            DestX = req.DestX,
+            DestY = req.DestY,
+            DestZ = req.DestZ,
+            ControlX = req.ControlX,
+            ControlY = req.ControlY,
+            ControlZ = req.ControlZ,
+            DirectionX = req.DirX,
+            DirectionY = req.DirY,
+            DirectionZ = req.DirZ,
+            Speed = 280.0f,
+            RotateSpeed = 1.0f
+        }.Encode();
+        await _world.BroadcastInZoneAsync(session.CurrentZoneId, flyWire, excludeGameId: session.GameId, ct);
         await RefreshNpcVisibilityAsync(session, ct);
     }
 

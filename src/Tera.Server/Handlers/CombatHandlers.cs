@@ -124,9 +124,9 @@ public sealed partial class CombatHandlers
         float x, y, z;
         short heading;
 
-        // GF 115.02 C_PRESS_SKILL.5 carries an 8-byte prefix before skillId (49 bytes total);
-        // fallback to legacy 27-byte layout for synthetic tests.
-        if (packet.Length >= 41)
+        // GF 115.02 C_PRESS_SKILL carries an 8-byte prefix before skillId (35+ bytes total);
+        // fallback to 27-byte layout for synthetic tests.
+        if (packet.Length >= 35)
         {
             var reader = new PacketReader(packet);
             reader.Position = 12; // 4-byte header + 8-byte prefix

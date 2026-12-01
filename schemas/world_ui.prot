@@ -154,6 +154,16 @@ packet S_LOAD_CLIENT_ACCOUNT_SETTING {
     bytes Data;
 }
 
+struct VisitedSectionEntry {
+    uint32 MapId;
+    uint32 GuardId;
+    uint32 SectionId;
+}
+
+packet S_VISITED_SECTION_LIST {
+    array<VisitedSectionEntry> Sections;
+}
+
 packet C_VISIT_NEW_SECTION {
     uint32 MapId;
     uint32 GuardId;
@@ -165,6 +175,25 @@ packet S_VISIT_NEW_SECTION {
     uint32 MapId;
     uint32 GuardId;
     uint32 SectionId;
+}
+
+packet S_USER_FLYING_LOCATION {
+    uint64 GameId;
+    int32 Type;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    float ControlX;
+    float ControlY;
+    float ControlZ;
+    float DirectionX;
+    float DirectionY;
+    float DirectionZ;
+    float Speed = 280.0f;
+    float RotateSpeed = 1.0f;
 }
 
 # Target selection, movement sync, flying, and visibility (GF 115.02)

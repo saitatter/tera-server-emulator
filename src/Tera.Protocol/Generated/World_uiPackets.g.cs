@@ -782,6 +782,77 @@ public sealed record SLoadClientAccountSettingPacket
     }
 }
 
+public sealed record VisitedSectionEntry
+{
+    public uint MapId { get; init; }
+    public uint GuardId { get; init; }
+    public uint SectionId { get; init; }
+
+    internal static VisitedSectionEntry DecodeFrom(ref PacketReader reader)
+    {
+        uint v_MapId = reader.ReadUInt32();
+        uint v_GuardId = reader.ReadUInt32();
+        uint v_SectionId = reader.ReadUInt32();
+        return new VisitedSectionEntry
+        {
+            MapId = v_MapId,
+            GuardId = v_GuardId,
+            SectionId = v_SectionId,
+        };
+    }
+}
+
+public sealed record SVisitedSectionListPacket
+{
+    public IReadOnlyList<VisitedSectionEntry> Sections { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_VISITED_SECTION_LIST;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Sections.Count);
+        int off_Sections = writer.ReserveOffset();
+        int prev_Sections = -1;
+        for (int idx_Sections = 0; idx_Sections < Sections.Count; idx_Sections++)
+        {
+            var item_Sections = Sections[idx_Sections];
+            if (idx_Sections == 0) writer.PatchOffsetHere(off_Sections); else writer.PatchOffsetHere(prev_Sections);
+            int here_Sections = writer.Position;
+            writer.WriteUInt16((ushort)here_Sections);
+            prev_Sections = writer.ReserveOffset();
+            writer.WriteUInt32(item_Sections.MapId);
+            writer.WriteUInt32(item_Sections.GuardId);
+            writer.WriteUInt32(item_Sections.SectionId);
+        }
+        return writer.ToArray();
+    }
+
+    public static SVisitedSectionListPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Sections = reader.ReadUInt16();
+        ushort off_Sections = reader.ReadUInt16();
+        var v_Sections = new List<VisitedSectionEntry>(cnt_Sections);
+        ushort cur_Sections = off_Sections;
+        for (int i_Sections = 0; i_Sections < cnt_Sections && cur_Sections >= PacketReader.HeaderSize; i_Sections++)
+        {
+            reader.Position = cur_Sections;
+            _ = reader.ReadUInt16();
+            ushort next_Sections = reader.ReadUInt16();
+            v_Sections.Add(VisitedSectionEntry.DecodeFrom(ref reader));
+            if (next_Sections <= cur_Sections) break;
+            cur_Sections = next_Sections;
+        }
+        return new SVisitedSectionListPacket
+        {
+            Sections = v_Sections,
+        };
+    }
+}
+
 public sealed record CVisitNewSectionPacket
 {
     public uint MapId { get; init; }
@@ -850,6 +921,92 @@ public sealed record SVisitNewSectionPacket
             MapId = v_MapId,
             GuardId = v_GuardId,
             SectionId = v_SectionId,
+        };
+    }
+}
+
+public sealed record SUserFlyingLocationPacket
+{
+    public ulong GameId { get; init; }
+    public int Type { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public float DestX { get; init; }
+    public float DestY { get; init; }
+    public float DestZ { get; init; }
+    public float ControlX { get; init; }
+    public float ControlY { get; init; }
+    public float ControlZ { get; init; }
+    public float DirectionX { get; init; }
+    public float DirectionY { get; init; }
+    public float DirectionZ { get; init; }
+    public float Speed { get; init; } = 280.0f;
+    public float RotateSpeed { get; init; } = 1.0f;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_USER_FLYING_LOCATION;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Type);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteSingle(DestX);
+        writer.WriteSingle(DestY);
+        writer.WriteSingle(DestZ);
+        writer.WriteSingle(ControlX);
+        writer.WriteSingle(ControlY);
+        writer.WriteSingle(ControlZ);
+        writer.WriteSingle(DirectionX);
+        writer.WriteSingle(DirectionY);
+        writer.WriteSingle(DirectionZ);
+        writer.WriteSingle(Speed);
+        writer.WriteSingle(RotateSpeed);
+        return writer.ToArray();
+    }
+
+    public static SUserFlyingLocationPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Type = reader.ReadInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        float v_DestX = reader.ReadSingle();
+        float v_DestY = reader.ReadSingle();
+        float v_DestZ = reader.ReadSingle();
+        float v_ControlX = reader.ReadSingle();
+        float v_ControlY = reader.ReadSingle();
+        float v_ControlZ = reader.ReadSingle();
+        float v_DirectionX = reader.ReadSingle();
+        float v_DirectionY = reader.ReadSingle();
+        float v_DirectionZ = reader.ReadSingle();
+        float v_Speed = reader.ReadSingle();
+        float v_RotateSpeed = reader.ReadSingle();
+        return new SUserFlyingLocationPacket
+        {
+            GameId = v_GameId,
+            Type = v_Type,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            DestX = v_DestX,
+            DestY = v_DestY,
+            DestZ = v_DestZ,
+            ControlX = v_ControlX,
+            ControlY = v_ControlY,
+            ControlZ = v_ControlZ,
+            DirectionX = v_DirectionX,
+            DirectionY = v_DirectionY,
+            DirectionZ = v_DirectionZ,
+            Speed = v_Speed,
+            RotateSpeed = v_RotateSpeed,
         };
     }
 }

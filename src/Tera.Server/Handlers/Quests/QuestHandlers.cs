@@ -149,34 +149,41 @@ public sealed partial class QuestHandlers
             return (false, false);
 
         bool anyChanged = false;
-        foreach (var state in _quests.GetByCharacter(character.Id))
+        for (int pass = 0; pass < 16; pass++)
         {
-            if (_catalog.FindQuest(state.QuestId) is not { } template)
-                continue;
-            if (state.ReadyToTurnIn && template.TurnInNpc is null)
+            bool progressed = false;
+            foreach (var state in _quests.GetByCharacter(character.Id))
             {
-                await CompleteQuestAndRewardAsync(session, state.QuestId, ct, suppressRefresh: true);
-                anyChanged = true;
-                continue;
-            }
-            if (template.FindTask(state.Step) is not { } task)
-                continue;
-            if (task is { Kind: QuestTaskKind.Movie, MovieId: > 0 } && session.Player.QuestMovie is null)
-            {
-                session.Player.QuestMovie = (state.QuestId, task.Id, task.MovieId);
-                await session.SendPacketAsync(new SPlayMoviePacket { Movie = task.MovieId }.Encode(), ct);
-                break;
-            }
-            if (task is { Kind: QuestTaskKind.Teleport, Destination: { ZoneId: > 0 } position }
-                && ClientSession.IsWorldPosition(position.X, position.Y, position.Z))
-            {
-                var travel = new QuestTravel(position.ZoneId, position.X, position.Y, position.Z, session.Heading);
-                if (AdvanceQuestEvent(character.Id, template, task, travel))
+                if (_catalog.FindQuest(state.QuestId) is not { } template)
+                    continue;
+                if (state.ReadyToTurnIn && template.TurnInNpc is null)
                 {
-                    await _worldHandlers.LoadPersistedLocationAsync(session, position.ZoneId, position.X, position.Y, position.Z, ct);
-                    return (true, true);
+                    await CompleteQuestAndRewardAsync(session, state.QuestId, ct, suppressRefresh: true);
+                    anyChanged = true;
+                    progressed = true;
+                    continue;
+                }
+                if (template.FindTask(state.Step) is not { } task)
+                    continue;
+                if (task is { Kind: QuestTaskKind.Movie, MovieId: > 0 } && session.Player.QuestMovie is null)
+                {
+                    session.Player.QuestMovie = (state.QuestId, task.Id, task.MovieId);
+                    await session.SendPacketAsync(new SPlayMoviePacket { Movie = task.MovieId }.Encode(), ct);
+                    return (anyChanged, false);
+                }
+                if (task is { Kind: QuestTaskKind.Teleport, Destination: { ZoneId: > 0 } position }
+                    && ClientSession.IsWorldPosition(position.X, position.Y, position.Z))
+                {
+                    var travel = new QuestTravel(position.ZoneId, position.X, position.Y, position.Z, session.Heading);
+                    if (await AdvanceQuestEventAsync(session, template, task, ct, travel))
+                    {
+                        await _worldHandlers.LoadPersistedLocationAsync(session, position.ZoneId, position.X, position.Y, position.Z, ct);
+                        return (true, true);
+                    }
                 }
             }
+            if (!progressed)
+                break;
         }
         return (anyChanged, false);
     }
@@ -190,7 +197,7 @@ public sealed partial class QuestHandlers
         session.Player.QuestMovie = null;
         if (_catalog.FindQuest(pending.QuestId) is { } template
             && template.FindTask(pending.Step) is { Kind: QuestTaskKind.Movie } task
-            && AdvanceQuestEvent(character.Id, template, task))
+            && await AdvanceQuestEventAsync(session, template, task, ct))
         {
             if ((await AdvanceEventTasksAsync(session, ct)).Teleported)
                 return true;
@@ -199,12 +206,42 @@ public sealed partial class QuestHandlers
         return false;
     }
 
-    private bool AdvanceQuestEvent(int characterId, QuestTemplateInfo template, QuestTaskInfo task, QuestTravel? travel = null)
+    private async Task<bool> AdvanceQuestEventAsync(
+        ClientSession session, QuestTemplateInfo template, QuestTaskInfo task,
+        CancellationToken ct, QuestTravel? travel = null)
     {
+        if (session.ActiveCharacter is not { } character)
+            return false;
+
         var next = task.NextId is { } nextId ? template.FindTask(nextId) : null;
         if (task.NextId is { } link && (link <= task.Id || next is null))
             return false;
-        return _quests.AdvanceStep(characterId, template.QuestId, task.Id, next?.Id ?? 0, next?.TargetCount ?? 0, travel) is not null;
+
+        var stepReward = next is null ? null : template.RewardFor(task);
+        int levelsGained = 0;
+        CharacterProgression? progression = stepReward is null ? null
+            : session.CalculateReward(stepReward.Exp, stepReward.Money, out levelsGained);
+        QuestInventoryChange[] changes =
+        [
+            ..task.ConsumedItems.Select(item => new QuestInventoryChange(item.ItemId, -(int)item.Amount)),
+            ..task.GrantedItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount)),
+            ..task.RestoredItems.Select(item => new QuestInventoryChange(item.ItemId, (int)item.Amount, RestoreMissing: true)),
+            ..RewardItems(stepReward, character.Class)
+        ];
+
+        if (_quests.AdvanceStep(character.Id, template.QuestId, task.Id, next?.Id ?? 0, next?.TargetCount ?? 0,
+            travel, changes.Length == 0 ? null : changes, progression) is null)
+            return false;
+
+        if (progression is { } earned && stepReward is not null)
+        {
+            session.ApplyPersistedProgression(earned);
+            if (travel is null)
+                await SendQuestRewardAsync(session, stepReward.Exp, levelsGained, ct);
+        }
+        if (changes.Length > 0 && travel is null)
+            await _inventoryHandlers.SendInventoryAsync(session, ct, requestedContainer: SqliteInventoryStore.ContainerInventory);
+        return true;
     }
 
     private bool TryStartTerritoryQuests(ClientSession session)
@@ -712,18 +749,20 @@ public sealed partial class QuestHandlers
             return;
 
         var reward = GetFinalReward(session, template);
+        var rewardItems = RewardItems(reward, character.Class);
         var progression = session.CalculateReward(reward.Exp, reward.Money, out int levelsGained);
         var followUps = _catalog.GetAutoChainedQuests(questId)
             .Where(quest => quest.Tasks.Length > 0)
             .Select(quest => new QuestStart(quest.QuestId, quest.Tasks[0].Id, quest.Tasks[0].TargetCount)).ToArray();
-        if (!_quests.Complete(character.Id, questId, progression, RewardItems(reward, character.Class), followUps))
+        if (!_quests.Complete(character.Id, questId, progression, rewardItems, followUps))
             return;
         session.ApplyPersistedProgression(progression);
 
         await SendQuestRewardAsync(session, reward.Exp, levelsGained, ct);
         await _inventoryHandlers.SendInventoryAsync(session, ct);
         await _services.SendAchievementsAsync(session, ct);
-        await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {reward.Exp} XP and {reward.Money} gold.", ct);
+        string itemSummary = rewardItems.Length > 0 ? $" and {rewardItems.Length} item(s)" : "";
+        await session.SendSystemChatAsync($"Completed Quest #{questId}! Earned {reward.Exp} XP, {reward.Money} copper{itemSummary}.", ct);
 
         if (!suppressRefresh)
         {

@@ -209,7 +209,8 @@ public sealed class SqliteQuestStore : IQuestStore
     }
 
     public CharacterQuestRecord? AdvanceStep(int characterId, int questId, int expectedStep, int nextStep, int nextTargetCount,
-        QuestTravel? travel = null)
+        QuestTravel? travel = null, IReadOnlyList<QuestInventoryChange>? completionItems = null,
+        CharacterProgression? stepReward = null)
     {
         if (expectedStep <= 0)
             return null;
@@ -234,6 +235,12 @@ public sealed class SqliteQuestStore : IQuestStore
 
         var result = ReadRecord(reader);
         reader.Close();
+        if (completionItems is { Count: > 0 }
+            && !SqliteInventoryStore.ApplyQuestItems(conn, tx, characterId, completionItems))
+            return null;
+        if (stepReward is { } progression
+            && !SqliteCharacterStore.WriteProgression(conn, tx, characterId, progression))
+            return null;
         WriteTravel(conn, tx, characterId, travel);
         tx.Commit();
         return result;

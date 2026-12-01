@@ -14,7 +14,8 @@ public interface IQuestStore
         IReadOnlyList<QuestInventoryChange>? completionItems = null, CharacterProgression? stepReward = null,
         QuestTravel? travel = null);
     CharacterQuestRecord? AdvanceStep(int characterId, int questId, int expectedStep, int nextStep, int nextTargetCount,
-        QuestTravel? travel = null);
+        QuestTravel? travel = null, IReadOnlyList<QuestInventoryChange>? completionItems = null,
+        CharacterProgression? stepReward = null);
     bool Complete(int characterId, int questId, CharacterProgression? reward = null,
         IReadOnlyList<QuestInventoryChange>? rewardItems = null, IReadOnlyList<QuestStart>? followUps = null);
     bool Abandon(int characterId, int questId);

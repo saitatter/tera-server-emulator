@@ -3,6 +3,7 @@
 using Tera.Database;
 using Tera.DataCenter;
 using Tera.Protocol;
+using Tera.Protocol.Generated;
 using Tera.Protocol.Packets;
 using Tera.Server.Dispatching;
 
@@ -206,7 +207,25 @@ public sealed class LobbyHandlers
     [PacketHandler(GameOpcode.C_RETURN_TO_LOBBY, Phase = SessionPhase.LoadingWorld | SessionPhase.InWorld)]
     public async Task OnReturnToLobby(ClientSession session, byte[] packet, CancellationToken ct)
     {
+        await session.SendPacketAsync(new SPrepareReturnToLobbyPacket { Time = 0 }.Encode(), ct);
         await session.SaveAndLeaveWorldAsync();
         await session.SendPacketAsync(new SReturnToLobbyPacket().Encode((ushort)GameOpcode.S_RETURN_TO_LOBBY), ct);
     }
+
+    [PacketHandler(GameOpcode.C_CANCEL_RETURN_TO_LOBBY, Phase = SessionPhase.LoadingWorld | SessionPhase.InWorld)]
+    public Task OnCancelReturnToLobby(ClientSession session, byte[] packet, CancellationToken ct) =>
+        session.SendPacketAsync(new SCancelReturnToLobbyPacket().Encode(), ct);
+
+    [PacketHandler(GameOpcode.C_EXIT, Phase = SessionPhase.Any)]
+    public async Task OnExit(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        await session.SendPacketAsync(new SPrepareExitPacket { Countdown = 0 }.Encode(), ct);
+        if (session.ActiveCharacter is not null)
+            await session.SaveAndLeaveWorldAsync();
+        await session.SendPacketAsync(new SExitPacket { Category = 0, Code = 0 }.Encode(), ct);
+    }
+
+    [PacketHandler(GameOpcode.C_CANCEL_EXIT, Phase = SessionPhase.Any)]
+    public Task OnCancelExit(ClientSession session, byte[] packet, CancellationToken ct) =>
+        session.SendPacketAsync(new SCancelExitPacket().Encode(), ct);
 }

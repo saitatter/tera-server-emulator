@@ -25,10 +25,15 @@ public sealed record CharacterRecord
     public int WorldId { get; init; } = 1;
     public int GuardId { get; init; } = 2;
     public int SectionId { get; init; } = 8;
-    public int ZoneId { get; init; } = 5;
-    public float X { get; init; } = 16260.0f;
-    public float Y { get; init; } = 1253.0f;
-    public float Z { get; init; } = -4410.0f;
+    public const int DefaultZoneId = 5;
+    public const float DefaultX = 16260.0f;
+    public const float DefaultY = 1253.0f;
+    public const float DefaultZ = -4410.0f;
+
+    public int ZoneId { get; init; } = DefaultZoneId;
+    public float X { get; init; } = DefaultX;
+    public float Y { get; init; } = DefaultY;
+    public float Z { get; init; } = DefaultZ;
     public short Heading { get; init; }
     public int LobbySlot { get; init; } = 1;
     public long LastLogoutTime { get; init; }

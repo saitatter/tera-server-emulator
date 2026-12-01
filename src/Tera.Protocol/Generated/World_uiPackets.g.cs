@@ -1502,3 +1502,157 @@ public sealed record CPlayerFlyingLocationPacket
         };
     }
 }
+
+public sealed record SPrepareReturnToLobbyPacket
+{
+    public int Time { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PREPARE_RETURN_TO_LOBBY;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Time);
+        return writer.ToArray();
+    }
+
+    public static SPrepareReturnToLobbyPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Time = reader.ReadInt32();
+        return new SPrepareReturnToLobbyPacket
+        {
+            Time = v_Time,
+        };
+    }
+}
+
+public sealed record SCancelReturnToLobbyPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CANCEL_RETURN_TO_LOBBY;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static SCancelReturnToLobbyPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new SCancelReturnToLobbyPacket
+        {
+        };
+    }
+}
+
+public sealed record SPrepareExitPacket
+{
+    public uint Countdown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_PREPARE_EXIT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(Countdown);
+        return writer.ToArray();
+    }
+
+    public static SPrepareExitPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_Countdown = reader.ReadUInt32();
+        return new SPrepareExitPacket
+        {
+            Countdown = v_Countdown,
+        };
+    }
+}
+
+public sealed record SExitPacket
+{
+    public int Category { get; init; } = 0;
+    public int Code { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_EXIT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt32(Category);
+        writer.WriteInt32(Code);
+        return writer.ToArray();
+    }
+
+    public static SExitPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        int v_Category = reader.ReadInt32();
+        int v_Code = reader.ReadInt32();
+        return new SExitPacket
+        {
+            Category = v_Category,
+            Code = v_Code,
+        };
+    }
+}
+
+public sealed record SCancelExitPacket
+{
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_CANCEL_EXIT;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        return writer.ToArray();
+    }
+
+    public static SCancelExitPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        return new SCancelExitPacket
+        {
+        };
+    }
+}
+
+public sealed record CTeleportToVillagePacket
+{
+    public uint Id { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_TELEPORT_TO_VILLAGE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt32(Id);
+        return writer.ToArray();
+    }
+
+    public static CTeleportToVillagePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        uint v_Id = reader.ReadUInt32();
+        return new CTeleportToVillagePacket
+        {
+            Id = v_Id,
+        };
+    }
+}

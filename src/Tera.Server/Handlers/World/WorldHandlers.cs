@@ -305,6 +305,28 @@ public sealed partial class WorldHandlers
     public Task OnUnmountVehicle(ClientSession session, byte[] packet, CancellationToken ct) =>
         UnmountAsync(session, ct);
 
+    [PacketHandler(GameOpcode.C_TELEPORT_TO_VILLAGE)]
+    public async Task OnTeleportToVillage(ClientSession session, byte[] packet, CancellationToken ct)
+    {
+        if (session.ActiveCharacter is null || !session.Alive)
+            return;
+
+        if (Array.Find(session.Config.Gameplay.ReviveLocations, rule => rule.ZoneId == session.CurrentZoneId) is { } revive)
+        {
+            await TeleportAsync(session, revive.Destination.ZoneId,
+                revive.Destination.X, revive.Destination.Y, revive.Destination.Z, ct);
+        }
+        else
+        {
+            await TeleportAsync(session, CharacterRecord.DefaultZoneId,
+                CharacterRecord.DefaultX, CharacterRecord.DefaultY, CharacterRecord.DefaultZ, ct);
+        }
+    }
+
+    [PacketHandler(GameOpcode.C_REQUEST_RET_VILLAGE_INFO, quiet: true)]
+    public Task OnRequestRetVillageInfo(ClientSession session, byte[] packet, CancellationToken ct) =>
+        Task.CompletedTask;
+
     [PacketHandler(GameOpcode.C_PLAYER_LOCATION, quiet: true)]
     public async Task OnPlayerLocation(ClientSession session, byte[] packet, CancellationToken ct)
     {

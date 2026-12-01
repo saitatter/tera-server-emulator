@@ -296,3 +296,28 @@ packet C_PLAYER_FLYING_LOCATION {
     float DirY;
     float DirZ;
 }
+
+# System menu: Logout, Exit Game, and Unstuck (GF 115.02)
+packet S_PREPARE_RETURN_TO_LOBBY {
+    int32 Time = 0;
+}
+
+packet S_CANCEL_RETURN_TO_LOBBY {
+}
+
+packet S_PREPARE_EXIT {
+    uint32 Countdown = 0;
+}
+
+packet S_EXIT {
+    int32 Category = 0;
+    int32 Code = 0;
+}
+
+packet S_CANCEL_EXIT {
+}
+
+packet C_TELEPORT_TO_VILLAGE {
+    pad<8> Prefix;
+    uint32 Id = 0;
+}

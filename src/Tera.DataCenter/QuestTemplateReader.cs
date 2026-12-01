@@ -145,18 +145,25 @@ internal sealed class QuestTemplateReader(DataCenterDocument document)
         if (reward.NameIndex == 0)
             return null;
         var items = new List<QuestRewardItem>();
-        if (Value(reward, "itemBag") is "" or "class")
+        string itemBag = Value(reward, "itemBag");
+        bool selectable = itemBag.Equals("selectable", StringComparison.OrdinalIgnoreCase);
+        foreach (var node in document.GetChildren(reward).Where(node => Name(node) == "Item"))
         {
-            foreach (var node in document.GetChildren(reward).Where(node => Name(node) == "Item"))
+            var item = ReadItemAmount(node, "templateId", "quantity");
+            if (item.ItemId == 0)
+                continue;
+            string className = Value(node, "class").Trim();
+            if (className.Length == 0
+                || className.Equals("all", StringComparison.OrdinalIgnoreCase)
+                || className.Equals("common", StringComparison.OrdinalIgnoreCase))
             {
-                var item = ReadItemAmount(node, "templateId", "quantity");
-                if (item.ItemId == 0)
-                    continue;
-                string className = Value(node, "class");
-                if (className is "" or "all")
-                    items.Add(new(item.ItemId, item.Amount));
-                else if (GameDataCatalog.TryParseClassId(className, out int classId))
-                    items.Add(new(item.ItemId, item.Amount, classId));
+                items.Add(new(item.ItemId, item.Amount));
+                if (selectable)
+                    break;
+            }
+            else if (GameDataCatalog.TryParseClassId(className, out int classId))
+            {
+                items.Add(new(item.ItemId, item.Amount, classId));
             }
         }
         long exp = long.TryParse(Value(reward, "exp"), out long xp) ? Math.Max(0, xp) : 0;

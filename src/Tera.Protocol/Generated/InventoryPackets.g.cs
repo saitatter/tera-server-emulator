@@ -609,3 +609,86 @@ public sealed record CTryLootDropitemPacket
         };
     }
 }
+
+public sealed record SStartCooltimeItemPacket
+{
+    public uint ItemId { get; init; }
+    public int Cooldown { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_START_COOLTIME_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt32(ItemId);
+        writer.WriteInt32(Cooldown);
+        return writer.ToArray();
+    }
+
+    public static SStartCooltimeItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        uint v_ItemId = reader.ReadUInt32();
+        int v_Cooldown = reader.ReadInt32();
+        return new SStartCooltimeItemPacket
+        {
+            ItemId = v_ItemId,
+            Cooldown = v_Cooldown,
+        };
+    }
+}
+
+public sealed record CShowItemTooltipExPacket
+{
+    public string Name { get; init; } = "";
+    public uint Type { get; init; }
+    public ulong DbId { get; init; }
+    public uint Unk1 { get; init; }
+    public uint Unk2 { get; init; }
+    public uint Unk3 { get; init; }
+    public uint ServerId { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_SHOW_ITEM_TOOLTIP_EX;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Name = writer.ReserveOffset();
+        writer.WriteUInt32(Type);
+        writer.WriteUInt64(DbId);
+        writer.WriteUInt32(Unk1);
+        writer.WriteUInt32(Unk2);
+        writer.WriteUInt32(Unk3);
+        writer.WriteUInt32(ServerId);
+        writer.PatchOffsetHere(off_Name);
+        writer.WriteUtf16String(Name);
+        return writer.ToArray();
+    }
+
+    public static CShowItemTooltipExPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Name = reader.ReadUInt16();
+        uint v_Type = reader.ReadUInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        uint v_Unk1 = reader.ReadUInt32();
+        uint v_Unk2 = reader.ReadUInt32();
+        uint v_Unk3 = reader.ReadUInt32();
+        uint v_ServerId = reader.ReadUInt32();
+        string v_Name = reader.ReadUtf16StringAt(off_Name);
+        return new CShowItemTooltipExPacket
+        {
+            Name = v_Name,
+            Type = v_Type,
+            DbId = v_DbId,
+            Unk1 = v_Unk1,
+            Unk2 = v_Unk2,
+            Unk3 = v_Unk3,
+            ServerId = v_ServerId,
+        };
+    }
+}

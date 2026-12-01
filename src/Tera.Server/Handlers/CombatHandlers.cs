@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Buffers.Binary;
 using Tera.DataCenter;
 using Tera.Protocol;
 using Tera.Protocol.Generated;
@@ -91,22 +90,10 @@ public sealed class CombatHandlers
         if (session.ActiveCharacter is null || !session.Alive || packet.Length < 30)
             return Task.CompletedTask;
 
-        float x = BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(16, 4));
-        float y = BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(20, 4));
-        float z = BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(24, 4));
-        short heading = BinaryPrimitives.ReadInt16LittleEndian(packet.AsSpan(28, 2));
-        if (ClientSession.IsWorldPosition(x, y, z))
-            session.UpdatePosition(x, y, z, heading);
+        var req = CNotifyLocationInActionPacket.Decode(packet);
+        if (ClientSession.IsWorldPosition(req.X, req.Y, req.Z))
+            session.UpdatePosition(req.X, req.Y, req.Z, req.Heading);
         return Task.CompletedTask;
-    }
-
-    internal static byte[] BuildUserStatusPacket(ulong gameId, uint status, bool bySkill)
-    {
-        var writer = new PacketWriter((ushort)GameOpcode.S_USER_STATUS, 24);
-        writer.WriteUInt64(gameId);
-        writer.WriteUInt32(status);
-        writer.WriteBool(bySkill);
-        return writer.ToArray();
     }
 
     private Task CancelActionAsync(ClientSession session, ulong skillId, uint type, CancellationToken ct) =>
@@ -208,7 +195,7 @@ public sealed class CombatHandlers
         {
             session.InCombatStance = true;
             await _world.BroadcastInZoneAsync(session.CurrentZoneId,
-                BuildUserStatusPacket(session.GameId, status: 1, bySkill: true), excludeGameId: null, ct);
+                new SUserStatusPacket { GameId = session.GameId, Status = 1, BySkill = true }.Encode(), excludeGameId: null, ct);
         }
 
         uint actionId = Interlocked.Increment(ref _nextActionId);
@@ -548,7 +535,7 @@ public sealed class CombatHandlers
         {
             session.InCombatStance = true;
             await _world.BroadcastInZoneAsync(session.CurrentZoneId,
-                BuildUserStatusPacket(session.GameId, status: 1, bySkill: false), excludeGameId: null, ct);
+                new SUserStatusPacket { GameId = session.GameId, Status = 1, BySkill = false }.Encode(), excludeGameId: null, ct);
         }
 
         long mobDamage = Math.Max(25L, npc.Template.Level * 30L + Random.Shared.Next(10, 40));

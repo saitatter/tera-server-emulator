@@ -94,18 +94,9 @@ public sealed partial class WorldHandlers
             return;
 
         if (_inventoryHandlers.GetAccountSettings(session.AccountName) is { Length: > 0 } accBlob)
-            await session.SendPacketAsync(BuildClientSettingPacket(GameOpcode.S_LOAD_CLIENT_ACCOUNT_SETTING, accBlob), ct, quiet: true);
+            await session.SendPacketAsync(new SLoadClientAccountSettingPacket { Data = accBlob }.Encode(), ct, quiet: true);
         if (_inventoryHandlers.GetUserSettings(character.Id) is { Length: > 0 } userBlob)
-            await session.SendPacketAsync(BuildClientSettingPacket(GameOpcode.S_LOAD_CLIENT_USER_SETTING, userBlob), ct, quiet: true);
-    }
-
-    private static byte[] BuildClientSettingPacket(GameOpcode opcode, byte[] data)
-    {
-        var writer = new PacketWriter((ushort)opcode, 16 + data.Length);
-        writer.WriteUInt16(8);
-        writer.WriteUInt16((ushort)data.Length);
-        writer.WriteBytes(data);
-        return writer.ToArray();
+            await session.SendPacketAsync(new SLoadClientUserSettingPacket { Data = userBlob }.Encode(), ct, quiet: true);
     }
 
     [PacketHandler(GameOpcode.C_SAVE_CLIENT_USER_SETTING, quiet: true)]
@@ -114,9 +105,9 @@ public sealed partial class WorldHandlers
         if (session.ActiveCharacter is not { } character || _inventoryHandlers is null || packet.Length <= 8)
             return Task.CompletedTask;
 
-        byte[] blob = ExtractClientSettingBlob(packet);
-        if (blob.Length > 0)
-            _inventoryHandlers.SaveUserSettings(character.Id, blob);
+        var req = CSaveClientUserSettingPacket.Decode(packet);
+        if (req.Data.Length > 0)
+            _inventoryHandlers.SaveUserSettings(character.Id, req.Data);
         return Task.CompletedTask;
     }
 
@@ -126,21 +117,10 @@ public sealed partial class WorldHandlers
         if (_inventoryHandlers is null || packet.Length <= 8)
             return Task.CompletedTask;
 
-        byte[] blob = ExtractClientSettingBlob(packet);
-        if (blob.Length > 0)
-            _inventoryHandlers.SaveAccountSettings(session.AccountName, blob);
+        var req = CSaveClientAccountSettingPacket.Decode(packet);
+        if (req.Data.Length > 0)
+            _inventoryHandlers.SaveAccountSettings(session.AccountName, req.Data);
         return Task.CompletedTask;
-    }
-
-    private static byte[] ExtractClientSettingBlob(byte[] packet)
-    {
-        if (packet.Length < 8)
-            return [];
-        int offset = BitConverter.ToUInt16(packet, 4);
-        int count = BitConverter.ToUInt16(packet, 6);
-        if (offset >= 8 && offset + count <= packet.Length && count > 0)
-            return packet[offset..(offset + count)];
-        return packet[8..];
     }
 
     public Task<bool> OpenDressingRoomAsync(ClientSession session, CancellationToken ct) =>

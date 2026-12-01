@@ -137,7 +137,7 @@ public sealed partial class WorldHandlers
             {
                 session.InCombatStance = false;
                 await _world.BroadcastInZoneAsync(session.CurrentZoneId,
-                    CombatHandlers.BuildUserStatusPacket(session.GameId, status: 0, bySkill: false),
+                    new SUserStatusPacket { GameId = session.GameId, Status = 0, BySkill = false }.Encode(),
                     excludeGameId: null, ct);
             }
 

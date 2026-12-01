@@ -95,3 +95,20 @@ packet S_DESPAWN_BONFIRE {
     uint64 GameId;
     bool Unk = false;
 }
+
+# Client UI / hotbar settings persistence (GF 115.02)
+packet C_SAVE_CLIENT_USER_SETTING {
+    bytes Data;
+}
+
+packet S_LOAD_CLIENT_USER_SETTING {
+    bytes Data;
+}
+
+packet C_SAVE_CLIENT_ACCOUNT_SETTING {
+    bytes Data;
+}
+
+packet S_LOAD_CLIENT_ACCOUNT_SETTING {
+    bytes Data;
+}

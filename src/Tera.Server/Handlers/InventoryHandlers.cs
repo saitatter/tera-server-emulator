@@ -171,11 +171,10 @@ public sealed class InventoryHandlers
     [PacketHandler(GameOpcode.C_SHOW_ITEM_TOOLTIP_EX, quiet: true)]
     public Task OnShowItemTooltipEx(ClientSession session, byte[] packet, CancellationToken ct)
     {
-        if (packet.Length < 18)
+        if (packet.Length < 34)
             return Task.CompletedTask;
-        uint type = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(6, 4));
-        ulong dbId = BinaryPrimitives.ReadUInt64LittleEndian(packet.AsSpan(10, 8));
-        Console.WriteLine($"[Session {session.SessionId}] Tooltip request type={type}, dbId={dbId}.");
+        var req = CShowItemTooltipExPacket.Decode(packet);
+        Console.WriteLine($"[Session {session.SessionId}] Tooltip request type={req.Type}, dbId={req.DbId}.");
         return Task.CompletedTask;
     }
 
@@ -349,7 +348,7 @@ public sealed class InventoryHandlers
                 Target = session.GameId,
                 Source = session.GameId
             }.Encode(), ct);
-            await session.SendPacketAsync(BuildStartCooltimeItemPacket(item.ItemId, seconds: 10), ct, quiet: true);
+            await session.SendPacketAsync(new SStartCooltimeItemPacket { ItemId = item.ItemId, Cooldown = 10 }.Encode(), ct, quiet: true);
             await SendInventoryAsync(session, ct);
             return;
         }
@@ -369,14 +368,6 @@ public sealed class InventoryHandlers
             string label = useInfo?.Name ?? $"Item #{item.ItemId}";
             await session.SendSystemChatAsync($"[Inventory] Using {label} is not supported yet.", ct);
         }
-    }
-
-    private static byte[] BuildStartCooltimeItemPacket(uint itemId, int seconds)
-    {
-        var writer = new PacketWriter((ushort)GameOpcode.S_START_COOLTIME_ITEM, 16);
-        writer.WriteUInt32(itemId);
-        writer.WriteInt32(seconds);
-        return writer.ToArray();
     }
 
     private static uint ResolveEquipmentSlot(string? category) =>

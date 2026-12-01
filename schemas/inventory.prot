@@ -148,3 +148,18 @@ packet S_DESPAWN_DROPITEM {
 packet C_TRY_LOOT_DROPITEM {
     uint64 GameId;
 }
+
+packet S_START_COOLTIME_ITEM {
+    uint32 ItemId;
+    int32 Cooldown;
+}
+
+packet C_SHOW_ITEM_TOOLTIP_EX {
+    string Name = "";
+    uint32 Type;
+    uint64 DbId;
+    uint32 Unk1;
+    uint32 Unk2;
+    uint32 Unk3;
+    uint32 ServerId;
+}

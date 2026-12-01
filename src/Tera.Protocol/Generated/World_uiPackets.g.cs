@@ -510,3 +510,123 @@ public sealed record SDespawnBonfirePacket
         };
     }
 }
+
+public sealed record CSaveClientUserSettingPacket
+{
+    public byte[] Data { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_SAVE_CLIENT_USER_SETTING;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Data = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Data.Length);
+        if (Data.Length > 0) { writer.PatchOffsetHere(off_Data); writer.WriteBytes(Data); }
+        return writer.ToArray();
+    }
+
+    public static CSaveClientUserSettingPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Data = reader.ReadUInt16();
+        ushort cnt_Data = reader.ReadUInt16();
+        byte[] v_Data = reader.ReadBytesAt(off_Data, cnt_Data).ToArray();
+        return new CSaveClientUserSettingPacket
+        {
+            Data = v_Data,
+        };
+    }
+}
+
+public sealed record SLoadClientUserSettingPacket
+{
+    public byte[] Data { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_LOAD_CLIENT_USER_SETTING;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Data = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Data.Length);
+        if (Data.Length > 0) { writer.PatchOffsetHere(off_Data); writer.WriteBytes(Data); }
+        return writer.ToArray();
+    }
+
+    public static SLoadClientUserSettingPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Data = reader.ReadUInt16();
+        ushort cnt_Data = reader.ReadUInt16();
+        byte[] v_Data = reader.ReadBytesAt(off_Data, cnt_Data).ToArray();
+        return new SLoadClientUserSettingPacket
+        {
+            Data = v_Data,
+        };
+    }
+}
+
+public sealed record CSaveClientAccountSettingPacket
+{
+    public byte[] Data { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_SAVE_CLIENT_ACCOUNT_SETTING;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Data = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Data.Length);
+        if (Data.Length > 0) { writer.PatchOffsetHere(off_Data); writer.WriteBytes(Data); }
+        return writer.ToArray();
+    }
+
+    public static CSaveClientAccountSettingPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Data = reader.ReadUInt16();
+        ushort cnt_Data = reader.ReadUInt16();
+        byte[] v_Data = reader.ReadBytesAt(off_Data, cnt_Data).ToArray();
+        return new CSaveClientAccountSettingPacket
+        {
+            Data = v_Data,
+        };
+    }
+}
+
+public sealed record SLoadClientAccountSettingPacket
+{
+    public byte[] Data { get; init; } = [];
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_LOAD_CLIENT_ACCOUNT_SETTING;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        int off_Data = writer.ReserveOffset();
+        writer.WriteUInt16((ushort)Data.Length);
+        if (Data.Length > 0) { writer.PatchOffsetHere(off_Data); writer.WriteBytes(Data); }
+        return writer.ToArray();
+    }
+
+    public static SLoadClientAccountSettingPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort off_Data = reader.ReadUInt16();
+        ushort cnt_Data = reader.ReadUInt16();
+        byte[] v_Data = reader.ReadBytesAt(off_Data, cnt_Data).ToArray();
+        return new SLoadClientAccountSettingPacket
+        {
+            Data = v_Data,
+        };
+    }
+}

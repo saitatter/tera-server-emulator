@@ -175,3 +175,18 @@ packet S_EACH_SKILL_RESULT {
     uint32 ReactionEffect = 0;
     uint32 ReactionEffectType = 0;
 }
+
+packet C_NOTIFY_LOCATION_IN_ACTION {
+    uint64 SkillId;
+    uint32 Stage;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+}
+
+packet S_USER_STATUS {
+    uint64 GameId;
+    uint32 Status;
+    bool BySkill = false;
+}

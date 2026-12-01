@@ -747,3 +747,83 @@ public sealed record SEachSkillResultPacket
         };
     }
 }
+
+public sealed record CNotifyLocationInActionPacket
+{
+    public ulong SkillId { get; init; }
+    public uint Stage { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public float Z { get; init; }
+    public short Heading { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_NOTIFY_LOCATION_IN_ACTION;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(SkillId);
+        writer.WriteUInt32(Stage);
+        writer.WriteSingle(X);
+        writer.WriteSingle(Y);
+        writer.WriteSingle(Z);
+        writer.WriteInt16(Heading);
+        return writer.ToArray();
+    }
+
+    public static CNotifyLocationInActionPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_SkillId = reader.ReadUInt64();
+        uint v_Stage = reader.ReadUInt32();
+        float v_X = reader.ReadSingle();
+        float v_Y = reader.ReadSingle();
+        float v_Z = reader.ReadSingle();
+        short v_Heading = reader.ReadInt16();
+        return new CNotifyLocationInActionPacket
+        {
+            SkillId = v_SkillId,
+            Stage = v_Stage,
+            X = v_X,
+            Y = v_Y,
+            Z = v_Z,
+            Heading = v_Heading,
+        };
+    }
+}
+
+public sealed record SUserStatusPacket
+{
+    public ulong GameId { get; init; }
+    public uint Status { get; init; }
+    public bool BySkill { get; init; } = false;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_USER_STATUS;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteUInt32(Status);
+        writer.WriteBool(BySkill);
+        return writer.ToArray();
+    }
+
+    public static SUserStatusPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        uint v_Status = reader.ReadUInt32();
+        bool v_BySkill = reader.ReadBool();
+        return new SUserStatusPacket
+        {
+            GameId = v_GameId,
+            Status = v_Status,
+            BySkill = v_BySkill,
+        };
+    }
+}

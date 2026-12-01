@@ -64,17 +64,25 @@ public sealed partial class CombatHandlers
                 if (hpPercent > choice.MaxHpPercent || choice.MaxRange <= 0f || distance > choice.MaxRange * choice.MaxRange)
                     continue;
                 var skill = skills.FirstOrDefault(skill => skill.SkillId == choice.SkillId);
-                if (skill is not null && npc.TryBeginAttack(now, target.GameId, skill.SkillId, skill.DurationMs, Math.Max(0, choice.CooldownMs)))
+                if (skill is not null && IsNpcAttackInRange(target, npc, skill)
+                    && npc.TryBeginAttack(now, target.GameId, skill.SkillId, skill.DurationMs, Math.Max(0, choice.CooldownMs)))
                     return skill;
             }
             return null;
         }
 
-        var fallback = skills.Count > 0 ? skills[Random.Shared.Next(skills.Count)]
-            : new NpcAttackSkillInfo(1101, DurationMs: 1400, HitDelayMs: 0, AttackRange: 180f);
-        return npc.TryBeginAttack(now, target.GameId, fallback.SkillId, Math.Max(fallback.DurationMs, 2000), 2000)
-            ? fallback : null;
+        var candidates = skills.Count > 0
+            ? skills.Where(skill => IsNpcAttackInRange(target, npc, skill)).ToArray()
+            : [new NpcAttackSkillInfo(1101, DurationMs: 1400, HitDelayMs: 0, AttackRange: npc.AttackRange)];
+        if (candidates.Length == 0)
+            return null;
+        var chosen = candidates[Random.Shared.Next(candidates.Length)];
+        return npc.TryBeginAttack(now, target.GameId, chosen.SkillId, Math.Max(chosen.DurationMs, 2000), 2000)
+            ? chosen : null;
     }
+
+    private static bool IsNpcAttackInRange(ClientSession target, SpawnedNpc npc, NpcAttackSkillInfo skill) =>
+        npc.DistanceSqTo(target.X, target.Y, target.Z) <= skill.AttackRange * skill.AttackRange;
 
     private async Task ApplyMonsterHitAfterDelayAsync(
         ClientSession session, int zoneVisit, SpawnedNpc npc, ulong npcSkillId, NpcAttackSkillInfo skill,
@@ -138,7 +146,6 @@ public sealed partial class CombatHandlers
         byte[] hitResult = new SEachSkillResultPacket
         {
             Source = npc.GameId,
-            Owner = npc.GameId,
             Target = session.GameId,
             TemplateId = (uint)npc.Template.TemplateId,
             SkillId = npcSkillId,

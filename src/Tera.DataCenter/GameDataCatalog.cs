@@ -46,7 +46,7 @@ public sealed record AmbientNpcPlacement(NpcSpawnPoint Spawn, short Heading, Que
 /// </summary>
 public sealed partial class GameDataCatalog
 {
-    private const string CacheSchema = "schema=19";
+    private const string CacheSchema = "schema=20";
     private readonly Dictionary<uint, List<uint>> _skillsByTemplate = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _playerSkills = new();
     private readonly Dictionary<(uint TemplateId, uint SkillId), PlayerSkillInfo> _cooldownRedirects = new();

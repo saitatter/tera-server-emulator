@@ -154,6 +154,7 @@ public sealed partial class WorldHandlers
             if (killed)
                 npc.RespawnAtMs = Environment.TickCount64 + Math.Max(0,
                     npc.Behavior?.RespawnMs ?? (npc.IsAmbientCritter ? 10_000 : caster.Config.NpcRespawnDelayMs));
+            await SendNpcHealthAsync(caster, npc, hit.RemainingHp, ct);
             await SendToNpcViewersAsync(npc, buildPackets(hit), ct, despawn: killed);
             return hit;
         }
@@ -263,7 +264,8 @@ public sealed partial class WorldHandlers
         {
             await target.RunInWorldAsync(presence.ZoneVisit, async () =>
             {
-                if (target.Alive && InNpcAttackRange(npc, target))
+                if (target.Alive && npc.AggroTargetGameId == target.GameId
+                    && InNpcAttackRange(npc, target, GetNpcAttackRange(npc)))
                     await attack(target, npc, ct);
                 return true;
             }, false, ct);
@@ -303,9 +305,12 @@ public sealed partial class WorldHandlers
             if (target is not null && target.Space == npc.Space && target.Session.Alive
                 && IsInsideLeash(npc, target.Session))
             {
-                if (InNpcAttackRange(npc, target.Session))
+                if (npc.IsAttacking(now))
+                    continue;
+                float range = GetNpcAttackRange(npc);
+                if (InNpcAttackRange(npc, target.Session, range))
                     attacks.Add((target, npc));
-                else if (await MoveNpcAsync(npc, target.Session.X, target.Session.Y, target.Session.Z, npc.AttackRange - 1, ct))
+                else if (await MoveNpcAsync(npc, target.Session.X, target.Session.Y, target.Session.Z, Math.Max(0f, range - 1), ct))
                     changedZones.Add(npc.Space);
                 continue;
             }
@@ -400,8 +405,27 @@ public sealed partial class WorldHandlers
         return dx * dx + dy * dy + dz * dz <= leash * leash;
     }
 
-    private bool InNpcAttackRange(SpawnedNpc npc, ClientSession target) =>
-        npc.DistanceSqTo(target.X, target.Y, target.Z) <= npc.AttackRange * npc.AttackRange
+    private float GetNpcAttackRange(SpawnedNpc npc)
+    {
+        var skills = _catalog.GetNpcAttackSkills(npc.Template.HuntingZoneId, npc.Template.TemplateId);
+        if (skills.Count == 0)
+            return npc.AttackRange;
+
+        if (npc.Behavior?.Attacks is { Length: > 0 } choices)
+        {
+            double hpPercent = npc.CurrentHp * 100.0 / npc.MaxHp;
+            return skills.SelectMany(skill => choices.Where(choice => choice.SkillId == skill.SkillId
+                && choice.MaxHpPercent >= hpPercent && choice.MaxRange > 0f)
+                .Select(choice => Math.Min(npc.AttackRange, Math.Min(choice.MaxRange, skill.AttackRange))))
+                .DefaultIfEmpty(npc.AttackRange).Max();
+        }
+
+        float range = skills.Max(skill => skill.AttackRange);
+        return npc.Behavior is null ? range : Math.Min(range, npc.AttackRange);
+    }
+
+    private bool InNpcAttackRange(SpawnedNpc npc, ClientSession target, float range) =>
+        npc.DistanceSqTo(target.X, target.Y, target.Z) <= range * range
         && _navigation.CanTravelDirectly(npc.ZoneId, new(npc.X, npc.Y), new(target.X, target.Y));
 
     private async Task<bool> MoveNpcAsync(SpawnedNpc npc, float targetX, float targetY, float targetZ, float stopRange, CancellationToken ct, short speed = NpcRunSpeed)

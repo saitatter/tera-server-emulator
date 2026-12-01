@@ -183,7 +183,8 @@ public sealed partial class CombatHandlers
         ulong skillId,
         IReadOnlyList<SpawnedNpc> targets,
         CancellationToken ct,
-        float impactMultiplier = 1f)
+        float impactMultiplier = 1f,
+        ulong projectileId = 0)
     {
         var cast = _catalog.FindPlayerSkill(session.TemplateId, (uint)(skillId & 0x0FFFFFFF));
         float multiplier = Math.Clamp((cast?.DamageMultiplier ?? 1f) * impactMultiplier, 0f, 100f);
@@ -197,7 +198,7 @@ public sealed partial class CombatHandlers
             long damage = (long)Math.Round(baseDamage * multiplier * (isCrit ? 2 : 1));
 
             var hit = await _worldHandlers.HitNpcAsync(session, npc, damage,
-                result => BuildNpcHitPackets(session, npc, result, skillId, isCrit), ct);
+                result => BuildNpcHitPackets(session, npc, result, skillId, projectileId, isCrit), ct);
             applied |= hit is not null;
             if (hit is { Killed: true })
                 await HandleMonsterDeathAsync(session, npc, ct);
@@ -205,13 +206,15 @@ public sealed partial class CombatHandlers
         return applied;
     }
 
-    private IReadOnlyList<byte[]> BuildNpcHitPackets(ClientSession session, SpawnedNpc npc, WorldHandlers.NpcHit hit, ulong skillId, bool crit)
+    private IReadOnlyList<byte[]> BuildNpcHitPackets(ClientSession session, SpawnedNpc npc, WorldHandlers.NpcHit hit,
+        ulong skillId, ulong projectileId, bool crit)
     {
         var packets = new List<byte[]>
         {
             new SEachSkillResultPacket
             {
-                Source = session.GameId, Owner = session.GameId, Target = npc.GameId,
+                Source = projectileId == 0 ? session.GameId : projectileId,
+                Owner = projectileId == 0 ? 0 : session.GameId, Target = npc.GameId,
                 TemplateId = session.TemplateId, SkillId = skillId, Id = Interlocked.Increment(ref _nextHitId),
                 Value = hit.AppliedDamage, Type = 1, DamageType = 1, Crit = crit
             }.Encode(),
@@ -223,7 +226,7 @@ public sealed partial class CombatHandlers
             new SNpcStatusPacket
             {
                 GameId = npc.GameId, HpLevel = npc.ComputeHpLevel(),
-                Target = hit.Killed ? 0UL : session.GameId, Status = hit.Killed ? 0 : 1
+                Target = npc.AggroTargetGameId, Status = hit.Killed ? 4 : npc.IsHostile ? 2 : 0
             }.Encode()
         };
         if (npc.IsBoss)

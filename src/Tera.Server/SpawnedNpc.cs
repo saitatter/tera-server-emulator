@@ -123,6 +123,8 @@ public sealed class SpawnedNpc
         }
     }
 
+    internal bool IsAttacking(long nowMs) => nowMs < Interlocked.Read(ref _nextAttackAt);
+
     internal void SetPosition(float x, float y, float z, short heading) => (X, Y, Z, Heading) = (x, y, z, heading);
 
     internal void ClearAggro()
@@ -149,8 +151,7 @@ public sealed class SpawnedNpc
     {
         if (MaxHp <= 0 || CurrentHp <= 0)
             return 0;
-        double ratio = (double)CurrentHp / MaxHp;
-        return (short)Math.Clamp((int)Math.Ceiling(ratio * 5.0), 1, 5);
+        return (short)(CurrentHp * 5.0 / MaxHp);
     }
 
     public float DistanceSqTo(float x, float y, float z)

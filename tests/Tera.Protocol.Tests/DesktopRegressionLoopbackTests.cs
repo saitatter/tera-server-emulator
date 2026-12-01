@@ -422,4 +422,32 @@ public sealed partial class WorldSessionTests
             Assert.True(host.Quests.Complete(character, questId));
         }
     }
+
+    [Fact]
+    public async Task TargetInfoAndHitSendShowHpAndDirectAttribution()
+    {
+        await using var host = new LoopbackGame(withMonster: true);
+        int character = host.CreateCharacter("HpBarTester");
+        var client = await host.ConnectAsync();
+        var entry = await client.EnterWorldAsync(character);
+        var monster = entry.Where(p => OpcodeOf(p) == GameOpcode.S_SPAWN_NPC)
+            .Select(p => SSpawnNpcPacket.Decode(p)).First(n => !n.Villager);
+
+        await client.SendAsync(new CSetTargetInfoPacket { Target = monster.GameId }.Encode());
+        var showHp = SShowHpPacket.Decode((await client.ReadThroughAsync(GameOpcode.S_SHOW_HP))[^1]);
+        Assert.Equal(monster.GameId, showHp.GameId);
+        Assert.Equal(monster.MaxHp, showHp.CurHp);
+        Assert.Equal(monster.MaxHp, showHp.MaxHp);
+        Assert.True(showHp.Enemy);
+
+        await client.CastAtAsync(monster.GameId, 16260);
+        var hitPackets = await client.ReadThroughAsync(GameOpcode.S_CREATURE_CHANGE_HP);
+        var skillResult = SEachSkillResultPacket.Decode(hitPackets.First(p => OpcodeOf(p) == GameOpcode.S_EACH_SKILL_RESULT));
+        Assert.Equal(0UL, skillResult.Owner);
+        Assert.Equal(monster.GameId, skillResult.Target);
+        var hpChange = SCreatureChangeHpPacket.Decode(hitPackets.Last(p => OpcodeOf(p) == GameOpcode.S_CREATURE_CHANGE_HP));
+        Assert.Equal(0u, hpChange.AbnormalityId);
+        Assert.Contains(hitPackets, p => OpcodeOf(p) == GameOpcode.S_SHOW_HP
+            && SShowHpPacket.Decode(p).CurHp == hpChange.CurHp);
+    }
 }

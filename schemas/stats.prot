@@ -138,6 +138,7 @@ packet S_USER_LEVELUP {
     int32 Level;
 }
 
+# S_CREATURE_CHANGE_HP.6 (protocol 319256+)
 packet S_CREATURE_CHANGE_HP {
     int64 CurHp;
     int64 MaxHp;
@@ -146,6 +147,19 @@ packet S_CREATURE_CHANGE_HP {
     uint64 Target;
     uint64 Source;
     bool Crit = false;
+    uint32 AbnormalityId = 0;
+}
+
+# S_SHOW_HP.3
+packet S_SHOW_HP {
+    uint64 GameId;
+    int64 CurHp;
+    int64 MaxHp;
+    bool Enemy;
+    int32 Edge = 0;
+    float EdgePercentage = 0.0f;
+    int32 EdgeDuration = 0;
+    int32 Unknown = 0;
 }
 
 packet S_PLAYER_CHANGE_EXP {

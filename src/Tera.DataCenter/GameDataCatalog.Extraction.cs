@@ -198,11 +198,15 @@ public sealed partial class GameDataCatalog
         int totalDuration = Math.Clamp(stageDurations.Sum(), 700, 4500);
         var impacts = ReadSkillImpacts(doc, skill, timeRate);
         int hitDelayMs = impacts.FirstOrDefault()?.DelayMs ?? 0;
-        float areaRange = impacts.SelectMany(impact => impact.Areas).Select(area => area.Radius).DefaultIfEmpty().Max();
-        float skillRange = GetFloatAttr(doc, skill, "attackRange", 0f);
-        if (skillRange <= 0f && float.TryParse(GetStringAttr(doc, skill, "attackRange"), CultureInfo.InvariantCulture, out float parsedRange))
-            skillRange = parsedRange;
-        float range = Math.Clamp(Math.Max(areaRange, skillRange > 0f ? skillRange : 130f), 80f, 350f);
+        float authoredRange = GetFloatAttr(doc, skill, "attackRange", 0f);
+        if (authoredRange <= 0f)
+            float.TryParse(GetStringAttr(doc, skill, "attackRange"), CultureInfo.InvariantCulture, out authoredRange);
+        float areaRange = impacts.SelectMany(impact => impact.Areas)
+            .Select(area => area.Radius + area.Offset).DefaultIfEmpty().Max();
+        float range = authoredRange > 0f && float.IsFinite(authoredRange) ? authoredRange : 130f;
+        if (areaRange > 0f)
+            range = Math.Min(range, areaRange);
+        range = Math.Clamp(range, 1f, 10_000f);
         int effectiveHitDelay = hitDelayMs > 0
             ? Math.Clamp(hitDelayMs, 250, Math.Max(300, totalDuration - 100))
             : Math.Clamp(totalDuration * 55 / 100, 350, Math.Max(400, totalDuration - 150));

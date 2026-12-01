@@ -135,7 +135,7 @@ public sealed partial class CombatHandlers
         if (!_projectiles.TryRemove(launch.Id, out _))
             return;
 
-        ulong target = hit is not null && await ResolveSkillHitsAsync(launch.Owner, launch.SkillId, [hit], ct)
+        ulong target = hit is not null && await ResolveSkillHitsAsync(launch.Owner, launch.SkillId, [hit], ct, projectileId: launch.Id)
             ? hit.GameId : 0;
         await _world.BroadcastInZoneAsync(launch.Space,
             new SEndUserProjectilePacket { Id = launch.Id, Target = target }.Encode(), excludeGameId: null, ct);

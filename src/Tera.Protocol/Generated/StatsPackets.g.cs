@@ -636,6 +636,7 @@ public sealed record SCreatureChangeHpPacket
     public ulong Target { get; init; }
     public ulong Source { get; init; }
     public bool Crit { get; init; } = false;
+    public uint AbnormalityId { get; init; } = 0;
 
     public const GameOpcode DefaultOpcode = GameOpcode.S_CREATURE_CHANGE_HP;
 
@@ -651,6 +652,7 @@ public sealed record SCreatureChangeHpPacket
         writer.WriteUInt64(Target);
         writer.WriteUInt64(Source);
         writer.WriteBool(Crit);
+        writer.WriteUInt32(AbnormalityId);
         return writer.ToArray();
     }
 
@@ -664,6 +666,7 @@ public sealed record SCreatureChangeHpPacket
         ulong v_Target = reader.ReadUInt64();
         ulong v_Source = reader.ReadUInt64();
         bool v_Crit = reader.ReadBool();
+        uint v_AbnormalityId = reader.ReadUInt32();
         return new SCreatureChangeHpPacket
         {
             CurHp = v_CurHp,
@@ -673,6 +676,61 @@ public sealed record SCreatureChangeHpPacket
             Target = v_Target,
             Source = v_Source,
             Crit = v_Crit,
+            AbnormalityId = v_AbnormalityId,
+        };
+    }
+}
+
+public sealed record SShowHpPacket
+{
+    public ulong GameId { get; init; }
+    public long CurHp { get; init; }
+    public long MaxHp { get; init; }
+    public bool Enemy { get; init; }
+    public int Edge { get; init; } = 0;
+    public float EdgePercentage { get; init; } = 0.0f;
+    public int EdgeDuration { get; init; } = 0;
+    public int Unknown { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_SHOW_HP;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt64(CurHp);
+        writer.WriteInt64(MaxHp);
+        writer.WriteBool(Enemy);
+        writer.WriteInt32(Edge);
+        writer.WriteSingle(EdgePercentage);
+        writer.WriteInt32(EdgeDuration);
+        writer.WriteInt32(Unknown);
+        return writer.ToArray();
+    }
+
+    public static SShowHpPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ulong v_GameId = reader.ReadUInt64();
+        long v_CurHp = reader.ReadInt64();
+        long v_MaxHp = reader.ReadInt64();
+        bool v_Enemy = reader.ReadBool();
+        int v_Edge = reader.ReadInt32();
+        float v_EdgePercentage = reader.ReadSingle();
+        int v_EdgeDuration = reader.ReadInt32();
+        int v_Unknown = reader.ReadInt32();
+        return new SShowHpPacket
+        {
+            GameId = v_GameId,
+            CurHp = v_CurHp,
+            MaxHp = v_MaxHp,
+            Enemy = v_Enemy,
+            Edge = v_Edge,
+            EdgePercentage = v_EdgePercentage,
+            EdgeDuration = v_EdgeDuration,
+            Unknown = v_Unknown,
         };
     }
 }

@@ -198,16 +198,20 @@ public sealed partial class WorldHandlers
     }
 
     [PacketHandler(GameOpcode.C_SET_TARGET_INFO, quiet: true)]
-    public Task OnSetTargetInfo(ClientSession session, byte[] packet, CancellationToken ct)
+    public async Task OnSetTargetInfo(ClientSession session, byte[] packet, CancellationToken ct)
     {
         if (packet.Length < 12)
-            return Task.CompletedTask;
+            return;
         var req = CSetTargetInfoPacket.Decode(packet);
         var npc = _spatial.FindNpc(req.Target);
-        if (npc is { Alive: true, IsBoss: true } && npc.Space == session.Space
-            && session.VisibleNpcIds.Contains(npc.GameId))
+        if (npc is not { Alive: true, CanBeAttacked: true } || npc.Space != session.Space
+            || !session.VisibleNpcIds.Contains(npc.GameId))
+            return;
+
+        await SendNpcHealthAsync(session, npc, npc.CurrentHp, ct);
+        if (npc.IsBoss)
         {
-            return session.SendPacketAsync(new SBossGageInfoPacket
+            await session.SendPacketAsync(new SBossGageInfoPacket
             {
                 GameId = npc.GameId,
                 HuntingZoneId = (uint)npc.Template.HuntingZoneId,
@@ -218,8 +222,13 @@ public sealed partial class WorldHandlers
                 MaxHp = npc.MaxHp
             }.Encode(), ct, quiet: true);
         }
-        return Task.CompletedTask;
     }
+
+    private static Task SendNpcHealthAsync(ClientSession session, SpawnedNpc npc, long hp, CancellationToken ct) =>
+        session.SendPacketAsync(new SShowHpPacket
+        {
+            GameId = npc.GameId, CurHp = hp, MaxHp = npc.MaxHp, Enemy = npc.IsHostile
+        }.Encode(), ct, quiet: true);
 
     [PacketHandler(GameOpcode.C_FACIAL_ATTACHMENT, quiet: true)]
     public Task OnFacialAttachment(ClientSession session, byte[] packet, CancellationToken ct) =>

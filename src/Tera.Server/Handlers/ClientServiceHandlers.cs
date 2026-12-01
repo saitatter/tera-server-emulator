@@ -13,6 +13,7 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
 {
     private const int PartyInviteType = 4;
     private const int MerchantType = 9;
+    private const int WarehouseType = 26;
     private const int InGameShopType = 63;
     private const int StyleShopType = 77;
     private int _nextShopContract;
@@ -104,6 +105,11 @@ internal sealed class ClientServiceHandlers(GameDataCatalog catalog, IQuestStore
         if (req.Type == MerchantType && hooks.OpenMerchantContract is not null)
         {
             await hooks.OpenMerchantContract(session, ct);
+            return;
+        }
+        if (req.Type == WarehouseType && hooks.OpenWarehouseContract is not null)
+        {
+            await hooks.OpenWarehouseContract(session, ct);
             return;
         }
         if (req.Type is not (InGameShopType or StyleShopType))

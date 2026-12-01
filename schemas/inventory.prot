@@ -283,3 +283,57 @@ packet S_USER_ITEMLEVEL_INFO {
     float ItemLevelInventory = 0.0f;
     float ItemLevel = 0.0f;
 }
+
+# Native Bank / Warehouse UI (contract type 26 / 0x1a, aligned with TW-100.02 WorldServer)
+packet C_VIEW_WARE {
+    pad<8> Prefix;
+    uint64 GameId;
+    int32 Type = 1;
+    int32 Offset = 0;
+}
+
+packet C_PUT_WARE_ITEM {
+    pad<8> Prefix;
+    uint64 GameId;
+    int32 Container = 1;
+    int32 Offset = 0;
+    int64 Money = 0;
+    int32 FromPocket = 0;
+    int32 FromSlot = 0;
+    uint64 DbId = 0;
+    int32 Amount = 0;
+    int32 ToSlot = -1;
+}
+
+packet C_GET_WARE_ITEM {
+    pad<8> Prefix;
+    uint64 GameId;
+    int32 Container = 1;
+    int32 Offset = 0;
+    int64 Money = 0;
+    int32 FromSlot = 0;
+    uint64 DbId = 0;
+    int32 Amount = 0;
+    int32 ToPocket = 0;
+    int32 ToSlot = -1;
+}
+
+struct WareItemEntry {
+    int32 Id;
+    uint64 DbId;
+    uint64 OwnerId = 0;
+    int32 Slot;
+    int32 Amount = 1;
+    int32 Enchant = 0;
+    int32 SoulboundStatus = 0;
+}
+
+packet S_VIEW_WARE_EX {
+    array<WareItemEntry> Items;
+    uint64 GameId;
+    int32 Container = 1;
+    int32 Action = 0;
+    int32 Offset = 0;
+    int64 Money = 0;
+    int16 Slots = 72;
+}

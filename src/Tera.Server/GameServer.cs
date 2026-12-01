@@ -69,6 +69,7 @@ internal sealed class GameServer
         hooks.IsBlockedBy = _social.IsBlockedBy;
         hooks.InviteToParty = _social.InviteToPartyAsync;
         hooks.OpenMerchantContract = inventory.OpenMerchantContractAsync;
+        hooks.OpenWarehouseContract = inventory.OpenWarehouseContractAsync;
 
         combat.RegisterMonsterKilledHook(inventory.OnMonsterKilledAsync);
         combat.RegisterMonsterKilledHook(_quests.OnMonsterKilledAsync);

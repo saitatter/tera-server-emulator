@@ -1715,3 +1715,281 @@ public sealed record SUserItemlevelInfoPacket
         };
     }
 }
+
+public sealed record CViewWarePacket
+{
+    public ulong GameId { get; init; }
+    public int Type { get; init; } = 1;
+    public int Offset { get; init; } = 0;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_VIEW_WARE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Offset);
+        return writer.ToArray();
+    }
+
+    public static CViewWarePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Type = reader.ReadInt32();
+        int v_Offset = reader.ReadInt32();
+        return new CViewWarePacket
+        {
+            GameId = v_GameId,
+            Type = v_Type,
+            Offset = v_Offset,
+        };
+    }
+}
+
+public sealed record CPutWareItemPacket
+{
+    public ulong GameId { get; init; }
+    public int Container { get; init; } = 1;
+    public int Offset { get; init; } = 0;
+    public long Money { get; init; } = 0;
+    public int FromPocket { get; init; } = 0;
+    public int FromSlot { get; init; } = 0;
+    public ulong DbId { get; init; } = 0;
+    public int Amount { get; init; } = 0;
+    public int ToSlot { get; init; } = -1;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_PUT_WARE_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Container);
+        writer.WriteInt32(Offset);
+        writer.WriteInt64(Money);
+        writer.WriteInt32(FromPocket);
+        writer.WriteInt32(FromSlot);
+        writer.WriteUInt64(DbId);
+        writer.WriteInt32(Amount);
+        writer.WriteInt32(ToSlot);
+        return writer.ToArray();
+    }
+
+    public static CPutWareItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Container = reader.ReadInt32();
+        int v_Offset = reader.ReadInt32();
+        long v_Money = reader.ReadInt64();
+        int v_FromPocket = reader.ReadInt32();
+        int v_FromSlot = reader.ReadInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        int v_Amount = reader.ReadInt32();
+        int v_ToSlot = reader.ReadInt32();
+        return new CPutWareItemPacket
+        {
+            GameId = v_GameId,
+            Container = v_Container,
+            Offset = v_Offset,
+            Money = v_Money,
+            FromPocket = v_FromPocket,
+            FromSlot = v_FromSlot,
+            DbId = v_DbId,
+            Amount = v_Amount,
+            ToSlot = v_ToSlot,
+        };
+    }
+}
+
+public sealed record CGetWareItemPacket
+{
+    public ulong GameId { get; init; }
+    public int Container { get; init; } = 1;
+    public int Offset { get; init; } = 0;
+    public long Money { get; init; } = 0;
+    public int FromSlot { get; init; } = 0;
+    public ulong DbId { get; init; } = 0;
+    public int Amount { get; init; } = 0;
+    public int ToPocket { get; init; } = 0;
+    public int ToSlot { get; init; } = -1;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.C_GET_WARE_ITEM;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBytes(new byte[8]);
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Container);
+        writer.WriteInt32(Offset);
+        writer.WriteInt64(Money);
+        writer.WriteInt32(FromSlot);
+        writer.WriteUInt64(DbId);
+        writer.WriteInt32(Amount);
+        writer.WriteInt32(ToPocket);
+        writer.WriteInt32(ToSlot);
+        return writer.ToArray();
+    }
+
+    public static CGetWareItemPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        reader.Skip(8);
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Container = reader.ReadInt32();
+        int v_Offset = reader.ReadInt32();
+        long v_Money = reader.ReadInt64();
+        int v_FromSlot = reader.ReadInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        int v_Amount = reader.ReadInt32();
+        int v_ToPocket = reader.ReadInt32();
+        int v_ToSlot = reader.ReadInt32();
+        return new CGetWareItemPacket
+        {
+            GameId = v_GameId,
+            Container = v_Container,
+            Offset = v_Offset,
+            Money = v_Money,
+            FromSlot = v_FromSlot,
+            DbId = v_DbId,
+            Amount = v_Amount,
+            ToPocket = v_ToPocket,
+            ToSlot = v_ToSlot,
+        };
+    }
+}
+
+public sealed record WareItemEntry
+{
+    public int Id { get; init; }
+    public ulong DbId { get; init; }
+    public ulong OwnerId { get; init; } = 0;
+    public int Slot { get; init; }
+    public int Amount { get; init; } = 1;
+    public int Enchant { get; init; } = 0;
+    public int SoulboundStatus { get; init; } = 0;
+
+    internal void WriteTo(PacketWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteUInt64(DbId);
+        writer.WriteUInt64(OwnerId);
+        writer.WriteInt32(Slot);
+        writer.WriteInt32(Amount);
+        writer.WriteInt32(Enchant);
+        writer.WriteInt32(SoulboundStatus);
+    }
+
+    internal static WareItemEntry DecodeFrom(ref PacketReader reader)
+    {
+        int v_Id = reader.ReadInt32();
+        ulong v_DbId = reader.ReadUInt64();
+        ulong v_OwnerId = reader.ReadUInt64();
+        int v_Slot = reader.ReadInt32();
+        int v_Amount = reader.ReadInt32();
+        int v_Enchant = reader.ReadInt32();
+        int v_SoulboundStatus = reader.ReadInt32();
+        return new WareItemEntry
+        {
+            Id = v_Id,
+            DbId = v_DbId,
+            OwnerId = v_OwnerId,
+            Slot = v_Slot,
+            Amount = v_Amount,
+            Enchant = v_Enchant,
+            SoulboundStatus = v_SoulboundStatus,
+        };
+    }
+}
+
+public sealed record SViewWareExPacket
+{
+    public IReadOnlyList<WareItemEntry> Items { get; init; } = [];
+    public ulong GameId { get; init; }
+    public int Container { get; init; } = 1;
+    public int Action { get; init; } = 0;
+    public int Offset { get; init; } = 0;
+    public long Money { get; init; } = 0;
+    public short Slots { get; init; } = 72;
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_VIEW_WARE_EX;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteUInt16((ushort)Items.Count);
+        int off_Items = writer.ReserveOffset();
+        writer.WriteUInt64(GameId);
+        writer.WriteInt32(Container);
+        writer.WriteInt32(Action);
+        writer.WriteInt32(Offset);
+        writer.WriteInt64(Money);
+        writer.WriteInt16(Slots);
+        int prev_Items = -1;
+        for (int idx_Items = 0; idx_Items < Items.Count; idx_Items++)
+        {
+            var item_Items = Items[idx_Items];
+            if (idx_Items == 0) writer.PatchOffsetHere(off_Items); else writer.PatchOffsetHere(prev_Items);
+            int here_Items = writer.Position;
+            writer.WriteUInt16((ushort)here_Items);
+            prev_Items = writer.ReserveOffset();
+            writer.WriteInt32(item_Items.Id);
+            writer.WriteUInt64(item_Items.DbId);
+            writer.WriteUInt64(item_Items.OwnerId);
+            writer.WriteInt32(item_Items.Slot);
+            writer.WriteInt32(item_Items.Amount);
+            writer.WriteInt32(item_Items.Enchant);
+            writer.WriteInt32(item_Items.SoulboundStatus);
+        }
+        return writer.ToArray();
+    }
+
+    public static SViewWareExPacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        ushort cnt_Items = reader.ReadUInt16();
+        ushort off_Items = reader.ReadUInt16();
+        ulong v_GameId = reader.ReadUInt64();
+        int v_Container = reader.ReadInt32();
+        int v_Action = reader.ReadInt32();
+        int v_Offset = reader.ReadInt32();
+        long v_Money = reader.ReadInt64();
+        short v_Slots = reader.ReadInt16();
+        var v_Items = new List<WareItemEntry>(cnt_Items);
+        ushort cur_Items = off_Items;
+        for (int i_Items = 0; i_Items < cnt_Items && cur_Items >= PacketReader.HeaderSize; i_Items++)
+        {
+            reader.Position = cur_Items;
+            _ = reader.ReadUInt16();
+            ushort next_Items = reader.ReadUInt16();
+            v_Items.Add(WareItemEntry.DecodeFrom(ref reader));
+            if (next_Items <= cur_Items) break;
+            cur_Items = next_Items;
+        }
+        return new SViewWareExPacket
+        {
+            Items = v_Items,
+            GameId = v_GameId,
+            Container = v_Container,
+            Action = v_Action,
+            Offset = v_Offset,
+            Money = v_Money,
+            Slots = v_Slots,
+        };
+    }
+}

@@ -16,7 +16,6 @@ pub struct Dialogs {
 
 struct Dialog {
     id: u32,
-    actor: u64,
     storefront: usize,
 }
 
@@ -43,12 +42,12 @@ impl Dialogs {
         Ok(frames)
     }
 
-    fn close(&mut self) -> io::Result<Vec<Vec<u8>>> {
+    fn close(&mut self, user: u64) -> io::Result<Vec<Vec<u8>>> {
         self.active
             .take()
-            .map(|dialog| {
+            .map(|_| {
                 S_DIALOG_CLOSE {
-                    Target: dialog.actor,
+                    Target: user,
                     ..Default::default()
                 }
                 .encode()
@@ -60,6 +59,7 @@ impl Dialogs {
     pub fn on_movement(
         &mut self,
         catalog: &RuntimeCatalog,
+        user: u64,
         (zone, xyz): (i32, [f32; 3]),
     ) -> io::Result<Vec<Vec<u8>>> {
         if self
@@ -67,7 +67,7 @@ impl Dialogs {
             .as_ref()
             .is_some_and(|dialog| !catalog.storefronts()[dialog.storefront].in_range(zone, xyz))
         {
-            return self.close();
+            return self.close(user);
         }
         Ok(Vec::new())
     }
@@ -79,8 +79,9 @@ pub fn dispatch(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
+    let user = visit.game_id();
     if visit.vitals().hp <= 0 {
-        return visit.dialogs.close();
+        return visit.dialogs.close(user);
     }
     let (zone, xyz) = visit.location();
     if code == opcode::C_NPC_CONTACT && packet.len() == 12 {
@@ -98,7 +99,7 @@ pub fn dispatch(
         if !storefront.in_range(zone, xyz) {
             return Ok(Vec::new());
         }
-        let mut frames = visit.dialogs.close()?;
+        let mut frames = visit.dialogs.close(user)?;
         visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
         let id = visit.dialogs.next_id;
         let template = storefront.npc.unwrap();
@@ -116,7 +117,6 @@ pub fn dispatch(
         );
         visit.dialogs.active = Some(Dialog {
             id,
-            actor,
             storefront: index,
         });
         return Ok(frames);
@@ -128,10 +128,12 @@ pub fn dispatch(
             && matches!(request.Index, 1 | 2)
         {
             let storefront = &catalog.storefronts()[dialog.storefront];
-            let mut frames = visit.dialogs.close()?;
-            if request.Index == 1 && storefront.in_range(zone, xyz) {
-                frames.extend(merchant::open(storefront, visit)?);
-            }
+            let mut frames = if request.Index == 1 && storefront.in_range(zone, xyz) {
+                merchant::open(storefront, visit)?
+            } else {
+                Vec::new()
+            };
+            frames.extend(visit.dialogs.close(user)?);
             return Ok(frames);
         }
     }

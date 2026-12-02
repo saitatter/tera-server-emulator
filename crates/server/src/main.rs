@@ -176,7 +176,7 @@ async fn serve(
                     replies.extend(merchant::close_if_outside(v)?);
                     let (user, location) = (v.game_id(), v.location());
                     replies.extend(v.gathering.on_movement(user, location)?);
-                    replies.extend(v.dialogs.on_movement(&catalog, location)?);
+                    replies.extend(v.dialogs.on_movement(&catalog, user, location)?);
                     v.schedule_companion();
                     if v.entered() && before != location {
                         let changes =

@@ -2,10 +2,13 @@
 mod contacts;
 mod inventory;
 mod journal;
+mod quest_progress;
 mod services;
 mod settings;
 pub use contacts::{Contact, ContactList};
 pub use inventory::{Container, Item, ItemSlot, MoveItem};
+pub use journal::SavedQuest;
+pub use quest_progress::{CharacterProgression, QuestEffects, QuestItemChange, QuestStart, QuestTransition, QuestTravel};
 use rusqlite::{Connection, Result, params};
 pub use settings::SettingsOwner;
 use std::{collections::HashSet, path::Path};

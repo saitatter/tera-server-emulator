@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::collections::HashSet;
+
+use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
+
+use crate::{Container, Store};
+
+fn change_balance(tx: &Transaction<'_>, owner: i32, delta: i64) -> Result<Option<i64>> {
+    let Some(minimum) = delta.min(0).checked_neg() else {
+        return Ok(None);
+    };
+    tx.query_row(
+        "UPDATE characters SET money=money+?2
+         WHERE id=?1 AND money>=?3 AND money<=?4 RETURNING money",
+        params![owner, delta, minimum, i64::MAX - delta.max(0)],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+fn add_item(tx: &Transaction<'_>, owner: i32, item: u32, amount: u32) -> Result<bool> {
+    if item == 0 || amount == 0 || amount > i32::MAX as u32 {
+        return Ok(false);
+    }
+    let existing: Option<i64> = tx
+        .query_row(
+            "SELECT db_id FROM inventory_items
+             WHERE character_id=?1 AND container=0 AND item_id=?2
+               AND enchant=0 AND soulbound=0 AND amount<=?3
+             ORDER BY slot, db_id LIMIT 1",
+            params![owner, item, i32::MAX as u32 - amount],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        tx.execute(
+            "UPDATE inventory_items SET amount=amount+?2 WHERE db_id=?1",
+            params![id, amount],
+        )?;
+        return Ok(true);
+    }
+    let occupied = {
+        let mut query = tx.prepare_cached(
+            "SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0",
+        )?;
+        query
+            .query_map([owner], |row| row.get(0))?
+            .collect::<Result<HashSet<u32>>>()?
+    };
+    let Some(slot) = (0..Container::Inventory.capacity()).find(|slot| !occupied.contains(slot))
+    else {
+        return Ok(false);
+    };
+    tx.execute(
+        "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+         VALUES (?1,?2,0,?3,?4)",
+        params![owner, item, slot, amount],
+    )?;
+    Ok(true)
+}
+
+fn remove_stack(tx: &Transaction<'_>, id: i64, current: u32, amount: u32) -> Result<()> {
+    if current == amount {
+        tx.execute("DELETE FROM inventory_items WHERE db_id=?1", [id])?;
+    } else {
+        tx.execute(
+            "UPDATE inventory_items SET amount=amount-?2 WHERE db_id=?1",
+            params![id, amount],
+        )?;
+    }
+    Ok(())
+}
+
+fn remove_items(tx: &Transaction<'_>, owner: i32, item: u32, mut amount: u32) -> Result<bool> {
+    let stacks = {
+        let mut query = tx.prepare_cached(
+            "SELECT db_id,amount FROM inventory_items
+             WHERE character_id=?1 AND container=0 AND item_id=?2
+             ORDER BY slot,db_id",
+        )?;
+        query
+            .query_map(params![owner, item], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
+            })?
+            .collect::<Result<Vec<_>>>()?
+    };
+    for (id, current) in stacks {
+        let taken = amount.min(current);
+        if taken > 0 {
+            remove_stack(tx, id, current, taken)?;
+        }
+        amount -= taken;
+        if amount == 0 {
+            return Ok(true);
+        }
+    }
+    Ok(amount == 0)
+}
+
+impl Store {
+    /// Apply inventory deltas and currency together, or roll back the entire exchange.
+    pub fn exchange(
+        &mut self,
+        owner: i32,
+        changes: &[(u32, i32)],
+        money_delta: i64,
+    ) -> Result<Option<i64>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(balance) = change_balance(&tx, owner, money_delta)? else {
+            return Ok(None);
+        };
+        for &(item, amount) in changes {
+            let success = match amount {
+                1.. => add_item(&tx, owner, item, amount as u32)?,
+                ..=-1 => remove_items(&tx, owner, item, amount.unsigned_abs())?,
+                0 => true,
+            };
+            if !success {
+                return Ok(None);
+            }
+        }
+        tx.commit()?;
+        Ok(Some(balance))
+    }
+
+    /// Sell an exact, unbound, unenchanted inventory stack.
+    pub fn sell_inventory(
+        &mut self,
+        owner: i32,
+        db_id: i64,
+        item: u32,
+        amount: u32,
+        proceeds: i64,
+    ) -> Result<Option<i64>> {
+        if amount == 0 || proceeds <= 0 {
+            return Ok(None);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current: Option<u32> = tx
+            .query_row(
+                "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
+                 AND item_id=?3 AND container=0 AND soulbound=0 AND enchant=0",
+                params![owner, db_id, item],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(current) = current.filter(|&current| current >= amount) else {
+            return Ok(None);
+        };
+        remove_stack(&tx, db_id, current, amount)?;
+        let Some(balance) = change_balance(&tx, owner, proceeds)? else {
+            return Ok(None);
+        };
+        tx.commit()?;
+        Ok(Some(balance))
+    }
+
+    /// Consume an exact potion stack and persist both pools atomically.
+    pub fn consume_healing_item(
+        &mut self,
+        owner: i32,
+        item: u32,
+        db_id: Option<i64>,
+        hp: i64,
+        mp: i32,
+    ) -> Result<bool> {
+        if hp <= 0 || mp < 0 {
+            return Ok(false);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stack: Option<(i64, u32)> = tx
+            .query_row(
+                "SELECT db_id,amount FROM inventory_items
+                 WHERE character_id=?1 AND item_id=?2 AND container=0 AND amount>0
+                   AND (?3 IS NULL OR db_id=?3)
+                 ORDER BY slot,db_id LIMIT 1",
+                params![owner, item, db_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((id, amount)) = stack else {
+            return Ok(false);
+        };
+        remove_stack(&tx, id, amount, 1)?;
+        if tx.execute(
+            "UPDATE characters SET hp=?2,mp=?3 WHERE id=?1",
+            params![owner, hp, mp],
+        )? != 1
+        {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn companions(&self, owner: i32) -> Result<Vec<u32>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT item_id FROM character_companions WHERE character_id=?1 ORDER BY item_id",
+        )?;
+        query.query_map([owner], |row| row.get(0))?.collect()
+    }
+
+    /// Learn a companion only if the corresponding inventory item can be consumed.
+    pub fn register_companion(&mut self, owner: i32, item: u32) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "INSERT OR IGNORE INTO character_companions (character_id,item_id) VALUES (?1,?2)",
+            params![owner, item],
+        )? != 1
+            || !remove_items(&tx, owner, item, 1)?
+        {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn gathering_cooldowns(&self, owner: i32) -> Result<Vec<(i32, i64)>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT node_id,ready_at FROM character_gathering WHERE character_id=?1 ORDER BY node_id",
+        )?;
+        query
+            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
+    /// Claim a gathering node and grant its reward in the same transaction.
+    /// The caller supplies authoritative server time and a catalog-defined delay.
+    pub fn harvest(
+        &mut self,
+        owner: i32,
+        node: i32,
+        item: u32,
+        quantity: u32,
+        now_ms: i64,
+        respawn_ms: i64,
+    ) -> Result<bool> {
+        let Some(ready) = now_ms.checked_add(respawn_ms).filter(|_| respawn_ms > 0) else {
+            return Ok(false);
+        };
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "INSERT INTO character_gathering (character_id,node_id,ready_at) VALUES (?1,?2,?3)
+             ON CONFLICT(character_id,node_id) DO UPDATE SET ready_at=?3 WHERE ready_at<=?4",
+            params![owner, node, ready, now_ms],
+        )? != 1
+            || !add_item(&tx, owner, item, quantity)?
+        {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+    use tera_protocol::packets::C_CREATE_USER;
+
+    fn store() -> Store {
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        for (account, name) in [("one", "Alice"), ("two", "Boris")] {
+            assert!(
+                db.create(
+                    account,
+                    &C_CREATE_USER {
+                        Name: name.into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap()
+            );
+        }
+        db
+    }
+
+    #[test]
+    fn exchange_and_sale_rollback_and_isolate_owners() {
+        let mut db = store();
+        assert_eq!(db.exchange(1, &[(10, 3)], -100).unwrap(), Some(99900));
+        assert_eq!(db.exchange(1, &[(10, -4)], 100).unwrap(), None);
+        assert_eq!(db.money(1).unwrap(), 99900);
+        assert_eq!(db.exchange(1, &[(20, 1)], -100000).unwrap(), None);
+        let items = db.items(1, Container::Inventory).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].amount, 3);
+        let id = items[0].db_id;
+        assert_eq!(db.sell_inventory(2, id, 10, 1, 50).unwrap(), None);
+        assert_eq!(db.sell_inventory(1, id, 20, 1, 50).unwrap(), None);
+        assert_eq!(db.sell_inventory(1, id, 10, 1, 50).unwrap(), Some(99950));
+        assert_eq!(db.item(1, id).unwrap().unwrap().amount, 2);
+    }
+
+    #[test]
+    fn companion_registration_and_gathering_are_atomic() {
+        let mut db = store();
+        assert!(!db.register_companion(1, 100).unwrap());
+        assert!(db.companions(1).unwrap().is_empty());
+        assert!(db.exchange(1, &[(100, 2)], 0).unwrap().is_some());
+        assert!(db.register_companion(1, 100).unwrap());
+        assert!(!db.register_companion(1, 100).unwrap());
+        assert_eq!(db.companions(1).unwrap(), [100]);
+        assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
+        assert!(!db.harvest(1, 5, 200, 0, 1000, 100).unwrap());
+        assert!(db.gathering_cooldowns(1).unwrap().is_empty());
+        assert!(db.harvest(1, 5, 200, 2, 1000, 100).unwrap());
+        assert!(!db.harvest(1, 5, 200, 2, 1099, 100).unwrap());
+        assert!(db.harvest(2, 5, 200, 2, 1099, 100).unwrap());
+        assert!(db.harvest(1, 5, 200, 2, 1100, 100).unwrap());
+        assert_eq!(db.gathering_cooldowns(1).unwrap(), [(5, 1200)]);
+        assert_eq!(db.gathering_cooldowns(2).unwrap(), [(5, 1199)]);
+    }
+}

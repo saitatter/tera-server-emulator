@@ -168,6 +168,33 @@ impl Directory {
         publish(group, members)
     }
 
+    pub fn update_vitals(&mut self, player: i32, vitals: &crate::vitals::Vitals) -> io::Result<()> {
+        let Some(id) = self.group(player) else {
+            return Ok(());
+        };
+        let members = self.groups.get_mut(&id).unwrap();
+        let member = members
+            .iter_mut()
+            .find(|member| member.id == player)
+            .unwrap();
+        member.hp = vitals.hp;
+        member.mp = vitals.mp;
+        let frame = S_PARTY_MEMBER_STAT_UPDATE {
+            PlayerId: player as u32,
+            CurHp: vitals.hp,
+            CurMp: vitals.mp,
+            MaxHp: vitals.max_hp,
+            MaxMp: vitals.max_mp,
+            Level: member.level as i16,
+            ..Default::default()
+        }
+        .encode()?;
+        for member in members {
+            send(member, frame.clone());
+        }
+        Ok(())
+    }
+
     pub fn disconnect(&mut self, player: i32) {
         self.invites
             .retain(|_, invite| invite.sender.id != player && invite.recipient.id != player);

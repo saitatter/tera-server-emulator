@@ -111,11 +111,12 @@ public static partial class ProgressGenerator
         const string startTag = "<!-- PROGRESS:START -->";
         const string endTag = "<!-- PROGRESS:END -->";
 
-        string content = File.ReadAllText(readmePath);
+        string original = File.ReadAllText(readmePath);
+        string content = original.ReplaceLineEndings("\n");
         int startIdx = content.IndexOf(startTag, StringComparison.Ordinal);
         int endIdx = content.IndexOf(endTag, StringComparison.Ordinal);
 
-        string block = $"{startTag}\n{replacement}\n{endTag}";
+        string block = $"{startTag}\n{replacement.ReplaceLineEndings("\n")}\n{endTag}";
 
         if (startIdx >= 0 && endIdx > startIdx)
         {
@@ -131,7 +132,11 @@ public static partial class ProgressGenerator
                 : content + "\n\n" + section;
         }
 
-        File.WriteAllText(readmePath, content, new UTF8Encoding(false));
+        if (!string.Equals(content, original.ReplaceLineEndings("\n"), StringComparison.Ordinal))
+        {
+            string newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            File.WriteAllText(readmePath, content.ReplaceLineEndings(newline), new UTF8Encoding(false));
+        }
     }
 
     [GeneratedRegex(@"((?:\[PacketHandler\([^\]\r\n]+\)\]\s*)+)(?:public|internal|private)\s+(?:async\s+)?Task\s+(\w+)\s*\(")]

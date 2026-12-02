@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use std::collections::HashSet;
+
 use rusqlite::{Result, TransactionBehavior, params};
 
 use crate::Store;
@@ -12,6 +14,55 @@ pub struct SavedQuest {
 }
 
 impl Store {
+    pub fn hidden_tracked_quests(&self, owner: i32) -> Result<HashSet<i32>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT h.quest_id FROM character_hidden_quests h
+             JOIN character_quests q ON q.character_id = h.character_id
+                 AND q.quest_id = h.quest_id
+             WHERE h.character_id=?1 AND q.completed=0",
+        )?;
+        query.query_map([owner], |row| row.get(0))?.collect()
+    }
+
+    pub fn set_quest_tracker_visibility(
+        &mut self,
+        owner: i32,
+        quests: &[i32],
+        show: bool,
+    ) -> Result<Vec<i32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut changed = Vec::new();
+        for &quest in quests {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character_quests
+                 WHERE character_id=?1 AND quest_id=?2 AND completed=0)",
+                params![owner, quest],
+                |row| row.get(0),
+            )?;
+            if !exists || changed.contains(&quest) {
+                continue;
+            }
+            if show {
+                tx.execute(
+                    "DELETE FROM character_hidden_quests
+                     WHERE character_id=?1 AND quest_id=?2",
+                    params![owner, quest],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT OR IGNORE INTO character_hidden_quests (character_id, quest_id)
+                     VALUES (?1, ?2)",
+                    params![owner, quest],
+                )?;
+            }
+            changed.push(quest);
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
     pub fn quest_journal(&self, owner: i32) -> Result<Vec<SavedQuest>> {
         let mut query = self.connection.prepare_cached(
             "SELECT quest_id, step, progress, completed FROM character_quests
@@ -61,6 +112,10 @@ impl Store {
             )? != 0 {
                 tx.execute(
                     "DELETE FROM quest_objective_progress WHERE character_id=?1 AND quest_id=?2",
+                    params![owner, quest],
+                )?;
+                tx.execute(
+                    "DELETE FROM character_hidden_quests WHERE character_id=?1 AND quest_id=?2",
                     params![owner, quest],
                 )?;
                 abandoned.push(quest);

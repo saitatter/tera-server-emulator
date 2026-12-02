@@ -115,6 +115,12 @@ CREATE TABLE IF NOT EXISTS character_quests (
     completed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (character_id, quest_id)
 );
+CREATE TABLE IF NOT EXISTS character_hidden_quests (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
+
 CREATE TABLE IF NOT EXISTS quest_objective_progress (
     character_id INTEGER NOT NULL,
     quest_id INTEGER NOT NULL,

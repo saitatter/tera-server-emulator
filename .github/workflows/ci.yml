@@ -60,13 +60,13 @@ jobs:
       - name: Run Tera.Codegen (opcodes, packets, progress)
         run: dotnet run --project tools/Tera.Codegen -- all
 
-      - name: Check generated diff (Pull Requests)
-        if: github.event_name == 'pull_request'
+      - name: Check generated diff
         shell: pwsh
         run: |
           $status = git status --porcelain README.md docs/OPCODE_REGISTRY.md src/Tera.Protocol/Generated
           if ($status) {
             Write-Host "Generated files are out of date. Run 'dotnet run --project tools/Tera.Codegen -- all' and commit the changes:"
             Write-Host $status
+            git --no-pager diff -- README.md docs/OPCODE_REGISTRY.md src/Tera.Protocol/Generated
             exit 1
           }

@@ -164,7 +164,9 @@ impl Document {
             .ok_or_else(malformed)?;
         Ok(char::decode_utf16(
             bytes
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|p| word(p, 0) as u16)
                 .take_while(|&w| w != 0),
         )
@@ -214,13 +216,17 @@ impl Document {
     pub fn children(&self, parent: Element<'_>) -> io::Result<impl Iterator<Item = Element<'_>>> {
         Ok(self
             .records(&self.elements, &parent.0[16..], word(parent.0, 6), 24)?
-            .chunks_exact(24)
-            .map(Element))
+            .as_chunks::<24>()
+            .0
+            .iter()
+            .map(|record| Element(record)))
     }
 
     pub fn attributes(&self, element: Element<'_>) -> io::Result<Vec<(String, Value)>> {
         self.records(&self.attributes, &element.0[8..], word(element.0, 4), 12)?
-            .chunks_exact(12)
+            .as_chunks::<12>()
+            .0
+            .iter()
             .map(|a| {
                 let raw = u32::from_le_bytes(a[4..8].try_into().unwrap());
                 let val = match word(a, 2) {

@@ -9,13 +9,21 @@ pub trait Record: Sized {
 
 pub trait Packet: Record {
     const OPCODE: u16;
+    const MIN_SIZE: usize = 4;
 
     fn encode(&self) -> io::Result<Vec<u8>> {
-        let mut out = vec![0, 0];
-        out.extend(Self::OPCODE.to_le_bytes());
-        self.write(&mut out)?;
-        patch(&mut out, 0)?;
+        let mut out = Vec::with_capacity(Self::MIN_SIZE.max(128));
+        self.encode_into(&mut out)?;
         Ok(out)
+    }
+
+    fn encode_into(&self, out: &mut Vec<u8>) -> io::Result<()> {
+        out.clear();
+        out.reserve(Self::MIN_SIZE);
+        out.extend([0, 0]);
+        out.extend(Self::OPCODE.to_le_bytes());
+        self.write(out)?;
+        patch(out, 0)
     }
 
     fn decode(bytes: &[u8]) -> io::Result<Self> {
@@ -74,16 +82,25 @@ pub(crate) fn text(bytes: &[u8], offset: u16) -> io::Result<String> {
     if offset == 0 {
         return Ok(String::new());
     }
-    let mut pos = usize::from(offset);
-    let mut words = Vec::new();
-    loop {
-        let word = u16::read(bytes, &mut pos)?;
+    let bytes = bytes.get(usize::from(offset)..).ok_or_else(invalid)?;
+    let mut words = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b));
+    let mut terminated = false;
+    let units = words.by_ref().take_while(|&word| {
         if word == 0 {
-            break;
+            terminated = true;
+            false
+        } else {
+            true
         }
-        words.push(word);
+    });
+    let mut result = String::new();
+    for decoded in char::decode_utf16(units) {
+        result.push(decoded.map_err(|_| invalid())?);
     }
-    String::from_utf16(&words).map_err(|_| invalid())
+    if !terminated {
+        return Err(invalid());
+    }
+    Ok(result)
 }
 
 pub(crate) fn reserve(out: &mut Vec<u8>) -> usize {
@@ -98,7 +115,17 @@ pub(crate) fn write_count(out: &mut Vec<u8>, count: usize) -> io::Result<()> {
 
 pub(crate) fn write_text(out: &mut Vec<u8>, offset: usize, value: &str) -> io::Result<()> {
     patch(out, offset)?;
-    out.extend(value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+    out.reserve(value.len().saturating_mul(2).saturating_add(2));
+    if value.is_ascii() {
+        for byte in value.bytes() {
+            out.extend([byte, 0]);
+        }
+    } else {
+        for word in value.encode_utf16() {
+            out.extend(word.to_le_bytes());
+        }
+    }
+    out.extend([0, 0]);
     Ok(())
 }
 
@@ -140,7 +167,10 @@ pub(crate) fn write_list<T: Record>(
 pub(crate) fn read_list<T: Record>(bytes: &[u8], pos: &mut usize) -> io::Result<Vec<T>> {
     let count = u16::read(bytes, pos)?;
     let mut next = usize::from(u16::read(bytes, pos)?);
-    let mut rows = Vec::new();
+    if usize::from(count) > bytes.len() / 4 {
+        return Err(invalid());
+    }
+    let mut rows = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
         let start = next;
         if start < 4 || usize::from(u16::read(bytes, &mut next)?) != start {

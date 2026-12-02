@@ -20,8 +20,8 @@ use crate::online::{Online, Players, game_id};
 pub const GOLD_ITEM_ID: u32 = 20_000_000;
 const HEALTH_POTION_ID: u32 = 6550;
 const MANA_POTION_ID: u32 = 6551;
-const AOI_RADIUS_SQ: f32 = 1_800.0 * 1_800.0;
-const AOI_DESPAWN_SQ: f32 = 2_200.0 * 2_200.0;
+const AOI_RADIUS_SQ: f32 = 1_200.0 * 1_200.0;
+const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
 const LOOT_RANGE_SQ: f32 = 450.0 * 450.0;
 const NPC_RUN_SPEED: i16 = 160;
 const NPC_STEP_UNITS: f32 = 36.0;
@@ -287,6 +287,19 @@ impl NpcRegistry {
                 continue;
             }
             if d2 <= AOI_RADIUS_SQ && already_visible.insert(npc.game_id) {
+                if !npc.template.is_villager {
+                    eprintln!(
+                        "[NpcSpawn] Spawning {}:{} (gid={:#x}, shape={}) at ({:.0},{:.0},{:.0}) dist={:.0}",
+                        npc.template.key.hunting_zone_id,
+                        npc.template.key.template_id,
+                        npc.game_id,
+                        npc.template.shape_id,
+                        npc.xyz[0],
+                        npc.xyz[1],
+                        npc.xyz[2],
+                        d2.sqrt()
+                    );
+                }
                 spawned.push(VisibleWorldNpc {
                     game_id: npc.game_id,
                     npc: npc.template.key,

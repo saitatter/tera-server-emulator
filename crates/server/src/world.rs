@@ -765,6 +765,9 @@ impl Visit {
                 frame(opcode::S_RETURN_TO_LOBBY, &[])?,
             ]),
             opcode::C_SET_VISIBLE_RANGE if self.entered && packet.len() >= 8 => {
+                if let Ok(range) = i32::read(packet, &mut 4) {
+                    eprintln!("[World] C_SET_VISIBLE_RANGE range={range}");
+                }
                 self.online
                     .lock()
                     .unwrap()

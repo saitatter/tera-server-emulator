@@ -66,6 +66,10 @@ pub(crate) fn items(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
         if id == 0 {
             return;
         }
+        let cooldown = row.number("coolTime") as i32;
+        if cooldown > 0 {
+            items.cooldowns.entry(id).or_insert(cooldown);
+        }
         let category = row.text("category");
         if !category.is_empty() {
             items

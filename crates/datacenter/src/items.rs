@@ -11,6 +11,8 @@ use crate::cache::read_json;
 struct Equipment {
     item_id: u32,
     item_level: i32,
+    #[serde(default)]
+    cool_time_sec: i32,
 }
 
 #[derive(Deserialize)]
@@ -24,12 +26,19 @@ struct ItemUse {
 pub struct ItemCatalog {
     pub(crate) equipment: HashMap<u32, i32>,
     pub(crate) categories: HashMap<u32, String>,
+    pub(crate) cooldowns: HashMap<u32, i32>,
 }
 
 impl ItemCatalog {
     pub fn from_cache(directory: &Path) -> io::Result<Self> {
+        let equipment = read_json::<Vec<Equipment>>(&directory.join("equipment_stats.json"))?;
         Ok(Self {
-            equipment: read_json::<Vec<Equipment>>(&directory.join("equipment_stats.json"))?
+            cooldowns: equipment
+                .iter()
+                .filter(|row| row.cool_time_sec > 0)
+                .map(|row| (row.item_id, row.cool_time_sec))
+                .collect(),
+            equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
                 .collect(),
@@ -45,6 +54,10 @@ impl ItemCatalog {
             .get(&template)
             .copied()
             .filter(|&level| level > 0)
+    }
+
+    pub fn cooldown_sec(&self, template: u32) -> i32 {
+        self.cooldowns.get(&template).copied().unwrap_or(10)
     }
 
     pub fn category(&self, template: u32) -> Option<&str> {

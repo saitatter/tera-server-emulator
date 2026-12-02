@@ -160,6 +160,51 @@ impl Store {
         Ok(Some(balance))
     }
 
+    /// Upgrade one exact equipment item and debit materials and gold atomically.
+    pub fn upgrade(
+        &mut self,
+        owner: i32,
+        db_id: i64,
+        material: (u32, u32),
+        cost: i64,
+        maximum: u32,
+    ) -> Result<Option<i64>> {
+        let (material_id, quantity) = material;
+        if cost < 0 || material_id == 0 || quantity == 0 || maximum == 0 {
+            return Ok(None);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let target: Option<(u32, u32)> = tx
+            .query_row(
+                "SELECT item_id,enchant FROM inventory_items
+                 WHERE character_id=?1 AND db_id=?2 AND container IN (0,14) AND amount=1",
+                params![owner, db_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((template, enchant)) = target else {
+            return Ok(None);
+        };
+        if template == material_id || enchant >= maximum.min(15) {
+            return Ok(None);
+        }
+        let Some(balance) = change_balance(&tx, owner, -cost)? else {
+            return Ok(None);
+        };
+        if !remove_items(&tx, owner, material_id, quantity)?
+            || tx.execute(
+                "UPDATE inventory_items SET enchant=enchant+1 WHERE db_id=?1 AND character_id=?2",
+                params![db_id, owner],
+            )? != 1
+        {
+            return Ok(None);
+        }
+        tx.commit()?;
+        Ok(Some(balance))
+    }
+
     /// Consume an exact potion stack and persist both pools atomically.
     pub fn consume_healing_item(
         &mut self,
@@ -302,6 +347,22 @@ mod tests {
         assert_eq!(db.sell_inventory(1, id, 20, 1, 50).unwrap(), None);
         assert_eq!(db.sell_inventory(1, id, 10, 1, 50).unwrap(), Some(99950));
         assert_eq!(db.item(1, id).unwrap().unwrap().amount, 2);
+    }
+
+    #[test]
+    fn upgrade_enforces_ownership_materials_balance_and_cap() {
+        let mut db = store();
+        db.exchange(1, &[(10, 1), (20, 2)], 0).unwrap();
+        let id = db.items(1, Container::Inventory).unwrap()[0].db_id;
+        assert_eq!(db.upgrade(2, id, (20, 1), 100, 2).unwrap(), None);
+        assert_eq!(db.upgrade(1, id, (20, 3), 100, 2).unwrap(), None);
+        assert_eq!(db.upgrade(1, id, (20, 1), 100001, 2).unwrap(), None);
+        assert_eq!(db.money(1).unwrap(), 100000);
+        assert_eq!(db.upgrade(1, id, (20, 1), 100, 1).unwrap(), Some(99900));
+        assert_eq!(db.item(1, id).unwrap().unwrap().enchant, 1);
+        assert_eq!(db.upgrade(1, id, (20, 1), 100, 1).unwrap(), None);
+        assert_eq!(db.items(1, Container::Inventory).unwrap()[1].amount, 1);
+        assert_eq!(db.money(1).unwrap(), 99900);
     }
 
     #[test]

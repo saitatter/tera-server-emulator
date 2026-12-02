@@ -13,7 +13,6 @@ use crate::{
 
 const HEALTH_POTION: u32 = 6550;
 const MANA_POTION: u32 = 6552;
-const COOLDOWN: i32 = 10;
 
 pub async fn use_potion(
     db: Database,
@@ -23,7 +22,9 @@ pub async fn use_potion(
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     let request = C_USE_ITEM::decode(packet)?;
     let item = request.ItemId;
-    if !matches!(item, HEALTH_POTION | MANA_POTION) {
+    if !matches!(item, HEALTH_POTION | MANA_POTION)
+        && !matches!(catalog.items.category(item), Some("combat" | "cooking"))
+    {
         return Ok(None);
     }
     let owner = visit.character().Id;
@@ -41,9 +42,10 @@ pub async fn use_potion(
         },
     };
     let mut vitals = visit.vitals();
-    if item == HEALTH_POTION {
+    if item != MANA_POTION {
         vitals.hp = (vitals.hp + (vitals.max_hp / 2).max(1000)).min(vitals.max_hp);
-    } else {
+    }
+    if item != HEALTH_POTION {
         vitals.mp = (vitals.mp + (vitals.max_mp / 2).max(500)).min(vitals.max_mp);
     }
     let (hp, mp) = (vitals.hp, vitals.mp);
@@ -55,12 +57,13 @@ pub async fn use_potion(
     {
         return Ok(Some(Vec::new()));
     }
-    visit.start_item_cooldown(item, Duration::from_secs(COOLDOWN as u64));
+    let cooldown = catalog.items.cooldown_sec(item);
+    visit.start_item_cooldown(item, Duration::from_secs(cooldown as u64));
     let mut frames = visit.apply_vitals(vitals)?;
     frames.push(
         S_START_COOLTIME_ITEM {
             ItemId: item,
-            Cooldown: COOLDOWN,
+            Cooldown: cooldown,
         }
         .encode()?,
     );

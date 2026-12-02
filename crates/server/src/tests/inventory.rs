@@ -257,3 +257,53 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
         .unwrap();
     assert_eq!(saved, (3830, 1100));
 }
+
+#[tokio::test]
+async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = test_store(&database);
+    {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection
+            .execute_batch(
+                "UPDATE characters SET hp=1000,mp=100 WHERE id=1;
+                 INSERT INTO inventory_items (db_id,character_id,item_id,slot,amount)
+                 VALUES (100,1,7000,0,2);",
+            )
+            .unwrap();
+    }
+    std::fs::write(
+        temp.path().join("item_use.json"),
+        r#"[{"TemplateId":7000,"Category":"cooking"}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("equipment_stats.json"),
+        r#"[{"ItemId":7000,"ItemLevel":0,"CoolTimeSec":25}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let request = C_USE_ITEM {
+        ItemId: 7000,
+        DbId: 100,
+        ..Default::default()
+    };
+    alice.send(request.clone()).await;
+    assert_eq!(alice.receive::<S_CREATURE_CHANGE_HP>().await.CurHp, 3830);
+    assert_eq!(alice.receive::<S_PLAYER_CHANGE_MP>().await.Current, 1100);
+    assert_eq!(alice.receive::<S_START_COOLTIME_ITEM>().await.Cooldown, 25);
+    alice.expect(opcode::S_INVEN_USERDATA).await;
+    assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Amount, 1);
+    alice.expect(opcode::S_ITEMLIST).await;
+    alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    alice.send(request).await;
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    drop(alice);
+    server.await.unwrap();
+}

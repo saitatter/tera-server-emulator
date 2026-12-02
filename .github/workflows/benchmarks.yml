@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'benchmarks/**'
+      - 'crates/crypto/**'
+      - 'src/Tera.Crypto/**'
       - '.github/workflows/benchmarks.yml'
   workflow_dispatch:
 jobs:

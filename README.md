@@ -220,6 +220,7 @@ dotnet run --project src/Tera.Portal
 | `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
 | `TERA_GAME_DATA_PATH` | Directory containing an explicitly selected normalized catalog. Use this with original quest and combat definitions. |
 | `TERA_FALLBACK_USAGE_PATH` | Rust runtime fallback report path. Defaults to `data/fallback_usage.json` and refreshes every 30 seconds and at graceful shutdown. |
+| `TERA_TRACE_WORK_TRAVEL` | Set to `1` to log the interval between a work-object departure script and the topology load in the same response sequence. |
 | `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings, and teleport destinations. |
 | `TERA_GAMEPLAY_RULES_PATH` | JSON file with local XP thresholds, NPC behavior, loot, gathering, recipes, merchants, companions, upgrades, revive points, and navigation blockers. |
 

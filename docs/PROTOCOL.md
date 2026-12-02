@@ -227,6 +227,8 @@ These script definitions establish client presentation and duration. The inspect
 
 Rust queues `S_START_ACTION_SCRIPT` and `S_LOAD_TOPO` in the same response sequence for work-object travel. The GF client data gives the presentation duration. A desktop trace still needs to establish how much of the departure sequence plays before the topology changes.
 
+Three encrypted loopback trials with the GF catalog and a disposable task-9 save measured 8–10 µs between the server writes and 10–14 µs between receives for script `5990001` and the load of zone `9827`. The server persisted task 10 and the client acknowledged the topology. These measurements describe the emulator's socket handling and the probe's packet reads.
+
 All 24 configured NPC phases refer to existing templates, and every explicit shape guard matches. The four appearance and hide fields are absent from those template rows. Quest `59902` task 8 identifies NPC `599:116` as its delivery target. That use establishes its relevance to the task. The phase boundaries still require separate evidence. The repaired doll `599:202` has a template and no entry in either standard NPC placement sheet. The five configured perception templates each contain an empty `Aggro` child, and the inspected records give no radii or leash values.
 
 To reproduce the raw inspection, run `tera-datacenter extract` against the verified client DataCenter with `--sheet` for `WorkObjectData`, `TeleportData`, `NpcData`, `StrSheet_NpcLoc`, `StrSheet_NpcLocManual`, `Quest`, `S1ActionScripts` and `MovieData`. Compare the exported `elements.json` with `work_objects.json`, `teleports.json`, `quests.json` and `npcs.tsv` from the generated catalog and the [checked-in world configuration](../config/world_content.json).

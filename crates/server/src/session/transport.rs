@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use std::io;
+use std::{io, time::Instant};
 use tera_crypto::Session;
-use tera_protocol::{OpcodeMap, field_u16, invalid};
+use tera_protocol::{
+    OpcodeMap, field_u16, invalid, opcode,
+    packets::{S_LOAD_TOPO, S_START_ACTION_SCRIPT},
+    wire::Packet,
+};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
@@ -64,4 +68,42 @@ pub(super) async fn send_frame(
     frame[2..4].copy_from_slice(&code.to_le_bytes());
     cipher.apply(&mut frame);
     stream.write_all(&frame).await
+}
+
+pub(super) async fn send_work_frames(
+    stream: &mut (impl AsyncWrite + Unpin),
+    cipher: &mut tera_crypto::Pike,
+    opcodes: &OpcodeMap,
+    frames: Vec<Vec<u8>>,
+    trace_travel: bool,
+    player: u64,
+) -> io::Result<()> {
+    let mut departure = None;
+    for frame in frames {
+        let code = trace_travel.then(|| field_u16(&frame, 2)).transpose()?;
+        let script = match code {
+            Some(opcode::S_START_ACTION_SCRIPT) => S_START_ACTION_SCRIPT::decode(&frame)
+                .ok()
+                .filter(|script| script.GameId == player),
+            _ => None,
+        };
+        let topology = match code {
+            Some(opcode::S_LOAD_TOPO) if departure.is_some() => S_LOAD_TOPO::decode(&frame).ok(),
+            _ => None,
+        };
+        send_frame(stream, cipher, opcodes, frame).await?;
+        if let Some(script) = script {
+            departure = Some((script.ScriptId, Instant::now()));
+        }
+        if let Some(topology) = topology
+            && let Some((script_id, sent_at)) = departure.take()
+        {
+            eprintln!(
+                "[WorkTravel] script_id={script_id} zone_id={} script_to_topology_us={}",
+                topology.Zone,
+                sent_at.elapsed().as_micros()
+            );
+        }
+    }
+    Ok(())
 }

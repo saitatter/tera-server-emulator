@@ -91,6 +91,7 @@ async fn main() -> io::Result<()> {
     let parties = party::Parties::default();
     let world_npcs = npcs::WorldNpcs::default();
     let fallback_usage = Arc::new(fallbacks::Usage::default());
+    let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
     let fallback_path = std::path::PathBuf::from(
         env::var_os("TERA_FALLBACK_USAGE_PATH")
             .unwrap_or_else(|| "data/fallback_usage.json".into()),
@@ -176,6 +177,7 @@ async fn main() -> io::Result<()> {
             opcodes: opcodes.clone(),
             catalog: catalog.clone(),
             fallback_usage: fallback_usage.clone(),
+            trace_work_travel,
             status_port,
         };
         let mut signal = closing.subscribe();

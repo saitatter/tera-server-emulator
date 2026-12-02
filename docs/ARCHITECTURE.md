@@ -89,6 +89,8 @@ The Rust server aggregates fallback usage by DataCenter IDs and reason across se
 
 The server replaces the JSON report at startup, every 30 seconds and at graceful shutdown. Format 1 contains `entries` with numeric IDs and use counts. The server keeps up to 4,096 distinct entries per process and includes additional uses of untracked keys in `events_without_entry`. The report contains no player or account identifiers. The catalog audit describes unresolved references across the full projection. The runtime report measures fallback branches reached during the observed sessions.
 
+Set `TERA_TRACE_WORK_TRAVEL=1` before starting the Rust server to emit a `[WorkTravel]` log line for a player departure script followed by a topology load in the same work-object response. The line contains the script ID, destination zone and monotonic interval in microseconds between the completed socket writes. With the GPUI launcher, the server log is `data/rust_server.log`. The client presentation requires desktop observation.
+
 ## Solution Layout
 
 ```text

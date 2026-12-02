@@ -215,6 +215,7 @@ async fn host_test_world_observed(
                 opcodes: opcodes.clone(),
                 catalog: catalog.clone(),
                 fallback_usage: fallback_usage.clone(),
+                trace_work_travel: false,
                 status_port: 7802,
             };
             sessions.spawn(async move { serve(socket, ctx).await });

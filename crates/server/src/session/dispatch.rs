@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::transport::{accept_keys, read_frame_into, send_frame};
+use super::transport::{accept_keys, read_frame_into, send_frame, send_work_frames};
 use crate::{
     combat, companions, consumables, dialog, enchanting, gathering, handlers, inventory, lobby,
     merchant, npcs, online, party, persistence, quests::journal, services, social, territory,
@@ -30,6 +30,7 @@ pub(crate) struct ServerContext {
     pub(crate) opcodes: Arc<OpcodeMap>,
     pub(crate) catalog: Arc<RuntimeCatalog>,
     pub(crate) fallback_usage: Arc<crate::fallbacks::Usage>,
+    pub(crate) trace_work_travel: bool,
     pub(crate) status_port: u16,
 }
 
@@ -43,6 +44,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         opcodes,
         catalog,
         fallback_usage,
+        trace_work_travel,
         status_port,
     } = ctx;
     let name = name.as_ref();
@@ -86,9 +88,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             }
                         }
                         _ = wait_until(active.work_objects.deadline()) => {
-                            for reply in work_objects::tick(db.clone(), catalog.clone(), active).await? {
-                                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
-                            }
+                            let replies = work_objects::tick(db.clone(), catalog.clone(), active).await?;
+                            send_work_frames(&mut writer, &mut crypto.outbound, opcodes, replies, trace_work_travel, active.game_id()).await?;
                             if active.entered() {
                                 for reply in dialog::refresh_markers(db.clone(), catalog.clone(), active).await? {
                                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;

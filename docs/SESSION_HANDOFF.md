@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 Stepstone loopback timing (2026-12-03)
+
+Set `TERA_TRACE_WORK_TRAVEL=1` before starting the GPUI launcher or the Rust server to log the interval between the two completed socket writes. Three encrypted runs on GF catalog revision `387463` measured 8–10 µs between the server writes and 10–14 µs between the client reads for the doll's script `5990001` and the load of zone `9827`. Each run started from saved task 9 with a disposable database, persisted task 10 and spawned in the destination with the retained heading. Rust and .NET builds and all 55 Rust and 71 .NET tests passed. Rust formatting and Clippy passed as well.
+
+The next checkpoint is the GF desktop client at quest `59902`, task 9. Record whether the departure effect is visible before the topology changes and compare it with the `[WorkTravel]` entry in `data/rust_server.log`. [Protocol evidence](PROTOCOL.md#stepstone-world-content-source-audit)
+
 ## Gameplay Fidelity v3 Stepstone departure timing follow-up (2026-12-03)
 
 The verified GF client defines the three configured departure scripts with 5,000, 3,000 and 4,200 ms presentation timelines. Rust currently emits the departure script and the topology load in the same response sequence. Capture their arrival times and the client presentation during a desktop Stepstone pass before deciding how to schedule travel. The local source comparison is recorded in ignored research notes. [Protocol evidence](PROTOCOL.md#stepstone-world-content-source-audit)

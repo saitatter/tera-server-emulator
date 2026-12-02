@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::merchant::Merchant;
 use crate::{
+    actors, companions,
+    dialog::Dialogs,
+    gathering::Gathering,
     lobby::{Database, with_database},
     party::Parties,
     status::{Player, Players, game_id},
@@ -33,6 +36,9 @@ pub struct Visit {
     item_cooldowns: HashMap<u32, Instant>,
     pub enchant_contract: Option<(i32, u64)>,
     pub merchant: Option<Merchant>,
+    pub gathering: Gathering,
+    pub dialogs: Dialogs,
+    pub companion_tick: Option<tokio::time::Instant>,
 }
 
 impl Drop for Visit {
@@ -84,6 +90,9 @@ impl Visit {
                 item_cooldowns: HashMap::new(),
                 enchant_contract: None,
                 merchant: None,
+                gathering: Gathering::default(),
+                dialogs: Dialogs::default(),
+                companion_tick: None,
             }))
         })
         .await
@@ -158,6 +167,8 @@ impl Visit {
                 avatar: Arc::new(avatar),
                 heading: self.state.heading,
                 displayed: Default::default(),
+                companion: None,
+                displayed_companions: Default::default(),
             },
         );
         online.reconcile(character.Id, false)
@@ -173,6 +184,49 @@ impl Visit {
 
     pub fn location(&self) -> (i32, [f32; 3]) {
         (self.state.zone, self.state.xyz)
+    }
+
+    pub fn heading(&self) -> i16 {
+        self.state.heading
+    }
+
+    pub fn set_companion(&mut self, companion: Option<S_SPAWN_NPC>) -> io::Result<Vec<Vec<u8>>> {
+        let owner = self.character().Id;
+        let mut online = self.online.lock().unwrap();
+        let Some(player) = online.players.get_mut(&owner) else {
+            return Ok(Vec::new());
+        };
+        let mut frames = Vec::new();
+        if let Some(previous) = &player.companion {
+            frames.push(actors::despawn(previous).encode()?);
+        }
+        if let Some(actor) = &companion {
+            frames.push(actor.encode()?);
+        }
+        player.companion = companion;
+        self.companion_tick = None;
+        online.reconcile_companions(owner)?;
+        Ok(frames)
+    }
+
+    pub fn move_companion(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let frame = companions::follow(&mut self.online.lock().unwrap(), self.character().Id)?;
+        self.companion_tick = frame.as_ref().map(|_| companions::next_tick());
+        Ok(frame.into_iter().collect())
+    }
+
+    pub fn schedule_companion(&mut self) {
+        if self.companion_tick.is_none()
+            && self
+                .online
+                .lock()
+                .unwrap()
+                .players
+                .get(&self.character().Id)
+                .is_some_and(|player| player.companion.is_some())
+        {
+            self.companion_tick = Some(companions::next_tick());
+        }
     }
 
     pub fn publish_equipment(&self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {

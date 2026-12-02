@@ -208,20 +208,32 @@ pub fn system_chat(message: &str) -> io::Result<Vec<Vec<u8>>> {
     ])
 }
 
-pub fn chat(
-    players: &Players,
-    parties: &Parties,
-    visit: &Visit,
-    packet: &[u8],
-) -> io::Result<Vec<Vec<u8>>> {
-    let request = C_CHAT::decode(packet)?;
-    let mut plain = request.Message.trim_start();
+pub fn plain_chat(message: &str) -> &str {
+    let mut plain = message.trim_start();
     while plain.starts_with('<') {
         let Some((_, rest)) = plain.split_once('>') else {
             break;
         };
         plain = rest.trim_start();
     }
+    plain = plain.trim_end();
+    while let Some((text, tag)) = plain.rsplit_once("</")
+        && tag.strip_suffix('>').is_some_and(|name| {
+            !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
+    {
+        plain = text.trim_end();
+    }
+    plain
+}
+
+pub fn chat(
+    players: &Players,
+    parties: &Parties,
+    visit: &Visit,
+    request: C_CHAT,
+) -> io::Result<Vec<Vec<u8>>> {
+    let plain = plain_chat(&request.Message);
     if plain.starts_with(['/', '!']) {
         return Ok(Vec::new());
     }

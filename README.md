@@ -10,7 +10,7 @@ On Windows with Rust 1.93 or later, run `cargo build --workspace --locked` and `
 
 Rust loads normalized data from `TERA_GAME_DATA_PATH` or `data/game_data`. If item metadata or class skills are missing, Rust reads the local file configured by `TERA_DATACENTER_PATH`. The GPUI launcher can infer that path from the selected client. Displaying saved quest objectives requires `quests.json` in the normalized data directory.
 
-Rust merchant contracts use optional `Storefronts` entries in `TERA_GAMEPLAY_RULES_PATH`. Each entry defines a range in one zone and authoritative buy and sell prices. An omitted or zero price disables that direction.
+Rust reads optional storefront, gathering and companion definitions from `TERA_GAMEPLAY_RULES_PATH`. Storefronts define a range in one zone and authoritative buy and sell prices. An omitted or zero price disables that direction.
 
 ```json
 {
@@ -19,12 +19,29 @@ Rust merchant contracts use optional `Storefronts` entries in `TERA_GAMEPLAY_RUL
     "ZoneId": 5,
     "Position": [100.0, 200.0, 300.0],
     "Radius": 250.0,
+    "Npc": {"HuntingZoneId": 9, "TemplateId": 90},
     "Offers": [{"ItemId": 900001, "BuyPrice": 600, "SellPrice": 40}]
+  }],
+  "GatheringNodes": [{
+    "Id": 1,
+    "TemplateId": 91,
+    "Position": {"ZoneId": 5, "X": 150.0, "Y": 200.0, "Z": 300.0},
+    "Reward": {"ItemId": 900002, "Amount": 2},
+    "PrepareMs": 3000,
+    "RespawnMs": 30000
+  }],
+  "Companions": [{
+    "ItemId": 900003,
+    "Template": {"HuntingZoneId": 9, "TemplateId": 92}
   }]
 }
 ```
 
-The example values illustrate the file format. Configure the position and item IDs for your local catalog. The current Rust handler processes the type 9 contract when the client sends it from within range. Automatic NPC dialog integration is pending. A `Companions` entry with an `ItemId` enables registration through normal inventory use. Successful registration consumes one unit of the selected stack.
+The example values illustrate the file format. Configure positions, templates and items for your local catalog. Adding `Npc` lets the player open the storefront by talking to that actor. The type 9 contract also supports direct opening at an in-range storefront. Gathering uses a stable, unique node `Id` to persist each character's cooldown. `PrepareMs` and `RespawnMs` default to the values shown.
+
+Using a configured companion item registers it and consumes one unit of the selected stack. With an actor `Template` configured, use `!companion <item-id>` to summon it, `!companion` to list registered items, or `!companion 0` to dismiss it. An actor template may specify a `ShapeId` override.
+
+Rust accepts eligible territorial quests on world entry or when a character crosses into a configured `StartArea`. In normalized `quests.json`, a reach task uses `Kind: 8`, an `Area` polygon with vertical bounds, and an objective with matching `TerritoryId` and `RequiredCount`. Its item consumption, grants and restoration apply on step advancement. Set `AutoComplete: true` on a quest whose final reach step completes it. NPC turn-in, reward groups, and other quest triggers are still being ported.
 
 Run `cargo run -p tera-portal` for the standalone HTTP portal. For read-only DataCenter inspection, run `cargo run -p tera-datacenter -- --help`.
 

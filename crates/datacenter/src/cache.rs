@@ -8,17 +8,22 @@ use std::{
 
 use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::{Document, GF_IV, GF_KEY, ItemCatalog, Storefront, runtime_extraction, unpack};
+use crate::{
+    ActorTemplate, Document, GF_IV, GF_KEY, GatheringNode, ItemCatalog, QuestArea, Storefront,
+    runtime_extraction, unpack,
+};
 
 #[derive(Default)]
 pub struct RuntimeCatalog {
     pub items: ItemCatalog,
     quests: HashMap<i32, JournalQuest>,
+    quests_by_territory: HashMap<i32, Vec<i32>>,
     class_skills: HashMap<i32, Vec<SkillGrant>>,
     template_skills: HashMap<u32, Vec<u64>>,
     upgrades: HashMap<u32, UpgradeRule>,
     storefronts: Vec<Storefront>,
-    companion_items: HashSet<u32>,
+    companion_items: HashMap<u32, Option<ActorTemplate>>,
+    gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -44,32 +49,84 @@ struct GameplayRules {
     storefronts: Vec<Storefront>,
     #[serde(rename = "Companions", alias = "companions", default)]
     companions: Vec<CompanionRegistration>,
+    #[serde(rename = "GatheringNodes", alias = "gatheringNodes", default)]
+    gathering_nodes: Vec<GatheringNode>,
 }
 
 #[derive(Deserialize)]
 struct CompanionRegistration {
     #[serde(rename = "ItemId", alias = "itemId")]
     item_id: u32,
+    #[serde(rename = "Template", alias = "template", default)]
+    template: Option<ActorTemplate>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct JournalQuest {
-    quest_id: i32,
+    pub quest_id: i32,
     pub is_mission: bool,
     tasks: Vec<JournalTask>,
+    #[serde(default)]
+    pub start_area: Option<QuestArea>,
+    #[serde(default)]
+    pub required_quest_id: i32,
+    #[serde(default)]
+    pub requires_explicit_start: bool,
+    #[serde(default)]
+    pub auto_complete: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct JournalTask {
     pub id: i32,
-    next_id: Option<i32>,
+    pub next_id: Option<i32>,
     kind: u8,
-    objectives: Vec<serde::de::IgnoredAny>,
+    objectives: Vec<JournalObjective>,
+    area: Option<QuestArea>,
+    #[serde(default)]
+    pub consumed_items: Vec<QuestItemAmount>,
+    #[serde(default)]
+    pub granted_items: Vec<QuestItemAmount>,
+    #[serde(default)]
+    pub restored_items: Vec<QuestItemAmount>,
+    #[serde(default)]
+    pub reward_group: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct JournalObjective {
+    #[serde(default)]
+    required_count: i32,
+    #[serde(default)]
+    territory_id: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct QuestItemAmount {
+    pub item_id: u32,
+    pub amount: i32,
 }
 
 impl JournalQuest {
+    pub fn crosses_area(&self, before: Option<(i32, [f32; 3])>, now: (i32, [f32; 3])) -> bool {
+        self.start_area
+            .iter()
+            .chain(self.tasks.iter().filter_map(JournalTask::reach_area))
+            .any(|area| area.entered(before, now))
+    }
+
+    pub fn has_supported_task(&self) -> bool {
+        self.tasks.iter().any(|task| task.kind != 0)
+    }
+
+    pub fn first_task(&self) -> Option<&JournalTask> {
+        self.tasks.first()
+    }
+
     pub fn task(&self, id: i32) -> Option<&JournalTask> {
         if id > 0 {
             return self.tasks.iter().find(|task| task.id == id);
@@ -92,6 +149,25 @@ impl JournalTask {
 
     pub fn delivers_work_sample(&self) -> bool {
         self.kind == 4 // QuestTaskKind.DeliverWorkSample in the normalized cache.
+    }
+
+    pub fn reach_area(&self) -> Option<&QuestArea> {
+        self.area.as_ref().filter(|_| self.kind == 8)
+    }
+
+    pub fn target_count(&self) -> Option<i32> {
+        self.objectives.iter().try_fold(0i32, |total, objective| {
+            total.checked_add(objective.required_count.max(0))
+        })
+    }
+
+    pub fn territory_credits(&self, territory: i32) -> Vec<(i32, i32)> {
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| goal.territory_id == territory && goal.required_count > 0)
+            .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
     }
 }
 
@@ -143,17 +219,38 @@ impl RuntimeCatalog {
                 Some((template, ids))
             })
             .collect();
+        let quests: HashMap<_, _> = read_json::<Vec<JournalQuest>>(&directory.join("quests.json"))?
+            .into_iter()
+            .map(|quest| (quest.quest_id, quest))
+            .collect();
+        let mut quests_by_territory: HashMap<_, Vec<_>> = HashMap::new();
+        for quest in quests.values() {
+            let zones: std::collections::BTreeSet<_> = quest
+                .start_area
+                .iter()
+                .chain(quest.tasks.iter().filter_map(JournalTask::reach_area))
+                .map(|area| area.zone_id)
+                .collect();
+            for zone in zones {
+                quests_by_territory
+                    .entry(zone)
+                    .or_default()
+                    .push(quest.quest_id);
+            }
+        }
+        for ids in quests_by_territory.values_mut() {
+            ids.sort_unstable();
+        }
         Ok(Self {
             items: ItemCatalog::from_cache(directory)?,
-            quests: read_json::<Vec<JournalQuest>>(&directory.join("quests.json"))?
-                .into_iter()
-                .map(|quest| (quest.quest_id, quest))
-                .collect(),
+            quests,
+            quests_by_territory,
             class_skills: read_json(&directory.join("class_skills.json"))?,
             template_skills,
             upgrades: HashMap::new(),
             storefronts: Vec::new(),
-            companion_items: HashSet::new(),
+            companion_items: HashMap::new(),
+            gathering_nodes: HashMap::new(),
         })
     }
 
@@ -180,18 +277,38 @@ impl RuntimeCatalog {
         for storefront in &rules.storefronts {
             storefront.validate()?;
         }
-        let mut companion_items = HashSet::new();
+        let mut companion_items = HashMap::new();
         for companion in rules.companions {
-            if companion.item_id == 0 || !companion_items.insert(companion.item_id) {
+            if companion.item_id == 0
+                || companion.template.is_some_and(|template| !template.valid())
+                || companion_items
+                    .insert(companion.item_id, companion.template)
+                    .is_some()
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "invalid or duplicate companion item",
                 ));
             }
         }
+        let mut node_ids = HashSet::new();
+        let mut gathering_nodes = HashMap::<_, Vec<_>>::new();
+        for node in rules.gathering_nodes {
+            if !node.valid() || !node_ids.insert(node.id) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate gathering node",
+                ));
+            }
+            gathering_nodes
+                .entry(node.zone_id())
+                .or_default()
+                .push(node);
+        }
         self.upgrades = upgrades;
         self.storefronts = rules.storefronts;
         self.companion_items = companion_items;
+        self.gathering_nodes = gathering_nodes;
         Ok(())
     }
 
@@ -203,8 +320,30 @@ impl RuntimeCatalog {
         self.quests.get(&id)
     }
 
+    pub fn territory_quests(&self, zone: i32) -> impl Iterator<Item = &JournalQuest> {
+        self.quests_by_territory
+            .get(&zone)
+            .into_iter()
+            .flatten()
+            .filter_map(|&id| self.quest(id))
+    }
+
     pub fn is_companion_item(&self, item: u32) -> bool {
-        self.companion_items.contains(&item)
+        self.companion_items.contains_key(&item)
+    }
+
+    pub fn companion(&self, item: u32) -> Option<ActorTemplate> {
+        self.companion_items.get(&item).copied().flatten()
+    }
+
+    pub fn gathering_nodes(&self, zone_id: i32) -> &[GatheringNode] {
+        self.gathering_nodes
+            .get(&zone_id)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub fn storefronts(&self) -> &[Storefront] {
+        &self.storefronts
     }
 
     pub fn storefront(&self, zone_id: i32, position: [f32; 3]) -> Option<&Storefront> {

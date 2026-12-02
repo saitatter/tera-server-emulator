@@ -44,12 +44,15 @@ pub struct QuestEffects {
 pub struct QuestTransition {
     pub next_step: i32,
     pub next_target_count: i32,
+    pub complete: bool,
     pub effects: QuestEffects,
 }
 
 impl QuestTransition {
     fn valid(&self, step: i32) -> bool {
-        step > 0 && (self.next_step == 0 || self.next_step > step) && self.next_target_count >= 0
+        step > 0
+            && (self.next_step == 0 || self.next_step > step && !self.complete)
+            && self.next_target_count >= 0
     }
 }
 
@@ -73,6 +76,19 @@ fn insert_quest(tx: &Transaction<'_>, owner: i32, start: QuestStart) -> Result<b
          SELECT ?1,?2,?3,0,?4,0 WHERE EXISTS (SELECT 1 FROM characters WHERE id=?1)",
         params![owner, start.id, start.step, start.target_count],
     )? == 1)
+}
+
+fn stamp_completion(tx: &Transaction<'_>, owner: i32, quest: i32) -> Result<()> {
+    tx.execute(
+        "INSERT INTO quest_completion_times (character_id,quest_id,completion_time)
+         VALUES (?1,?2,unixepoch())",
+        params![owner, quest],
+    )?;
+    tx.execute(
+        "DELETE FROM character_hidden_quests WHERE character_id=?1 AND quest_id=?2",
+        params![owner, quest],
+    )?;
+    Ok(())
 }
 
 fn apply_effects(tx: &Transaction<'_>, owner: i32, effects: &QuestEffects) -> Result<bool> {
@@ -192,13 +208,17 @@ impl Store {
         } else {
             (step, total, target)
         };
+        let completed = advanced && transition.complete;
         let updated = tx.query_row(
-            "UPDATE character_quests SET step=?3,progress=?4,target_count=?5
+            "UPDATE character_quests SET step=?3,progress=?4,target_count=?5,completed=?6
              WHERE character_id=?1 AND quest_id=?2
              RETURNING quest_id,step,progress,target_count,completed",
-            params![owner, quest, next, progress, goal],
+            params![owner, quest, next, progress, goal, completed],
             read_quest,
         )?;
+        if completed {
+            stamp_completion(&tx, owner, quest)?;
+        }
         tx.commit()?;
         Ok(Some(updated))
     }
@@ -224,15 +244,25 @@ impl Store {
         };
         let result = tx
             .query_row(
-                "UPDATE character_quests SET step=?4,progress=0,target_count=?5
+                "UPDATE character_quests SET step=?4,progress=0,target_count=?5,completed=?6
                  WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0
                  RETURNING quest_id,step,progress,target_count,completed",
-                params![owner, quest, step, transition.next_step, goal],
+                params![
+                    owner,
+                    quest,
+                    step,
+                    transition.next_step,
+                    goal,
+                    transition.complete
+                ],
                 read_quest,
             )
             .optional()?;
         if result.is_none() || !apply_effects(&tx, owner, &transition.effects)? {
             return Ok(None);
+        }
+        if transition.complete {
+            stamp_completion(&tx, owner, quest)?;
         }
         tx.commit()?;
         Ok(result)
@@ -258,15 +288,7 @@ impl Store {
         {
             return Ok(false);
         }
-        tx.execute(
-            "INSERT INTO quest_completion_times (character_id,quest_id,completion_time)
-             VALUES (?1,?2,unixepoch())",
-            params![owner, quest],
-        )?;
-        tx.execute(
-            "DELETE FROM character_hidden_quests WHERE character_id=?1 AND quest_id=?2",
-            params![owner, quest],
-        )?;
+        stamp_completion(&tx, owner, quest)?;
         for &start in follow_ups {
             if start.id <= 0 || start.step <= 0 || start.target_count < 0 {
                 return Ok(false);
@@ -329,6 +351,7 @@ mod tests {
         let mut transition = QuestTransition {
             next_step: 2,
             next_target_count: 0,
+            complete: false,
             effects: QuestEffects {
                 items: vec![item(10, -1), item(20, 1)],
                 ..Default::default()

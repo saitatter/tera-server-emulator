@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
 };
-use tera_protocol::packets::S_SPAWN_USER;
+use tera_protocol::packets::{S_SPAWN_NPC, S_SPAWN_USER};
 use tokio::sync::mpsc;
 
 #[derive(Clone, Serialize)]
@@ -43,6 +43,10 @@ pub struct Player {
     pub heading: i16,
     #[serde(skip)]
     pub displayed: BTreeSet<i32>,
+    #[serde(skip)]
+    pub companion: Option<S_SPAWN_NPC>,
+    #[serde(skip)]
+    pub displayed_companions: BTreeMap<i32, u64>,
 }
 
 fn rounded<S: serde::Serializer>(value: &f32, serializer: S) -> Result<S::Ok, S::Error> {

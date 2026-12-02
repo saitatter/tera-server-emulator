@@ -18,8 +18,9 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Verify atomic inventory and currency services, gathering cooldown persistence, companion registration persistence, catalog-driven potion effects, and configurable merchant settlement.
 - [x] Wire configured companion registration to inventory item use and verify exact-stack consumption.
 - [x] Verify transactional quest acceptance, objective credit, progression and completion in storage tests, and configured enchanting through the encrypted server.
-- [ ] Wire gathering routes, companion summoning and merchant opening through NPC dialogue.
-- [ ] Connect authoritative quest triggers and markers. Match further consumable effects, NPC simulation, combat and timed effects against the existing gameplay flows.
+- [x] Wire configured gathering routes, companion summoning and merchant opening through NPC dialogue.
+- [x] Wire quest acceptance by territory and reach objectives with transactional item effects and configured automatic completion.
+- [ ] Port NPC quest dialogue and turn-in, remaining quest triggers, rewards and marker reconciliation. Match further item effects, NPC simulation, combat and timed effects against the existing gameplay flows.
 - [ ] Complete launcher settings, server management, multibox and admin UI in GPUI. Verify IPC and world entry on the Windows desktop before cutover.
 - [ ] Port the remaining maintenance tools and replace .NET entry points after parity verification.
 

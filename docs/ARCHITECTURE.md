@@ -14,6 +14,10 @@ The Rust inventory and journal handlers use the same SQLite tables as the .NET b
 
 The Rust storefront keeps quoted lines in the current world visit. The runtime catalog defines range and price rules. SQLite applies gold, exact-stack sales and purchases atomically, and the session clears the basket after settlement.
 
+Configured storefront NPCs and gathering nodes use visit-scoped actor IDs. Dialog choices retain the selected storefront and revalidate the player's range. Gathering attempts and respawn deadlines run in the session loop alongside peer messages and its in-progress frame read. SQLite commits the reward and owner-scoped cooldown together. Companion actors follow the owner and are replicated through the same shared-zone registry as their owner.
+
+Rust indexes quest start and reach areas by zone. Entering a polygon with the required elevation can accept a quest or credit its active reach step. The quest transaction applies configured item effects with the step change and can record completion for an automatic final step. Repeated movement inside the polygon carries no additional credit.
+
 ## Solution Layout
 
 ```text

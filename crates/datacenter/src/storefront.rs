@@ -2,6 +2,7 @@
 
 use std::{collections::HashSet, io};
 
+use crate::{ActorTemplate, distance_squared, interactions::valid_position};
 use serde::Deserialize;
 
 #[derive(Clone, Deserialize)]
@@ -10,13 +11,15 @@ pub struct Storefront {
     #[serde(alias = "name")]
     pub name: String,
     #[serde(alias = "zoneId")]
-    zone_id: i32,
+    pub zone_id: i32,
     #[serde(alias = "position")]
-    position: [f32; 3],
+    pub position: [f32; 3],
     #[serde(alias = "radius")]
     radius: f32,
     #[serde(alias = "offers")]
     offers: Vec<Offer>,
+    #[serde(alias = "npc", default)]
+    pub npc: Option<ActorTemplate>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -39,10 +42,8 @@ impl Storefront {
             || !self.radius.is_finite()
             || !(0.0..=1_000_000.0).contains(&self.radius)
             || self.radius == 0.0
-            || self
-                .position
-                .iter()
-                .any(|value| !(-1_000_000.0..=1_000_000.0).contains(value))
+            || !valid_position(self.position)
+            || self.npc.is_some_and(|npc| !npc.valid())
             || self.offers.is_empty()
             || self.offers.iter().any(|offer| {
                 offer.item_id == 0
@@ -62,12 +63,7 @@ impl Storefront {
         if zone_id != self.zone_id {
             return None;
         }
-        let squared_distance = self
-            .position
-            .into_iter()
-            .zip(xyz)
-            .map(|(origin, value)| (origin - value).powi(2))
-            .sum::<f32>();
+        let squared_distance = distance_squared(self.position, xyz);
         (squared_distance <= self.radius.powi(2)).then_some(squared_distance)
     }
 

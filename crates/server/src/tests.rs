@@ -14,6 +14,7 @@ use super::*;
 mod inventory;
 mod journal;
 mod merchant;
+mod world_interactions;
 
 struct TestClient {
     stream: TcpStream,

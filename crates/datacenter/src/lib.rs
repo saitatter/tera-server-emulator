@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod cache;
+mod interactions;
 mod items;
 mod runtime_extraction;
 mod storefront;
+mod territory;
 use aes::{
     Aes128,
     cipher::{BlockEncrypt, KeyInit},
 };
 pub use cache::RuntimeCatalog;
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
+pub use interactions::{ActorTemplate, GatheringNode, distance_squared};
 pub use items::ItemCatalog;
 use std::{
     io::{self, Read, Write},
     ops::Range,
 };
 pub use storefront::Storefront;
+pub use territory::QuestArea;
 
 pub const GF_KEY: [u8; 16] = [
     0x33, 0x47, 0xa1, 0x74, 0xf9, 0x04, 0x0d, 0x47, 0x68, 0xa0, 0xb0, 0x55, 0x58, 0xdc, 0x86, 0x6b,

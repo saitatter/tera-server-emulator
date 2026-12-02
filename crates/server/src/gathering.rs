@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    collections::HashMap,
+    future, io,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use tera_datacenter::{GatheringNode, RuntimeCatalog, distance_squared};
+use tera_protocol::{opcode, packets::*, wire::Packet};
+use tokio::time::{self, Instant};
+
+use crate::{
+    inventory,
+    lobby::{Database, with_database},
+    world::Visit,
+};
+
+const RANGE: f32 = 350.0;
+static NEXT_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0000);
+
+struct Node {
+    rule: GatheringNode,
+    visible_id: Option<u64>,
+    respawn: Instant,
+}
+
+struct Attempt {
+    slot: usize,
+    finishes: Instant,
+}
+
+#[derive(Default)]
+pub struct Gathering {
+    nodes: Vec<Node>,
+    attempt: Option<Attempt>,
+}
+
+fn unix_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+impl Gathering {
+    pub async fn load(
+        db: Database,
+        catalog: &RuntimeCatalog,
+        owner: i32,
+        zone: i32,
+    ) -> io::Result<Self> {
+        let rules = catalog.gathering_nodes(zone);
+        if rules.is_empty() {
+            return Ok(Self::default());
+        }
+        let cooldowns: HashMap<_, _> = with_database(db, move |db| {
+            db.gathering_cooldowns(owner).map_err(io::Error::other)
+        })
+        .await?
+        .into_iter()
+        .collect();
+        let (now_ms, now) = (unix_millis(), Instant::now());
+        let nodes = rules
+            .iter()
+            .map(|&rule| {
+                let remaining = cooldowns.get(&rule.id).map_or(0, |&ready| {
+                    ready.saturating_sub(now_ms).clamp(0, i64::from(u32::MAX))
+                });
+                Node {
+                    rule,
+                    visible_id: None,
+                    respawn: now + Duration::from_millis(remaining as u64),
+                }
+            })
+            .collect();
+        Ok(Self {
+            nodes,
+            attempt: None,
+        })
+    }
+
+    pub fn spawn_ready(&mut self, now: Instant) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        for node in self
+            .nodes
+            .iter_mut()
+            .filter(|node| node.visible_id.is_none() && node.respawn <= now)
+        {
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let [x, y, z] = node.rule.xyz();
+            frames.push(
+                S_SPAWN_COLLECTION {
+                    GameId: id,
+                    TemplateId: node.rule.template_id,
+                    X: x,
+                    Y: y,
+                    Z: z,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+            node.visible_id = Some(id);
+        }
+        Ok(frames)
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.nodes
+            .iter()
+            .filter(|node| node.visible_id.is_none())
+            .map(|node| node.respawn)
+            .chain(self.attempt.iter().map(|attempt| attempt.finishes))
+            .min()
+    }
+
+    pub fn on_movement(
+        &mut self,
+        user: u64,
+        location: (i32, [f32; 3]),
+    ) -> io::Result<Vec<Vec<u8>>> {
+        if self
+            .attempt
+            .as_ref()
+            .is_some_and(|attempt| !self.nodes[attempt.slot].in_range(location))
+        {
+            return self.cancel(user, 0);
+        }
+        Ok(Vec::new())
+    }
+
+    fn cancel(&mut self, user: u64, result: i32) -> io::Result<Vec<Vec<u8>>> {
+        self.attempt
+            .take()
+            .map(|attempt| {
+                let node = &self.nodes[attempt.slot];
+                finish_packet(user, node.visible_id.unwrap(), result).map(|frame| vec![frame])
+            })
+            .unwrap_or_else(|| Ok(Vec::new()))
+    }
+}
+
+impl Node {
+    fn in_range(&self, (zone, xyz): (i32, [f32; 3])) -> bool {
+        self.rule.zone_id() == zone && distance_squared(self.rule.xyz(), xyz) <= RANGE * RANGE
+    }
+}
+
+fn finish_packet(user: u64, node: u64, result: i32) -> io::Result<Vec<u8>> {
+    S_COLLECTION_PICKEND {
+        User: user,
+        Collection: node,
+        Type: result,
+        ..Default::default()
+    }
+    .encode()
+}
+
+pub async fn wait(deadline: Option<Instant>) {
+    if let Some(deadline) = deadline {
+        time::sleep_until(deadline).await;
+    } else {
+        future::pending::<()>().await;
+    }
+}
+
+pub fn dispatch(visit: &mut Visit, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+    let user = visit.game_id();
+    if code == opcode::C_COLLECTION_PICKEND && packet.len() == 16 {
+        let request = C_COLLECTION_PICKEND::decode(packet)?;
+        if matches!(request.Type, 0 | 1) {
+            return visit.gathering.cancel(user, 1);
+        }
+    }
+    if code != opcode::C_COLLECTION_PICKSTART
+        || packet.len() != 12
+        || visit.gathering.attempt.is_some()
+        || visit.vitals().hp <= 0
+    {
+        return Ok(Vec::new());
+    }
+    let id = C_COLLECTION_PICKSTART::decode(packet)?.GameId;
+    let location = visit.location();
+    let Some((slot, node)) = visit
+        .gathering
+        .nodes
+        .iter()
+        .enumerate()
+        .find(|(_, node)| node.visible_id == Some(id) && node.in_range(location))
+    else {
+        return Ok(Vec::new());
+    };
+    let duration = Duration::from_millis(u64::from(node.rule.prepare_ms));
+    visit.gathering.attempt = Some(Attempt {
+        slot,
+        finishes: Instant::now() + duration,
+    });
+    Ok(vec![
+        S_COLLECTION_PICKSTART {
+            User: user,
+            Collection: id,
+            Duration: duration.as_millis() as i64,
+        }
+        .encode()?,
+    ])
+}
+
+pub async fn tick(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let now = Instant::now();
+    let mut frames = visit.gathering.spawn_ready(now)?;
+    if visit
+        .gathering
+        .attempt
+        .as_ref()
+        .is_none_or(|attempt| attempt.finishes > now)
+    {
+        return Ok(frames);
+    }
+    let owner = visit.character().Id;
+    let user = visit.game_id();
+    let location = visit.location();
+    let alive = visit.vitals().hp > 0;
+    let attempt = visit.gathering.attempt.take().unwrap();
+    let node = &mut visit.gathering.nodes[attempt.slot];
+    let visible_id = node.visible_id.unwrap();
+    if !alive || !node.in_range(location) {
+        frames.push(finish_packet(user, visible_id, 0)?);
+        return Ok(frames);
+    }
+    let rule = node.rule;
+    let (item, amount) = rule.reward();
+    let now_ms = unix_millis();
+    let granted = with_database(db.clone(), move |db| {
+        db.harvest(
+            owner,
+            rule.id,
+            item,
+            amount,
+            now_ms,
+            i64::from(rule.respawn_ms),
+        )
+        .map_err(io::Error::other)
+    })
+    .await?;
+    frames.push(finish_packet(
+        user,
+        visible_id,
+        if granted { 3 } else { 2 },
+    )?);
+    if granted {
+        node.visible_id = None;
+        node.respawn = now + Duration::from_millis(u64::from(rule.respawn_ms));
+        frames.push(
+            S_DESPAWN_COLLECTION {
+                GameId: visible_id,
+                Collected: true,
+            }
+            .encode()?,
+        );
+        frames.extend(inventory::initial(db, catalog, visit).await?);
+    }
+    Ok(frames)
+}

@@ -78,6 +78,16 @@ fn snapshot(
     ])
 }
 
+pub async fn refresh(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let hidden = visit.hidden_tracked_quests.clone();
+    with_database(db, move |db| snapshot(db, &catalog, owner, &hidden)).await
+}
+
 pub async fn initial(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

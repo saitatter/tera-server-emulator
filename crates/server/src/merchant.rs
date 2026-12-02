@@ -188,11 +188,7 @@ pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     Ok(Vec::new())
 }
 
-fn open(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let (zone, xyz) = visit.location();
-    let Some(storefront) = catalog.storefront(zone, xyz) else {
-        return Ok(Vec::new());
-    };
+pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let merchant = Merchant {
         id,
@@ -236,7 +232,12 @@ pub async fn dispatch(
         if packet.len() < 34 || C_REQUEST_CONTRACT::decode(packet)?.Type != CONTRACT_TYPE {
             return Ok(None);
         }
-        return open(&catalog, visit).map(Some);
+        let (zone, xyz) = visit.location();
+        return catalog
+            .storefront(zone, xyz)
+            .map_or(Ok(Some(Vec::new())), |storefront| {
+                open(storefront, visit).map(Some)
+            });
     }
     if code == opcode::C_CANCEL_CONTRACT {
         if packet.len() < 20 {

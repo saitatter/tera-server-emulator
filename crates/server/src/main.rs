@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod actors;
+mod companions;
 mod consumables;
+mod dialog;
 mod enchanting;
+mod gathering;
 mod inventory;
 mod journal;
 mod lobby;
@@ -9,6 +13,7 @@ mod party;
 mod peers;
 mod social;
 mod status;
+mod territory;
 #[cfg(test)]
 mod tests;
 mod vitals;
@@ -118,6 +123,16 @@ async fn serve(
                         Some(message) = active.inbox.recv() => {
                             send_frame(&mut writer, &mut crypto.outbound, opcodes, message).await?;
                         }
+                        _ = gathering::wait(active.gathering.deadline()) => {
+                            for reply in gathering::tick(db.clone(), catalog.clone(), active).await? {
+                                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                            }
+                        }
+                        _ = gathering::wait(active.companion_tick) => {
+                            for reply in active.move_companion()? {
+                                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                            }
+                        }
                     }
                 }
             } else {
@@ -155,14 +170,31 @@ async fn serve(
                 | opcode::C_SOCIAL
         ) {
             if let Some(v) = &mut visit {
+                let before = v.location();
                 let mut replies = v.handle(code, &packet)?;
                 if code == opcode::C_PLAYER_LOCATION {
                     replies.extend(merchant::close_if_outside(v)?);
+                    let (user, location) = (v.game_id(), v.location());
+                    replies.extend(v.gathering.on_movement(user, location)?);
+                    replies.extend(v.dialogs.on_movement(&catalog, location)?);
+                    v.schedule_companion();
+                    if v.entered() && before != location {
+                        let changes =
+                            territory::apply(db.clone(), catalog.clone(), v, Some(before)).await?;
+                        if changes.journal {
+                            replies.extend(journal::refresh(db.clone(), catalog.clone(), v).await?);
+                        }
+                        if changes.inventory {
+                            replies
+                                .extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
+                        }
+                    }
                 }
                 if code == opcode::C_LOAD_TOPO_FIN
                     && !replies.is_empty()
                     && let Some(owner) = account.as_ref()
                 {
+                    territory::apply(db.clone(), catalog.clone(), v, None).await?;
                     replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
                     replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
                     replies.extend(v.load_settings(owner.clone()).await?);
@@ -170,11 +202,39 @@ async fn serve(
                         social::initial_block_list(db.clone(), players.clone(), v.character().Id)
                             .await?,
                     );
+                    v.gathering = gathering::Gathering::load(
+                        db.clone(),
+                        &catalog,
+                        v.character().Id,
+                        v.location().0,
+                    )
+                    .await?;
+                    replies.extend(v.gathering.spawn_ready(tokio::time::Instant::now())?);
+                    replies.extend(v.dialogs.spawn_storefronts(&catalog, v.location().0)?);
                 }
                 if code == opcode::C_RETURN_TO_LOBBY {
                     visit.take();
                 }
                 for reply in replies {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
+        }
+        if matches!(code, opcode::C_NPC_CONTACT | opcode::C_DIALOG) {
+            if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
+                for reply in dialog::dispatch(&catalog, active, code, &packet)? {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
+        }
+        if matches!(
+            code,
+            opcode::C_COLLECTION_PICKSTART | opcode::C_COLLECTION_PICKEND
+        ) {
+            if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
+                for reply in gathering::dispatch(active, code, &packet)? {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
             }
@@ -289,8 +349,20 @@ async fn serve(
             continue;
         }
         if code == opcode::C_CHAT {
-            if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
-                for reply in social::chat(&players, &parties, active, &packet)? {
+            if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
+                let request = C_CHAT::decode(&packet)?;
+                let replies = match companions::command(
+                    db.clone(),
+                    &catalog,
+                    active,
+                    social::plain_chat(&request.Message),
+                )
+                .await?
+                {
+                    Some(replies) => replies,
+                    None => social::chat(&players, &parties, active, request)?,
+                };
+                for reply in replies {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
             }

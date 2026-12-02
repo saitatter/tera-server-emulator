@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Rust world interactions and territory quests (2026-12-02)
+
+Rust now spawns configured merchant NPCs, assigns each dialog to its selected storefront, and rejects stale choices and contact outside range. Configured gathering has a timed, cancellable attempt and character-scoped respawn. Companion summoning uses registered inventory items and retires the actor on dismissal or lobby return. The encrypted world-interaction fixtures use temporary configuration and SQLite databases.
+
+Rust accepts eligible territory quests and advances reach objectives on entry into configured areas. The fixture verifies prerequisites, explicit-start flags, crossing-only credit, transactional item changes, reconnect persistence, and completion when the quest declares `AutoComplete`. Remaining gameplay work includes quest dialogue, additional event triggers and marker reconciliation, reward groups, NPC simulation and combat. GPUI feature parity and desktop client verification are pending.
+
+Rust formatting, layout checks, workspace build, Clippy, and all 28 Rust tests passed locally. The .NET Release build and all 71 tests passed. A managed headless Rust server loaded the local normalized catalog with a disposable database and exited cleanly on stdin closure.
+
 ## Benchmark integration and Rust merchant contracts (2026-12-02)
 
 PR #5 merged after the Rust workspace, .NET build and tests, Codegen, crypto benchmarks and server benchmarks all passed. It adds Rust and .NET 9/10 benchmark harnesses, packet buffer reuse and Pike optimizations. Local release tests verified the Pike vectors, fragmentation and wire fixtures on the combined tree.

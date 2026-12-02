@@ -3,7 +3,7 @@
 use std::io;
 
 use tera_protocol::{
-    packets::{S_DESPAWN_USER, S_USER_EXTERNAL_CHANGE, S_USER_LOCATION},
+    packets::{S_DESPAWN_NPC, S_DESPAWN_USER, S_USER_EXTERNAL_CHANGE, S_USER_LOCATION},
     wire::Packet,
 };
 
@@ -60,6 +60,59 @@ impl Online {
             }
             self.spawn(player, peer)?;
             self.spawn(peer, player)?;
+            self.sync_companion(player, peer)?;
+            self.sync_companion(peer, player)?;
+        }
+        Ok(())
+    }
+
+    pub fn reconcile_companions(&mut self, owner: i32) -> io::Result<()> {
+        let Some(source) = self.players.get(&owner) else {
+            return Ok(());
+        };
+        let viewers: Vec<_> = self
+            .players
+            .values()
+            .filter(|viewer| viewer.id != owner && self.same_space(source, viewer))
+            .map(|viewer| viewer.id)
+            .collect();
+        for viewer in viewers {
+            self.sync_companion(viewer, owner)?;
+        }
+        Ok(())
+    }
+
+    fn sync_companion(&mut self, viewer: i32, owner: i32) -> io::Result<()> {
+        let actor = self
+            .players
+            .get(&owner)
+            .and_then(|owner| owner.companion.as_ref());
+        let shown = self.players[&viewer]
+            .displayed_companions
+            .get(&owner)
+            .copied();
+        if shown == actor.map(|actor| actor.GameId) {
+            return Ok(());
+        }
+        let spawn = actor
+            .map(|actor| Ok::<_, io::Error>((actor.GameId, actor.encode()?)))
+            .transpose()?;
+        let viewer = self.players.get_mut(&viewer).unwrap();
+        if let Some(id) = shown {
+            let packet = S_DESPAWN_NPC {
+                GameId: id,
+                ..Default::default()
+            };
+            if viewer.mailbox.try_send(packet.encode()?).is_err() {
+                return Ok(());
+            }
+            viewer.displayed_companions.remove(&owner);
+        }
+        if viewer.displayed.contains(&owner)
+            && let Some((id, frame)) = spawn
+            && viewer.mailbox.try_send(frame).is_ok()
+        {
+            viewer.displayed_companions.insert(owner, id);
         }
         Ok(())
     }
@@ -95,6 +148,15 @@ impl Online {
 
     pub fn remove(&mut self, actor: i32) {
         self.players.remove(&actor);
+        let viewers: Vec<_> = self
+            .players
+            .values()
+            .filter(|viewer| viewer.displayed_companions.contains_key(&actor))
+            .map(|viewer| viewer.id)
+            .collect();
+        for viewer in viewers {
+            let _ = self.sync_companion(viewer, actor);
+        }
         for viewer in self.players.values_mut() {
             if viewer.displayed.remove(&actor) {
                 let packet = S_DESPAWN_USER {

@@ -6,10 +6,10 @@ use crate::{
     vitals::Vitals,
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tera_database::{Selected, SettingsOwner};
 use tera_protocol::{
@@ -29,6 +29,7 @@ pub struct Visit {
     mailbox: mpsc::Sender<Vec<u8>>,
     pub inbox: mpsc::Receiver<Vec<u8>>,
     pub hidden_tracked_quests: HashSet<i32>,
+    item_cooldowns: HashMap<u32, Instant>,
 }
 
 impl Drop for Visit {
@@ -77,6 +78,7 @@ impl Visit {
                 mailbox,
                 inbox,
                 hidden_tracked_quests,
+                item_cooldowns: HashMap::new(),
             }))
         })
         .await
@@ -169,6 +171,73 @@ impl Visit {
             .lock()
             .unwrap()
             .equipment(self.character().Id, appearance)
+    }
+
+    pub fn vitals(&self) -> Vitals {
+        let c = self.character();
+        Vitals::from_saved(c.Class, c.Level, c.Hp, c.Mp)
+    }
+
+    pub fn item_ready(&self, item: u32) -> bool {
+        self.item_cooldowns
+            .get(&item)
+            .is_none_or(|&until| Instant::now() >= until)
+    }
+
+    pub fn start_item_cooldown(&mut self, item: u32, duration: Duration) {
+        self.item_cooldowns.insert(item, Instant::now() + duration);
+    }
+
+    pub fn apply_vitals(&mut self, vitals: Vitals) -> io::Result<Vec<Vec<u8>>> {
+        let previous = self.vitals();
+        let id = self.character().Id;
+        let game_id = self.game_id();
+        self.state.character.Hp = vitals.hp;
+        self.state.character.Mp = vitals.mp;
+        let mut frames = Vec::new();
+        {
+            let mut online = self.online.lock().unwrap();
+            if let Some(player) = online.players.get_mut(&id) {
+                player.hp = vitals.hp;
+                player.mp = vitals.mp;
+            }
+            if vitals.hp != previous.hp {
+                let frame = S_CREATURE_CHANGE_HP {
+                    CurHp: vitals.hp,
+                    MaxHp: vitals.max_hp,
+                    Diff: vitals.hp - previous.hp,
+                    Type: 1,
+                    Target: game_id,
+                    Source: game_id,
+                    ..Default::default()
+                }
+                .encode()?;
+                for peer in online
+                    .players
+                    .values()
+                    .filter(|peer| peer.displayed.contains(&id))
+                {
+                    let _ = peer.mailbox.try_send(frame.clone());
+                }
+                frames.push(frame);
+            }
+        }
+        self.parties
+            .lock()
+            .unwrap()
+            .update_vitals(id, &vitals)?;
+        frames.push(
+            S_PLAYER_CHANGE_MP {
+                Current: vitals.mp,
+                Max: vitals.max_mp,
+                Diff: vitals.mp - previous.mp,
+                Type: 1,
+                Target: game_id,
+                Source: game_id,
+            }
+            .encode()?,
+        );
+        Ok(frames)
     }
 
     pub fn template_id(&self) -> u32 {

@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Rust inventory services and potions (2026-12-02)
+
+Implemented atomic SQLite inventory/currency exchange, exact-stack sales, companion registration, and per-character gathering cooldowns with reward rollback. The Rust session now routes the two baseline health and mana potion IDs, validates stack ownership, saves HP/MP atomically with consumption, emits cooldown and vitals packets, and refreshes the inventory. Party vitals and visible peer HP are updated. Potion cooldowns use the baseline ten-second fallback and are session-local; catalog-derived cooldowns, other item effects, and merchant/gathering/companion network handlers remain pending.
+
+Added database rollback and ownership tests plus an encrypted potion flow. Reconnect tracker tests use explicit return-to-lobby acknowledgements instead of sleeps. These changes are submitted for CI; no new green build, tests, Clippy, or desktop gameplay are claimed yet. Codegen's README update now normalizes line endings to address the Windows generated-diff failure.
+
 ## Rust quest tracker persistence (2026-12-02)
 
 The Rust implementation now stores each character's hidden quest tracker entries in the SQLite `character_hidden_quests` table. `C_TOGGLE_TASK_INFO_WINDOW` validates active quest ownership and commits the visibility change before sending the client acknowledgement. On character selection and initial quest snapshot, the server restores saved tracker visibility; quest abandonment removes its saved hidden entry. Encrypted multi-session regression coverage checks reconnect persistence, character isolation, show/hide toggles, and cleanup when abandoning a quest.

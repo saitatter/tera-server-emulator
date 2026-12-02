@@ -15,6 +15,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Port inventory listing, sorting, item movement, equipment changes, tooltips, and whole-stack warehouse transfers.
 - [x] Port saved quest journal, mission completion display, persistent per-character quest tracker visibility, abandonment, and skill grants.
 - [x] Extract equipment metadata and class skill grants from the raw local DataCenter when the cache lacks them.
+- [ ] Verify atomic inventory/currency services, gathering cooldowns, companion registration and baseline potion effects in CI; wire the remaining service handlers and catalog-driven cooldowns.
 - [ ] Match merchant, enchanting and consumable effects, quest triggers and markers, NPC simulation, combat, and timed effects against the existing gameplay flows.
 - [ ] Complete launcher settings, server management, multibox and admin UI in GPUI. Verify IPC and world entry on the Windows desktop before cutover.
 - [ ] Port the remaining maintenance tools and replace .NET entry points after parity verification.

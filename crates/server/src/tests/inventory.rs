@@ -195,3 +195,65 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldown() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = test_store(&database);
+    {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection
+            .execute_batch(
+                "UPDATE characters SET hp=1000,mp=100 WHERE id=1;
+                 INSERT INTO inventory_items (db_id,character_id,item_id,slot,amount)
+                 VALUES (100,1,6550,0,2),(101,1,6552,1,1),(200,2,6550,0,1);",
+            )
+            .unwrap();
+    }
+    let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let use_potion = |item, id| C_USE_ITEM {
+        ItemId: item,
+        DbId: id,
+        ..Default::default()
+    };
+    alice.send(use_potion(6550, 200)).await;
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    alice.send(use_potion(6550, 100)).await;
+    let hp = alice.receive::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!((hp.CurHp, hp.MaxHp, hp.Diff), (3830, 5660, 2830));
+    alice.expect(opcode::S_PLAYER_CHANGE_MP).await;
+    assert_eq!(alice.receive::<S_START_COOLTIME_ITEM>().await.Cooldown, 10);
+    alice.expect(opcode::S_INVEN_USERDATA).await;
+    assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Amount, 1);
+    alice.expect(opcode::S_ITEMLIST).await;
+    alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    alice.send(use_potion(6550, 100)).await;
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    alice.send(use_potion(6552, 101)).await;
+    let mp = alice.receive::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!((mp.Current, mp.Max, mp.Diff), (1100, 2000, 1000));
+    alice.expect(opcode::S_START_COOLTIME_ITEM).await;
+    alice.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = alice.receive::<S_ITEMLIST>().await;
+    assert_eq!(bag.Items.len(), 1);
+    assert_eq!((bag.Items[0].DbId, bag.Items[0].Amount), (100, 1));
+    alice.expect(opcode::S_ITEMLIST).await;
+    alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    drop(alice);
+    server.await.unwrap();
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    let saved: (i64, i32) = connection
+        .query_row("SELECT hp,mp FROM characters WHERE id=1", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(saved, (3830, 1100));
+}

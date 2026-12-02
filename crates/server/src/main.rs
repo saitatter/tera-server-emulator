@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod consumables;
 mod inventory;
 mod journal;
 mod lobby;
@@ -158,6 +159,16 @@ async fn serve(
                 for reply in replies {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
+            }
+            continue;
+        }
+        if code == opcode::C_USE_ITEM
+            && let Some(active) = visit.as_mut().filter(|v| v.entered())
+            && let Some(replies) =
+                consumables::use_potion(db.clone(), catalog.clone(), active, &packet).await?
+        {
+            for reply in replies {
+                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
             }
             continue;
         }

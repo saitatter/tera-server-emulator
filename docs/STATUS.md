@@ -2,6 +2,8 @@
 
 ## Rust port verification
 
+Atomic inventory services and baseline health/mana potion handling have been submitted with new database and encrypted-client regression tests; CI and desktop verification are pending. Full merchant, gathering, companion, and catalog-driven item behavior is not yet ported.
+
 Encrypted clients verified item list changes, foreign-tooltip rejection, swap and sort, equipment and item level, appearance updates to a peer, warehouse persistence on reconnect and stack deletion. A second flow verified the saved quest journal, completed missions, per-objective counts, tracker toggles, quest abandonment and preserved active/passive skill flags. Rust startup succeeded using either the installed DataCenter as a source of item and skill metadata or the normalized cache. Compared with the existing cache, direct extraction matched all 624 sampled skill-grant combinations and all 82,718 equipment levels present in both sources. The desktop client remains pending.
 
 Two encrypted headless Rust clients verified reciprocal peer spawns, movement with heading, first-movement refresh, despawn, whisper delivery while a framed request was partially read, friend and block changes, invitation ownership, the prefixed party arbiter response, rosters, party chat and disconnect cleanup. A separate encrypted test verified peer and local-chat isolation in a configured solo zone and global chat across the same sessions. Desktop visual and gameplay verification remain pending.

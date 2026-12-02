@@ -72,12 +72,7 @@ fn remove_stack(tx: &Transaction<'_>, id: i64, current: u32, amount: u32) -> Res
     Ok(())
 }
 
-fn remove_items(
-    tx: &Transaction<'_>,
-    owner: i32,
-    item: u32,
-    mut amount: u32,
-) -> Result<bool> {
+fn remove_items(tx: &Transaction<'_>, owner: i32, item: u32, mut amount: u32) -> Result<bool> {
     let stacks = {
         let mut query = tx.prepare_cached(
             "SELECT db_id,amount FROM inventory_items
@@ -163,6 +158,46 @@ impl Store {
         };
         tx.commit()?;
         Ok(Some(balance))
+    }
+
+    /// Consume an exact potion stack and persist both pools atomically.
+    pub fn consume_healing_item(
+        &mut self,
+        owner: i32,
+        item: u32,
+        db_id: Option<i64>,
+        hp: i64,
+        mp: i32,
+    ) -> Result<bool> {
+        if hp <= 0 || mp < 0 {
+            return Ok(false);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stack: Option<(i64, u32)> = tx
+            .query_row(
+                "SELECT db_id,amount FROM inventory_items
+                 WHERE character_id=?1 AND item_id=?2 AND container=0 AND amount>0
+                   AND (?3 IS NULL OR db_id=?3)
+                 ORDER BY slot,db_id LIMIT 1",
+                params![owner, item, db_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((id, amount)) = stack else {
+            return Ok(false);
+        };
+        remove_stack(&tx, id, amount, 1)?;
+        if tx.execute(
+            "UPDATE characters SET hp=?2,mp=?3 WHERE id=?1",
+            params![owner, hp, mp],
+        )? != 1
+        {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn companions(&self, owner: i32) -> Result<Vec<u32>> {

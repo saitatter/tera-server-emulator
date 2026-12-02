@@ -975,3 +975,149 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t5000\t1.0\t0\tGhilliedhu\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+            {
+                "TemplateId": 10101,
+                "SkillId": 20100,
+                "IsNonDamaging": false,
+                "HitOnRelease": false,
+                "AttackRange": 280.0,
+                "AttackAngle": 360.0
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10100,
+                "AttackRange": 250.0,
+                "AttackAngle": 360.0,
+                "StageDurationsMs": [240],
+                "Impacts": [
+                    {"DelayMs": 0, "DamageMultiplier": 1.0},
+                    {"DelayMs": 80, "DamageMultiplier": 1.0},
+                    {"DelayMs": 140, "DamageMultiplier": 1.0}
+                ]
+            }
+        ]"#,
+    )
+    .unwrap();
+    let world_content = temp.path().join("world_content.json");
+    std::fs::write(
+        &world_content,
+        r#"{
+            "npcPerceptions": [
+                {"npc": {"huntingZoneId": 827, "templateId": 5017}, "shapeId": 300930, "perception": {"alertRadius": 200, "alertAngle": 360, "viewRadius": 150, "viewAngle": 360, "aggressive": false, "leashRange": 2000}}
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_world_content(&world_content).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!(mob.TemplateId, 5017);
+
+    // Non-aggressive mob with alertRadius=200 turns to watch the player (S_NPC_LOCATION + S_NPC_STATUS Status=1).
+    let turn = client.receive::<S_NPC_LOCATION>().await;
+    assert_eq!(turn.GameId, mob.GameId);
+    let alert = client.receive::<S_NPC_STATUS>().await;
+    assert_eq!(
+        (alert.GameId, alert.Target, alert.Status),
+        (mob.GameId, online::game_id(1), 1)
+    );
+
+    // Axe Block (C_PRESS_SKILL 20100, hit_on_release=false) deals ZERO damage on press and release.
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 20100,
+            Press: true,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    client.expect(opcode::S_USER_STATUS).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 20100,
+            Press: false,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    client.expect(opcode::S_ACTION_END).await;
+
+    // Basic attack 10100 with Impacts [0, 80, 140] skips t=0 and hits mob ONCE (not 3 times!).
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16360.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            Target: mob.GameId,
+            ..Default::default()
+        })
+        .await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, mob.GameId);
+    client.expect(opcode::S_CREATURE_CHANGE_HP).await;
+    client.expect(opcode::S_NPC_STATUS).await;
+    client.expect(opcode::S_SHOW_HP).await;
+    client.expect(opcode::S_NPC_TARGET_USER).await;
+    // Wait for player's S_ACTION_END and verify no second hit from the player occurred.
+    loop {
+        let packet = tokio::time::timeout(
+            Duration::from_secs(2),
+            read_frame(&mut client.stream, &mut client.crypto.inbound),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_EACH_SKILL_RESULT => {
+                let r = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
+                assert_ne!(r.Source, online::game_id(1), "melee swing hit twice!");
+            }
+            opcode::S_ACTION_END => {
+                let end = S_ACTION_END::decode(&packet).unwrap();
+                if end.GameId == online::game_id(1) {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    drop(client);
+    server.await.unwrap();
+}

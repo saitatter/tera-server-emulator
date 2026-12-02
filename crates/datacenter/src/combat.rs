@@ -118,6 +118,12 @@ pub struct NpcBehaviorRule {
     pub aggressive: bool,
     #[serde(alias = "aggroRadius", default)]
     pub aggro_radius: f32,
+    #[serde(alias = "alertRadius", default)]
+    pub alert_radius: f32,
+    #[serde(alias = "alertAngle", default = "default_full_angle")]
+    pub alert_angle: f32,
+    #[serde(alias = "viewAngle", default = "default_full_angle")]
+    pub view_angle: f32,
     #[serde(alias = "attackRange", default = "default_attack_range")]
     pub attack_range: f32,
     #[serde(alias = "leashRange", default = "default_leash_range")]
@@ -128,6 +134,10 @@ pub struct NpcBehaviorRule {
     pub attack_damage: i64,
     #[serde(alias = "attackCooldownMs", default = "default_attack_cooldown_ms")]
     pub attack_cooldown_ms: u64,
+}
+
+fn default_full_angle() -> f32 {
+    360.0
 }
 
 fn default_attack_range() -> f32 {
@@ -151,6 +161,9 @@ impl Default for NpcBehaviorRule {
         Self {
             aggressive: false,
             aggro_radius: 0.0,
+            alert_radius: 0.0,
+            alert_angle: 360.0,
+            view_angle: 360.0,
             attack_range: default_attack_range(),
             leash_range: default_leash_range(),
             respawn_ms: default_respawn_ms(),
@@ -556,6 +569,34 @@ struct WorldContentFile {
     npc_phases: Vec<WorldNpcPhase>,
     #[serde(default)]
     npc_placements: Vec<WorldNpcPlacement>,
+    #[serde(default)]
+    npc_perceptions: Vec<WorldNpcPerception>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcPerception {
+    npc: WorldNpcKey,
+    #[serde(default)]
+    shape_id: u32,
+    perception: WorldPerceptionSpec,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldPerceptionSpec {
+    #[serde(default)]
+    alert_radius: f32,
+    #[serde(default = "default_full_angle")]
+    alert_angle: f32,
+    #[serde(default)]
+    view_radius: f32,
+    #[serde(default = "default_full_angle")]
+    view_angle: f32,
+    #[serde(default)]
+    aggressive: bool,
+    #[serde(default)]
+    leash_range: f32,
 }
 
 #[derive(Deserialize)]
@@ -656,6 +697,30 @@ impl CombatCatalog {
                     heading: placement.heading,
                     passive: false,
                 });
+            }
+        }
+        for entry in content.npc_perceptions {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            let Some(npc) = self.npcs.get_mut(&key) else {
+                continue;
+            };
+            if entry.shape_id != 0 && npc.shape_id != 0 && npc.shape_id != entry.shape_id {
+                continue;
+            }
+            npc.behavior.alert_radius = entry.perception.alert_radius.max(0.0);
+            npc.behavior.alert_angle = entry.perception.alert_angle.clamp(1.0, 360.0);
+            npc.behavior.view_angle = entry.perception.view_angle.clamp(1.0, 360.0);
+            npc.behavior.aggressive = entry.perception.aggressive;
+            npc.behavior.aggro_radius = if entry.perception.aggressive {
+                entry.perception.view_radius.max(0.0)
+            } else {
+                0.0
+            };
+            if entry.perception.leash_range > 0.0 {
+                npc.behavior.leash_range = entry.perception.leash_range;
             }
         }
         Ok(())

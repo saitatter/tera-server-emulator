@@ -72,6 +72,7 @@ pub struct SpawnedNpc {
     pub max_hp: i64,
     pub alive: bool,
     pub passive: bool,
+    pub alert_target: Option<i32>,
     pub aggro_target: Option<i32>,
     pub next_attack_at: Option<Instant>,
     pub respawn_at: Option<Instant>,
@@ -229,6 +230,7 @@ impl NpcRegistry {
                     max_hp,
                     alive: true,
                     passive: spawn.passive,
+                    alert_target: None,
                     aggro_target: None,
                     next_attack_at: None,
                     respawn_at: None,
@@ -557,6 +559,7 @@ impl NpcRegistry {
                     npc.hp = npc.max_hp;
                     npc.xyz = npc.spawn_xyz;
                     npc.heading = npc.spawn_heading;
+                    npc.alert_target = None;
                     npc.aggro_target = None;
                     npc.next_attack_at = None;
                     npc.respawn_at = None;
@@ -570,23 +573,63 @@ impl NpcRegistry {
                 continue;
             }
 
-            // Aggressive perception when idle.
-            if npc.aggro_target.is_none()
-                && npc.template.behavior.aggressive
-                && npc.template.behavior.aggro_radius > 0.0
-            {
-                let aggro_sq = npc.template.behavior.aggro_radius.powi(2);
-                if let Some(spot) = online
-                    .players
-                    .values()
-                    .filter(|p| npc.space.contains_player(p.id, p.zone) && p.hp > 0)
-                    .filter(|p| dist_sq_3d(npc.xyz, [p.x, p.y, p.z]) <= aggro_sq)
-                    .min_by(|a, b| {
-                        dist_sq_3d(npc.xyz, [a.x, a.y, a.z])
-                            .total_cmp(&dist_sq_3d(npc.xyz, [b.x, b.y, b.z]))
-                    })
+            // Alert & aggressive perception when idle.
+            if npc.aggro_target.is_none() && !npc.passive {
+                let aggro_radius = if npc.template.behavior.aggressive {
+                    npc.template.behavior.aggro_radius.max(0.0)
+                } else {
+                    0.0
+                };
+                let alert_radius = npc.template.behavior.alert_radius.max(0.0);
+                let aggro_sq = aggro_radius * aggro_radius;
+                let alert_sq = alert_radius * alert_radius;
+
+                if aggro_radius > 0.0
+                    && let Some(spot) = online
+                        .players
+                        .values()
+                        .filter(|p| npc.space.contains_player(p.id, p.zone) && p.hp > 0)
+                        .filter(|p| dist_sq_3d(npc.xyz, [p.x, p.y, p.z]) <= aggro_sq)
+                        .min_by(|a, b| {
+                            dist_sq_3d(npc.xyz, [a.x, a.y, a.z])
+                                .total_cmp(&dist_sq_3d(npc.xyz, [b.x, b.y, b.z]))
+                        })
                 {
+                    let heading = heading_toward(npc.xyz, [spot.x, spot.y, spot.z]);
+                    npc.alert_target = None;
                     npc.aggro_target = Some(spot.id);
+                    if alert_radius > 0.0 {
+                        if npc.heading != heading {
+                            npc.heading = heading;
+                            if let Ok(loc) = (S_NPC_LOCATION {
+                                GameId: npc.game_id,
+                                X: npc.xyz[0],
+                                Y: npc.xyz[1],
+                                Z: npc.xyz[2],
+                                Heading: heading,
+                                Speed: 60,
+                                DestX: npc.xyz[0],
+                                DestY: npc.xyz[1],
+                                DestZ: npc.xyz[2],
+                                MoveType: 0,
+                            })
+                            .encode()
+                            {
+                                broadcast_space(&online, npc.space, &loc);
+                            }
+                        }
+                        if let Ok(status) = (S_NPC_STATUS {
+                            GameId: npc.game_id,
+                            HpLevel: i32::from(npc.hp_level()),
+                            Target: spot.game_id(),
+                            Status: 2,
+                            ..Default::default()
+                        })
+                        .encode()
+                        {
+                            broadcast_space(&online, npc.space, &status);
+                        }
+                    }
                     if let Ok(frame) = (S_NPC_TARGET_USER {
                         Target: npc.game_id,
                         Status: 1,
@@ -594,6 +637,84 @@ impl NpcRegistry {
                     .encode()
                     {
                         let _ = spot.mailbox.try_send(frame);
+                    }
+                } else if alert_radius > 0.0 {
+                    if let Some(spot) = online
+                        .players
+                        .values()
+                        .filter(|p| npc.space.contains_player(p.id, p.zone) && p.hp > 0)
+                        .filter(|p| dist_sq_3d(npc.xyz, [p.x, p.y, p.z]) <= alert_sq)
+                        .min_by(|a, b| {
+                            dist_sq_3d(npc.xyz, [a.x, a.y, a.z])
+                                .total_cmp(&dist_sq_3d(npc.xyz, [b.x, b.y, b.z]))
+                        })
+                    {
+                        let heading = heading_toward(npc.xyz, [spot.x, spot.y, spot.z]);
+                        let heading_delta = i32::from(heading.wrapping_sub(npc.heading)).abs();
+                        if npc.alert_target != Some(spot.id) || heading_delta > 512 {
+                            npc.alert_target = Some(spot.id);
+                            if npc.heading != heading {
+                                npc.heading = heading;
+                                if let Ok(loc) = (S_NPC_LOCATION {
+                                    GameId: npc.game_id,
+                                    X: npc.xyz[0],
+                                    Y: npc.xyz[1],
+                                    Z: npc.xyz[2],
+                                    Heading: heading,
+                                    Speed: 60,
+                                    DestX: npc.xyz[0],
+                                    DestY: npc.xyz[1],
+                                    DestZ: npc.xyz[2],
+                                    MoveType: 0,
+                                })
+                                .encode()
+                                {
+                                    broadcast_space(&online, npc.space, &loc);
+                                }
+                            }
+                            if let Ok(status) = (S_NPC_STATUS {
+                                GameId: npc.game_id,
+                                HpLevel: i32::from(npc.hp_level()),
+                                Target: spot.game_id(),
+                                Status: 1,
+                                ..Default::default()
+                            })
+                            .encode()
+                            {
+                                broadcast_space(&online, npc.space, &status);
+                            }
+                        }
+                    } else if npc.alert_target.take().is_some() {
+                        if npc.heading != npc.spawn_heading {
+                            npc.heading = npc.spawn_heading;
+                            if let Ok(loc) = (S_NPC_LOCATION {
+                                GameId: npc.game_id,
+                                X: npc.xyz[0],
+                                Y: npc.xyz[1],
+                                Z: npc.xyz[2],
+                                Heading: npc.spawn_heading,
+                                Speed: 60,
+                                DestX: npc.xyz[0],
+                                DestY: npc.xyz[1],
+                                DestZ: npc.xyz[2],
+                                MoveType: 0,
+                            })
+                            .encode()
+                            {
+                                broadcast_space(&online, npc.space, &loc);
+                            }
+                        }
+                        if let Ok(status) = (S_NPC_STATUS {
+                            GameId: npc.game_id,
+                            HpLevel: i32::from(npc.hp_level()),
+                            Target: 0,
+                            Status: 0,
+                            ..Default::default()
+                        })
+                        .encode()
+                        {
+                            broadcast_space(&online, npc.space, &status);
+                        }
                     }
                 }
             }

@@ -2,7 +2,7 @@
 use crate::quests::effects::task_item_changes;
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     io,
     sync::Arc,
     time::{Duration, Instant},
@@ -69,6 +69,7 @@ struct ActiveSkill {
     dest: [f32; 3],
     target: u64,
     pressed: bool,
+    hit_targets: HashSet<u64>,
 }
 
 impl CombatState {
@@ -152,6 +153,7 @@ pub async fn tick(
                     catalog.clone(),
                     npcs.clone(),
                     visit,
+                    Some(hit.action_id),
                     hit.skill_id,
                     xyz,
                     heading,
@@ -584,6 +586,7 @@ async fn handle_release_press_skill(
                 catalog.clone(),
                 npcs.clone(),
                 visit,
+                None,
                 finished.skill_id,
                 xyz,
                 heading,
@@ -1023,12 +1026,14 @@ async fn play_skill(
         dest,
         target: cast.target,
         pressed: cast.held_input,
+        hit_targets: HashSet::new(),
     });
     visit.broadcast_space_except(&stage);
     frames.push(stage);
 
-    let non_damaging = skill_info.as_ref().is_some_and(|s| s.is_non_damaging)
-        || (cast.held_input && skill_info.as_ref().is_some_and(|s| s.hit_on_release));
+    // Held press inputs (block stances like Axe Block 20100 and charge-ups like Thunder Strike 30100)
+    // never deal damage on press; charge skills resolve when released.
+    let non_damaging = cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
         let range = skill_info.as_ref().map_or(240.0, |s| {
             if s.attack_range > 0.0 {
@@ -1051,7 +1056,7 @@ async fn play_skill(
         let crit_bp = skill_info
             .as_ref()
             .map_or(2500, |s| s.critical_chance_basis_points);
-        let impacts: Vec<(i32, f32)> = match skill_info.as_ref() {
+        let mut impacts: Vec<(i32, f32)> = match skill_info.as_ref() {
             Some(s) if !s.impacts.is_empty() => s
                 .impacts
                 .iter()
@@ -1067,6 +1072,10 @@ async fn play_skill(
             Some(s) => vec![(s.hit_delay_ms.max(0), 1.0)],
             None => vec![(0, 1.0)],
         };
+        // Skip t=0 auto-face/lock-on targeting entries when the skill has actual delayed swing impacts.
+        if impacts.iter().any(|&(d, _)| d > 0) {
+            impacts.retain(|&(d, _)| d > 0);
+        }
         let now_tokio = tokio::time::Instant::now();
         for (delay_ms, impact_mult) in impacts {
             let mult = base_mult * impact_mult;
@@ -1088,6 +1097,7 @@ async fn play_skill(
                         catalog.clone(),
                         npcs.clone(),
                         visit,
+                        Some(action_id),
                         cast.skill_id,
                         xyz,
                         heading,
@@ -1112,6 +1122,7 @@ async fn resolve_skill_hits(
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
     visit: &mut Visit,
+    action_id: Option<u32>,
     skill_id: u64,
     xyz: [f32; 3],
     heading: i16,
@@ -1132,6 +1143,13 @@ async fn resolve_skill_hits(
             .unwrap()
             .find_targets(space, xyz, heading, range, angle, explicit_target);
     for target_id in targets {
+        if let Some(aid) = action_id
+            && let Some(active) = visit.combat.active_skill.as_mut()
+            && active.action_id == aid
+            && !active.hit_targets.insert(target_id)
+        {
+            continue;
+        }
         visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
         let hit_id = visit.combat.next_hit_id;
         // Deterministic-spread crit & variance roll seeded by hit_id.

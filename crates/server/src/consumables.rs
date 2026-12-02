@@ -8,13 +8,14 @@ use tera_protocol::{packets::*, wire::Packet};
 use crate::{
     inventory,
     lobby::{Database, with_database},
+    social::system_chat,
     world::Visit,
 };
 
 const HEALTH_POTION: u32 = 6550;
 const MANA_POTION: u32 = 6552;
 
-pub async fn use_potion(
+pub async fn use_configured_item(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
@@ -22,16 +23,16 @@ pub async fn use_potion(
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     let request = C_USE_ITEM::decode(packet)?;
     let item = request.ItemId;
-    if !matches!(item, HEALTH_POTION | MANA_POTION)
+    let companion = catalog.is_companion_item(item);
+    if !companion
+        && !matches!(item, HEALTH_POTION | MANA_POTION)
         && !matches!(catalog.items.category(item), Some("combat" | "cooking"))
     {
         return Ok(None);
     }
     let owner = visit.character().Id;
     let game_id = visit.game_id();
-    if (request.OwnerId != 0 && request.OwnerId != game_id && request.OwnerId != owner as u64)
-        || !visit.item_ready(item)
-    {
+    if request.OwnerId != 0 && request.OwnerId != game_id && request.OwnerId != owner as u64 {
         return Ok(Some(Vec::new()));
     }
     let id = match request.DbId {
@@ -41,6 +42,14 @@ pub async fn use_potion(
             Err(_) => return Ok(Some(Vec::new())),
         },
     };
+    if companion {
+        return register_companion(db, catalog, visit, item, id)
+            .await
+            .map(Some);
+    }
+    if !visit.item_ready(item) {
+        return Ok(Some(Vec::new()));
+    }
     let mut vitals = visit.vitals();
     if item != MANA_POTION {
         vitals.hp = (vitals.hp + (vitals.max_hp / 2).max(1000)).min(vitals.max_hp);
@@ -69,4 +78,27 @@ pub async fn use_potion(
     );
     frames.extend(inventory::initial(db, catalog, visit).await?);
     Ok(Some(frames))
+}
+
+async fn register_companion(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    item: u32,
+    db_id: Option<i64>,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let registered = with_database(db.clone(), move |db| {
+        db.register_companion(owner, item, db_id)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    if !registered {
+        return system_chat(
+            "Companion registration failed. Check the selected item and registration.",
+        );
+    }
+    let mut frames = inventory::initial(db, catalog, visit).await?;
+    frames.extend(system_chat(&format!("Registered companion #{item}."))?);
+    Ok(frames)
 }

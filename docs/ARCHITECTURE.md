@@ -12,6 +12,8 @@ Rust session mailboxes deliver peer and social frames through the owning session
 
 The Rust inventory and journal handlers use the same SQLite tables as the .NET baseline. Inventory movement, sort, stack removal and quest abandonment use scoped transactions. The runtime catalog reads normalized metadata and uses the binary DataCenter reader as a fallback for equipment classifications and class skill grants.
 
+The Rust storefront keeps quoted lines in the current world visit. The runtime catalog defines range and price rules. SQLite applies gold, exact-stack sales and purchases atomically, and the session clears the basket after settlement.
+
 ## Solution Layout
 
 ```text

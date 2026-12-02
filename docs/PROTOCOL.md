@@ -88,6 +88,8 @@ Variable-length fields use absolute `uint16` offsets from byte 0 of the packet:
 
 ## Rust interoperability
 
+The Rust merchant flow answers type 9 `C_REQUEST_CONTRACT` with `S_REPLY_REQUEST_CONTRACT`, `S_REQUEST_CONTRACT` and an initial `S_STORE_BASKET`. Basket add and commit requests are scoped to the current character and contract. The headless fixture checks that the committed result matches the quoted prices, and that stale items, insufficient gold, or departure cannot partially settle the basket. `C_USE_ITEM` registers configured companions from the character's selected stack, and the server refreshes the inventory only after a successful transaction.
+
 Rust sends `S_INVEN_USERDATA`, batched `S_ITEMLIST` frames, and `S_USER_ITEMLEVEL_INFO` on world entry. Equipment changes send `S_USER_EXTERNAL_CHANGE` to the owner and visible peers. The encrypted integration fixture exercised the warehouse contract, sorting, item ownership, whole-stack transfers, and reconnect persistence. The saved journal uses `S_QUEST_INFO`, `S_COMPLETED_MISSION_INFO` and `S_TOGGLE_TASK_INFO_WINDOW`. Catalog and persisted skill entries are merged into `S_SKILL_LIST` with their active or passive flags.
 
 The Rust encrypted session tests exercise `S_SPAWN_USER`, `S_USER_LOCATION` and `S_DESPAWN_USER` across two sessions. They also cover whisper and block behavior, the party contract with the prefixed `C_REPLY_THROUGH_ARBITER_CONTRACT` variant, `S_PARTY_MEMBER_LIST` for both clients and membership cleanup. Sender and recipient use separate outbound cipher state. Peer packets can arrive between TCP fragments of an incoming packet.

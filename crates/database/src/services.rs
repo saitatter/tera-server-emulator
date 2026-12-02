@@ -103,6 +103,29 @@ fn remove_sale(
     Ok(true)
 }
 
+fn consume_inventory_item(
+    tx: &Transaction<'_>,
+    owner: i32,
+    item: u32,
+    db_id: Option<i64>,
+) -> Result<bool> {
+    let stack: Option<(i64, u32)> = tx
+        .query_row(
+            "SELECT db_id,amount FROM inventory_items
+         WHERE character_id=?1 AND item_id=?2 AND container=0 AND amount>0
+         AND (?3 IS NULL OR db_id=?3)
+         ORDER BY slot,db_id LIMIT 1",
+            params![owner, item, db_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((id, amount)) = stack else {
+        return Ok(false);
+    };
+    remove_stack(tx, id, amount, 1)?;
+    Ok(true)
+}
+
 fn remove_items(tx: &Transaction<'_>, owner: i32, item: u32, mut amount: u32) -> Result<bool> {
     let stacks = {
         let mut query = tx.prepare_cached(
@@ -315,24 +338,11 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let stack: Option<(i64, u32)> = tx
-            .query_row(
-                "SELECT db_id,amount FROM inventory_items
-                 WHERE character_id=?1 AND item_id=?2 AND container=0 AND amount>0
-                   AND (?3 IS NULL OR db_id=?3)
-                 ORDER BY slot,db_id LIMIT 1",
-                params![owner, item, db_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        let Some((id, amount)) = stack else {
-            return Ok(false);
-        };
-        remove_stack(&tx, id, amount, 1)?;
-        if tx.execute(
-            "UPDATE characters SET hp=?2,mp=?3 WHERE id=?1",
-            params![owner, hp, mp],
-        )? != 1
+        if !consume_inventory_item(&tx, owner, item, db_id)?
+            || tx.execute(
+                "UPDATE characters SET hp=?2,mp=?3 WHERE id=?1",
+                params![owner, hp, mp],
+            )? != 1
         {
             return Ok(false);
         }
@@ -348,7 +358,12 @@ impl Store {
     }
 
     /// Learn a companion only if the corresponding inventory item can be consumed.
-    pub fn register_companion(&mut self, owner: i32, item: u32) -> Result<bool> {
+    pub fn register_companion(
+        &mut self,
+        owner: i32,
+        item: u32,
+        db_id: Option<i64>,
+    ) -> Result<bool> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -356,7 +371,7 @@ impl Store {
             "INSERT OR IGNORE INTO character_companions (character_id,item_id) VALUES (?1,?2)",
             params![owner, item],
         )? != 1
-            || !remove_items(&tx, owner, item, 1)?
+            || !consume_inventory_item(&tx, owner, item, db_id)?
         {
             return Ok(false);
         }
@@ -445,6 +460,39 @@ mod tests {
     }
 
     #[test]
+    fn storefront_rolls_back_if_purchases_cannot_fit_after_sales() {
+        let mut db = store();
+        let stock: Vec<_> = (0..Container::Inventory.capacity())
+            .map(|slot| (100 + slot, 2))
+            .collect();
+        db.exchange(1, &stock, 0).unwrap().unwrap();
+        let item = db.items(1, Container::Inventory).unwrap().pop().unwrap();
+        let mut sale = SaleStack {
+            db_id: item.db_id,
+            slot: item.position.slot,
+            item: item.template,
+            amount: 1,
+        };
+        assert!(
+            !db.commit_storefront(1, &[(900, 1)], std::slice::from_ref(&sale), -100)
+                .unwrap()
+        );
+        assert_eq!(db.money(1).unwrap(), 100_000);
+        assert_eq!(db.item(1, item.db_id).unwrap().unwrap().amount, 2);
+
+        sale.amount = 2;
+        assert!(db.commit_storefront(1, &[(900, 1)], &[sale], -50).unwrap());
+        let inventory = db.items(1, Container::Inventory).unwrap();
+        assert_eq!(inventory.len() as u32, Container::Inventory.capacity());
+        let purchase = inventory.last().unwrap();
+        assert_eq!(
+            (purchase.position.slot, purchase.template),
+            (item.position.slot, 900)
+        );
+        assert_eq!(db.money(1).unwrap(), 99_950);
+    }
+
+    #[test]
     fn enchantment_rejects_stale_items_and_rolls_back_materials_and_gold() {
         let mut db = store();
         assert!(db.exchange(1, &[(10, 1), (20, 2)], 0).unwrap().is_some());
@@ -475,11 +523,11 @@ mod tests {
     #[test]
     fn companion_registration_and_gathering_are_atomic() {
         let mut db = store();
-        assert!(!db.register_companion(1, 100).unwrap());
+        assert!(!db.register_companion(1, 100, None).unwrap());
         assert!(db.companions(1).unwrap().is_empty());
         assert!(db.exchange(1, &[(100, 2)], 0).unwrap().is_some());
-        assert!(db.register_companion(1, 100).unwrap());
-        assert!(!db.register_companion(1, 100).unwrap());
+        assert!(db.register_companion(1, 100, None).unwrap());
+        assert!(!db.register_companion(1, 100, None).unwrap());
         assert_eq!(db.companions(1).unwrap(), [100]);
         assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
         assert!(!db.harvest(1, 5, 200, 0, 1000, 100).unwrap());

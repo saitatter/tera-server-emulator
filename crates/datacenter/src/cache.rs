@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::{collections::HashMap, fs, io, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    path::Path,
+};
 
 use serde::{Deserialize, de::DeserializeOwned};
 
@@ -14,6 +18,7 @@ pub struct RuntimeCatalog {
     template_skills: HashMap<u32, Vec<u64>>,
     upgrades: HashMap<u32, UpgradeRule>,
     storefronts: Vec<Storefront>,
+    companion_items: HashSet<u32>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -37,6 +42,14 @@ struct GameplayRules {
     upgrades: Vec<UpgradeRule>,
     #[serde(rename = "Storefronts", alias = "storefronts", default)]
     storefronts: Vec<Storefront>,
+    #[serde(rename = "Companions", alias = "companions", default)]
+    companions: Vec<CompanionRegistration>,
+}
+
+#[derive(Deserialize)]
+struct CompanionRegistration {
+    #[serde(rename = "ItemId", alias = "itemId")]
+    item_id: u32,
 }
 
 #[derive(Deserialize)]
@@ -140,6 +153,7 @@ impl RuntimeCatalog {
             template_skills,
             upgrades: HashMap::new(),
             storefronts: Vec::new(),
+            companion_items: HashSet::new(),
         })
     }
 
@@ -166,8 +180,18 @@ impl RuntimeCatalog {
         for storefront in &rules.storefronts {
             storefront.validate()?;
         }
+        let mut companion_items = HashSet::new();
+        for companion in rules.companions {
+            if companion.item_id == 0 || !companion_items.insert(companion.item_id) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate companion item",
+                ));
+            }
+        }
         self.upgrades = upgrades;
         self.storefronts = rules.storefronts;
+        self.companion_items = companion_items;
         Ok(())
     }
 
@@ -177,6 +201,10 @@ impl RuntimeCatalog {
 
     pub fn quest(&self, id: i32) -> Option<&JournalQuest> {
         self.quests.get(&id)
+    }
+
+    pub fn is_companion_item(&self, item: u32) -> bool {
+        self.companion_items.contains(&item)
     }
 
     pub fn storefront(&self, zone_id: i32, position: [f32; 3]) -> Option<&Storefront> {

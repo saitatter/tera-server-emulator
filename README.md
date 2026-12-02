@@ -10,6 +10,22 @@ On Windows with Rust 1.93 or later, run `cargo build --workspace --locked` and `
 
 Rust loads normalized data from `TERA_GAME_DATA_PATH` or `data/game_data`. If item metadata or class skills are missing, Rust reads the local file configured by `TERA_DATACENTER_PATH`. The GPUI launcher can infer that path from the selected client. Displaying saved quest objectives requires `quests.json` in the normalized data directory.
 
+Rust merchant contracts use optional `Storefronts` entries in `TERA_GAMEPLAY_RULES_PATH`. Each entry defines a range in one zone and authoritative buy and sell prices. An omitted or zero price disables that direction.
+
+```json
+{
+  "Storefronts": [{
+    "Name": "Local Supplies",
+    "ZoneId": 5,
+    "Position": [100.0, 200.0, 300.0],
+    "Radius": 250.0,
+    "Offers": [{"ItemId": 900001, "BuyPrice": 600, "SellPrice": 40}]
+  }]
+}
+```
+
+The example values illustrate the file format. Configure the position and item IDs for your local catalog. The current Rust handler processes the type 9 contract when the client sends it from within range. Automatic NPC dialog integration is pending. A `Companions` entry with an `ItemId` enables registration through normal inventory use. Successful registration consumes one unit of the selected stack.
+
 Run `cargo run -p tera-portal` for the standalone HTTP portal. For read-only DataCenter inspection, run `cargo run -p tera-datacenter -- --help`.
 
 Format Rust files with `cargo fmt --all`, then run `cargo style --fix` to add consistent blank lines around functions, methods, and type declarations. CI checks both with stable Rust.

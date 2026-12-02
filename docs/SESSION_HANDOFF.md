@@ -1,20 +1,26 @@
 # Session Handoff
 
+## Configurable Rust merchant contracts (2026-12-02)
+
+The Rust runtime routes native type 9 merchant contracts to the nearest configured in-range storefront. It prices both sides from server rules and settles inventory and gold in one SQLite transaction. Repeating a commit after the basket clears does not charge again. Leaving range closes the contract. The encrypted smoke verifies mixed baskets, stale selection rollback, insufficient funds, client identity checks and disconnect persistence. A persistence test covers full inventory rollback and use of a slot freed by a sale.
+
+The storefront configuration uses `Storefronts` in `TERA_GAMEPLAY_RULES_PATH`. Headless tests supply custom storefronts and item IDs. Native desktop opening through NPC dialogue remains pending, as do the quest runtime triggers, gathering, companion summoning, NPC simulation, and combat. Configured companion registration now runs through item use. The encrypted test verifies exact-stack consumption, ownership, and one-time registration.
+
 ## Rust quest progression persistence and enchanting (2026-12-02)
 
-Ported transactional quest acceptance, bounded objective credit, expected-step advancement, item consume/grant/restore effects, progression and travel persistence, final completion with follow-ups, and completion timestamps. Added database tests for stale and foreign objective events, reward rollback, and one-time completion. Enchanting now has an atomic exact-item database operation with configured material and gold costs, stale enchantment rejection, and cap validation. The network triggers, catalog rules, NPC dialogs and combat events are not wired to these operations yet. New tests are pending CI; no live-client verification is claimed.
+Ported transactional quest acceptance, bounded objective credit, expected-step advancement, item consume/grant/restore effects, progression and travel persistence, final completion with follow-ups, and completion timestamps. Added database tests for stale and foreign objective events, reward rollback, and one-time completion. Enchanting now has an atomic exact-item database operation with configured material and gold costs, stale enchantment rejection, and cap validation. The transactional quest tests pass locally and the configured enchanting bridge has encrypted coverage. Quest triggers, NPC dialogs, and combat events remain pending.
 
 ## Rust inventory services and potions (2026-12-02)
 
 Implemented atomic SQLite inventory/currency exchange, exact-stack sales, companion registration, and per-character gathering cooldowns with reward rollback. The Rust session now routes the two baseline health and mana potion IDs, validates stack ownership, saves HP/MP atomically with consumption, emits cooldown and vitals packets, and refreshes the inventory. Party vitals and visible peer HP are updated. Potion cooldowns use the baseline ten-second fallback and are session-local; catalog-derived cooldowns, other item effects, and merchant/gathering/companion network handlers remain pending.
 
-Added database rollback and ownership tests plus an encrypted potion flow. Reconnect tracker tests use explicit return-to-lobby acknowledgements instead of sleeps. These changes are submitted for CI; no new green build, tests, Clippy, or desktop gameplay are claimed yet. Codegen's README update now normalizes line endings to address the Windows generated-diff failure.
+Database rollback and ownership tests, encrypted potion and enchanting tests, and the reconnect tracker regression pass locally. The reconnect tests use explicit return-to-lobby acknowledgements. Codegen's README update now normalizes line endings to address the Windows generated-diff failure.
 
 ## Rust quest tracker persistence (2026-12-02)
 
 The Rust implementation now stores each character's hidden quest tracker entries in the SQLite `character_hidden_quests` table. `C_TOGGLE_TASK_INFO_WINDOW` validates active quest ownership and commits the visibility change before sending the client acknowledgement. On character selection and initial quest snapshot, the server restores saved tracker visibility; quest abandonment removes its saved hidden entry. Encrypted multi-session regression coverage checks reconnect persistence, character isolation, show/hide toggles, and cleanup when abandoning a quest.
 
-This change is on the `codex/rust-persist-quest-tracker` feature branch for CI verification. Rust build, tests, Clippy, formatter and desktop client checks are not yet confirmed for this branch. Existing C# gameplay remains the runtime baseline; the remaining Rust migration priorities are quest progression, consumables, merchant services, NPC simulation, and combat.
+Quest tracker persistence merged in PR #1. The workspace passed formatting, tests and Clippy locally. Desktop checks remain pending.
 
 ## Rust migration
 

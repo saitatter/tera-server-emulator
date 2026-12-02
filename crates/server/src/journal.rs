@@ -109,7 +109,8 @@ pub async fn initial(
             })
             .collect();
         let mut frames = vec![S_SKILL_LIST { Skills: skills }.encode()?];
-        frames.extend(snapshot(db, &catalog, owner, &HashSet::new())?);
+        let hidden = db.hidden_tracked_quests(owner).map_err(io::Error::other)?;
+        frames.extend(snapshot(db, &catalog, owner, &hidden)?);
         frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
         Ok(frames)
     })
@@ -130,13 +131,15 @@ pub async fn dispatch(
         };
         let ids = with_database(db, move |db| {
             let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-            Ok(rows
+            let requested: Vec<i32> = rows
                 .into_iter()
                 .filter(|quest| {
                     !quest.completed && (request.IsGroup || quest.id as u32 == request.Id)
                 })
                 .map(|quest| quest.id)
-                .collect::<Vec<_>>())
+                .collect();
+            db.set_quest_tracker_visibility(owner, &requested, request.Show)
+                .map_err(io::Error::other)
         })
         .await?;
         let mut frames = Vec::new();

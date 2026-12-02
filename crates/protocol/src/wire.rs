@@ -83,7 +83,11 @@ pub(crate) fn text(bytes: &[u8], offset: u16) -> io::Result<String> {
         return Ok(String::new());
     }
     let bytes = bytes.get(usize::from(offset)..).ok_or_else(invalid)?;
-    let mut words = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b));
+    let mut words = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes(*b));
     let mut terminated = false;
     let units = words.by_ref().take_while(|&word| {
         if word == 0 {
@@ -187,4 +191,31 @@ pub(crate) fn read_list<T: Record>(bytes: &[u8], pos: &mut usize) -> io::Result<
         return Err(invalid());
     }
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::packets::C_WHISPER;
+
+    #[test]
+    fn reusable_encoding_preserves_unicode_and_truncates_previous_frame() {
+        let mut buffer = vec![0xff; 4096];
+        for value in ["ASCII", "Română 日本語 🦀", "", "a"] {
+            let packet = C_WHISPER {
+                Target: value.into(),
+                Message: value.into(),
+            };
+            packet.encode_into(&mut buffer).unwrap();
+            assert_eq!(buffer, packet.encode().unwrap());
+            assert_eq!(C_WHISPER::decode(&buffer).unwrap(), packet);
+        }
+    }
+
+    #[test]
+    fn malformed_utf16_is_rejected() {
+        assert!(text(&[0, 0, 0x00, 0xd8, 0, 0], 2).is_err());
+        assert!(text(&[0, 0, 65, 0], 2).is_err());
+        assert!(text(&[0, 0, 65], 2).is_err());
+    }
 }

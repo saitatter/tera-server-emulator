@@ -7,6 +7,8 @@ use std::{
 
 use crate::{Document, ItemCatalog, Value, cache::SkillGrant};
 
+pub(crate) mod combat_skills;
+
 struct Attributes(Vec<(String, Value)>);
 
 impl Attributes {

@@ -36,7 +36,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Add Rust `inspect --input` and full or selective `extract`. Preserve the ordered tree, duplicate occurrences, raw records and the full unpacked image. Generate structural inventory reports. [Extraction format](docs/ARCHITECTURE.md#datacenter-extraction)
 - [x] Remove the 24-entry cap from cached template skill grants.
 - [x] Generate Rust runtime item metadata and class skill grants from a full extraction. Verify deterministic output and compare the tables with the GF revision 387463 cache. [Runtime catalog generation](docs/ARCHITECTURE.md#runtime-catalog-generation)
-- [ ] Port generation of the remaining normalized runtime tables. Start with player and NPC skill definitions, then expand to NPC templates and spawns, quests, work objects, quest collections, equipment statistics, shops and world content.
+- [x] Generate player skill definitions, NPC attacks and the template skill index in Rust. Preserve eligible NPC attacks beyond the former eight-entry limit.
+- [ ] Port generation of NPC templates and spawns, quests, work objects, quest collections, equipment statistics, shops and world content.
 - [ ] Add interpretation and reference audits, compatibility metadata, validation, version diffs and extraction/loading benchmarks. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 

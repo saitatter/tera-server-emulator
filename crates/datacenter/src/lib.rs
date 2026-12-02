@@ -19,7 +19,7 @@ pub use cache::{
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, LootRule, NpcAttackSkill, NpcBehaviorRule,
-    NpcSpawn, NpcTemplate, PlayerSkill, SkillAnimSeq, SkillImpact,
+    NpcSpawn, NpcTemplate, PlayerSkill, ProjectileSpec, SkillAnimSeq, SkillArea, SkillImpact,
 };
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{

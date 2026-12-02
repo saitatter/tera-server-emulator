@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, BufWriter, Write},
+    path::Path,
+};
 
 use serde::Serialize;
 
-use crate::{ItemCatalog, export, items::ITEM_METADATA_FILE, runtime_extraction};
+use crate::{ItemCatalog, PlayerSkill, export, items::ITEM_METADATA_FILE, runtime_extraction};
 
 #[derive(Serialize)]
 struct Manifest {
@@ -16,6 +21,27 @@ struct Manifest {
     item_cooldowns: usize,
     class_skill_groups: usize,
     class_skill_grants: usize,
+    player_skills: usize,
+    player_template_skill_sets: usize,
+    npc_skill_groups: usize,
+    npc_attack_skills: usize,
+}
+
+fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usize> {
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for skill in players.iter().filter(|skill| skill.skill_id % 100 == 0) {
+        groups
+            .entry(skill.template_id)
+            .or_default()
+            .push(skill.skill_id.to_string());
+    }
+    let mut out = BufWriter::new(fs::File::create_new(path)?);
+    writeln!(out, "template_id\tskill_ids")?;
+    for (template, ids) in &groups {
+        writeln!(out, "{template}\t{}", ids.join(","))?;
+    }
+    out.flush()?;
+    Ok(groups.len())
 }
 
 /// Projects the supported runtime tables from a full Rust extraction into a new directory.
@@ -24,14 +50,19 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     let mut items = ItemCatalog::default();
     runtime_extraction::items(&document, &mut items)?;
     let skills: BTreeMap<_, _> = runtime_extraction::skills(&document)?.into_iter().collect();
+    let combat_skills = runtime_extraction::combat_skills::read(&document)?;
 
     fs::create_dir(output)?;
     export::write_json(&output.join(ITEM_METADATA_FILE), &items)?;
     export::write_json(&output.join("class_skills.json"), &skills)?;
+    export::write_json(&output.join("player_skills.json"), &combat_skills.players)?;
+    export::write_json(&output.join("npc_skills.json"), &combat_skills.npcs)?;
+    let template_skill_sets =
+        write_template_skills(&output.join("skills.tsv"), &combat_skills.players)?;
     export::write_json(
         &output.join("catalog_manifest.json"),
         &Manifest {
-            catalog_format_version: 1,
+            catalog_format_version: 2,
             extraction_format_version: source.format_version,
             datacenter_revision: source.datacenter_revision,
             equipment_levels: items.equipment.len(),
@@ -39,6 +70,14 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
             item_cooldowns: items.cooldowns.len(),
             class_skill_groups: skills.len(),
             class_skill_grants: skills.values().map(Vec::len).sum(),
+            player_skills: combat_skills.players.len(),
+            player_template_skill_sets: template_skill_sets,
+            npc_skill_groups: combat_skills.npcs.len(),
+            npc_attack_skills: combat_skills
+                .npcs
+                .iter()
+                .map(|group| group.skills.len())
+                .sum(),
         },
     )
 }

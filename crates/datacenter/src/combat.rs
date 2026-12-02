@@ -2,23 +2,49 @@
 
 use std::{collections::HashMap, fs, io, path::Path};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     QuestNpc,
     cache::{null_to_default, read_json},
 };
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SkillImpact {
     #[serde(default, deserialize_with = "null_to_default")]
     pub delay_ms: i32,
     #[serde(default = "default_one_f32")]
     pub damage_multiplier: f32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub areas: Vec<SkillArea>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillArea {
+    pub radius: f32,
+    #[serde(default = "default_full_angle")]
+    pub angle: f32,
+    #[serde(default)]
+    pub offset: f32,
+    #[serde(default)]
+    pub max_targets: i32,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ProjectileSpec {
+    pub speed: f32,
+    pub range: f32,
+    pub radius: f32,
+    #[serde(default)]
+    pub launch_delay_ms: i32,
+    #[serde(default)]
+    pub visual_skill_id: u32,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SkillAnimSeq {
     #[serde(default, deserialize_with = "null_to_default")]
@@ -31,7 +57,7 @@ pub struct SkillAnimSeq {
     pub distance: f32,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct PlayerSkill {
     pub template_id: u32,
@@ -80,6 +106,10 @@ pub struct PlayerSkill {
     pub stage_durations_ms: Vec<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+    #[serde(default)]
+    pub next_skill_id: u32,
+    #[serde(default)]
+    pub projectile: Option<ProjectileSpec>,
 }
 
 fn default_crit_bp() -> u32 {
@@ -247,7 +277,7 @@ pub struct NpcSpawn {
     pub passive: bool,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct NpcAttackSkill {
     pub skill_id: u32,
@@ -262,19 +292,25 @@ pub struct NpcAttackSkill {
     pub attack_range: f32,
     #[serde(default = "default_one_f32")]
     pub damage_multiplier: f32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub impacts: Vec<SkillImpact>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub anim_seqs: Vec<SkillAnimSeq>,
+    #[serde(default)]
+    pub root_motion_distance: f32,
 }
 
 fn default_npc_duration_ms() -> u64 {
     1_400
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct NpcSkillGroup {
-    hunting_zone_id: u16,
-    template_id: u32,
+pub(crate) struct NpcSkillGroup {
+    pub(crate) hunting_zone_id: u16,
+    pub(crate) template_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
-    skills: Vec<NpcAttackSkill>,
+    pub(crate) skills: Vec<NpcAttackSkill>,
 }
 
 #[derive(Default)]

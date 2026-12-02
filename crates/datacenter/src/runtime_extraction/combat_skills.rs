@@ -1,0 +1,529 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    collections::{BTreeMap, HashSet},
+    io,
+};
+
+use crate::{
+    Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SkillAnimSeq, SkillArea,
+    SkillImpact, Value, combat::NpcSkillGroup,
+};
+
+use super::Attributes;
+
+pub(crate) struct CombatSkills {
+    pub(crate) players: Vec<PlayerSkill>,
+    pub(crate) npcs: Vec<NpcSkillGroup>,
+}
+
+pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
+    let mut players = BTreeMap::new();
+    let mut npcs = BTreeMap::<_, NpcSkillGroup>::new();
+    let mut seen_attacks = HashSet::new();
+    for sheet in doc.children(doc.root()?)? {
+        if doc.name(sheet)? != "SkillData" {
+            continue;
+        }
+        let zone = fields(doc, Some(sheet))?.integer("huntingZoneId", 0);
+        let zone = u16::try_from(zone.max(0))
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        for skill in doc.children(sheet)? {
+            let attrs = fields(doc, Some(skill))?;
+            let template_id = attrs.integer("templateId", 0) as u32;
+            let skill_id = attrs.integer("id", 0) as u32;
+            if skill_id == 0 {
+                continue;
+            }
+            if zone == 0 {
+                if (10_000..=20_000).contains(&template_id) {
+                    let row = player(doc, skill, &attrs, template_id, skill_id)?;
+                    players.insert((template_id, skill_id), row);
+                }
+            } else if template_id != 0
+                && u16::try_from(skill_id).is_ok()
+                && !seen_attacks.contains(&(zone, template_id, skill_id))
+                && let Some(row) = npc(doc, skill, &attrs, skill_id)?
+            {
+                seen_attacks.insert((zone, template_id, skill_id));
+                npcs.entry((zone, template_id))
+                    .or_insert_with(|| NpcSkillGroup {
+                        hunting_zone_id: zone,
+                        template_id,
+                        skills: Vec::new(),
+                    })
+                    .skills
+                    .push(row);
+            }
+        }
+    }
+    Ok(CombatSkills {
+        players: players.into_values().collect(),
+        npcs: npcs.into_values().collect(),
+    })
+}
+
+fn fields(doc: &Document, row: Option<Element<'_>>) -> io::Result<Attributes> {
+    Ok(Attributes(
+        row.map(|row| doc.attributes(row))
+            .transpose()?
+            .unwrap_or_default(),
+    ))
+}
+
+impl Attributes {
+    fn integer(&self, name: &str, fallback: i32) -> i32 {
+        match self.value(name) {
+            Some(Value::Integer(value)) => *value as i32,
+            Some(Value::Text(text)) => text.trim().parse().unwrap_or(fallback),
+            _ => fallback,
+        }
+    }
+
+    fn float(&self, name: &str, fallback: f32) -> f32 {
+        match self.value(name) {
+            Some(Value::Float(value)) => *value,
+            Some(Value::Integer(value)) => *value as f32,
+            _ => fallback,
+        }
+    }
+
+    fn float_or_text(&self, name: &str) -> f32 {
+        let value = self.float(name, 0.0);
+        if value <= 0.0 {
+            self.text(name).trim().parse().unwrap_or(value)
+        } else {
+            value
+        }
+    }
+}
+
+fn first_child<'a>(
+    doc: &'a Document,
+    parent: Option<Element<'a>>,
+    name: &str,
+) -> io::Result<Option<Element<'a>>> {
+    if let Some(parent) = parent {
+        for child in doc.children(parent)? {
+            if doc.name(child)? == name {
+                return Ok(Some(child));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn time_rate(attrs: &Attributes, minimum: f32) -> f32 {
+    let time_rate = attrs.float("timeRate", 1.0);
+    if time_rate > minimum && time_rate.is_finite() {
+        time_rate
+    } else {
+        1.0
+    }
+}
+
+fn finite(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() { value } else { fallback }
+}
+
+fn round_ms(value: f32) -> i32 {
+    value.round_ties_even() as i32
+}
+
+#[derive(Default)]
+struct Stages {
+    durations_ms: Vec<i32>,
+    animations: Vec<Vec<SkillAnimSeq>>,
+}
+
+impl Stages {
+    fn root_motion(&self) -> f32 {
+        let distance = self
+            .animations
+            .iter()
+            .flatten()
+            .map(|seq| seq.distance)
+            .sum();
+        finite(distance, 0.0).clamp(-800.0, 800.0)
+    }
+}
+
+fn read_stages(doc: &Document, action: Option<Element<'_>>, rate: f32) -> io::Result<Stages> {
+    let mut result = Stages::default();
+    let Some(list) = first_child(doc, action, "StageList")? else {
+        return Ok(result);
+    };
+    for stage in doc.children(list)? {
+        if doc.name(stage)? != "Stage" {
+            continue;
+        }
+        let mut sum_explicit = 0_i32;
+        let mut max_read_only = 0;
+        let mut animations = Vec::new();
+        for seq in doc.children(stage)? {
+            if doc.name(seq)? != "AnimSeq" {
+                continue;
+            }
+            let attrs = fields(doc, Some(seq))?;
+            let duration = attrs.integer("duration", 0);
+            let read_only = attrs.float_or_text("readOnlyDuration");
+            sum_explicit = sum_explicit.saturating_add(duration.max(0));
+            max_read_only = max_read_only.max(round_ms(read_only));
+            let seq_ms = if duration > 0 {
+                duration
+            } else {
+                round_ms(read_only)
+            };
+            let xy_rate = finite(
+                attrs.float("rootMotionXYRate", f32::NAN),
+                attrs.float("xyRate", 1.0),
+            );
+            let z_rate = finite(
+                attrs.float("rootMotionZRate", f32::NAN),
+                attrs.float("zRate", 1.0),
+            );
+            let distance = finite(
+                attrs.float("movingDistance", f32::NAN),
+                attrs.float("distance", 0.0),
+            );
+            if seq_ms > 0 || distance.abs() > 0.01 {
+                animations.push(SkillAnimSeq {
+                    duration_ms: round_ms(seq_ms as f32 / rate).clamp(0, 10_000) as u32,
+                    xy_rate: finite(xy_rate, 1.0),
+                    z_rate: finite(z_rate, 1.0),
+                    distance: finite(distance, 0.0).clamp(-1000.0, 1000.0),
+                });
+            }
+        }
+        let raw_ms = if sum_explicit > 0 {
+            sum_explicit
+        } else {
+            max_read_only
+        };
+        let duration = if raw_ms > 0 {
+            round_ms(raw_ms as f32 / rate).clamp(250, 4000)
+        } else {
+            650
+        };
+        result.durations_ms.push(duration);
+        result.animations.push(animations);
+    }
+    Ok(result)
+}
+
+fn read_impacts(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<Vec<SkillImpact>> {
+    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+        return Ok(Vec::new());
+    };
+    let mut timings = BTreeMap::<_, Vec<_>>::new();
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
+            continue;
+        };
+        let time = fields(doc, Some(targeting))?.integer("time", 0);
+        let delay = round_ms(time as f32 / rate).clamp(0, 30_000);
+        for area in doc.children(areas)? {
+            if doc.name(area)? != "Area" {
+                continue;
+            }
+            let attrs = fields(doc, Some(area))?;
+            let radius = attrs.float("maxRadius", 0.0);
+            if !radius.is_finite() || radius <= 0.0 || radius > 10_000.0 {
+                continue;
+            }
+            let angle = attrs.float("rangeAngle", 360.0);
+            let area = SkillArea {
+                radius,
+                angle: if angle > 0.0 && angle <= 360.0 {
+                    angle
+                } else {
+                    360.0
+                },
+                offset: finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0),
+                max_targets: attrs.integer("maxCount", 0).clamp(0, 64),
+            };
+            let areas = timings.entry(delay).or_default();
+            if !areas.contains(&area) {
+                areas.push(area);
+            }
+        }
+    }
+    Ok(timings
+        .into_iter()
+        .map(|(delay_ms, areas)| SkillImpact {
+            delay_ms,
+            areas,
+            damage_multiplier: 1.0,
+        })
+        .collect())
+}
+
+fn player(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    template_id: u32,
+    skill_id: u32,
+) -> io::Result<PlayerSkill> {
+    let kind = attrs.text("type");
+    let rate = time_rate(attrs, 0.05);
+    let precondition = first_child(doc, Some(skill), "Precondition")?;
+    let condition = fields(doc, precondition)?;
+    let cost = fields(doc, first_child(doc, precondition, "Cost")?)?;
+    let action = first_child(doc, Some(skill), "Action")?;
+    let invincible = fields(doc, first_child(doc, action, "MoveInvincible")?)?;
+    let redirect_skill_id = if kind == "change" {
+        fields(doc, first_child(doc, Some(skill), "ConnectSkill")?)?
+            .integer("redirectSkill", 0)
+            .max(0) as u32
+    } else {
+        0
+    };
+    let stages = read_stages(doc, action, rate)?;
+    let impacts = read_impacts(doc, skill, rate)?;
+    // Keep the first authored area if multiple areas have the same maximum radius.
+    let largest_area = impacts
+        .iter()
+        .flat_map(|impact| &impact.areas)
+        .rev()
+        .max_by(|a, b| a.radius.total_cmp(&b.radius));
+    let factor = |field| {
+        let value = finite(attrs.float(field, 1.0), 1.0);
+        if value < 0.0 { 1.0 } else { value.min(20.0) }
+    };
+    Ok(PlayerSkill {
+        template_id,
+        skill_id,
+        redirect_skill_id,
+        mp_cost: cost.integer("mp", 0).max(0),
+        cooldown_ms: condition.integer("coolTime", 0).max(0),
+        max_stacks: condition.integer("maxStack", 1).max(1),
+        cooldown_group: 0,
+        shared_cooldown_ms: 0,
+        invincible_ms: if invincible.integer("startTime", 0) == 0 {
+            invincible.integer("endTime", 0).clamp(0, 30_000)
+        } else {
+            0
+        },
+        hit_delay_ms: impacts.first().map_or(0, |impact| impact.delay_ms),
+        attack_range: largest_area.map_or_else(
+            || finite(attrs.float_or_text("attackRange"), 0.0),
+            |area| area.radius,
+        ),
+        attack_angle: largest_area.map_or(360.0, |area| area.angle),
+        offset_distance: largest_area.map_or(0.0, |area| area.offset),
+        is_non_damaging: matches!(kind, "counter" | "evade")
+            && attrs.text("totalAtk").trim().parse::<f32>() == Ok(0.0),
+        hit_on_release: matches!(kind, "charge" | "movingCharge"),
+        moves_caster: kind == "evade",
+        root_motion_distance: stages.root_motion(),
+        damage_multiplier: 1.0,
+        physical_factor: factor("physicalFactor"),
+        magical_factor: factor("magicalFactor"),
+        critical_chance_basis_points: 2500,
+        impacts,
+        stage_durations_ms: stages.durations_ms,
+        stage_anim_seqs: stages.animations,
+        next_skill_id: attrs.integer("nextSkill", 0).max(0) as u32,
+        projectile: projectile(doc, skill, attrs, skill_id, rate)?,
+    })
+}
+
+fn projectile(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    skill_id: u32,
+    rate: f32,
+) -> io::Result<Option<ProjectileSpec>> {
+    let Some(bullet) = first_child(doc, Some(skill), "Bullet")? else {
+        return Ok(None);
+    };
+    let bullet = fields(doc, Some(bullet))?;
+    let flight_ms = bullet.float("flyingDuration", 0.0);
+    let visual_skill_id = bullet.integer("shotSkill", 0);
+    // The existing GF profile estimates collision geometry for the Fireball category.
+    if flight_ms.is_finite()
+        && flight_ms > 0.0
+        && visual_skill_id > 0
+        && bullet.integer("startSkill", 0) as u32 == skill_id
+        && attrs
+            .text("category")
+            .split(',')
+            .any(|value| value.trim().parse() == Ok(5001_i32))
+    {
+        let range = 465.0;
+        return Ok(Some(ProjectileSpec {
+            speed: range * 1000.0 * rate / flight_ms,
+            range,
+            radius: 45.0,
+            launch_delay_ms: round_ms(bullet.float("detachTime", 0.0) / rate).max(0),
+            visual_skill_id: visual_skill_id as u32,
+        }));
+    }
+    Ok(None)
+}
+
+fn npc(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    skill_id: u32,
+) -> io::Result<Option<NpcAttackSkill>> {
+    if !matches!(
+        attrs.text("type"),
+        "normal" | "movingSkill" | "dash" | "combo" | "combo_instance"
+    ) || attrs
+        .text("totalAtk")
+        .trim()
+        .parse::<f32>()
+        .is_ok_and(|attack| attack <= 0.0)
+    {
+        return Ok(None);
+    }
+    let action = first_child(doc, Some(skill), "Action")?;
+    let rate = time_rate(attrs, 0.1);
+    let stages = read_stages(doc, action, rate)?;
+    if stages.durations_ms.is_empty() {
+        return Ok(None);
+    }
+    let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 4500);
+    let impacts = read_impacts(doc, skill, rate)?;
+    let hit = impacts.first().map_or(0, |impact| impact.delay_ms);
+    let hit_delay_ms = if hit > 0 {
+        hit.clamp(250, 300.max(duration - 100))
+    } else {
+        (duration * 55 / 100).clamp(350, 400.max(duration - 150))
+    };
+    let authored_range = finite(attrs.float_or_text("attackRange"), 0.0);
+    let range = if authored_range > 0.0 {
+        authored_range
+    } else {
+        130.0
+    };
+    let area_range = impacts
+        .iter()
+        .flat_map(|impact| &impact.areas)
+        .map(|area| area.radius + area.offset)
+        .reduce(f32::max)
+        .unwrap_or_default();
+    let range = if area_range > 0.0 {
+        range.min(area_range)
+    } else {
+        range
+    };
+    let duration = impacts
+        .last()
+        .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
+    Ok(Some(NpcAttackSkill {
+        skill_id,
+        duration_ms: duration as u64,
+        hit_delay_ms: hit_delay_ms as u64,
+        attack_range: range.clamp(1.0, 10_000.0),
+        damage_multiplier: 1.0,
+        impacts,
+        root_motion_distance: stages.root_motion(),
+        anim_seqs: stages.animations.into_iter().next().unwrap_or_default(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::StringTable;
+
+    fn element(name: u32, attrs: u32, count: u32, children: u32, child_count: u32) -> [u32; 6] {
+        [
+            name,
+            count | child_count << 16,
+            attrs << 16,
+            0,
+            children << 16,
+            0,
+        ]
+    }
+
+    #[test]
+    fn extracts_all_eligible_npc_attacks_in_order_without_repeating_ids() {
+        let skills = [1, 2, 3, 4, 5, 6, 7, 8, 9, 1];
+        let mut elements = vec![element(0, 0, 0, 1, 1), element(1, 0, 1, 2, 10)];
+        let mut attributes = vec![[6 | 1 << 16, 100, 0]];
+        for id in skills {
+            elements.push(element(0, attributes.len() as u32, 3, 12, 1));
+            attributes.extend([
+                [7 | 1 << 16, 42, 0],
+                [8 | 1 << 16, id, 0],
+                [9 | 3 << 16, 0, 0],
+            ]);
+        }
+        elements.extend([
+            element(2, 0, 0, 13, 1),
+            element(3, 0, 0, 14, 1),
+            element(4, 0, 0, 15, 1),
+            element(5, attributes.len() as u32, 1, 0, 0),
+        ]);
+        attributes.push([10 | 1 << 16, 720, 0]);
+
+        let mut bytes = Vec::new();
+        bytes.extend(elements.into_iter().flatten().flat_map(u32::to_le_bytes));
+        let attrs_start = bytes.len();
+        bytes.extend(attributes.into_iter().flatten().flat_map(u32::to_le_bytes));
+        let names_start = bytes.len();
+        let names = [
+            "SkillData",
+            "Action",
+            "StageList",
+            "Stage",
+            "AnimSeq",
+            "huntingZoneId",
+            "templateId",
+            "id",
+            "type",
+            "duration",
+        ];
+        let mut addresses = Vec::new();
+        for name in names {
+            let offset = ((bytes.len() - names_start) / 2) as u16;
+            addresses.extend([0, 0]);
+            addresses.extend(offset.to_le_bytes());
+            bytes.extend(name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        }
+        let addresses_start = bytes.len();
+        bytes.extend(addresses);
+        let strings_start = bytes.len();
+        bytes.extend("normal\0".encode_utf16().flat_map(u16::to_le_bytes));
+        let strings_end = bytes.len();
+
+        let doc = Document {
+            bytes,
+            version: 1,
+            elements: std::iter::once(0..attrs_start).collect(),
+            attributes: std::iter::once(attrs_start..names_start).collect(),
+            names: StringTable {
+                segments: std::iter::once(names_start..addresses_start).collect(),
+                addresses: addresses_start..strings_start,
+            },
+            strings: StringTable {
+                segments: std::iter::once(strings_start..strings_end).collect(),
+                addresses: 0..0,
+            },
+        };
+        let result = read(&doc).unwrap();
+        assert_eq!(result.npcs.len(), 1);
+        let group = &result.npcs[0];
+        assert_eq!((group.hunting_zone_id, group.template_id), (100, 42));
+        assert_eq!(
+            group
+                .skills
+                .iter()
+                .map(|skill| skill.skill_id)
+                .collect::<Vec<_>>(),
+            (1..=9).collect::<Vec<_>>()
+        );
+        assert_eq!(group.skills[8].duration_ms, 720);
+        assert_eq!(group.skills[8].anim_seqs[0].duration_ms, 720);
+    }
+}

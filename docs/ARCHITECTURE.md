@@ -39,9 +39,19 @@ A full export also writes `image.dat`, the byte-exact unpacked image. This retai
 
 ### Runtime catalog generation
 
-`tera-datacenter catalog` reads `image.dat` from a full extraction after checking its size and revision against `extraction_summary.json`. It writes deterministic `item_metadata.json` and `class_skills.json` into a new directory, then writes `catalog_manifest.json` with the format version, source revision and record counts. The item file includes category, level and cooldown maps. It includes the authored item level for entries with a cooldown and no equipment template.
+`tera-datacenter catalog` reads `image.dat` from a full extraction after checking its size and revision against `extraction_summary.json`. It writes deterministic `item_metadata.json`, `class_skills.json`, `player_skills.json`, `npc_skills.json` and `skills.tsv` into a new directory, then writes `catalog_manifest.json` with the format version, source revision and record counts. The item file includes category, level and cooldown maps. It includes the authored item level for entries with a cooldown and no equipment template.
 
-The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing the client image for those fields. For regular gameplay, copy them into a local copy of the complete normalized cache for the same DataCenter revision. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`. NPCs, spawns, quests and other gameplay tables still come from the complete cache.
+The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing the client image for those fields. For regular gameplay, copy them into a local copy of the complete normalized cache for the same DataCenter revision. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`. NPC templates, spawns, quests and other gameplay tables still come from the complete cache.
+
+| SkillData source | Projected fields |
+|---|---|
+| Sheet and skill identifiers | Hunting zone, template, skill ID and type. Player rows include all ranks for the supported player templates. The legacy `skills.tsv` index lists base ranks. |
+| `Precondition`, `Cost`, `ConnectSkill` and skill attributes | Cooldown, stacks, MP cost, default redirects, next skill, release and dodge flags, and physical and magical factors. |
+| `Action/StageList/Stage/AnimSeq` and `MoveInvincible` | Animation durations, root motion rates and distance, and invulnerability beginning at cast start. |
+| `TargetingList/Targeting/AreaList` | Ordered delays, radius, angle, offset and maximum targets. The projection retains the existing scalar reach and hit delay used by the Rust runtime. |
+| `Bullet` | Flight time, launch delay and visual skill for the Fireball category. The collision geometry remains the existing emulator estimate. |
+
+NPC attack groups retain unique eligible attacks in source order without the former eight-entry limit. The current NPC attack selector uses the configured reach and the first listed attack. The catalog retains additional impact geometry, projectile metadata, animation and chain fields for future runtime work.
 
 ## Solution Layout
 

@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Document, Element, QuestPosition, Value};
 
@@ -89,12 +89,12 @@ struct AmbientPlacement {
     patrol_points: Vec<QuestPosition>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default, Deserialize, Serialize)]
 pub(crate) struct Counts {
-    npc_templates: usize,
-    npc_spawns: usize,
-    ambient_npc_spawns: usize,
-    npc_spawns_without_template: usize,
+    pub(crate) npc_templates: usize,
+    pub(crate) npc_spawns: usize,
+    pub(crate) ambient_npc_spawns: usize,
+    pub(crate) npc_spawns_without_template: usize,
 }
 
 pub(crate) struct WorldNpcs {

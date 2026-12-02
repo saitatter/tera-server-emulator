@@ -18,6 +18,8 @@ The equipment and shop projection matches the schema 31 cache field by field and
 
 The final 13 tables match the local schema 31 cache field by field and in order, including 81,413 item-use rows, 8,528 villager dialogues, 849 villager services, 2,743 achievements, 230 Pegasus routes and 11,045 abnormalities. Numeric comparisons use binary32 for float fields. The complete Rust export covers all 26 data tables written by the current C# exporter. Two Rust runs produced byte-identical copies of all 29 files. A disposable Rust server loaded the generated directory and served status and all 1,337 shop products. [Runtime catalog generation](ARCHITECTURE.md#runtime-catalog-generation)
 
+The format 7 GF catalog verified all 28 table checksums and the unpacked extraction checksum. The audit listed 1,186 distinct unresolved references in the generated projection. The largest groups were 479 villager dialogue NPC references, 355 quest objective NPC references and 222 class skill grants lacking a matching player skill ID. Format 6 validation reported the same reference count. Independent hashes matched the manifest, and repeat generation and audit were byte-identical. Validation rejected a same-size edit, an incorrect source digest and a mismatched task count. [Catalog validation](ARCHITECTURE.md#catalog-validation)
+
 ## Rust port verification
 
 The Shadetree relog log identifies Argon Predator (`828:5000`) as the source of repeated 115 HP hits. NPC visibility now reaches the combat simulation after spawn frames have been written to the session. A desktop relog is still needed to verify rendering.

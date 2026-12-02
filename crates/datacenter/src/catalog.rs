@@ -7,11 +7,19 @@ use std::{
     path::Path,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{ItemCatalog, PlayerSkill, export, items::ITEM_METADATA_FILE, runtime_extraction};
 
-#[derive(Serialize)]
+mod integrity;
+mod references;
+
+pub use integrity::{audit, validate};
+
+const FORMAT_VERSION: u32 = 7;
+
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(test, derive(Default))]
 struct Manifest {
     catalog_format_version: u32,
     extraction_format_version: u32,
@@ -38,7 +46,11 @@ struct Manifest {
     teleports: usize,
     shop_items: usize,
     item_use: usize,
-    service_tables: BTreeMap<&'static str, usize>,
+    service_tables: BTreeMap<String, usize>,
+    #[serde(default)]
+    source_image_sha256: Option<String>,
+    #[serde(default)]
+    files: BTreeMap<String, integrity::FileIntegrity>,
 }
 
 fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usize> {
@@ -93,7 +105,7 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     export::write_json(
         &output.join("catalog_manifest.json"),
         &Manifest {
-            catalog_format_version: 6,
+            catalog_format_version: FORMAT_VERSION,
             extraction_format_version: source.format_version,
             datacenter_revision: source.datacenter_revision,
             equipment_levels: items.equipment.len(),
@@ -125,7 +137,12 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
             teleports: objects.teleports.len(),
             shop_items: item_tables.shop.len(),
             item_use: item_tables.item_use.len(),
-            service_tables,
+            service_tables: service_tables
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+            source_image_sha256: Some(integrity::sha256(&document.bytes)),
+            files: integrity::file_inventory(output)?,
         },
     )
 }

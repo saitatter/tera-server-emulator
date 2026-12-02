@@ -42,7 +42,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Generate equipment statistics and shop tables in Rust. Compare all fields against the GF cache and verify the Rust shop endpoint.
 - [x] Generate the remaining world and service tables in Rust. Verify all 13 against the GF cache and start the Rust server directly from the generated catalog.
 - [ ] Port the optional world-content overlay importer and verify its local configuration output.
-- [ ] Add interpretation and reference audits, compatibility metadata, validation, version diffs and extraction/loading benchmarks. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
+- [x] Validate catalog compatibility, hashes and record integrity in Rust. Audit the full extraction and report unresolved catalog references.
+- [ ] Expand interpretation and runtime coverage reports, add version diffs and extraction/loading benchmarks, and integrate the validation pipeline into CI. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*

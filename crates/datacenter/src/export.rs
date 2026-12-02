@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Document, Element, StringTable, word};
 
-const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT_VERSION: u32 = 1;
 
 #[derive(Serialize)]
 struct Text {

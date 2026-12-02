@@ -67,6 +67,12 @@ The quest projection combines `Quest`, `StrSheet_Quest`, `QuestDialog` and `Ques
 
 The export also includes villager dialogue keys and service classifications, achievements and their item rewards, Pegasus routes, and item-use records linked to mount vehicles. Progression and service tables cover abnormalities, glyph costs and passivities, crafting and extraction recipes, enchanting profiles, inventory expansion and skill polishing. The manifest reports their record counts. Runtime interpretation and behavioral verification are separate milestones for these tables.
 
+### Catalog validation
+
+`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. Format 7 manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image. Format 6 catalogs support structural validation and report zero verified checksums.
+
+`audit --input --catalog` additionally checks the full extraction against the manifest and reports unresolved references by source table, record and field. The checked relationships cover NPC placements, quest prerequisites and objectives, work-object destinations, skill redirects and grants, item references, villager records, achievements, recipes and crest passivities. Unresolved references remain visible for investigation, including references to targets outside the current projection. File corruption, missing files, incompatible formats and structural inconsistencies fail validation. Audits write JSON to standard output or to a new file selected by `--output`.
+
 ## Solution Layout
 
 ```text

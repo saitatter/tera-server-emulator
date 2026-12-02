@@ -226,6 +226,43 @@ fn output_options(
     })
 }
 
+fn check_catalog(args: &[OsString], audit: bool) -> io::Result<()> {
+    use std::io::Write;
+    let mut directory = None;
+    let mut input = None;
+    let mut output = None;
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let value = args
+            .next()
+            .ok_or_else(|| invalid(format!("Missing value for {}", flag.to_string_lossy())))?;
+        let target = match flag.to_str() {
+            Some("--catalog") if directory.is_none() => &mut directory,
+            Some("--input") if audit && input.is_none() => &mut input,
+            Some("--output") if audit && output.is_none() => &mut output,
+            _ => {
+                return Err(invalid(format!(
+                    "Unexpected option {}",
+                    flag.to_string_lossy()
+                )));
+            }
+        };
+        *target = Some(PathBuf::from(value));
+    }
+    let directory = directory.ok_or_else(|| invalid("Missing --catalog directory"))?;
+    if !audit {
+        return catalog::validate(&directory, &mut io::stdout().lock());
+    }
+    let input = input.ok_or_else(|| invalid("Missing --input directory"))?;
+    if let Some(output) = output {
+        let mut report = Vec::new();
+        catalog::audit(&input, &directory, &mut report)?;
+        fs::File::create_new(output)?.write_all(&report)
+    } else {
+        catalog::audit(&input, &directory, &mut io::stdout().lock())
+    }
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.iter().any(|arg| arg == "--help") {
@@ -233,6 +270,8 @@ fn main() -> io::Result<()> {
             "tera-datacenter inspect [--input FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]\n\
              tera-datacenter extract [--input FILE] --output NEW_DIRECTORY [--sheet NAME]...\n\
              tera-datacenter catalog --input EXTRACTED_DIRECTORY --output NEW_DIRECTORY\n\
+             tera-datacenter validate --catalog CATALOG_DIRECTORY\n\
+             tera-datacenter audit --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY [--output REPORT_JSON]\n\
              tera-datacenter find-string <NEEDLE> [DATACENTER_FILE]\n\
              tera-datacenter patch-datacenter <PATCH_JSON> [DATACENTER_FILE]\n\
              tera-datacenter restore-datacenter [DATACENTER_FILE]"
@@ -258,6 +297,8 @@ fn main() -> io::Result<()> {
                     .ok_or_else(|| invalid("Missing --input directory"))?;
                 return catalog::generate(&input, &options.output);
             }
+            "validate" => return check_catalog(&args[1..], false),
+            "audit" => return check_catalog(&args[1..], true),
             "find-string" => {
                 let needle = args
                     .get(1)

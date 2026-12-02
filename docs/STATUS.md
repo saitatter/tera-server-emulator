@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Rust port verification
+
+The Rust schema codecs pass 392 synthetic C# wire fixtures covering default and populated versions of all 196 shared packet definitions. The Rust DataCenter reader opened GF revision 387463 and enumerated 651 unique sheet names. SQLite lobby create and list passed an encrypted C# interoperability smoke. The GPUI application builds on Windows. Desktop IPC and gameplay parity still need verification.
+
 ## Verified Target Client
 
 | Field | Value |

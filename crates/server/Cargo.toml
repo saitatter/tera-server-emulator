@@ -1,0 +1,13 @@
+[package]
+name = "tera-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tera-database = {path="../database"}
+getrandom = "0.3"
+tera-crypto = {path="../crypto"}
+tera-protocol = {path="../protocol"}
+tokio = {version="1",features=["rt-multi-thread","macros","net","io-util"]}

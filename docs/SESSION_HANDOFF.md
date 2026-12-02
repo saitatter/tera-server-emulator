@@ -1,5 +1,9 @@
 # Session Handoff
 
+## Rust migration
+
+The owner requested a full Rust port with a GPUI launcher. Cargo builds the Windows launcher, standalone portal, game transport, lobby persistence, schema generator and DataCenter reader. A C# client exercised encrypted version negotiation, all four arbiter replies, character creation and the subsequent populated lobby list against Rust with a disposable SQLite database. The desktop client and GPUI were not launched. Gameplay currently runs on the .NET server. See the [migration roadmap](../ROADMAP.md#rust-migration).
+
 ## Current Setup
 - **Repository:** `tera-server-emulator` (branch `main`, C# / .NET 9, AGPL-3.0). Machine-specific paths and local-only notes live in the gitignored `docs/LOCAL_NOTES.md`.
 - **Target Client:** GF EU `115.02` x64 (`TERA.exe`, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`), configured via `--client` / `TERA_CLIENT_EXE` and `TERA_DATACENTER_PATH`.

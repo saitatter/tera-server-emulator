@@ -1,0 +1,93 @@
+# GF 115.02 layouts ported from the handwritten lobby serializers.
+packet C_CHECK_USERNAME {
+    string Name;
+}
+packet C_STR_EVALUATE_LIST {
+    string Name;
+    uint32 Type;
+}
+packet S_STR_EVALUATE_LIST {
+    string Name;
+    uint32 Type;
+    uint32 Result;
+}
+packet C_CREATE_USER {
+    string Name;
+    bytes Details;
+    bytes Shape;
+    int32 Gender;
+    int32 Race;
+    int32 Class;
+    fixedbytes<8> Appearance;
+    bool IsSecond;
+    int32 Appearance2 = 100;
+}
+struct LobbySlot {
+    int32 CharacterId;
+    int32 Slot;
+}
+packet C_CHANGE_USER_LOBBY_SLOT_ID {
+    array<LobbySlot> Positions;
+}
+struct LobbyTransform {
+    float Scale = 1.0f;
+    pad<30> RotationAndTranslation;
+}
+struct LobbyEntry {
+    pad<4> CustomStrings;
+    string Name;
+    blob Details;
+    blob Shape;
+    string Guild;
+    int32 Id;
+    int32 Gender;
+    int32 Race;
+    int32 Class;
+    int32 Level;
+    int64 Hp;
+    int32 Mp;
+    int32 WorldId;
+    int32 GuardId;
+    int32 SectionId;
+    pad<4> DungeonDifficulty;
+    int64 LastLogout;
+    pad<13> Deletion;
+    fixedbytes<48> Equipment;
+    fixedbytes<8> Appearance;
+    pad<22> AccountFlags;
+    pad<92> ModelsAndDyes;
+    fixedbytes<24> Styles;
+    pad<4> BodyDye;
+    uint32 WeaponEnchant;
+    int64 RestXp;
+    int64 MaxRestXp = 100000;
+    bool ShowFace = true;
+    LobbyTransform Head;
+    LobbyTransform Face;
+    LobbyTransform Back;
+    bool UsedTransform;
+    bool IsNew;
+    int32 Tutorial;
+    bool ShowStyle = true;
+    int32 Appearance2;
+    int32 AchievementPoints;
+    int32 Laurel = -1;
+    pad<18> Reserved;
+    int32 Slot;
+    pad<13> GuildAwakeningSalesAndPet;
+    float ItemLevel;
+    uint32 AdventureCoins = 1000;
+    uint32 MaxAdventureCoins = 1000;
+}
+packet S_GET_USER_LIST {
+    array<LobbyEntry> Characters;
+    bool Veteran;
+    int32 Bonus;
+    int32 MaxCharacters = 8;
+    bool First = true;
+    bool More;
+    int32 DeletionTime;
+    int32 DeletionLevel = 40;
+    int32 ExpireHour1;
+    int32 ExpireHour2 = 24;
+}

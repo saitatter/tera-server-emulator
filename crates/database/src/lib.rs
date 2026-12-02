@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use rusqlite::{Connection, Result, params};
+use std::path::Path;
+use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};
+
+pub struct Store(Connection);
+pub const CHARACTER_LIMIT: i32 = 8;
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        let db = Connection::open(path)?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        Ok(Self(db))
+    }
+    pub fn can_create(&self, account: &str) -> Result<bool> {
+        self.0.query_row(
+            "SELECT count(*) < ?2 FROM characters WHERE account_name=?1",
+            params![account, CHARACTER_LIMIT],
+            |r| r.get(0),
+        )
+    }
+    pub fn name_available(&self, name: &str) -> Result<bool> {
+        self.0.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM characters WHERE name=?1)",
+            [name],
+            |r| r.get(0),
+        )
+    }
+    pub fn create(&self, account: &str, c: &C_CREATE_USER) -> Result<bool> {
+        Ok(self.0.execute("INSERT INTO characters(account_name,name,gender,race,class,details,shape,appearance,appearance2,lobby_slot,created_at_unix,last_logout_time)
+        SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,COALESCE(MAX(lobby_slot),0)+1,unixepoch(),unixepoch() FROM characters WHERE account_name=?1 HAVING COUNT(*) < ?10 ON CONFLICT(name) DO NOTHING",
+        params![account,c.Name,c.Gender,c.Race,c.Class,c.Details,c.Shape,c.Appearance,c.Appearance2,CHARACTER_LIMIT])?==1)
+    }
+    pub fn delete(&self, account: &str, id: i32) -> Result<bool> {
+        Ok(self.0.execute(
+            "DELETE FROM characters WHERE account_name=?1 AND id=?2",
+            params![account, id],
+        )? == 1)
+    }
+    pub fn slots(&mut self, account: &str, positions: &[LobbySlot]) -> Result<()> {
+        let tx = self.0.transaction()?;
+        for p in positions {
+            tx.execute(
+                "UPDATE characters SET lobby_slot=?3 WHERE account_name=?1 AND id=?2",
+                params![account, p.CharacterId, p.Slot],
+            )?;
+        }
+        tx.commit()
+    }
+    pub fn list(&self, account: &str) -> Result<Vec<LobbyEntry>> {
+        let mut stmt=self.0.prepare("SELECT c.id,name,gender,race,class,level,hp,mp,world_id,guard_id,section_id,
+        COALESCE(NULLIF(last_logout_time,0),created_at_unix),appearance,details,shape,appearance2,lobby_slot,
+        (SELECT COUNT(*)*15 FROM character_quests q WHERE q.character_id=c.id AND q.completed!=0)
+        FROM characters c WHERE account_name=?1 ORDER BY lobby_slot,id")?;
+        let mut entries = stmt
+            .query_map([account], |r| {
+                let level = r.get(5)?;
+                let app: Vec<u8> = r.get(12)?;
+                let mut appearance = [0; 8];
+                let n = app.len().min(8);
+                appearance[..n].copy_from_slice(&app[..n]);
+                let points = r.get(17)?;
+                Ok(LobbyEntry {
+                    Id: r.get(0)?,
+                    Name: r.get(1)?,
+                    Gender: r.get(2)?,
+                    Race: r.get(3)?,
+                    Class: r.get(4)?,
+                    Level: level,
+                    IsNew: level == 1,
+                    Hp: r.get(6)?,
+                    Mp: r.get(7)?,
+                    WorldId: r.get(8)?,
+                    GuardId: r.get(9)?,
+                    SectionId: r.get(10)?,
+                    LastLogout: r.get(11)?,
+                    Appearance: appearance,
+                    Details: r.get(13)?,
+                    Shape: r.get(14)?,
+                    Appearance2: r.get(15)?,
+                    Slot: r.get(16)?,
+                    AchievementPoints: points,
+                    Laurel: if points > 0 { 0 } else { -1 },
+                    ..Default::default()
+                })
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        let mut items=self.0.prepare("SELECT slot,item_id,enchant FROM inventory_items WHERE character_id=?1 AND container=14 ORDER BY db_id")?;
+        for entry in &mut entries {
+            let mut rows = items.query([entry.Id])?;
+            while let Some(row) = rows.next()? {
+                let slot: i32 = row.get(0)?;
+                let id: u32 = row.get(1)?;
+                for (slots, bytes) in [
+                    (
+                        &[1, 6, 7, 3, 4, 5, -1, 8, 9, 11, 12, 13][..],
+                        &mut entry.Equipment[..],
+                    ),
+                    (&[14, 15, 18, 16, 17, 21][..], &mut entry.Styles[..]),
+                ] {
+                    if let Some(i) = slots.iter().position(|&s| s == slot && s >= 0) {
+                        bytes[i * 4..i * 4 + 4].copy_from_slice(&id.to_le_bytes());
+                    }
+                }
+                if slot == 1 {
+                    entry.WeaponEnchant = row.get(2)?;
+                }
+            }
+        }
+        Ok(entries)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn character_limit_name_and_account_ownership() {
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        for index in 0..CHARACTER_LIMIT {
+            let req = C_CREATE_USER {
+                Name: format!("Character{index}"),
+                ..Default::default()
+            };
+            assert!(db.create("one", &req).unwrap());
+            assert!(!db.create("two", &req).unwrap());
+        }
+        assert!(!db.can_create("one").unwrap());
+        assert!(
+            !db.create(
+                "one",
+                &C_CREATE_USER {
+                    Name: "Extra".into(),
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+        );
+        let first = db.list("one").unwrap().remove(0);
+        assert!(db.list("two").unwrap().is_empty());
+        assert!(!db.delete("two", first.Id).unwrap());
+        db.slots(
+            "two",
+            &[LobbySlot {
+                CharacterId: first.Id,
+                Slot: 55,
+            }],
+        )
+        .unwrap();
+        assert_eq!(db.list("one").unwrap()[0].Slot, 1);
+        assert!(db.delete("one", first.Id).unwrap());
+        assert!(db.can_create("one").unwrap());
+    }
+}

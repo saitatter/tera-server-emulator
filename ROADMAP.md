@@ -2,6 +2,16 @@
 
 Development milestones for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**.
 
+## Rust migration
+
+- [x] Compile the GF opcode registry and typed codecs from the shared schemas, verify against the C# encoders, port SHA-0 and Pike, and exercise encrypted arbiter login.
+- [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.
+- [x] Create and list a character against SQLite through the encrypted Rust server.
+- [ ] Port character selection, world bootstrap, catalog extraction and local gameplay overlays.
+- [ ] Match inventory, quests, NPC simulation, combat, social systems, timed effects and persistence through existing end-to-end flows.
+- [ ] Complete launcher settings, server management, multibox and admin UI in GPUI. Verify IPC and world entry on the Windows desktop before cutover.
+- [ ] Port the remaining maintenance tools and replace .NET entry points after parity verification.
+
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*
 - [x] .NET 9 solution scaffold under AGPL-3.0 (`Tera.Crypto`, `Tera.Protocol`, `Tera.Server`, `Tera.Portal`, `Tera.Launcher`)
 - [x] Clean-room SHA-0 + Bluehole/Pike stream cipher (`Tera.Crypto`) verified against FIPS 180 and Pike keystream vectors

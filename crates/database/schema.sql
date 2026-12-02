@@ -1,0 +1,131 @@
+-- SPDX-License-Identifier: AGPL-3.0-only
+CREATE TABLE IF NOT EXISTS inventory_items (
+    db_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    container INTEGER NOT NULL DEFAULT 0,
+    slot INTEGER NOT NULL,
+    amount INTEGER NOT NULL DEFAULT 1,
+    enchant INTEGER NOT NULL DEFAULT 0,
+    soulbound INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
+CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS character_companions (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS character_gathering (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    node_id INTEGER NOT NULL,
+    ready_at INTEGER NOT NULL,
+    PRIMARY KEY (character_id, node_id)
+);
+CREATE TABLE IF NOT EXISTS broker_listings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    seller INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    price INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS broker_proceeds (
+    seller INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS character_learned_skills (
+    character_id INTEGER NOT NULL,
+    skill_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, skill_id)
+);
+CREATE TABLE IF NOT EXISTS character_client_settings (
+    character_id INTEGER PRIMARY KEY,
+    settings_blob BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_client_settings (
+    account_name TEXT PRIMARY KEY,
+    settings_blob BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS character_active_crests (
+    character_id INTEGER NOT NULL,
+    crest_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, crest_id)
+);
+CREATE TABLE IF NOT EXISTS character_visited_sections (
+    character_id INTEGER NOT NULL,
+    map_id INTEGER NOT NULL,
+    guard_id INTEGER NOT NULL,
+    section_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, map_id, guard_id, section_id)
+);
+
+CREATE TABLE IF NOT EXISTS characters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_name TEXT NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    gender INTEGER NOT NULL,
+    race INTEGER NOT NULL,
+    class INTEGER NOT NULL,
+    appearance BLOB NOT NULL,
+    details BLOB NOT NULL,
+    shape BLOB NOT NULL,
+    appearance2 INTEGER NOT NULL DEFAULT 100,
+    level INTEGER NOT NULL DEFAULT 1,
+    exp INTEGER NOT NULL DEFAULT 0,
+    hp INTEGER NOT NULL DEFAULT 5000,
+    mp INTEGER NOT NULL DEFAULT 2000,
+    money INTEGER NOT NULL DEFAULT 100000,
+    world_id INTEGER NOT NULL DEFAULT 1,
+    guard_id INTEGER NOT NULL DEFAULT 2,
+    section_id INTEGER NOT NULL DEFAULT 8,
+    zone_id INTEGER NOT NULL DEFAULT 5,
+    x REAL NOT NULL DEFAULT 16260.0,
+    y REAL NOT NULL DEFAULT 1253.0,
+    z REAL NOT NULL DEFAULT -4410.0,
+    heading INTEGER NOT NULL DEFAULT 0,
+    lobby_slot INTEGER NOT NULL DEFAULT 1,
+    last_logout_time INTEGER NOT NULL DEFAULT 0,
+    created_at_unix INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_characters_account ON characters(account_name);
+
+CREATE TABLE IF NOT EXISTS character_friends (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_id INTEGER NOT NULL,
+    friend_name TEXT NOT NULL COLLATE NOCASE,
+    UNIQUE(character_id, friend_name)
+);
+CREATE INDEX IF NOT EXISTS idx_friends_char ON character_friends(character_id);
+CREATE TABLE IF NOT EXISTS character_blocked_users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_id INTEGER NOT NULL,
+    blocked_name TEXT NOT NULL COLLATE NOCASE,
+    UNIQUE(character_id, blocked_name)
+);
+CREATE INDEX IF NOT EXISTS idx_blocked_char ON character_blocked_users(character_id);
+
+CREATE TABLE IF NOT EXISTS character_quests (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    step INTEGER NOT NULL DEFAULT 1,
+    progress INTEGER NOT NULL DEFAULT 0,
+    target_count INTEGER NOT NULL DEFAULT 3,
+    completed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS quest_objective_progress (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    task_id INTEGER NOT NULL,
+    objective_index INTEGER NOT NULL,
+    progress INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id, task_id, objective_index)
+);
+CREATE TABLE IF NOT EXISTS quest_completion_times (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    completion_time INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);

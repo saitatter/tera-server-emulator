@@ -2,6 +2,10 @@
 
 **tera-server-emulator** is a modular **.NET 9 (C#)** solution organized by responsibility so networking, cryptography, protocol serialization, launcher IPC, and game logic stay cleanly decoupled.
 
+## Rust workspace
+
+The Cargo workspace under `crates/` has separate crates for transport crypto, generated protocol types, SQLite persistence, the DataCenter image, the game server, the HTTP portal and the GPUI launcher. The launcher owns the hidden Win32 message window on the GPUI thread and associates IPC replies with the client PID. Cargo generates protocol code into its build directory using the tracked opcode TSV and schemas.
+
 ## Solution Layout
 
 ```text

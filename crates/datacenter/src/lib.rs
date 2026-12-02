@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use aes::{
+    Aes128,
+    cipher::{BlockEncrypt, KeyInit},
+};
+use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
+use std::{
+    io::{self, Read, Write},
+    ops::Range,
+};
+
+pub const GF_KEY: [u8; 16] = [
+    0x33, 0x47, 0xa1, 0x74, 0xf9, 0x04, 0x0d, 0x47, 0x68, 0xa0, 0xb0, 0x55, 0x58, 0xdc, 0x86, 0x6b,
+];
+pub const GF_IV: [u8; 16] = [
+    0xe4, 0x90, 0x56, 0x28, 0x21, 0xaf, 0x3e, 0x11, 0x76, 0xc9, 0x8d, 0x3c, 0xb9, 0xec, 0x46, 0x01,
+];
+fn malformed() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid DataCenter image")
+}
+fn cfb(bytes: &mut [u8], key: &[u8; 16], iv: &[u8; 16], encrypt: bool) {
+    let cipher = Aes128::new(key.into());
+    let mut feedback = *iv;
+    for chunk in bytes.chunks_mut(16) {
+        cipher.encrypt_block((&mut feedback).into());
+        for (byte, mask) in chunk.iter_mut().zip(&mut feedback) {
+            let input = *byte;
+            *byte ^= *mask;
+            *mask = if encrypt { *byte } else { input };
+        }
+    }
+}
+pub fn unpack(mut encrypted: Vec<u8>, key: &[u8; 16], iv: &[u8; 16]) -> io::Result<Vec<u8>> {
+    cfb(&mut encrypted, key, iv, false);
+    let mut raw = Vec::new();
+    ZlibDecoder::new(encrypted.get(4..).ok_or_else(malformed)?).read_to_end(&mut raw)?;
+    Ok(raw)
+}
+pub fn pack(raw: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> io::Result<Vec<u8>> {
+    let len = u32::try_from(raw.len()).map_err(|_| malformed())?;
+    let mut encoder = ZlibEncoder::new(len.to_le_bytes().to_vec(), Compression::default());
+    encoder.write_all(raw)?;
+    let mut output = encoder.finish()?;
+    cfb(&mut output, key, iv, true);
+    Ok(output)
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+impl Reader<'_> {
+    fn take(&mut self, len: usize) -> io::Result<Range<usize>> {
+        let end = self
+            .pos
+            .checked_add(len)
+            .filter(|&n| n <= self.bytes.len())
+            .ok_or_else(malformed)?;
+        let range = self.pos..end;
+        self.pos = end;
+        Ok(range)
+    }
+    fn count(&mut self) -> io::Result<usize> {
+        let range = self.take(4)?;
+        Ok(u32::from_le_bytes(self.bytes[range].try_into().unwrap()) as usize)
+    }
+    fn segments(&mut self, width: usize) -> io::Result<Vec<Range<usize>>> {
+        let n = self.count()?;
+        let mut segments = Vec::new();
+        for _ in 0..n {
+            let count = self.count()?;
+            self.take(4)?;
+            segments.push(self.take(count.checked_mul(width).ok_or_else(malformed)?)?);
+        }
+        Ok(segments)
+    }
+    fn strings(&mut self, buckets: usize) -> io::Result<StringTable> {
+        let segments = self.segments(2)?;
+        for _ in 0..buckets {
+            let count = self.count()?;
+            self.take(count.checked_mul(16).ok_or_else(malformed)?)?;
+        }
+        let count = self.count()?.saturating_sub(1);
+        Ok(StringTable {
+            segments,
+            addresses: self.take(count * 4)?,
+        })
+    }
+}
+struct StringTable {
+    segments: Vec<Range<usize>>,
+    addresses: Range<usize>,
+}
+pub struct Document {
+    bytes: Vec<u8>,
+    pub version: u32,
+    elements: Vec<Range<usize>>,
+    attributes: Vec<Range<usize>>,
+    names: StringTable,
+    strings: StringTable,
+}
+fn word(bytes: &[u8], pos: usize) -> usize {
+    u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as usize
+}
+#[derive(Clone, Copy)]
+pub struct Element<'a>(&'a [u8]);
+#[derive(Debug)]
+pub enum Value {
+    Integer(u32),
+    Float(f32),
+    Bool(bool),
+    Text(String),
+}
+impl Document {
+    pub fn parse(bytes: Vec<u8>) -> io::Result<Self> {
+        let mut r = Reader {
+            bytes: &bytes,
+            pos: 0,
+        };
+        r.take(12)?;
+        let version = r.count()? as u32;
+        r.take(16)?;
+        let unknown = r.count()?;
+        r.take(unknown * 8)?;
+        let attributes = r.segments(12)?;
+        let elements = r.segments(24)?;
+        let strings = r.strings(1024)?;
+        let names = r.strings(512)?;
+        let document = Self {
+            bytes,
+            version,
+            elements,
+            attributes,
+            names,
+            strings,
+        };
+        document.root()?;
+        Ok(document)
+    }
+    fn text(&self, table: &StringTable, addr: &[u8]) -> io::Result<String> {
+        let seg = table.segments.get(word(addr, 0)).ok_or_else(malformed)?;
+        let bytes = self.bytes[seg.clone()]
+            .get(word(addr, 2) * 2..)
+            .ok_or_else(malformed)?;
+        Ok(char::decode_utf16(
+            bytes
+                .chunks_exact(2)
+                .map(|p| word(p, 0) as u16)
+                .take_while(|&w| w != 0),
+        )
+        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect())
+    }
+    fn name_at(&self, index: usize) -> io::Result<String> {
+        if index == 0 {
+            return Ok(String::new());
+        }
+        let pos = (index - 1) * 4;
+        let addr = self.bytes[self.names.addresses.clone()]
+            .get(pos..pos + 4)
+            .ok_or_else(malformed)?;
+        self.text(&self.names, addr)
+    }
+    pub fn name(&self, element: Element<'_>) -> io::Result<String> {
+        self.name_at(word(element.0, 0))
+    }
+    pub fn root(&self) -> io::Result<Element<'_>> {
+        let seg = self.elements.first().ok_or_else(malformed)?;
+        Ok(Element(
+            self.bytes[seg.clone()].get(..24).ok_or_else(malformed)?,
+        ))
+    }
+    fn records(
+        &self,
+        segments: &[Range<usize>],
+        addr: &[u8],
+        count: usize,
+        width: usize,
+    ) -> io::Result<&[u8]> {
+        if count == 0 {
+            return Ok(&[]);
+        }
+        let start = word(addr, 2) * width;
+        let seg = segments.get(word(addr, 0)).ok_or_else(malformed)?;
+        self.bytes[seg.clone()]
+            .get(start..start + count * width)
+            .ok_or_else(malformed)
+    }
+    pub fn children(&self, parent: Element<'_>) -> io::Result<impl Iterator<Item = Element<'_>>> {
+        Ok(self
+            .records(&self.elements, &parent.0[16..], word(parent.0, 6), 24)?
+            .chunks_exact(24)
+            .map(Element))
+    }
+    pub fn attributes(&self, element: Element<'_>) -> io::Result<Vec<(String, Value)>> {
+        self.records(&self.attributes, &element.0[8..], word(element.0, 4), 12)?
+            .chunks_exact(12)
+            .map(|a| {
+                let raw = u32::from_le_bytes(a[4..8].try_into().unwrap());
+                let val = match word(a, 2) {
+                    1 => Value::Integer(raw),
+                    2 => Value::Float(f32::from_bits(raw)),
+                    5 => Value::Bool(raw != 0),
+                    _ => Value::Text(self.text(&self.strings, &a[4..])?),
+                };
+                Ok((self.name_at(word(a, 0))?, val))
+            })
+            .collect()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn packed_roundtrip() {
+        let data = b"DataCenter with a partial final block";
+        assert_eq!(
+            unpack(pack(data, &GF_KEY, &GF_IV).unwrap(), &GF_KEY, &GF_IV).unwrap(),
+            data
+        );
+    }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "tera-portal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum = "0.8"
+serde_json = "1"
+tokio = { version = "1", features = ["macros","rt-multi-thread","net"] }

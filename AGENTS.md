@@ -15,7 +15,7 @@ Write and maintain all project documentation in English, as explicitly requested
 
 `main` is the clean source-only publication branch under **GNU AGPL-3.0**. Keep game binaries, extracted client assets, `DataCenter` dumps, packet captures, SQLite databases, local filesystem paths, and any third-party proprietary server references out of Git. Store machine-specific paths and local-only notes exclusively in gitignored files (e.g., `docs/LOCAL_NOTES.md`).
 
-Goal: make the final official **TERA Online PC** client (**Gameforge EU `115.02` x64**) playable with a clean-room, open-source local/LAN server emulator written 100% in **C# (.NET 9)**.
+Goal: make the final official **TERA Online PC** client (**Gameforge EU `115.02` x64**) playable with a clean-room, open-source local/LAN server emulator written in **Rust**, with **GPUI** for the Windows launcher. The existing .NET solution is the behavior and interoperability baseline during the port.
 
 ## Environment and configuration
 

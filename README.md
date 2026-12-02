@@ -1,8 +1,12 @@
 # TERA Online — Offline & LAN Server Emulator (`GF 115.02` x64)
 
-A clean-room, open-source **TERA Online** PC server emulator and custom launcher written in **C# (.NET 9)**, targeting the final official PC client (**Gameforge EU `115.02` x64**).
+A clean-room, open-source **TERA Online** PC server emulator and custom launcher being ported from **C# (.NET 9)** to **Rust** with a **GPUI** launcher, targeting the final official PC client (**Gameforge EU `115.02` x64**).
 
 Run the unmodified `TERA.exe` client locally or over LAN with native Bluehole/Pike stream cipher cryptography, typed binary packet serialization, a dependency-free `WM_COPYDATA` launcher, and an automated xUnit test suite.
+
+## Rust workspace
+
+On Windows with Rust 1.93 or later, run `cargo build --workspace --locked` and `cargo test --workspace --locked`. The Rust server currently supports encrypted login and character management. Use the .NET server for gameplay during the port. The GPUI launcher accepts `cargo run -p tera-launcher -- --client <path-to-TERA.exe>` from an interactive desktop. Run `cargo run -p tera-portal` for the HTTP portal.
 
 ## Supported Client
 

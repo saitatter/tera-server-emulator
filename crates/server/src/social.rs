@@ -6,9 +6,9 @@ use tera_database::{ContactList, Store};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    lobby::{Database, with_database},
     online::{Players, find_player},
     party::Parties,
+    persistence::{Database, with_database},
     world::Visit,
 };
 

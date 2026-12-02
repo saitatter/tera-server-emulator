@@ -14,8 +14,8 @@ use tera_protocol::{
 };
 
 use crate::{
-    lobby::{Database, with_database},
     online::{Player, Players, find_player},
+    persistence::{Database, with_database},
     social::system_chat,
 };
 

@@ -2,6 +2,8 @@
 
 ## Rust port verification
 
+The session and HTTP reorganization passed 43 Rust tests. Coverage includes fragmented encrypted input during peer delivery, ordered quest item effects and catalog-independent onboarding. A headless HTTP check exercised status, shop HTML, catalog, invalid purchase and GM announcement responses.
+
 The modularity refactor passed all 40 Rust tests. New regression coverage checks the status JSON fields and coordinate rounding, exact and multiple level thresholds, and parcel rollback and single payout after retry. The extracted GPUI views compile on Windows. Interactive verification of those views is pending.
 
 The Rust storefront handler verified native type 9 contracts, mixed purchase and sale baskets, server pricing, no extra charge when repeating a commit against an empty basket, and rollback for stale sale slots, insufficient funds or a full inventory. It closes the contract when the character leaves the configured range. The checks use encrypted headless clients and disposable SQLite state.

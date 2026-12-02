@@ -76,7 +76,7 @@ async fn configured_companion_registration_consumes_the_selected_owned_stack_onc
 async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("test.db");
-    let db = test_store(&database);
+    let db = empty_inventory_fixture(&database);
     {
         let connection = rusqlite::Connection::open(&database).unwrap();
         connection

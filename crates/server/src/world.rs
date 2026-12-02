@@ -6,10 +6,10 @@ use crate::{
     companions,
     dialog::Dialogs,
     gathering::Gathering,
-    lobby::{Database, with_database},
     npcs::{WorldSpace, broadcast_space_except},
     online::{Player, Players, game_id},
     party::Parties,
+    persistence::{Database, with_database},
     vitals::Vitals,
     work_objects::WorkObjects,
 };
@@ -96,14 +96,13 @@ impl Visit {
         parties: Parties,
         account: String,
         packet: &[u8],
-        seed_starter: bool,
     ) -> io::Result<Option<Self>> {
         let id = i32::read(packet, &mut 4)?;
         with_database(db.clone(), move |store| {
             let hidden_tracked_quests =
                 store.hidden_tracked_quests(id).map_err(io::Error::other)?;
             let mut state = store.select(&account, id).map_err(io::Error::other)?;
-            if seed_starter && let Some(selected) = state.as_mut() {
+            if let Some(selected) = state.as_mut() {
                 store
                     .ensure_starter_items(selected.character.Id)
                     .map_err(io::Error::other)?;

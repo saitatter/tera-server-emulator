@@ -1,8 +1,12 @@
 # Session Handoff
 
+## Rust server directory refactor
+
+Implemented the quest, HTTP and session module layout, shared blocking database access, catalog-independent starter seeding and launcher changelog extraction. The existing encrypted two-client test delivered a whisper between the halves of a frame header and decoded the next request. Onboarding passed with zero and twelve NPC templates. A disposable headless instance served all five HTTP routes. See the [architecture](ARCHITECTURE.md#server-module-layout). Desktop client validation remains pending.
+
 ## Rust directory and dependency review (2026-12-02)
 
-The [architecture review](ARCHITECTURE.md#proposed-server-module-layout) proposes incremental quest, HTTP and session directories. Start with the four copies of quest task item conversion. The review also identifies shared SQLite access owned by the lobby module, a starter-equipment heuristic and launcher changelog ownership. This investigation updated documentation only.
+The [architecture review](ARCHITECTURE.md#server-module-layout) proposes incremental quest, HTTP and session directories. Start with the four copies of quest task item conversion. The review also identifies shared SQLite access owned by the lobby module, a starter-equipment heuristic and launcher changelog ownership. This investigation updated documentation only.
 
 ## Rust modularity implementation (2026-12-02)
 

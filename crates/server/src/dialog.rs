@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::quests::effects::task_item_changes;
 
 use std::{collections::HashMap, io, sync::Arc};
 
 use tera_database::{CharacterProgression, QuestEffects, QuestItemChange, QuestStart, SavedQuest};
-use tera_datacenter::{
-    JournalQuest, JournalTask, QuestActorService, QuestNpc, QuestReward, RuntimeCatalog,
-};
+use tera_datacenter::{JournalQuest, QuestActorService, QuestNpc, QuestReward, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    actors, inventory, journal,
-    lobby::{Database, with_database},
-    merchant,
+    actors, inventory, merchant,
     npcs::WorldNpcs,
+    persistence::{Database, with_database},
     progression::calculate_progression,
+    quests::journal,
     social::system_chat,
     territory,
     world::Visit,
@@ -1173,36 +1172,4 @@ async fn credit_contact_objectives(
         }
     }
     Ok(frames)
-}
-
-fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
-    let mut changes = Vec::new();
-    for item in &task.consumed_items {
-        if item.item_id != 0 && item.amount > 0 {
-            changes.push(QuestItemChange {
-                item: item.item_id,
-                amount: -item.amount,
-                restore_missing: false,
-            });
-        }
-    }
-    for item in &task.granted_items {
-        if item.item_id != 0 && item.amount > 0 {
-            changes.push(QuestItemChange {
-                item: item.item_id,
-                amount: item.amount,
-                restore_missing: false,
-            });
-        }
-    }
-    for item in &task.restored_items {
-        if item.item_id != 0 && item.amount > 0 {
-            changes.push(QuestItemChange {
-                item: item.item_id,
-                amount: item.amount,
-                restore_missing: true,
-            });
-        }
-    }
-    changes
 }

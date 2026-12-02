@@ -8,8 +8,8 @@ use tokio::time::Instant;
 
 use crate::{
     actors,
-    lobby::{Database, with_database},
     online::Online,
+    persistence::{Database, with_database},
     social::system_chat,
     world::Visit,
 };

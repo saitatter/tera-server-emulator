@@ -4,7 +4,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 
 ## Rust migration
 
-- [ ] Consolidate the four quest item-effect conversions, then group HTTP handlers and extract session transport in independent changes. See the [module layout and regression checks](docs/ARCHITECTURE.md#proposed-server-module-layout).
+- [x] Consolidate quest inventory effects, group HTTP handlers, extract session transport and remove NPC-count gating from starter inventory. See the [server module layout](docs/ARCHITECTURE.md#server-module-layout).
 
 - [x] Extract online player state, shared progression rules, SQLite parcel persistence and GPUI views. [Verification and desktop follow-up](docs/SESSION_HANDOFF.md#rust-modularity-implementation-2026-12-02).
 

@@ -207,14 +207,20 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
 
 #[tokio::test]
 async fn new_character_gets_lobby_starter_gear_full_vitals_and_opening_quest() {
+    for npc_count in [0, 12] {
+        verify_onboarding(npc_count).await;
+    }
+}
+
+async fn verify_onboarding(npc_count: usize) {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("test.db");
     let db = Arc::new(Mutex::new(Store::open(&database).unwrap()));
-    // Populate >10 NPC templates so starter equipment seeding is enabled, plus quest 59901.
+    // The same loadout must be available regardless of NPC catalog size.
     let mut npcs_tsv = String::from(
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tunused\tisVillager\tname\n",
     );
-    for id in 1..=12 {
+    for id in 1..=npc_count {
         npcs_tsv.push_str(&format!("599\t{id}\t0\t1\t1000\t0\t1\tNpc{id}\n"));
     }
     std::fs::write(temp.path().join("npcs.tsv"), npcs_tsv).unwrap();

@@ -10,6 +10,13 @@ use tera_database::Store;
 use tera_protocol::{packets::*, wire::Packet};
 
 use super::*;
+use crate::session::transport::read_frame;
+use tera_crypto::Session;
+use tera_protocol::{field_u16, frame, opcode};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+};
 
 mod combat;
 mod inventory;
@@ -125,7 +132,7 @@ async fn start_test_world(
     host_test_world(db, Arc::default(), solo_zone, 2).await
 }
 
-fn test_store(path: &Path) -> lobby::Database {
+fn test_store(path: &Path) -> persistence::Database {
     let db = Arc::new(Mutex::new(Store::open(path).unwrap()));
     for (account, name) in [("first", "Alice"), ("second", "Boris")] {
         db.lock()
@@ -142,8 +149,21 @@ fn test_store(path: &Path) -> lobby::Database {
     db
 }
 
+// These characters have already used or discarded their starter loadout.
+fn empty_inventory_fixture(path: &Path) -> persistence::Database {
+    let store = test_store(path);
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO equipment_seeded SELECT id FROM characters;
+         INSERT INTO inventory_seeded SELECT id FROM characters;",
+        )
+        .unwrap();
+    store
+}
+
 async fn host_test_world(
-    db: lobby::Database,
+    db: persistence::Database,
     catalog: Arc<RuntimeCatalog>,
     solo_zone: Option<i32>,
     connections: usize,

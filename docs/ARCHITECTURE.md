@@ -4,17 +4,16 @@
 
 ## Rust workspace
 
-### Proposed server module layout
+### Server module layout
 
-The December 2 source review counted 26 Rust files directly under `crates/server/src`. The following paths are proposals within that crate. Each directory groups code with a shared reason to change.
+| Module | Responsibility |
+| --- | --- |
+| `quests/` | Journal snapshots and ordered inventory effects for quest tasks. Combat, dialog, gathering, consumables and territory use the same conversion. Each event handler still owns objective matching and its transaction. |
+| `http/` | Router and application state, with separate status, shop and GM handlers. HTTP database operations use the blocking-task helper in `persistence.rs`. |
+| `session/` | TCP handshake and encrypted framing in `transport.rs`; session dispatch, mailbox delivery and optional deadlines in `dispatch.rs`. A pending frame read remains pinned across timer and mailbox events. |
+| `persistence.rs` | Shared database handle and blocking SQLite access used by async handlers. |
 
-| Priority | Proposed modules | Evidence and verification |
-| --- | --- | --- |
-| 1 | `quests/effects.rs` and `quests/journal.rs` | Combat and dialog each define `task_item_changes`. Gathering and territory assemble the same ordered lists of consumed, granted and restored items inline. Share that conversion first. Test ordering, signs, empty entries and restoration flags. Keep event-specific objective matching and transaction boundaries with each caller. |
-| 2 | `http/{status,shop,gm}.rs` with router assembly in `http/mod.rs` | All three endpoints currently live in `status.rs`, alongside shop HTML. Keep the existing routes, response bodies and status codes. Extract the database handle and blocking-task helper from `lobby.rs` into a sibling `persistence.rs`. Route synchronous SQLite work in async handlers such as GM mail through that helper. |
-| 3 | `session/{transport,dispatch}.rs` | The TCP handshake, frame reader and writer, gameplay dispatch and process startup share `main.rs`. Keep the pending frame read alive across mailbox and timer events and keep outbound encryption ordered. Move the optional deadline wait out of gathering since combat, work objects and abnormalities use it too. Verify a partial frame interrupted by a timer or mailbox event before restructuring the loop. |
-
-Two independent follow-ups have narrower scope. Starter equipment currently depends on the same NPC-template-count threshold at two session call sites. Identify the intended starter-data requirement and cover both sparse and full catalogs before replacing that proxy. In the launcher, `server.rs` handles local processes and HTTP probes as well as running Git for the changelog. A sibling `changelog.rs` can own that last responsibility without changing the GPUI views.
+Starter equipment and potions use the built-in loadout and per-character SQLite seed markers. The catalog's NPC population is independent of onboarding. In the launcher, `changelog.rs` owns Git history lookup and `server.rs` owns local server management and probes.
 
 ### Implemented workspace
 

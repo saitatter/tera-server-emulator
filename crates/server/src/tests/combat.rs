@@ -7,7 +7,7 @@ use tera_database::{Container, QuestStart};
 async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
-    let db = test_store(&path);
+    let db = empty_inventory_fixture(&path);
 
     // Seed an active kill quest (3001) requiring 1 kill of NPC 9:501.
     db.lock()
@@ -377,7 +377,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
 async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
-    let db = test_store(&path);
+    let db = empty_inventory_fixture(&path);
     let parcel_id = db
         .lock()
         .unwrap()

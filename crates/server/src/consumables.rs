@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::quests::effects::task_item_changes;
 
 use std::{io, sync::Arc, time::Duration};
 
-use tera_database::{QuestEffects, QuestItemChange, QuestTransition};
+use tera_database::{QuestEffects, QuestTransition};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{packets::*, wire::Packet};
 
 use crate::{
-    dialog, inventory, journal,
-    lobby::{Database, with_database},
+    dialog, inventory,
+    persistence::{Database, with_database},
+    quests::journal,
     social::system_chat,
     world::Visit,
 };
@@ -121,20 +123,7 @@ async fn try_use_quest_item(
                 } else {
                     (0, 0)
                 };
-                let mut items = Vec::new();
-                for (group, sign, restore_missing) in [
-                    (&task.consumed_items, -1, false),
-                    (&task.granted_items, 1, false),
-                    (&task.restored_items, 1, true),
-                ] {
-                    items.extend(group.iter().filter_map(|item| {
-                        (item.item_id != 0 && item.amount > 0).then_some(QuestItemChange {
-                            item: item.item_id,
-                            amount: item.amount * sign,
-                            restore_missing,
-                        })
-                    }));
-                }
+                let items = task_item_changes(task);
                 let transition = QuestTransition {
                     next_step,
                     next_target_count,

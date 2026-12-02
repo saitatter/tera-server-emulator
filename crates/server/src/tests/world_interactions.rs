@@ -114,7 +114,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
 async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_reconnect() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
-    let db = test_store(&path);
+    let db = empty_inventory_fixture(&path);
     let catalog = rules(
         &temp,
         r#"{"GatheringNodes":[{
@@ -288,7 +288,7 @@ async fn learned_companion_follows_and_leaves_with_its_owner() {
 async fn territory_quests_start_on_entry_and_credit_only_new_crossings() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
-    let db = test_store(&path);
+    let db = empty_inventory_fixture(&path);
     let area = |territory, x1, x2| {
         format!(
             r#"{{
@@ -394,7 +394,7 @@ async fn territory_quests_start_on_entry_and_credit_only_new_crossings() {
 async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_ups() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
-    let db = test_store(&path);
+    let db = empty_inventory_fixture(&path);
     let quests = r#"[
         {
             "QuestId": 2001,
@@ -642,7 +642,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
 async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
-    let db = test_store(&path);
+    let db = empty_inventory_fixture(&path);
     db.lock()
         .unwrap()
         .accept_quest(

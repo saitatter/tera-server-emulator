@@ -7,7 +7,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     inventory,
-    lobby::{Database, with_database},
+    persistence::{Database, with_database},
     world::Visit,
 };
 

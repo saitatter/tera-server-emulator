@@ -1,33 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use std::{
-    io,
-    sync::{Arc, Mutex},
-};
-use tera_database::Store;
+use crate::persistence::{Database, with_database};
+use std::io;
 use tera_protocol::{frame, invalid, opcode, packets::*, wire::Packet};
-
-pub type Database = Arc<Mutex<Store>>;
-
-pub async fn with_database<T: Send + 'static>(
-    db: Database,
-    action: impl FnOnce(&mut Store) -> io::Result<T> + Send + 'static,
-) -> io::Result<T> {
-    tokio::task::spawn_blocking(move || {
-        let mut db = db
-            .lock()
-            .map_err(|_| io::Error::other("database lock poisoned"))?;
-        action(&mut db)
-    })
-    .await
-    .map_err(io::Error::other)?
-}
-
 pub async fn dispatch(
     db: Database,
     account: String,
     code: u16,
     packet: Vec<u8>,
-    seed_starter: bool,
 ) -> io::Result<Option<Vec<u8>>> {
     with_database(db, move |db| {
         let valid =
@@ -35,18 +14,16 @@ pub async fn dispatch(
         let reply = match code {
             opcode::C_GET_USER_LIST => {
                 let mut characters = db.list(&account).map_err(io::Error::other)?;
-                if seed_starter {
-                    let mut seeded = false;
-                    for entry in &characters {
-                        if entry.Equipment == [0; 48] {
-                            db.ensure_starter_equipment(entry.Id, entry.Class)
-                                .map_err(io::Error::other)?;
-                            seeded = true;
-                        }
+                let mut seeded = false;
+                for entry in &characters {
+                    if entry.Equipment == [0; 48] {
+                        db.ensure_starter_equipment(entry.Id, entry.Class)
+                            .map_err(io::Error::other)?;
+                        seeded = true;
                     }
-                    if seeded {
-                        characters = db.list(&account).map_err(io::Error::other)?;
-                    }
+                }
+                if seeded {
+                    characters = db.list(&account).map_err(io::Error::other)?;
                 }
                 S_GET_USER_LIST {
                     Characters: characters,
@@ -80,11 +57,9 @@ pub async fn dispatch(
                         .create_with_id(&account, &req)
                         .map_err(io::Error::other)?
                     {
-                        if seed_starter {
-                            db.ensure_starter_equipment(id, req.Class)
-                                .map_err(io::Error::other)?;
-                            db.ensure_starter_items(id).map_err(io::Error::other)?;
-                        }
+                        db.ensure_starter_equipment(id, req.Class)
+                            .map_err(io::Error::other)?;
+                        db.ensure_starter_items(id).map_err(io::Error::other)?;
                         true
                     } else {
                         false

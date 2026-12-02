@@ -16,8 +16,9 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
 use crate::{
-    dialog, inventory, journal,
-    lobby::{Database, with_database},
+    dialog, inventory,
+    persistence::{Database, with_database},
+    quests::journal,
     world::Visit,
 };
 

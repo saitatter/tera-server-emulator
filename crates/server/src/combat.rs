@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::quests::effects::task_item_changes;
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -8,7 +9,7 @@ use std::{
 };
 
 use tera_database::{CharacterProgression, QuestEffects, QuestItemChange};
-use tera_datacenter::{JournalTask, QuestNpc, RuntimeCatalog, SkillAnimSeq};
+use tera_datacenter::{QuestNpc, RuntimeCatalog, SkillAnimSeq};
 use tera_protocol::{
     opcode,
     packets::*,
@@ -16,9 +17,10 @@ use tera_protocol::{
 };
 
 use crate::{
-    dialog, inventory, journal,
-    lobby::{Database, with_database},
+    dialog, inventory,
     npcs::{GOLD_ITEM_ID, WorldNpcs, npc_key_exp, npc_quest_key},
+    persistence::{Database, with_database},
+    quests::journal,
     social::system_chat,
     vitals::Vitals,
     world::Visit,
@@ -1376,38 +1378,6 @@ async fn credit_kill_objectives(
         frames.extend(dialog::refresh_markers(db, catalog, visit).await?);
     }
     Ok(frames)
-}
-
-fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
-    let mut changes = Vec::new();
-    for item in &task.consumed_items {
-        if item.item_id != 0 && item.amount > 0 {
-            changes.push(QuestItemChange {
-                item: item.item_id,
-                amount: -item.amount,
-                restore_missing: false,
-            });
-        }
-    }
-    for item in &task.granted_items {
-        if item.item_id != 0 && item.amount > 0 {
-            changes.push(QuestItemChange {
-                item: item.item_id,
-                amount: item.amount,
-                restore_missing: false,
-            });
-        }
-    }
-    for item in &task.restored_items {
-        if item.item_id != 0 && item.amount > 0 {
-            changes.push(QuestItemChange {
-                item: item.item_id,
-                amount: item.amount,
-                restore_missing: true,
-            });
-        }
-    }
-    changes
 }
 
 fn dist_sq(a: [f32; 3], b: [f32; 3]) -> f32 {

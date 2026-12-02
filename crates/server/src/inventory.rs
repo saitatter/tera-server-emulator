@@ -13,7 +13,7 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    lobby::{Database, with_database},
+    persistence::{Database, with_database},
     world::Visit,
 };
 

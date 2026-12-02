@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod changelog;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 mod ipc;
 mod server;
 mod settings;
@@ -46,7 +48,7 @@ struct Launcher {
     server_name: String,
     players: Vec<server::OnlinePlayer>,
     branch: String,
-    commits: Vec<server::CommitEntry>,
+    commits: Vec<changelog::CommitEntry>,
     page: usize,
     gm_output: Vec<String>,
     ipc_logs: Vec<String>,
@@ -103,7 +105,7 @@ impl Launcher {
         let executor = cx.background_executor().clone();
         cx.spawn(async move |view, cx| {
             let (branch, commits) = executor
-                .spawn(async move { server::load_changelog(&root) })
+                .spawn(async move { changelog::load_changelog(&root) })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.branch = branch;
@@ -263,7 +265,7 @@ impl Launcher {
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = Settings::load()?;
-    let (branch, commits) = server::load_changelog(&settings.root);
+    let (branch, commits) = changelog::load_changelog(&settings.root);
     let ipc = ipc::Broker::new()?;
     Application::new().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1060.), px(680.)), cx);

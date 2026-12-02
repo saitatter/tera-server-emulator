@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::quests::effects::task_item_changes;
 
 use std::{collections::HashMap, io, sync::Arc};
 
-use tera_database::{QuestEffects, QuestItemChange, QuestStart, QuestTransition};
+use tera_database::{QuestEffects, QuestStart, QuestTransition};
 use tera_datacenter::RuntimeCatalog;
 
 use crate::{
-    lobby::{Database, with_database},
+    persistence::{Database, with_database},
     world::Visit,
 };
 
@@ -111,23 +112,7 @@ pub async fn apply(
             } else {
                 (0, 0)
             };
-            let mut items = Vec::new();
-            for (group, sign, restore_missing) in [
-                (&task.consumed_items, -1, false),
-                (&task.granted_items, 1, false),
-                (&task.restored_items, 1, true),
-            ] {
-                items.extend(
-                    group
-                        .iter()
-                        .filter(|item| item.item_id != 0 && item.amount > 0)
-                        .map(|amount| QuestItemChange {
-                            item: amount.item_id,
-                            amount: amount.amount * sign,
-                            restore_missing,
-                        }),
-                );
-            }
+            let items = task_item_changes(task);
             let transition = QuestTransition {
                 next_step,
                 next_target_count,

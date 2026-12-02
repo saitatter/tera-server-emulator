@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::quests::effects::task_item_changes;
 
 use std::{
     collections::{HashMap, HashSet},
-    future, io,
+    io,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -10,14 +11,15 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tera_database::{QuestEffects, QuestItemChange, QuestTransition};
+use tera_database::{QuestEffects, QuestTransition};
 use tera_datacenter::{GatheringNode, QuestPosition, RuntimeCatalog, distance_squared};
 use tera_protocol::{opcode, packets::*, wire::Packet};
-use tokio::time::{self, Instant};
+use tokio::time::Instant;
 
 use crate::{
-    dialog, inventory, journal,
-    lobby::{Database, with_database},
+    dialog, inventory,
+    persistence::{Database, with_database},
+    quests::journal,
     world::Visit,
 };
 
@@ -291,14 +293,6 @@ fn finish_packet(user: u64, node: u64, result: i32) -> io::Result<Vec<u8>> {
     .encode()
 }
 
-pub async fn wait(deadline: Option<Instant>) {
-    if let Some(deadline) = deadline {
-        time::sleep_until(deadline).await;
-    } else {
-        future::pending::<()>().await;
-    }
-}
-
 pub fn dispatch(visit: &mut Visit, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
     let user = visit.game_id();
     if code == opcode::C_COLLECTION_PICKEND && packet.len() == 16 {
@@ -468,20 +462,7 @@ pub async fn tick(
                     } else {
                         (0, 0)
                     };
-                    let mut items = Vec::new();
-                    for (group, sign, restore_missing) in [
-                        (&task.consumed_items, -1, false),
-                        (&task.granted_items, 1, false),
-                        (&task.restored_items, 1, true),
-                    ] {
-                        items.extend(group.iter().filter_map(|item| {
-                            (item.item_id != 0 && item.amount > 0).then_some(QuestItemChange {
-                                item: item.item_id,
-                                amount: item.amount * sign,
-                                restore_missing,
-                            })
-                        }));
-                    }
+                    let items = task_item_changes(task);
                     let transition = QuestTransition {
                         next_step,
                         next_target_count,

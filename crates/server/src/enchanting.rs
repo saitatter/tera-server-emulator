@@ -61,7 +61,10 @@ pub async fn dispatch(
             if request.Type != CONTRACT {
                 return Ok(None);
             }
-            if visit.enchant_contract.is_some_and(|(id, _)| id == request.Id) {
+            if visit
+                .enchant_contract
+                .is_some_and(|(id, _)| id == request.Id)
+            {
                 visit.enchant_contract = None;
                 return Ok(Some(vec![
                     S_CANCEL_CONTRACT {
@@ -133,10 +136,14 @@ pub async fn dispatch(
             })
             .await?;
             let Some((item, level, equipped)) = result else {
-                return Ok(Some(system_chat("Enchant failed: check item, materials and gold.")?));
+                return Ok(Some(system_chat(
+                    "Enchant failed: check item, materials and gold.",
+                )?));
             };
             let mut frames = inventory::refresh_after_upgrade(db, catalog, visit, equipped).await?;
-            frames.extend(system_chat(&format!("Enchanted item #{item} to +{level}!"))?);
+            frames.extend(system_chat(&format!(
+                "Enchanted item #{item} to +{level}!"
+            ))?);
             Ok(Some(frames))
         }
         _ => Ok(None),

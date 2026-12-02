@@ -363,7 +363,13 @@ async fn enchant_contract_enforces_rules_and_persists_equipment() {
     let equipment = alice.receive::<S_ITEMLIST>().await;
     assert_eq!(equipment.Items[0].Enchant, 1);
     alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
-    assert_eq!(alice.receive::<S_USER_EXTERNAL_CHANGE>().await.WeaponEnchant, 1);
+    assert_eq!(
+        alice
+            .receive::<S_USER_EXTERNAL_CHANGE>()
+            .await
+            .WeaponEnchant,
+        1
+    );
     assert!(alice.receive::<S_CHAT>().await.Message.contains("+1"));
     alice.send(request(100)).await;
     assert!(alice.receive::<S_CHAT>().await.Message.contains("failed"));

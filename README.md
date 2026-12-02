@@ -51,7 +51,14 @@ Using a configured companion item registers it and consumes one unit of the sele
 
 Rust accepts eligible territorial quests on world entry or when a character crosses into a configured `StartArea`. In normalized `quests.json`, a reach task uses `Kind: 8`, an `Area` polygon with vertical bounds, and an objective with matching `TerritoryId` and `RequiredCount`. Its item consumption, grants and restoration apply on step advancement. Set `AutoComplete: true` on a quest whose final reach step completes it. NPC dialog now supports offers, turn-ins, visit and delivery task credit, reward previews, class-filtered item rewards, progression and automatic follow-ups. Other scripted quest triggers, marker reconciliation and desktop parity remain in progress.
 
-Run `cargo run -p tera-portal` for the standalone HTTP portal. For read-only DataCenter inspection, run `cargo run -p tera-datacenter -- --help`.
+Run `cargo run -p tera-portal` for the standalone HTTP portal. The Rust DataCenter tool supports read-only inspection and raw extraction. Omit `--input` to use `TERA_DATACENTER_PATH` or the default relative client path.
+
+```powershell
+cargo run -p tera-datacenter --locked -- inspect --input "<client-DataCenter-path>"
+cargo run -p tera-datacenter --release --locked -- extract --input "<client-DataCenter-path>" --output data/extracted-115 --sheet SkillData
+```
+
+Omit `--sheet` for a full export. Use a new directory under the ignored `data/` directory. A full export includes the unpacked image and can use several gigabytes. The file format and inventory reports are described in [DataCenter extraction](docs/ARCHITECTURE.md#datacenter-extraction).
 
 Format Rust files with the official `cargo fmt --all`. CI checks the result with stable Rust.
 

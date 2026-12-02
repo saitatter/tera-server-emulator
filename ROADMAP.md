@@ -31,6 +31,14 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Port glyphs/crests, native mail/parcel UI, unstuck, local `/shop` HTTP UI & `/api/gm/command` bridge, GPUI launcher multiboxing/GM console/log viewer, and DataCenter UTF-16LE string patcher CLI (`find-string`, `patch-datacenter`, `restore-datacenter`).
 - [ ] Verify IPC, GPUI launcher, and full world gameplay on the Windows desktop with unmodified `TERA.exe` before retiring the .NET entry points.
 
+## Gameplay Fidelity v3
+
+- [x] Add Rust `inspect --input` and full or selective `extract`. Preserve the ordered tree, duplicate occurrences, raw records and the full unpacked image. Generate structural inventory reports. [Extraction format](docs/ARCHITECTURE.md#datacenter-extraction)
+- [x] Remove the 24-entry cap from cached template skill grants.
+- [ ] Generate the existing normalized runtime catalog in Rust and measure parity against the current cache. Start with item and class skill data already projected by the Rust reader.
+- [ ] Add interpretation and reference audits, compatibility metadata, validation, version diffs and extraction/loading benchmarks. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
+- [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
+
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*
 - [x] .NET 9 solution scaffold under AGPL-3.0 (`Tera.Crypto`, `Tera.Protocol`, `Tera.Server`, `Tera.Portal`, `Tera.Launcher`)
 - [x] Clean-room SHA-0 + Bluehole/Pike stream cipher (`Tera.Crypto`) verified against FIPS 180 and Pike keystream vectors

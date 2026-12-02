@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Gameplay Fidelity v3: native DataCenter export (2026-12-02)
+
+The Rust CLI now supports `inspect --input` and full or selective `extract`. The export retains source-order occurrences, original attribute and element words, exact float bits and invalid UTF-16 code units. A full export includes the unpacked image. The report inventories source structure and flags unclassified type codes separately from interpreted gameplay data. Cached template skill grants retain all IDs, including entries after the former 24-skill cap. See [DataCenter extraction](ARCHITECTURE.md#datacenter-extraction).
+
+The installed GF DataCenter matched the documented SHA-256. The optimized full export completed in about 53 seconds and wrote about 9.83 GB across four files. The image revision and the per-sheet totals agree with the summary. Two selective exports of `ItemData` and `EquipmentData` produced byte-identical JSON and reports with the sheet arguments reversed. The Rust workspace build, formatting, Clippy with warnings denied and all 47 tests passed. The .NET solution built without warnings and all 71 tests passed.
+
+The next v3 milestone is the Rust `catalog` command, starting from the existing item and class skill projections and checking parity against the current normalized cache. See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3).
+
 ## Argon Predator visibility after relog
 
 The local Rust log records repeated 115 HP hits from Argon Predator (`828:5000`) in the Shadetree encounter. That run does not include matching spawn diagnostics, so it establishes the damage source without establishing what the client rendered. Source review found that NPC visibility was shared with the simulation before the session wrote its spawn frames. The session now publishes new visibility after the writes and withdraws hidden NPCs before sending despawns. The new `[NpcSpawn] Sent` diagnostic associates the game ID with the receiving character. Recheck a desktop relog during quest `59906`, task 5, and compare the spawn and hit lines for the same game ID.

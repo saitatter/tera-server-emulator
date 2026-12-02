@@ -1,5 +1,11 @@
 # Research & Implementation Status
 
+## Rust DataCenter extraction
+
+The installed GF `115.02` DataCenter SHA-256 matched the verified target below. The full export of revision `387463` contains 651 distinct sheet names, 27,356 sheet occurrences, 15,969,023 element occurrences and 58,154,661 attributes. The aggregate totals include the root. Every unclassified attribute resolved to a string candidate in this file. The raw type codes are available for further interpretation.
+
+Two selective exports of `EquipmentData` and `ItemData` produced identical files with the selection arguments reversed. Together they contain 22 sheet occurrences, 133,841 elements and 6,162,300 attributes, including the root. Synthetic tests verify duplicate occurrences, raw float bits, invalid UTF-16, unknown type codes and cycle rejection. [Extraction format](ARCHITECTURE.md#datacenter-extraction)
+
 ## Rust port verification
 
 The Shadetree relog log identifies Argon Predator (`828:5000`) as the source of repeated 115 HP hits. NPC visibility now reaches the combat simulation after spawn frames have been written to the session. A desktop relog is still needed to verify rendering.

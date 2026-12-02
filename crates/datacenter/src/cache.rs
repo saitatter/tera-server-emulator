@@ -521,11 +521,7 @@ impl RuntimeCatalog {
             .filter_map(|line| {
                 let (template, ids) = line.split_once('\t')?;
                 let template = template.parse().ok()?;
-                let ids = ids
-                    .split(',')
-                    .filter_map(|id| id.parse().ok())
-                    .take(24)
-                    .collect();
+                let ids = ids.split(',').filter_map(|id| id.parse().ok()).collect();
                 Some((template, ids))
             })
             .collect();

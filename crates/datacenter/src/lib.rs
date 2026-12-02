@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod cache;
 mod combat;
+pub mod export;
 mod interactions;
 mod items;
 pub mod patcher;
@@ -175,31 +176,44 @@ impl Document {
     }
 
     fn text(&self, table: &StringTable, addr: &[u8]) -> io::Result<String> {
+        Ok(char::decode_utf16(self.text_units(table, addr)?)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect())
+    }
+
+    fn text_units(
+        &self,
+        table: &StringTable,
+        addr: &[u8],
+    ) -> io::Result<impl Iterator<Item = u16> + '_> {
         let seg = table.segments.get(word(addr, 0)).ok_or_else(malformed)?;
         let bytes = self.bytes[seg.clone()]
             .get(word(addr, 2) * 2..)
             .ok_or_else(malformed)?;
-        Ok(char::decode_utf16(
-            bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|p| word(p, 0) as u16)
-                .take_while(|&w| w != 0),
-        )
-        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-        .collect())
+        Ok(bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| u16::from_le_bytes(*p))
+            .take_while(|&w| w != 0))
+    }
+
+    fn name_address(&self, index: usize) -> io::Result<Option<&[u8]>> {
+        if index == 0 {
+            return Ok(None);
+        }
+        let pos = (index - 1) * 4;
+        self.bytes[self.names.addresses.clone()]
+            .get(pos..pos + 4)
+            .map(Some)
+            .ok_or_else(malformed)
     }
 
     fn name_at(&self, index: usize) -> io::Result<String> {
-        if index == 0 {
-            return Ok(String::new());
-        }
-        let pos = (index - 1) * 4;
-        let addr = self.bytes[self.names.addresses.clone()]
-            .get(pos..pos + 4)
-            .ok_or_else(malformed)?;
-        self.text(&self.names, addr)
+        self.name_address(index)?
+            .map(|address| self.text(&self.names, address))
+            .transpose()
+            .map(Option::unwrap_or_default)
     }
 
     pub fn name(&self, element: Element<'_>) -> io::Result<String> {
@@ -239,10 +253,15 @@ impl Document {
             .map(|record| Element(record)))
     }
 
-    pub fn attributes(&self, element: Element<'_>) -> io::Result<Vec<(String, Value)>> {
-        self.records(&self.attributes, &element.0[8..], word(element.0, 4), 12)?
+    fn attribute_records(&self, element: Element<'_>) -> io::Result<&[[u8; 12]]> {
+        Ok(self
+            .records(&self.attributes, &element.0[8..], word(element.0, 4), 12)?
             .as_chunks::<12>()
-            .0
+            .0)
+    }
+
+    pub fn attributes(&self, element: Element<'_>) -> io::Result<Vec<(String, Value)>> {
+        self.attribute_records(element)?
             .iter()
             .map(|a| {
                 let raw = u32::from_le_bytes(a[4..8].try_into().unwrap());

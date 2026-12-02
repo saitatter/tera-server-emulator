@@ -31,6 +31,12 @@ Configured storefront NPCs and gathering nodes use visit-scoped actor IDs. Dialo
 
 Rust indexes quest start and reach areas by zone. Entering a polygon with the required elevation can accept a quest or credit its active reach step. The quest transaction applies configured item effects with the step change and can record completion for an automatic final step. Repeated movement inside the polygon carries no additional credit.
 
+### DataCenter extraction
+
+`tera-datacenter extract` walks the reachable tree in source order without a depth or row limit. `elements.json` is a streamed JSON array in preorder. Each entry contains its depth, byte offset in the unpacked image, decoded name, six original little-endian 32-bit words, and an ordered array of attribute records. A shared record appears at every tree occurrence. Each attribute includes its original type code and all three record words. Float values use their exact binary32 bits. Text with invalid UTF-16 carries its original code units alongside the readable rendering. Unclassified types retain their raw record and include a possible string interpretation when the payload resolves in the string table.
+
+A full export also writes `image.dat`, the byte-exact unpacked image. This retains headers, tables and records outside the reachable tree. A selective export includes the root and every top-level occurrence matching a requested `--sheet`. The output directory must be new. A successful export ends by writing `extraction_summary.json`, which records the format version, revision, selection and aggregate counts. `sheet_coverage.json` counts top-level occurrences, elements and attributes by name and raw type code. These are counts of source structure. Typed catalog coverage and gameplay validation have separate milestones.
+
 ## Solution Layout
 
 ```text

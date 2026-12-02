@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::{collections::BTreeSet, env, ffi::OsString, fs, io, path::PathBuf};
-use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, patcher, unpack};
+use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, export, patcher, unpack};
 
 struct Options {
     path: PathBuf,
@@ -26,6 +26,13 @@ impl Options {
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
+            if arg == "--input" {
+                let input = args.next().ok_or_else(|| invalid("Missing --input path"))?;
+                if path.replace(input).is_some() {
+                    return Err(invalid("Expected one DataCenter file"));
+                }
+                continue;
+            }
             if !arg.to_string_lossy().starts_with("--") {
                 if path.replace(arg).is_some() {
                     return Err(invalid("Expected one DataCenter file"));
@@ -65,10 +72,7 @@ impl Options {
         if options.filter.is_some() && options.sheet.is_none() {
             return Err(invalid("--where requires --sheet"));
         }
-        options.path = path
-            .or_else(|| env::var_os("TERA_DATACENTER_PATH"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("client/S1Game/S1Data/DataCenter_Final_EUR.dat"));
+        options.path = path.map(PathBuf::from).unwrap_or_else(default_datacenter);
         Ok(options)
     }
 }
@@ -175,11 +179,48 @@ fn default_datacenter() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("client/S1Game/S1Data/DataCenter_Final_EUR.dat"))
 }
 
+fn load_document(path: &std::path::Path) -> io::Result<Document> {
+    Document::parse(unpack(fs::read(path)?, &GF_KEY, &GF_IV)?)
+}
+
+fn extract(args: impl IntoIterator<Item = OsString>) -> io::Result<()> {
+    let mut input = None;
+    let mut output = None;
+    let mut sheets = BTreeSet::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let value = args
+            .next()
+            .ok_or_else(|| invalid(format!("Missing value for {}", arg.to_string_lossy())))?;
+        match arg.to_str() {
+            Some("--input") if input.is_none() => input = Some(PathBuf::from(value)),
+            Some("--output") if output.is_none() => output = Some(PathBuf::from(value)),
+            Some("--sheet") => {
+                sheets.insert(
+                    value
+                        .into_string()
+                        .map_err(|_| invalid("Expected a UTF-8 sheet name"))?,
+                );
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "Unexpected option {}",
+                    arg.to_string_lossy()
+                )));
+            }
+        }
+    }
+    let output = output.ok_or_else(|| invalid("Missing --output directory"))?;
+    let document = load_document(&input.unwrap_or_else(default_datacenter))?;
+    export::extract(&document, &output, &sheets)
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.iter().any(|arg| arg == "--help") {
         println!(
-            "tera-datacenter [FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]\n\
+            "tera-datacenter inspect [--input FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]\n\
+             tera-datacenter extract [--input FILE] --output NEW_DIRECTORY [--sheet NAME]...\n\
              tera-datacenter find-string <NEEDLE> [DATACENTER_FILE]\n\
              tera-datacenter patch-datacenter <PATCH_JSON> [DATACENTER_FILE]\n\
              tera-datacenter restore-datacenter [DATACENTER_FILE]"
@@ -188,6 +229,12 @@ fn main() -> io::Result<()> {
     }
     if let Some(cmd) = args.first().and_then(|s| s.to_str()) {
         match cmd {
+            "inspect" => {
+                let options = Options::parse(args.into_iter().skip(1))?;
+                let document = load_document(&options.path)?;
+                return inspect(&mut io::stdout().lock(), &document, &options);
+            }
+            "extract" => return extract(args.into_iter().skip(1)),
             "find-string" => {
                 let needle = args
                     .get(1)
@@ -234,6 +281,6 @@ fn main() -> io::Result<()> {
         }
     }
     let options = Options::parse(args)?;
-    let document = Document::parse(unpack(fs::read(&options.path)?, &GF_KEY, &GF_IV)?)?;
+    let document = load_document(&options.path)?;
     inspect(&mut io::stdout().lock(), &document, &options)
 }

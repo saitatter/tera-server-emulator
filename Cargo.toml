@@ -1,5 +1,13 @@
 [workspace]
-members = ["crates/*"]
+members = [
+    "crates/crypto",
+    "crates/database",
+    "crates/datacenter",
+    "crates/launcher",
+    "crates/portal",
+    "crates/protocol",
+    "crates/server",
+]
 resolver = "3"
 
 [workspace.package]

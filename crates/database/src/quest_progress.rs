@@ -19,6 +19,7 @@ pub struct QuestItemChange {
     pub restore_missing: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct CharacterProgression {
     pub level: i32,
     pub exp: i64,

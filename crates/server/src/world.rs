@@ -190,6 +190,74 @@ impl Visit {
         self.state.heading
     }
 
+    pub fn apply_progression(
+        &mut self,
+        progression: tera_database::CharacterProgression,
+        gained_exp: i64,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let previous_level = self.state.character.Level;
+        self.state.character.Level = progression.level;
+        self.state.character.Hp = progression.hp;
+        self.state.character.Mp = progression.mp;
+        self.state.exp = progression.exp;
+        let vitals = self.vitals();
+        if let Some(player) = self
+            .online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.character().Id)
+        {
+            player.level = progression.level;
+            player.hp = vitals.hp;
+            player.mp = vitals.mp;
+            player.max_hp = vitals.max_hp;
+            player.max_mp = vitals.max_mp;
+            std::sync::Arc::make_mut(&mut player.avatar).Level = progression.level;
+        }
+        let level = progression.level.clamp(1, 70);
+        let mut frames = vec![
+            S_PLAYER_CHANGE_EXP {
+                GainedTotalExp: gained_exp,
+                TotalExp: progression.exp,
+                LevelExp: 0,
+                NextLevelExp: (500.0 * f64::from(level).powf(2.2)).round_ties_even() as i64,
+                ..Default::default()
+            }
+            .encode()?,
+        ];
+        if progression.level > previous_level {
+            let levelup = S_USER_LEVELUP {
+                GameId: self.game_id(),
+                Level: progression.level,
+            }
+            .encode()?;
+            frames.push(levelup.clone());
+            let online = self.online.lock().unwrap();
+            if let Some(player) = online.players.get(&self.character().Id) {
+                for peer in online
+                    .players
+                    .values()
+                    .filter(|peer| peer.id != player.id && peer.displayed.contains(&player.id))
+                {
+                    let _ = peer.mailbox.try_send(levelup.clone());
+                }
+            }
+            frames.push(
+                S_PLAYER_STAT_UPDATE {
+                    Hp: vitals.hp,
+                    Mp: vitals.mp,
+                    MaxHp: vitals.max_hp,
+                    MaxMp: vitals.max_mp,
+                    Level: progression.level as u16,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+        Ok(frames)
+    }
+
     pub fn set_companion(&mut self, companion: Option<S_SPAWN_NPC>) -> io::Result<Vec<Vec<u8>>> {
         let owner = self.character().Id;
         let mut online = self.online.lock().unwrap();

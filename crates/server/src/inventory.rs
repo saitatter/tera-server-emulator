@@ -522,23 +522,6 @@ fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
     }
 }
 
-pub fn handles(code: u16) -> bool {
-    matches!(
-        code,
-        opcode::C_SHOW_ITEMLIST
-            | opcode::C_SHOW_ITEM_TOOLTIP_EX
-            | opcode::C_REQUEST_USER_ITEMLEVEL_INFO
-            | opcode::C_USE_ITEM
-            | opcode::C_UNEQUIP_ITEM
-            | opcode::C_MOVE_ITEM
-            | opcode::C_DEL_ITEM
-            | opcode::C_APPLY_INVEN_POCKET_SORT
-            | opcode::C_VIEW_WARE
-            | opcode::C_PUT_WARE_ITEM
-            | opcode::C_GET_WARE_ITEM
-    )
-}
-
 pub async fn initial(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -622,6 +605,14 @@ pub async fn open_warehouse(
     if packet.len() < 34 || C_REQUEST_CONTRACT::decode(packet)?.Type != WAREHOUSE_CONTRACT {
         return Ok(None);
     }
+    Ok(Some(open_warehouse_dialog(db, catalog, visit).await?))
+}
+
+pub async fn open_warehouse_dialog(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+) -> io::Result<Vec<Vec<u8>>> {
     let (owner, game_id, owner_name) = (
         visit.character().Id,
         visit.game_id(),
@@ -648,5 +639,5 @@ pub async fn open_warehouse(
         .warehouse_frame(0)
     })
     .await?;
-    Ok(Some(vec![request, warehouse]))
+    Ok(vec![request, warehouse])
 }

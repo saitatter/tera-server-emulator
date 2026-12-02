@@ -20,6 +20,8 @@ pub struct Storefront {
     offers: Vec<Offer>,
     #[serde(alias = "npc", default)]
     pub npc: Option<ActorTemplate>,
+    #[serde(alias = "dialogueTextId", default)]
+    dialogue_text_id: u32,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -79,5 +81,9 @@ impl Storefront {
             offer.sell_price
         };
         (price != 0).then_some(price)
+    }
+
+    pub fn dialogue_text_id(&self) -> u32 {
+        self.dialogue_text_id
     }
 }

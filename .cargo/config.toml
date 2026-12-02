@@ -1,2 +1,0 @@
-[alias]
-style = "run --locked --quiet -p tera-style --"

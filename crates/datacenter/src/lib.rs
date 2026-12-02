@@ -9,9 +9,13 @@ use aes::{
     Aes128,
     cipher::{BlockEncrypt, KeyInit},
 };
-pub use cache::RuntimeCatalog;
+pub use cache::{
+    JournalQuest, JournalTask, QuestNpc, QuestReward, QuestRewardItem, RuntimeCatalog,
+};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
-pub use interactions::{ActorTemplate, GatheringNode, distance_squared};
+pub use interactions::{
+    ActorTemplate, GatheringNode, QuestActor, QuestActorService, distance_squared,
+};
 pub use items::ItemCatalog;
 use std::{
     io::{self, Read, Write},

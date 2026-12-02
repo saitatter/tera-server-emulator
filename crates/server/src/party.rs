@@ -345,21 +345,6 @@ fn arbiter_response(packet: &[u8]) -> Option<(u32, bool)> {
     })
 }
 
-pub fn handles(code: u16) -> bool {
-    matches!(
-        code,
-        opcode::C_REQUEST_CONTRACT
-            | opcode::C_REPLY_THROUGH_ARBITER_CONTRACT
-            | opcode::C_ACCEPT_CONTRACT
-            | opcode::C_REJECT_CONTRACT
-            | opcode::C_CANCEL_CONTRACT
-            | opcode::C_LEAVE_PARTY
-            | opcode::C_DISMISS_PARTY
-            | opcode::C_BAN_PARTY_MEMBER
-            | opcode::C_CHANGE_PARTY_MANAGER
-    )
-}
-
 pub async fn dispatch(
     db: Database,
     players: &Players,

@@ -5,6 +5,7 @@ mod consumables;
 mod dialog;
 mod enchanting;
 mod gathering;
+mod handlers;
 mod inventory;
 mod journal;
 mod lobby;
@@ -143,7 +144,7 @@ async fn serve(
             continue;
         };
         packet[2..4].copy_from_slice(&code.to_le_bytes());
-        if code == opcode::C_SELECT_USER && visit.is_none() {
+        if handlers::Registry::has(code, handlers::Handler::SelectUser) && visit.is_none() {
             if let Some(owner) = &account {
                 visit = world::Visit::select(
                     db.clone(),
@@ -161,14 +162,7 @@ async fn serve(
             }
             continue;
         }
-        if matches!(
-            code,
-            opcode::C_LOAD_TOPO_FIN
-                | opcode::C_PLAYER_LOCATION
-                | opcode::C_RETURN_TO_LOBBY
-                | opcode::C_SET_VISIBLE_RANGE
-                | opcode::C_SOCIAL
-        ) {
+        if handlers::Registry::has(code, handlers::Handler::WorldVisit) {
             if let Some(v) = &mut visit {
                 let before = v.location();
                 let mut replies = v.handle(code, &packet)?;
@@ -210,7 +204,7 @@ async fn serve(
                     )
                     .await?;
                     replies.extend(v.gathering.spawn_ready(tokio::time::Instant::now())?);
-                    replies.extend(v.dialogs.spawn_storefronts(&catalog, v.location().0)?);
+                    replies.extend(v.dialogs.spawn_actors(&catalog, v.location().0)?);
                 }
                 if code == opcode::C_RETURN_TO_LOBBY {
                     visit.take();
@@ -221,18 +215,17 @@ async fn serve(
             }
             continue;
         }
-        if matches!(code, opcode::C_NPC_CONTACT | opcode::C_DIALOG) {
+        if handlers::Registry::has(code, handlers::Handler::NpcDialog) {
             if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
-                for reply in dialog::dispatch(&catalog, active, code, &packet)? {
+                for reply in
+                    dialog::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
+                {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
             }
             continue;
         }
-        if matches!(
-            code,
-            opcode::C_COLLECTION_PICKSTART | opcode::C_COLLECTION_PICKEND
-        ) {
+        if handlers::Registry::has(code, handlers::Handler::Gathering) {
             if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
                 for reply in gathering::dispatch(active, code, &packet)? {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
@@ -240,7 +233,7 @@ async fn serve(
             }
             continue;
         }
-        if code == opcode::C_USE_ITEM
+        if handlers::Registry::has(code, handlers::Handler::Consumable)
             && let Some(active) = visit.as_mut().filter(|v| v.entered())
             && let Some(replies) =
                 consumables::use_configured_item(db.clone(), catalog.clone(), active, &packet)
@@ -251,7 +244,7 @@ async fn serve(
             }
             continue;
         }
-        if enchanting::handles(code)
+        if handlers::Registry::has(code, handlers::Handler::Enchanting)
             && let Some(active) = visit.as_mut().filter(|v| v.entered())
             && let Some(replies) =
                 enchanting::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
@@ -261,7 +254,7 @@ async fn serve(
             }
             continue;
         }
-        if merchant::handles(code)
+        if handlers::Registry::has(code, handlers::Handler::Merchant)
             && let Some(active) = visit.as_mut().filter(|v| v.entered())
             && let Some(replies) =
                 merchant::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
@@ -271,7 +264,7 @@ async fn serve(
             }
             continue;
         }
-        if inventory::handles(code) {
+        if handlers::Registry::has(code, handlers::Handler::Inventory) {
             if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
                 let mut update = inventory::dispatch(
                     db.clone(),
@@ -290,7 +283,7 @@ async fn serve(
             }
             continue;
         }
-        if journal::handles(code) {
+        if handlers::Registry::has(code, handlers::Handler::Journal) {
             if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
                 for reply in
                     journal::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
@@ -300,39 +293,36 @@ async fn serve(
             }
             continue;
         }
-        match code {
-            opcode::C_SAVE_CLIENT_ACCOUNT_SETTING => {
-                if let Some(owner) = account.clone() {
-                    let request = C_SAVE_CLIENT_ACCOUNT_SETTING::decode(&packet)?;
-                    lobby::with_database(db.clone(), move |db| {
-                        db.save_client_settings(
-                            tera_database::SettingsOwner::Account(&owner),
-                            &request.Data,
-                        )
-                        .map_err(io::Error::other)
-                    })
-                    .await?;
-                }
-                continue;
+        if handlers::Registry::has(code, handlers::Handler::AccountSettings) {
+            if let Some(owner) = account.clone() {
+                let request = C_SAVE_CLIENT_ACCOUNT_SETTING::decode(&packet)?;
+                lobby::with_database(db.clone(), move |db| {
+                    db.save_client_settings(
+                        tera_database::SettingsOwner::Account(&owner),
+                        &request.Data,
+                    )
+                    .map_err(io::Error::other)
+                })
+                .await?;
             }
-            opcode::C_SAVE_CLIENT_USER_SETTING => {
-                if let Some(v) = &visit {
-                    v.save_settings(&packet).await?;
-                }
-                continue;
-            }
-            opcode::C_VISIT_NEW_SECTION => {
-                if let Some(v) = &visit
-                    && v.entered()
-                {
-                    let reply = v.visit_section(&packet).await?;
-                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
-                }
-                continue;
-            }
-            _ => {}
+            continue;
         }
-        if social::handles(code) {
+        if handlers::Registry::has(code, handlers::Handler::UserSettings) {
+            if let Some(v) = &visit {
+                v.save_settings(&packet).await?;
+            }
+            continue;
+        }
+        if handlers::Registry::has(code, handlers::Handler::SectionVisit) {
+            if let Some(v) = &visit
+                && v.entered()
+            {
+                let reply = v.visit_section(&packet).await?;
+                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+            }
+            continue;
+        }
+        if handlers::Registry::has(code, handlers::Handler::Social) {
             if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
                 for reply in social::dispatch(
                     db.clone(),
@@ -348,7 +338,7 @@ async fn serve(
             }
             continue;
         }
-        if code == opcode::C_CHAT {
+        if handlers::Registry::has(code, handlers::Handler::Chat) {
             if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
                 let request = C_CHAT::decode(&packet)?;
                 let replies = match companions::command(
@@ -368,7 +358,7 @@ async fn serve(
             }
             continue;
         }
-        if party::handles(code) {
+        if handlers::Registry::has(code, handlers::Handler::Party) {
             if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
                 if code == opcode::C_REQUEST_CONTRACT
                     && let Some(replies) =
@@ -395,19 +385,23 @@ async fn serve(
             }
             continue;
         }
-        let system_replies = match code {
-            opcode::C_EXIT => {
-                visit.take();
-                vec![
-                    S_PREPARE_EXIT::default().encode()?,
-                    S_EXIT::default().encode()?,
-                ]
+        let system_replies = if handlers::Registry::has(code, handlers::Handler::System) {
+            match code {
+                opcode::C_EXIT => {
+                    visit.take();
+                    vec![
+                        S_PREPARE_EXIT::default().encode()?,
+                        S_EXIT::default().encode()?,
+                    ]
+                }
+                opcode::C_CANCEL_EXIT => vec![S_CANCEL_EXIT::default().encode()?],
+                opcode::C_CANCEL_RETURN_TO_LOBBY if visit.is_some() => {
+                    vec![S_CANCEL_RETURN_TO_LOBBY::default().encode()?]
+                }
+                _ => Vec::new(),
             }
-            opcode::C_CANCEL_EXIT => vec![S_CANCEL_EXIT::default().encode()?],
-            opcode::C_CANCEL_RETURN_TO_LOBBY if visit.is_some() => {
-                vec![S_CANCEL_RETURN_TO_LOBBY::default().encode()?]
-            }
-            _ => Vec::new(),
+        } else {
+            Vec::new()
         };
         if !system_replies.is_empty() {
             for reply in system_replies {
@@ -418,7 +412,7 @@ async fn serve(
             }
             continue;
         }
-        if lobby::handles(code) {
+        if handlers::Registry::has(code, handlers::Handler::Lobby) {
             if visit.is_some() {
                 continue;
             }
@@ -429,6 +423,9 @@ async fn serve(
             {
                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
             }
+            continue;
+        }
+        if !handlers::Registry::has(code, handlers::Handler::Handshake) {
             continue;
         }
         let replies = match code {
@@ -486,6 +483,11 @@ async fn shutdown(managed: bool) {
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
+    handlers::Registry::validate()?;
+    eprintln!(
+        "Registered {} packet handler routes",
+        handlers::Registry::route_count()
+    );
     let host = env::var("TERA_BIND_ADDRESS").unwrap_or_else(|_| "127.0.0.1".into());
     let port = env::var("TERA_PORT")
         .ok()

@@ -9,8 +9,8 @@ use std::{
 use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::{
-    ActorTemplate, Document, GF_IV, GF_KEY, GatheringNode, ItemCatalog, QuestArea, Storefront,
-    runtime_extraction, unpack,
+    ActorTemplate, Document, GF_IV, GF_KEY, GatheringNode, ItemCatalog, QuestActor, QuestArea,
+    Storefront, runtime_extraction, unpack,
 };
 
 #[derive(Default)]
@@ -24,6 +24,8 @@ pub struct RuntimeCatalog {
     storefronts: Vec<Storefront>,
     companion_items: HashMap<u32, Option<ActorTemplate>>,
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
+    quest_actors: Vec<QuestActor>,
+    quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -51,6 +53,8 @@ struct GameplayRules {
     companions: Vec<CompanionRegistration>,
     #[serde(rename = "GatheringNodes", alias = "gatheringNodes", default)]
     gathering_nodes: Vec<GatheringNode>,
+    #[serde(rename = "QuestActors", alias = "questActors", default)]
+    quest_actors: Vec<QuestActor>,
 }
 
 #[derive(Deserialize)]
@@ -61,12 +65,27 @@ struct CompanionRegistration {
     template: Option<ActorTemplate>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct QuestNpc {
+    pub hunting_zone_id: u16,
+    pub template_id: u32,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct JournalQuest {
     pub quest_id: i32,
     pub is_mission: bool,
     tasks: Vec<JournalTask>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub start_npc: Option<QuestNpc>,
+    #[serde(default)]
+    pub offer_text_id: u32,
+    #[serde(default)]
+    pub rewards: Vec<Option<QuestReward>>,
     #[serde(default)]
     pub start_area: Option<QuestArea>,
     #[serde(default)]
@@ -93,15 +112,36 @@ pub struct JournalTask {
     pub restored_items: Vec<QuestItemAmount>,
     #[serde(default)]
     pub reward_group: i32,
+    #[serde(default)]
+    pub dialog_text_id: u32,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct JournalObjective {
     #[serde(default)]
+    targets: Vec<QuestNpc>,
+    #[serde(default)]
     required_count: i32,
     #[serde(default)]
     territory_id: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct QuestReward {
+    pub exp: i64,
+    pub money: i64,
+    #[serde(default)]
+    pub items: Vec<QuestRewardItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct QuestRewardItem {
+    pub item_id: u32,
+    pub amount: u32,
+    pub character_class: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +152,48 @@ pub struct QuestItemAmount {
 }
 
 impl JournalQuest {
+    pub fn final_task(&self) -> Option<&JournalTask> {
+        let mut current = self.tasks.first()?;
+        while let Some(next) = current.next_id {
+            if next <= current.id {
+                return None;
+            }
+            current = self.tasks.iter().find(|task| task.id == next)?;
+        }
+        Some(current)
+    }
+
+    pub fn turn_in_npc(&self) -> Option<QuestNpc> {
+        let task = self.final_task()?;
+        match task.kind {
+            1 | 4 | 7 => task.objectives.first()?.targets.first().copied(),
+            3 | 9 | 10 => None,
+            _ => self.start_npc,
+        }
+    }
+
+    pub fn reward(&self, group: i32) -> Option<&QuestReward> {
+        self.rewards.get(group.checked_sub(1)? as usize)?.as_ref()
+    }
+
+    pub fn final_reward(&self) -> Option<&QuestReward> {
+        let task = self.final_task()?;
+        self.reward(task.reward_group).or_else(|| {
+            (self.rewards.len() == 1 && self.tasks.iter().all(|task| task.reward_group == 0))
+                .then(|| self.rewards[0].as_ref())
+                .flatten()
+        })
+    }
+
+    pub fn story_dialog(&self, step: i32, npc: QuestNpc) -> Option<&JournalTask> {
+        let task = if step == 0 {
+            self.final_task()?
+        } else {
+            self.task(step)?
+        };
+        (task.dialog_text_id > 0 && task.supports_dialog(npc)).then_some(task)
+    }
+
     pub fn crosses_area(&self, before: Option<(i32, [f32; 3])>, now: (i32, [f32; 3])) -> bool {
         self.start_area
             .iter()
@@ -143,6 +225,20 @@ impl JournalQuest {
 }
 
 impl JournalTask {
+    pub fn kind(&self) -> u8 {
+        self.kind
+    }
+
+    pub fn dialog_text_id(&self) -> u32 {
+        self.dialog_text_id
+    }
+
+    pub fn supports_dialog(&self, npc: QuestNpc) -> bool {
+        self.objectives
+            .iter()
+            .any(|objective| objective.targets.contains(&npc))
+    }
+
     pub fn objectives(&self) -> usize {
         self.objectives.len()
     }
@@ -167,6 +263,17 @@ impl JournalTask {
             .enumerate()
             .filter(|(_, goal)| goal.territory_id == territory && goal.required_count > 0)
             .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
+    }
+
+    pub fn contact_credits(&self, npc: QuestNpc) -> Vec<(i32, i32)> {
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, objective)| {
+                objective.targets.contains(&npc) && objective.required_count > 0
+            })
+            .map(|(index, objective)| (index as i32, objective.required_count))
             .collect()
     }
 }
@@ -238,6 +345,15 @@ impl RuntimeCatalog {
                     .push(quest.quest_id);
             }
         }
+        let mut quests_by_npc = HashMap::<_, Vec<_>>::new();
+        for quest in quests.values() {
+            if let Some(npc) = quest.start_npc {
+                quests_by_npc.entry(npc).or_default().push(quest.quest_id);
+            }
+        }
+        for ids in quests_by_npc.values_mut() {
+            ids.sort_unstable();
+        }
         for ids in quests_by_territory.values_mut() {
             ids.sort_unstable();
         }
@@ -245,12 +361,14 @@ impl RuntimeCatalog {
             items: ItemCatalog::from_cache(directory)?,
             quests,
             quests_by_territory,
+            quests_by_npc,
             class_skills: read_json(&directory.join("class_skills.json"))?,
             template_skills,
             upgrades: HashMap::new(),
             storefronts: Vec::new(),
             companion_items: HashMap::new(),
             gathering_nodes: HashMap::new(),
+            quest_actors: Vec::new(),
         })
     }
 
@@ -305,10 +423,25 @@ impl RuntimeCatalog {
                 .or_default()
                 .push(node);
         }
+        let mut actor_keys = HashSet::new();
+        for actor in &rules.quest_actors {
+            let key = (
+                actor.zone_id(),
+                actor.template.hunting_zone_id,
+                actor.template.template_id,
+            );
+            if !actor.valid() || !actor_keys.insert(key) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate quest actor",
+                ));
+            }
+        }
         self.upgrades = upgrades;
         self.storefronts = rules.storefronts;
         self.companion_items = companion_items;
         self.gathering_nodes = gathering_nodes;
+        self.quest_actors = rules.quest_actors;
         Ok(())
     }
 
@@ -318,6 +451,34 @@ impl RuntimeCatalog {
 
     pub fn quest(&self, id: i32) -> Option<&JournalQuest> {
         self.quests.get(&id)
+    }
+
+    pub fn quests_for_npc(&self, npc: QuestNpc) -> impl Iterator<Item = &JournalQuest> {
+        self.quests_by_npc
+            .get(&npc)
+            .into_iter()
+            .flatten()
+            .filter_map(|&id| self.quest(id))
+    }
+
+    pub fn chained_quests(&self, quest_id: i32) -> impl Iterator<Item = &JournalQuest> {
+        self.quests.values().filter(move |quest| {
+            quest.required_quest_id == quest_id
+                && quest.start_npc.is_none()
+                && quest.start_area.is_none()
+                && !quest.requires_explicit_start
+        })
+    }
+
+    pub fn quest_actors(&self, zone_id: i32) -> impl Iterator<Item = (usize, &QuestActor)> {
+        self.quest_actors
+            .iter()
+            .enumerate()
+            .filter(move |(_, actor)| actor.zone_id() == zone_id)
+    }
+
+    pub fn quest_actor(&self, index: usize) -> Option<&QuestActor> {
+        self.quest_actors.get(index)
     }
 
     pub fn territory_quests(&self, zone: i32) -> impl Iterator<Item = &JournalQuest> {

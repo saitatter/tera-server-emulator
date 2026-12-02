@@ -1,45 +1,136 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::io;
+use std::{io, sync::Arc};
 
-use tera_datacenter::RuntimeCatalog;
+use tera_database::{CharacterProgression, QuestEffects, QuestItemChange, QuestStart};
+use tera_datacenter::{
+    JournalQuest, JournalTask, QuestActorService, QuestNpc, QuestReward, RuntimeCatalog,
+};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
-use crate::{actors, merchant, world::Visit};
+use crate::{
+    actors, inventory, journal,
+    lobby::{Database, with_database},
+    merchant,
+    social::system_chat,
+    territory,
+    vitals::Vitals,
+    world::Visit,
+};
 
 #[derive(Default)]
 pub struct Dialogs {
-    actors: Vec<(u64, usize)>,
+    actors: Vec<DialogActor>,
     active: Option<Dialog>,
     next_id: u32,
 }
 
+#[derive(Clone, Copy)]
+enum ActorSource {
+    Storefront(usize),
+    QuestActor(usize),
+}
+
+struct DialogActor {
+    game_id: u64,
+    npc: QuestNpc,
+    source: ActorSource,
+}
+
+#[derive(Clone, Copy)]
+enum Choice {
+    Shop(usize),
+    Banker,
+    SkillTrainer,
+    Accept(i32),
+    TurnIn(i32),
+}
+
 struct Dialog {
+    actor: u64,
+    npc: QuestNpc,
+    source: ActorSource,
+    choices: Vec<Choice>,
     id: u32,
-    storefront: usize,
+}
+
+struct ContactProgress {
+    changed: bool,
+    inventory: bool,
+    gained_exp: i64,
+    progression: Option<CharacterProgression>,
+}
+
+struct QuestSnapshot {
+    rows: Vec<tera_database::SavedQuest>,
+    progression: CharacterProgression,
 }
 
 impl Dialogs {
-    pub fn spawn_storefronts(
+    pub fn spawn_actors(
         &mut self,
         catalog: &RuntimeCatalog,
         zone: i32,
     ) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = Vec::new();
-        for (index, storefront) in catalog
-            .storefronts()
-            .iter()
-            .enumerate()
-            .filter(|(_, shop)| shop.zone_id == zone)
-        {
+        for (index, storefront) in catalog.storefronts().iter().enumerate() {
+            if storefront.zone_id != zone {
+                continue;
+            }
             if let Some(template) = storefront.npc {
                 let mut packet = actors::spawn(template, storefront.position);
                 packet.NpcName = storefront.name.clone();
                 frames.push(packet.encode()?);
-                self.actors.push((packet.GameId, index));
+                self.actors.push(DialogActor {
+                    game_id: packet.GameId,
+                    npc: QuestNpc {
+                        hunting_zone_id: template.hunting_zone_id,
+                        template_id: template.template_id,
+                    },
+                    source: ActorSource::Storefront(index),
+                });
             }
         }
+        for (index, actor) in catalog.quest_actors(zone) {
+            let mut packet = actors::spawn(actor.template, actor.xyz());
+            packet.NpcName = actor.name.clone();
+            frames.push(packet.encode()?);
+            self.actors.push(DialogActor {
+                game_id: packet.GameId,
+                npc: QuestNpc {
+                    hunting_zone_id: actor.template.hunting_zone_id,
+                    template_id: actor.template.template_id,
+                },
+                source: ActorSource::QuestActor(index),
+            });
+        }
         Ok(frames)
+    }
+
+    fn source_in_range(
+        catalog: &RuntimeCatalog,
+        source: ActorSource,
+        zone: i32,
+        xyz: [f32; 3],
+    ) -> bool {
+        match source {
+            ActorSource::Storefront(index) => catalog
+                .storefronts()
+                .get(index)
+                .is_some_and(|storefront| storefront.in_range(zone, xyz)),
+            ActorSource::QuestActor(index) => catalog.quest_actor(index).is_some_and(|actor| {
+                if actor.zone_id() != zone {
+                    return false;
+                }
+                let delta = actor
+                    .xyz()
+                    .into_iter()
+                    .zip(xyz)
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f32>();
+                delta <= actor.radius().powi(2)
+            }),
+        }
     }
 
     fn close(&mut self, user: u64) -> io::Result<Vec<Vec<u8>>> {
@@ -65,7 +156,7 @@ impl Dialogs {
         if self
             .active
             .as_ref()
-            .is_some_and(|dialog| !catalog.storefronts()[dialog.storefront].in_range(zone, xyz))
+            .is_some_and(|dialog| !Self::source_in_range(catalog, dialog.source, zone, xyz))
         {
             return self.close(user);
         }
@@ -73,8 +164,9 @@ impl Dialogs {
     }
 }
 
-pub fn dispatch(
-    catalog: &RuntimeCatalog,
+pub async fn dispatch(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     code: u16,
     packet: &[u8],
@@ -84,68 +176,752 @@ pub fn dispatch(
         return visit.dialogs.close(user);
     }
     let (zone, xyz) = visit.location();
+    if code == opcode::C_COMPLETE_QUEST {
+        let request = C_COMPLETE_QUEST::decode(packet)?;
+        let quest_id = i32::try_from(request.QuestId).map_err(|_| tera_protocol::invalid())?;
+        let Some(quest) = catalog.quest(quest_id) else {
+            return Ok(Vec::new());
+        };
+        let contact = quest.turn_in_npc();
+        if contact.is_some_and(|contact| {
+            !visit.dialogs.actors.iter().any(|actor| {
+                actor.npc == contact && Dialogs::source_in_range(&catalog, actor.source, zone, xyz)
+            })
+        }) {
+            return Ok(Vec::new());
+        }
+        return complete_quest(db, catalog, visit, quest_id, contact).await;
+    }
     if code == opcode::C_NPC_CONTACT && packet.len() == 12 {
-        let actor = C_NPC_CONTACT::decode(packet)?.GameId;
-        let Some((_, index)) = visit
+        let actor_id = C_NPC_CONTACT::decode(packet)?.GameId;
+        visit.dialogs.active = None;
+        let Some((source, contact)) = visit
             .dialogs
             .actors
             .iter()
-            .find(|&&(id, _)| id == actor)
-            .copied()
+            .find(|actor| actor.game_id == actor_id)
+            .map(|actor| (actor.source, actor.npc))
         else {
             return Ok(Vec::new());
         };
-        let storefront = &catalog.storefronts()[index];
-        if !storefront.in_range(zone, xyz) {
+        if !Dialogs::source_in_range(&catalog, source, zone, xyz) {
             return Ok(Vec::new());
         }
-        let mut frames = visit.dialogs.close(user)?;
+        let before = snapshot(db.clone(), visit.character().Id).await?;
+        let story = before.rows.iter().find_map(|row| {
+            (!row.completed)
+                .then(|| catalog.quest(row.id))
+                .flatten()
+                .and_then(|quest| {
+                    quest
+                        .story_dialog(row.step, contact)
+                        .map(|task| (quest.quest_id, task.id, task.dialog_text_id()))
+                })
+        });
+        let mut frames =
+            credit_contact_objectives(db.clone(), catalog.clone(), visit, contact).await?;
+        let snapshot = snapshot(db.clone(), visit.character().Id).await?;
+        let (mut choices, mut buttons) = build_choices(&catalog, contact, &snapshot.rows);
+        if let ActorSource::Storefront(index) = source
+            && choices.len() < 5
+        {
+            choices.push(Choice::Shop(index));
+            buttons.push(button("Open Shop", choices.len() as u32, 1));
+        }
+        for service in source_services(&catalog, source) {
+            let (choice, label) = match service {
+                QuestActorService::Banker => (Choice::Banker, "Open Bank"),
+                QuestActorService::SkillTrainer => (Choice::SkillTrainer, "Tactics & Skills"),
+            };
+            if choices.len() == 5 {
+                break;
+            }
+            choices.push(choice);
+            buttons.push(button(label, choices.len() as u32, 1));
+        }
+
+        let mut dialog_type = 0;
+        let mut key1 = contact.template_id;
+        let mut key2 = u32::from(contact.hunting_zone_id);
+        let mut task_id = 0;
+        let mut text_id = source_dialog_text_id(&catalog, source);
+        if let Some((quest_id, id, dialogue)) = story {
+            dialog_type = 3;
+            key1 = quest_id as u32;
+            key2 = 0;
+            text_id = dialogue;
+            task_id = id as u32;
+        } else if let Some(Choice::Accept(quest_id)) = choices
+            .iter()
+            .find(|choice| matches!(choice, Choice::Accept(_)))
+            && let Some(quest) = catalog
+                .quest(*quest_id)
+                .filter(|quest| quest.offer_text_id > 0)
+        {
+            dialog_type = 2;
+            key1 = quest.quest_id as u32;
+            key2 = 0;
+            text_id = quest.offer_text_id;
+        }
+        let close_text = if dialog_type == 3 && choices.is_empty() {
+            "Continue"
+        } else {
+            "Goodbye"
+        };
+        buttons.push(button(close_text, choices.len() as u32 + 1, 1));
+        let reward_quest = choices
+            .iter()
+            .find_map(|choice| match choice {
+                Choice::TurnIn(id) => catalog.quest(*id),
+                _ => None,
+            })
+            .or_else(|| {
+                (dialog_type == 2)
+                    .then(|| {
+                        choices.iter().find_map(|choice| match choice {
+                            Choice::Accept(id) => catalog.quest(*id),
+                            _ => None,
+                        })
+                    })
+                    .flatten()
+            });
+        let rewards = reward_quest
+            .map(|quest| dialog_reward(quest, visit.character().Class, snapshot.progression.level))
+            .into_iter()
+            .collect();
         visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
-        let id = visit.dialogs.next_id;
-        let template = storefront.npc.unwrap();
+        let dialog_id = visit.dialogs.next_id;
+        visit.dialogs.active = Some(Dialog {
+            actor: actor_id,
+            npc: contact,
+            source,
+            choices,
+            id: dialog_id,
+        });
         frames.push(
             S_DIALOG {
-                Buttons: vec![button("Open Shop", 1), button("Goodbye", 2)],
-                GameId: actor,
-                Type: 0,
-                Key1: template.template_id,
-                Key2: u32::from(template.hunting_zone_id),
-                Id: id,
+                Buttons: buttons,
+                QuestRewards: rewards,
+                GameId: actor_id,
+                Type: dialog_type,
+                Key1: key1,
+                Key2: key2,
+                QuestTaskId: task_id,
+                TextId: text_id,
+                Id: dialog_id,
                 ..Default::default()
             }
             .encode()?,
         );
-        visit.dialogs.active = Some(Dialog {
-            id,
-            storefront: index,
-        });
         return Ok(frames);
     }
+
     if code == opcode::C_DIALOG && packet.len() == 28 {
         let request = C_DIALOG::decode(packet)?;
-        if let Some(dialog) = &visit.dialogs.active
-            && request.Id == dialog.id
-            && matches!(request.Index, 1 | 2)
+        let Some(current) = visit.dialogs.active.as_ref() else {
+            return Ok(Vec::new());
+        };
+        if request.Id != current.id
+            || request.Index == 0
+            || request.Index as usize > current.choices.len() + 1
+            || !visit
+                .dialogs
+                .actors
+                .iter()
+                .any(|actor| actor.game_id == current.actor && actor.npc == current.npc)
+            || !Dialogs::source_in_range(&catalog, current.source, zone, xyz)
         {
-            let storefront = &catalog.storefronts()[dialog.storefront];
-            let mut frames = if request.Index == 1 && storefront.in_range(zone, xyz) {
-                merchant::open(storefront, visit)?
-            } else {
-                Vec::new()
-            };
-            frames.extend(visit.dialogs.close(user)?);
-            return Ok(frames);
+            return Ok(Vec::new());
         }
+        let Some(dialog) = visit.dialogs.active.take() else {
+            return Ok(Vec::new());
+        };
+        let mut frames = Vec::new();
+        if (request.Index as usize) <= dialog.choices.len() {
+            match dialog.choices[request.Index as usize - 1] {
+                Choice::Shop(index) => {
+                    if let Some(storefront) = catalog.storefronts().get(index) {
+                        frames.extend(merchant::open(storefront, visit)?);
+                    }
+                }
+                Choice::Banker => {
+                    frames.extend(
+                        inventory::open_warehouse_dialog(db.clone(), catalog.clone(), visit)
+                            .await?,
+                    );
+                }
+                Choice::SkillTrainer => {
+                    frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
+                }
+                Choice::Accept(quest_id) => {
+                    if accept_quest(db.clone(), &catalog, visit, quest_id, dialog.npc).await? {
+                        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+                        let changes =
+                            territory::apply(db.clone(), catalog.clone(), visit, None).await?;
+                        if changes.journal {
+                            frames.extend(
+                                journal::refresh(db.clone(), catalog.clone(), visit).await?,
+                            );
+                        }
+                        if changes.inventory {
+                            frames.extend(
+                                inventory::initial(db.clone(), catalog.clone(), visit).await?,
+                            );
+                        }
+                    }
+                }
+                Choice::TurnIn(quest_id) => {
+                    frames.extend(
+                        complete_quest(
+                            db.clone(),
+                            catalog.clone(),
+                            visit,
+                            quest_id,
+                            Some(dialog.npc),
+                        )
+                        .await?,
+                    );
+                }
+            }
+        }
+        frames.push(
+            S_DIALOG_CLOSE {
+                Target: user,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+        return Ok(frames);
     }
     Ok(Vec::new())
 }
 
-fn button(label: &str, index: u32) -> DialogButtonEntry {
+async fn snapshot(db: Database, owner: i32) -> io::Result<QuestSnapshot> {
+    with_database(db, move |db| {
+        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+        let progression = db
+            .progression(owner)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+            })?;
+        Ok(QuestSnapshot { rows, progression })
+    })
+    .await
+}
+
+fn build_choices(
+    catalog: &RuntimeCatalog,
+    contact: QuestNpc,
+    rows: &[tera_database::SavedQuest],
+) -> (Vec<Choice>, Vec<DialogButtonEntry>) {
+    let existing: std::collections::HashMap<_, _> = rows.iter().map(|row| (row.id, row)).collect();
+    let mut choices = Vec::new();
+    let mut buttons = Vec::new();
+    for row in rows.iter().filter(|row| !row.completed && row.step == 0) {
+        if catalog
+            .quest(row.id)
+            .is_some_and(|quest| quest.turn_in_npc() == Some(contact))
+            && choices.len() < 5
+        {
+            choices.push(Choice::TurnIn(row.id));
+            let title = catalog.quest(row.id).map_or_else(
+                || format!("Quest {}", row.id),
+                |quest| safe_title(&quest.title, row.id),
+            );
+            buttons.push(button(
+                &format!("Complete {title}"),
+                choices.len() as u32,
+                2,
+            ));
+        }
+    }
+    for quest in catalog.quests_for_npc(contact) {
+        if choices.len() == 5 || !can_offer(quest, &existing) {
+            continue;
+        }
+        choices.push(Choice::Accept(quest.quest_id));
+        buttons.push(button(
+            &format!("Accept {}", safe_title(&quest.title, quest.quest_id)),
+            choices.len() as u32,
+            2,
+        ));
+    }
+    (choices, buttons)
+}
+
+fn can_offer(
+    quest: &JournalQuest,
+    existing: &std::collections::HashMap<i32, &tera_database::SavedQuest>,
+) -> bool {
+    !existing.contains_key(&quest.quest_id)
+        && quest.has_supported_task()
+        && (quest.required_quest_id == 0
+            || existing
+                .get(&quest.required_quest_id)
+                .is_some_and(|row| row.completed))
+}
+
+fn safe_title(title: &str, quest_id: i32) -> String {
+    let title = title.trim();
+    if title.is_empty() {
+        return format!("Quest {quest_id}");
+    }
+    title
+        .chars()
+        .map(|character| match character {
+            '#' | '\t' | '\r' | '\n' => ' ',
+            _ => character,
+        })
+        .collect()
+}
+
+fn button(label: &str, index: u32, kind: u32) -> DialogButtonEntry {
     DialogButtonEntry {
         Text: label.into(),
         Id: index,
         Index: index,
-        Type: 1,
+        Type: kind,
         ..Default::default()
+    }
+}
+
+fn source_dialog_text_id(catalog: &RuntimeCatalog, source: ActorSource) -> u32 {
+    match source {
+        ActorSource::Storefront(index) => catalog
+            .storefronts()
+            .get(index)
+            .map_or(0, |storefront| storefront.dialogue_text_id()),
+        ActorSource::QuestActor(index) => catalog
+            .quest_actor(index)
+            .map_or(0, |actor| actor.dialogue_text_id()),
+    }
+}
+
+fn source_services(catalog: &RuntimeCatalog, source: ActorSource) -> Vec<QuestActorService> {
+    match source {
+        ActorSource::Storefront(_) => Vec::new(),
+        ActorSource::QuestActor(index) => catalog
+            .quest_actor(index)
+            .map_or_else(Vec::new, |actor| actor.services().to_vec()),
+    }
+}
+
+fn dialog_reward(quest: &JournalQuest, class: i32, level: i32) -> DialogRewardEntry {
+    let fallback;
+    let reward = match quest.final_reward() {
+        Some(reward) => reward,
+        None if quest.rewards.is_empty() => {
+            fallback = QuestReward {
+                exp: 350 + i64::from(level) * 150,
+                money: 500 + i64::from(level) * 100,
+                items: Vec::new(),
+            };
+            &fallback
+        }
+        None => {
+            fallback = QuestReward {
+                exp: 0,
+                money: 0,
+                items: Vec::new(),
+            };
+            &fallback
+        }
+    };
+    DialogRewardEntry {
+        Items: reward
+            .items
+            .iter()
+            .filter(|item| {
+                item.character_class
+                    .is_none_or(|required| required == class)
+            })
+            .map(|item| DialogRewardItem {
+                Id: item.item_id,
+                Amount: item.amount,
+            })
+            .collect(),
+        Exp: reward.exp.max(0) as u64,
+        Money: reward.money.max(0) as u64,
+        ..Default::default()
+    }
+}
+
+async fn accept_quest(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    quest_id: i32,
+    contact: QuestNpc,
+) -> io::Result<bool> {
+    let Some(quest) = catalog
+        .quest(quest_id)
+        .filter(|quest| quest.start_npc == Some(contact))
+    else {
+        return Ok(false);
+    };
+    let Some(task) = quest.first_task() else {
+        return Ok(false);
+    };
+    let Some(target_count) = task.target_count() else {
+        return Ok(false);
+    };
+    if !quest.has_supported_task() {
+        return Ok(false);
+    }
+    let task_id = task.id;
+    let required_quest_id = quest.required_quest_id;
+    let owner = visit.character().Id;
+    with_database(db, move |db| {
+        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+        let existing: std::collections::HashMap<_, _> =
+            rows.iter().map(|row| (row.id, row)).collect();
+        let available = !existing.contains_key(&quest_id)
+            && (required_quest_id == 0
+                || existing
+                    .get(&required_quest_id)
+                    .is_some_and(|row| row.completed));
+        if !available {
+            return Ok(false);
+        }
+        db.accept_quest(
+            owner,
+            QuestStart {
+                id: quest_id,
+                step: task_id,
+                target_count,
+            },
+        )
+        .map_err(io::Error::other)
+    })
+    .await
+}
+
+async fn complete_quest(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    quest_id: i32,
+    contact: Option<QuestNpc>,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let class = visit.character().Class;
+    let Some(quest) = catalog
+        .quest(quest_id)
+        .filter(|quest| contact.is_none_or(|contact| quest.turn_in_npc() == Some(contact)))
+    else {
+        return Ok(Vec::new());
+    };
+    let reward = final_reward(quest, visit.character().Level);
+    let follow_ups: Vec<_> = catalog
+        .chained_quests(quest_id)
+        .filter_map(|quest| {
+            let task = quest.first_task()?;
+            Some(QuestStart {
+                id: quest.quest_id,
+                step: task.id,
+                target_count: task.target_count()?,
+            })
+        })
+        .collect();
+    let item_changes = reward_item_changes(&reward, class);
+    let gained_exp = reward.exp.max(0);
+    let money_reward = reward.money.max(0);
+    let previous_level = visit.character().Level;
+    let (completed, progression) = with_database(db.clone(), move |db| {
+        let current = db
+            .progression(owner)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+            })?;
+        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+        if !rows
+            .iter()
+            .any(|row| row.id == quest_id && row.step == 0 && !row.completed)
+        {
+            return Ok((false, current));
+        }
+        let progression = calculate_progression(current, gained_exp, money_reward, class);
+        let completed = db
+            .complete_quest(
+                owner,
+                quest_id,
+                &QuestEffects {
+                    items: item_changes,
+                    progression: Some(progression),
+                    ..Default::default()
+                },
+                &follow_ups,
+            )
+            .map_err(io::Error::other)?;
+        Ok((completed, progression))
+    })
+    .await?;
+    if !completed {
+        return Ok(Vec::new());
+    }
+    let mut frames = visit.apply_progression(progression, gained_exp)?;
+    frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    if visit.character().Level > previous_level {
+        frames.extend(journal::initial(db.clone(), catalog.clone(), visit).await?);
+    } else {
+        frames.extend(journal::refresh(db, catalog, visit).await?);
+    }
+    frames.extend(system_chat(&format!(
+        "Completed Quest #{quest_id}! Earned {} XP, {} copper{}.",
+        gained_exp,
+        money_reward,
+        if item_changes_len(&reward, class) > 0 {
+            " and item(s)"
+        } else {
+            ""
+        }
+    ))?);
+    Ok(frames)
+}
+
+fn final_reward(quest: &JournalQuest, level: i32) -> QuestReward {
+    quest.final_reward().map_or_else(
+        || {
+            if quest.rewards.is_empty() {
+                QuestReward {
+                    exp: 350 + i64::from(level) * 150,
+                    money: 500 + i64::from(level) * 100,
+                    items: Vec::new(),
+                }
+            } else {
+                QuestReward {
+                    exp: 0,
+                    money: 0,
+                    items: Vec::new(),
+                }
+            }
+        },
+        |reward| QuestReward {
+            exp: reward.exp,
+            money: reward.money,
+            items: reward
+                .items
+                .iter()
+                .map(|item| tera_datacenter::QuestRewardItem {
+                    item_id: item.item_id,
+                    amount: item.amount,
+                    character_class: item.character_class,
+                })
+                .collect(),
+        },
+    )
+}
+
+fn item_changes_len(reward: &QuestReward, class: i32) -> usize {
+    reward
+        .items
+        .iter()
+        .filter(|item| {
+            item.character_class
+                .is_none_or(|required| required == class)
+        })
+        .count()
+}
+
+fn reward_item_changes(reward: &QuestReward, class: i32) -> Vec<QuestItemChange> {
+    reward
+        .items
+        .iter()
+        .filter(|item| {
+            item.character_class
+                .is_none_or(|required| required == class)
+        })
+        .filter_map(|item| {
+            Some(QuestItemChange {
+                item: item.item_id,
+                amount: i32::try_from(item.amount).ok()?,
+                restore_missing: false,
+            })
+        })
+        .collect()
+}
+
+async fn credit_contact_objectives(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    contact: QuestNpc,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let class = visit.character().Class;
+    let rules = catalog.clone();
+    let result = with_database(db.clone(), move |db| {
+        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+        let mut changed = false;
+        let mut inventory = false;
+        let mut gained_exp = 0i64;
+        let mut progression = None;
+        for row in rows
+            .into_iter()
+            .filter(|row| !row.completed && row.step > 0)
+        {
+            let Some(quest) = rules.quest(row.id) else {
+                continue;
+            };
+            let Some(task) = quest.task(row.step) else {
+                continue;
+            };
+            if !matches!(task.kind(), 1 | 4 | 7) {
+                continue;
+            }
+            let credits = task.contact_credits(contact);
+            if credits.is_empty() {
+                continue;
+            }
+            let next_task = task
+                .next_id
+                .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
+            let step_reward = next_task.and_then(|_| quest.reward(task.reward_group));
+            let mut items = task_item_changes(task);
+            if let Some(reward) = step_reward {
+                items.extend(reward_item_changes(reward, class));
+            }
+            let (next_step, next_count) = next_task
+                .map(|task| (task.id, task.target_count().unwrap_or(0)))
+                .unwrap_or((0, 0));
+            let progression_effect = if let Some(reward) = step_reward
+                && (reward.exp > 0 || reward.money > 0)
+            {
+                let current = db
+                    .progression(owner)
+                    .map_err(io::Error::other)?
+                    .ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+                    })?;
+                Some(calculate_progression(
+                    current,
+                    reward.exp,
+                    reward.money,
+                    class,
+                ))
+            } else {
+                None
+            };
+            let transition = tera_database::QuestTransition {
+                next_step,
+                next_target_count: next_count,
+                complete: false,
+                effects: QuestEffects {
+                    items,
+                    progression: progression_effect,
+                    ..Default::default()
+                },
+            };
+            if let Some(saved) = db
+                .record_objectives(owner, row.id, task.id, &credits, &transition)
+                .map_err(io::Error::other)?
+            {
+                changed = true;
+                let advanced = saved.step != task.id;
+                inventory |= advanced && !transition.effects.items.is_empty();
+                if advanced && let Some(reward) = step_reward {
+                    gained_exp = gained_exp.saturating_add(reward.exp.max(0));
+                    if reward.exp > 0 || reward.money > 0 {
+                        progression = db.progression(owner).map_err(io::Error::other)?;
+                    }
+                }
+            }
+        }
+        Ok(ContactProgress {
+            changed,
+            inventory,
+            gained_exp,
+            progression,
+        })
+    })
+    .await?;
+    let mut frames = Vec::new();
+    if let Some(progression) = result.progression {
+        frames.extend(visit.apply_progression(progression, result.gained_exp)?);
+    }
+    if result.inventory {
+        frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    }
+    if result.changed {
+        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+        let territory_changes = territory::apply(db.clone(), catalog.clone(), visit, None).await?;
+        if territory_changes.journal {
+            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+        }
+        if territory_changes.inventory {
+            frames.extend(inventory::initial(db, catalog, visit).await?);
+        }
+    }
+    Ok(frames)
+}
+
+fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
+    let mut changes = Vec::new();
+    for item in &task.consumed_items {
+        if item.item_id != 0 && item.amount > 0 {
+            changes.push(QuestItemChange {
+                item: item.item_id,
+                amount: -item.amount,
+                restore_missing: false,
+            });
+        }
+    }
+    for item in &task.granted_items {
+        if item.item_id != 0 && item.amount > 0 {
+            changes.push(QuestItemChange {
+                item: item.item_id,
+                amount: item.amount,
+                restore_missing: false,
+            });
+        }
+    }
+    for item in &task.restored_items {
+        if item.item_id != 0 && item.amount > 0 {
+            changes.push(QuestItemChange {
+                item: item.item_id,
+                amount: item.amount,
+                restore_missing: true,
+            });
+        }
+    }
+    changes
+}
+
+fn calculate_progression(
+    current: CharacterProgression,
+    gained_exp: i64,
+    money_delta: i64,
+    class: i32,
+) -> CharacterProgression {
+    let old_level = current.level;
+    let mut level = old_level;
+    let mut exp = current.exp;
+    if gained_exp > 0 && level < 70 {
+        exp = exp.saturating_add(gained_exp);
+        while level < 70 {
+            let threshold = (500.0 * f64::from(level.max(1)).powf(2.2)).round_ties_even() as i64;
+            if exp < threshold {
+                break;
+            }
+            exp -= threshold;
+            level += 1;
+        }
+        if level == 70 {
+            exp = 0;
+        }
+    }
+    let vitals = if level > old_level {
+        Vitals::from_saved(class, level, 0, i32::MAX)
+    } else {
+        Vitals::from_saved(class, level, current.hp, current.mp)
+    };
+    CharacterProgression {
+        level,
+        exp,
+        hp: vitals.hp,
+        mp: vitals.mp,
+        money: current.money.saturating_add(money_delta).max(0),
     }
 }

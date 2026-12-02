@@ -4,7 +4,10 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
 
-use crate::{Container, Store, quest_progress::QuestItemChange};
+use crate::{
+    Container, Store,
+    quest_progress::{CharacterProgression, QuestItemChange},
+};
 
 pub struct SaleStack {
     pub db_id: i64,
@@ -187,6 +190,24 @@ pub(crate) fn apply_quest_items(
 }
 
 impl Store {
+    pub fn progression(&self, owner: i32) -> Result<Option<CharacterProgression>> {
+        self.connection
+            .query_row(
+                "SELECT level,exp,hp,mp,money FROM characters WHERE id=?1",
+                [owner],
+                |row| {
+                    Ok(CharacterProgression {
+                        level: row.get(0)?,
+                        exp: row.get(1)?,
+                        hp: row.get(2)?,
+                        mp: row.get(3)?,
+                        money: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
     pub fn commit_storefront(
         &mut self,
         owner: i32,

@@ -2,15 +2,15 @@
 
 A clean-room, open-source **TERA Online** PC server emulator and custom launcher being ported from **C# (.NET 9)** to **Rust** with a **GPUI** launcher, targeting the final official PC client (**Gameforge EU `115.02` x64**).
 
-Run the unmodified `TERA.exe` client locally or over LAN with native Bluehole/Pike stream cipher cryptography, typed binary packet serialization, a dependency-free `WM_COPYDATA` launcher, and an automated xUnit test suite.
+Run the unmodified `TERA.exe` client locally or over LAN with native Bluehole/Pike stream cipher cryptography, typed binary packet serialization, a dependency-free `WM_COPYDATA` launcher, and automated .NET and Rust test suites.
 
 ## Rust workspace
 
-On Windows with Rust 1.93 or later, run `cargo build --workspace --locked` and `cargo test --workspace --locked`. The Rust server currently supports encrypted login, character management, basic world visits, peer visibility and movement, chat, contacts, party rosters, persistent inventory and warehouse operations, and the saved quest journal. The .NET server remains the gameplay baseline. Rust zone replication and local chat honor `TERA_SOLO_ZONES`. From an interactive Windows desktop, run `cargo run -p tera-launcher -- --client <path-to-TERA.exe>`. The launcher can start the sibling `tera-server.exe`, save the client path, and query online status on localhost. Use `TERA_SERVER_EXE` to select the server executable and `TERA_STATUS_PORT` to override port 7802. Managed server output is recorded in `data/rust_server.log`.
+On Windows with Rust 1.93 or later, run `cargo build --workspace --locked` and `cargo test --workspace --locked`. The Rust server supports encrypted login, character management, world visits, peer visibility and movement, chat, contacts, party rosters, persistent inventory and warehouse operations, and saved quest journals. Configured NPC actors can offer quest dialogue, accept quests, advance NPC visit and delivery tasks, and turn in quests with persistent rewards. The .NET server remains the gameplay parity baseline; the Rust migration is in progress. Rust zone replication and local chat honor `TERA_SOLO_ZONES`. From an interactive Windows desktop, run `cargo run -p tera-launcher -- --client <path-to-TERA.exe>`. The launcher can start the sibling `tera-server.exe`, save the client path, and query online status on localhost. Use `TERA_SERVER_EXE` to select the server executable and `TERA_STATUS_PORT` to override port 7802. Managed server output is recorded in `data/rust_server.log`.
 
 Rust loads normalized data from `TERA_GAME_DATA_PATH` or `data/game_data`. If item metadata or class skills are missing, Rust reads the local file configured by `TERA_DATACENTER_PATH`. The GPUI launcher can infer that path from the selected client. Displaying saved quest objectives requires `quests.json` in the normalized data directory.
 
-Rust reads optional storefront, gathering and companion definitions from `TERA_GAMEPLAY_RULES_PATH`. Storefronts define a range in one zone and authoritative buy and sell prices. An omitted or zero price disables that direction.
+Rust reads optional storefront, gathering, companion and quest actor definitions from `TERA_GAMEPLAY_RULES_PATH`. Storefronts define a range in one zone and authoritative buy and sell prices. An omitted or zero price disables that direction. `QuestActors` define the NPCs Rust spawns for quest and service contact; configure positions and templates from the local normalized catalog.
 
 ```json
 {
@@ -33,19 +33,27 @@ Rust reads optional storefront, gathering and companion definitions from `TERA_G
   "Companions": [{
     "ItemId": 900003,
     "Template": {"HuntingZoneId": 9, "TemplateId": 92}
+  }],
+  "QuestActors": [{
+    "Name": "Stepstone Guide",
+    "Template": {"HuntingZoneId": 9, "TemplateId": 93},
+    "Position": {"ZoneId": 5, "X": 170.0, "Y": 200.0, "Z": 300.0},
+    "Radius": 300.0,
+    "DialogueTextId": 0,
+    "Services": ["Banker", "SkillTrainer"]
   }]
 }
 ```
 
 The example values illustrate the file format. Configure positions, templates and items for your local catalog. Adding `Npc` lets the player open the storefront by talking to that actor. The type 9 contract also supports direct opening at an in-range storefront. Gathering uses a stable, unique node `Id` to persist each character's cooldown. `PrepareMs` and `RespawnMs` default to the values shown.
 
-Using a configured companion item registers it and consumes one unit of the selected stack. With an actor `Template` configured, use `!companion <item-id>` to summon it, `!companion` to list registered items, or `!companion 0` to dismiss it. An actor template may specify a `ShapeId` override.
+Using a configured companion item registers it and consumes one unit of the selected stack. With an actor `Template` configured, use `!companion <item-id>` to summon it, `!companion` to list registered items, or `!companion 0` to dismiss it. An actor template may specify a `ShapeId` override. Quest actors can offer banker and skill list dialog choices; quest definitions in `quests.json` provide start NPCs, objective contacts, dialogue IDs, prerequisite IDs, and rewards.
 
-Rust accepts eligible territorial quests on world entry or when a character crosses into a configured `StartArea`. In normalized `quests.json`, a reach task uses `Kind: 8`, an `Area` polygon with vertical bounds, and an objective with matching `TerritoryId` and `RequiredCount`. Its item consumption, grants and restoration apply on step advancement. Set `AutoComplete: true` on a quest whose final reach step completes it. NPC turn-in, reward groups, and other quest triggers are still being ported.
+Rust accepts eligible territorial quests on world entry or when a character crosses into a configured `StartArea`. In normalized `quests.json`, a reach task uses `Kind: 8`, an `Area` polygon with vertical bounds, and an objective with matching `TerritoryId` and `RequiredCount`. Its item consumption, grants and restoration apply on step advancement. Set `AutoComplete: true` on a quest whose final reach step completes it. NPC dialog now supports offers, turn-ins, visit and delivery task credit, reward previews, class-filtered item rewards, progression and automatic follow-ups. Other scripted quest triggers, marker reconciliation and desktop parity remain in progress.
 
 Run `cargo run -p tera-portal` for the standalone HTTP portal. For read-only DataCenter inspection, run `cargo run -p tera-datacenter -- --help`.
 
-Format Rust files with `cargo fmt --all`, then run `cargo style --fix` to add consistent blank lines around functions, methods, and type declarations. CI checks both with stable Rust.
+Format Rust files with the official `cargo fmt --all`. CI checks the result with stable Rust.
 
 ## Supported Client
 

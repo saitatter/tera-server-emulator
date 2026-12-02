@@ -5,6 +5,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 ## Rust migration
 
 - [x] Compile the GF opcode registry and typed codecs from the shared schemas, verify against the C# encoders, port SHA-0 and Pike, and exercise encrypted arbiter login.
+- [x] Centralize Rust incoming route declarations in a compile-checked opcode, packet-type, and handler-group registry. Use official `rustfmt` and remove the custom spacing tool.
 - [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.
 - [x] Create and list a character against SQLite through the encrypted Rust server.
 - [x] Port the basic world session through character selection, topology acknowledgement, spawn, movement persistence, and return to lobby.
@@ -21,6 +22,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Wire configured gathering routes, companion summoning and merchant opening through NPC dialogue.
 - [x] Wire quest acceptance by territory and reach objectives with transactional item effects and configured automatic completion.
 - [ ] Port NPC quest dialogue and turn-in, remaining quest triggers, rewards and marker reconciliation. Match further item effects, NPC simulation, combat and timed effects against the existing gameplay flows.
+- Rust quest-dialog source now covers configured NPC offers, visit/delivery credit, turn-in, reward previews, transactional final rewards, auto-chained quests and banker/skill-list choices. `cargo check` passes; encrypted and desktop verification remain open.
 - [ ] Complete launcher settings, server management, multibox and admin UI in GPUI. Verify IPC and world entry on the Windows desktop before cutover.
 - [ ] Port the remaining maintenance tools and replace .NET entry points after parity verification.
 

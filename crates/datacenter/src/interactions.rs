@@ -36,6 +36,30 @@ pub struct GatheringNode {
     pub respawn_ms: u32,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct QuestActor {
+    #[serde(alias = "name")]
+    pub name: String,
+    #[serde(alias = "template")]
+    pub template: ActorTemplate,
+    #[serde(alias = "position")]
+    position: NodePosition,
+    #[serde(alias = "radius", default = "default_radius")]
+    pub radius: f32,
+    #[serde(alias = "dialogueTextId", default)]
+    dialogue_text_id: u32,
+    #[serde(alias = "services", default)]
+    services: Vec<QuestActorService>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub enum QuestActorService {
+    Banker,
+    SkillTrainer,
+}
+
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct NodePosition {
@@ -64,6 +88,10 @@ fn default_prepare() -> u32 {
 
 fn default_respawn() -> u32 {
     30_000
+}
+
+fn default_radius() -> f32 {
+    300.0
 }
 
 pub(crate) fn valid_position(xyz: [f32; 3]) -> bool {
@@ -97,5 +125,37 @@ impl GatheringNode {
 
     pub fn reward(self) -> (u32, u32) {
         (self.reward.item_id, self.reward.amount)
+    }
+}
+
+impl QuestActor {
+    pub(crate) fn valid(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.name.encode_utf16().count() <= 64
+            && self.template.valid()
+            && self.zone_id() > 0
+            && valid_position(self.xyz())
+            && self.radius.is_finite()
+            && (1.0..=1_000_000.0).contains(&self.radius)
+    }
+
+    pub fn zone_id(&self) -> i32 {
+        self.position.zone_id
+    }
+
+    pub fn xyz(&self) -> [f32; 3] {
+        [self.position.x, self.position.y, self.position.z]
+    }
+
+    pub fn radius(&self) -> f32 {
+        self.radius
+    }
+
+    pub fn dialogue_text_id(&self) -> u32 {
+        self.dialogue_text_id
+    }
+
+    pub fn services(&self) -> &[QuestActorService] {
+        &self.services
     }
 }

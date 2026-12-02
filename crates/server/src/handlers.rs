@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::io;
+
+use tera_protocol::{
+    invalid, opcode,
+    packets::*,
+    wire::{Packet, Record},
+};
+
+struct RawPacket<const OPCODE: u16>;
+
+impl<const OPCODE: u16> Record for RawPacket<OPCODE> {
+    fn write(&self, _: &mut Vec<u8>) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn read(_: &[u8], _: &mut usize) -> io::Result<Self> {
+        Err(invalid())
+    }
+}
+
+impl<const OPCODE: u16> Packet for RawPacket<OPCODE> {
+    const OPCODE: u16 = OPCODE;
+}
+
+type SelectUserPacket = RawPacket<{ opcode::C_SELECT_USER }>;
+type LoadTopologyPacket = RawPacket<{ opcode::C_LOAD_TOPO_FIN }>;
+type ReturnLobbyPacket = RawPacket<{ opcode::C_RETURN_TO_LOBBY }>;
+type UpdateFriendPacket = RawPacket<{ opcode::C_UPDATE_FRIEND_INFO }>;
+type PartyArbiterReplyPacket = RawPacket<{ opcode::C_REPLY_THROUGH_ARBITER_CONTRACT }>;
+type ExitPacket = RawPacket<{ opcode::C_EXIT }>;
+type CancelExitPacket = RawPacket<{ opcode::C_CANCEL_EXIT }>;
+type CancelLobbyPacket = RawPacket<{ opcode::C_CANCEL_RETURN_TO_LOBBY }>;
+type GetUserListPacket = RawPacket<{ opcode::C_GET_USER_LIST }>;
+type CanCreateUserPacket = RawPacket<{ opcode::C_CAN_CREATE_USER }>;
+type DeleteUserPacket = RawPacket<{ opcode::C_DELETE_USER }>;
+type CheckVersionPacket = RawPacket<{ opcode::C_CHECK_VERSION }>;
+type LoginArbiterPacket = RawPacket<{ opcode::C_LOGIN_ARBITER }>;
+type GameStatPingPacket = RawPacket<{ opcode::C_REQUEST_GAMESTAT_PING }>;
+type GuardPolicyPacket = RawPacket<{ opcode::C_GUARD_PK_POLICY }>;
+type ServerTimePacket = RawPacket<{ opcode::C_SERVER_TIME }>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Handler {
+    SelectUser,
+    WorldVisit,
+    NpcDialog,
+    Gathering,
+    Consumable,
+    Enchanting,
+    Merchant,
+    Inventory,
+    Journal,
+    AccountSettings,
+    UserSettings,
+    SectionVisit,
+    Social,
+    Chat,
+    Party,
+    System,
+    Lobby,
+    Handshake,
+}
+
+macro_rules! register {
+    ($($opcode:ident => $packet:ty => $handler:ident),+ $(,)?) => {{
+        const _: () = {
+            $(assert!(<$packet as Packet>::OPCODE == opcode::$opcode);)+
+        };
+        const ROUTES: &[(u16, Handler)] = &[
+            $((
+                <$packet as Packet>::OPCODE,
+                Handler::$handler,
+            )),+
+        ];
+        ROUTES
+    }};
+}
+
+pub struct Registry;
+
+impl Registry {
+    fn entries() -> &'static [(u16, Handler)] {
+        register! {
+            C_SELECT_USER => SelectUserPacket => SelectUser,
+            C_LOAD_TOPO_FIN => LoadTopologyPacket => WorldVisit,
+            C_PLAYER_LOCATION => C_PLAYER_LOCATION => WorldVisit,
+            C_RETURN_TO_LOBBY => ReturnLobbyPacket => WorldVisit,
+            C_SET_VISIBLE_RANGE => C_SET_VISIBLE_RANGE => WorldVisit,
+            C_SOCIAL => C_SOCIAL => WorldVisit,
+            C_NPC_CONTACT => C_NPC_CONTACT => NpcDialog,
+            C_DIALOG => C_DIALOG => NpcDialog,
+            C_DIALOG_EVENT => C_DIALOG_EVENT => NpcDialog,
+            C_COMPLETE_QUEST => C_COMPLETE_QUEST => NpcDialog,
+            C_COLLECTION_PICKSTART => C_COLLECTION_PICKSTART => Gathering,
+            C_COLLECTION_PICKEND => C_COLLECTION_PICKEND => Gathering,
+            C_USE_ITEM => C_USE_ITEM => Consumable,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Enchanting,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Enchanting,
+            C_REGISTER_ENCHANT_ITEM => C_REGISTER_ENCHANT_ITEM => Enchanting,
+            C_REQUEST_ENCHANT => C_REQUEST_ENCHANT => Enchanting,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Merchant,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Merchant,
+            C_STORE_BUY_ADD_BASKET => C_STORE_BUY_ADD_BASKET => Merchant,
+            C_STORE_SELL_ADD_BASKET => C_STORE_SELL_ADD_BASKET => Merchant,
+            C_STORE_COMMIT => C_STORE_COMMIT => Merchant,
+            C_SHOW_ITEMLIST => C_SHOW_ITEMLIST => Inventory,
+            C_SHOW_ITEM_TOOLTIP_EX => C_SHOW_ITEM_TOOLTIP_EX => Inventory,
+            C_REQUEST_USER_ITEMLEVEL_INFO => C_REQUEST_USER_ITEMLEVEL_INFO => Inventory,
+            C_USE_ITEM => C_USE_ITEM => Inventory,
+            C_UNEQUIP_ITEM => C_UNEQUIP_ITEM => Inventory,
+            C_MOVE_ITEM => C_MOVE_ITEM => Inventory,
+            C_DEL_ITEM => C_DEL_ITEM => Inventory,
+            C_APPLY_INVEN_POCKET_SORT => C_APPLY_INVEN_POCKET_SORT => Inventory,
+            C_VIEW_WARE => C_VIEW_WARE => Inventory,
+            C_PUT_WARE_ITEM => C_PUT_WARE_ITEM => Inventory,
+            C_GET_WARE_ITEM => C_GET_WARE_ITEM => Inventory,
+            C_CANCEL_QUEST => C_CANCEL_QUEST => Journal,
+            C_TOGGLE_TASK_INFO_WINDOW => C_TOGGLE_TASK_INFO_WINDOW => Journal,
+            C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
+            C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
+            C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,
+            C_ADD_FRIEND => C_ADD_FRIEND => Social,
+            C_DELETE_FRIEND => C_DELETE_FRIEND => Social,
+            C_UPDATE_FRIEND_INFO => UpdateFriendPacket => Social,
+            C_BLOCK_USER => C_BLOCK_USER => Social,
+            C_REMOVE_BLOCKED_USER => C_REMOVE_BLOCKED_USER => Social,
+            C_WHISPER => C_WHISPER => Social,
+            C_CHAT => C_CHAT => Chat,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Party,
+            C_REPLY_THROUGH_ARBITER_CONTRACT => PartyArbiterReplyPacket => Party,
+            C_ACCEPT_CONTRACT => C_ACCEPT_CONTRACT => Party,
+            C_REJECT_CONTRACT => C_REJECT_CONTRACT => Party,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Party,
+            C_LEAVE_PARTY => C_LEAVE_PARTY => Party,
+            C_DISMISS_PARTY => C_DISMISS_PARTY => Party,
+            C_BAN_PARTY_MEMBER => C_BAN_PARTY_MEMBER => Party,
+            C_CHANGE_PARTY_MANAGER => C_CHANGE_PARTY_MANAGER => Party,
+            C_EXIT => ExitPacket => System,
+            C_CANCEL_EXIT => CancelExitPacket => System,
+            C_CANCEL_RETURN_TO_LOBBY => CancelLobbyPacket => System,
+            C_GET_USER_LIST => GetUserListPacket => Lobby,
+            C_CAN_CREATE_USER => CanCreateUserPacket => Lobby,
+            C_CHECK_USERNAME => C_CHECK_USERNAME => Lobby,
+            C_STR_EVALUATE_LIST => C_STR_EVALUATE_LIST => Lobby,
+            C_CREATE_USER => C_CREATE_USER => Lobby,
+            C_DELETE_USER => DeleteUserPacket => Lobby,
+            C_CHANGE_USER_LOBBY_SLOT_ID => C_CHANGE_USER_LOBBY_SLOT_ID => Lobby,
+            C_CHECK_VERSION => CheckVersionPacket => Handshake,
+            C_LOGIN_ARBITER => LoginArbiterPacket => Handshake,
+            C_REQUEST_GAMESTAT_PING => GameStatPingPacket => Handshake,
+            C_GUARD_PK_POLICY => GuardPolicyPacket => Handshake,
+            C_SERVER_TIME => ServerTimePacket => Handshake,
+        }
+    }
+
+    pub fn routes(code: u16) -> impl Iterator<Item = Handler> {
+        Self::entries()
+            .iter()
+            .filter_map(move |&(opcode, handler)| (opcode == code).then_some(handler))
+    }
+
+    pub fn has(code: u16, handler: Handler) -> bool {
+        Self::routes(code).any(|registered| registered == handler)
+    }
+
+    pub fn route_count() -> usize {
+        Self::entries().len()
+    }
+
+    pub fn validate() -> io::Result<()> {
+        let entries = Self::entries();
+        for (index, &(opcode, handler)) in entries.iter().enumerate() {
+            if entries[index + 1..]
+                .iter()
+                .any(|&(next_opcode, next_handler)| {
+                    next_opcode == opcode && next_handler == handler
+                })
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("duplicate handler registration for opcode {opcode}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+}

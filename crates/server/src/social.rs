@@ -12,18 +12,6 @@ use crate::{
     world::Visit,
 };
 
-pub fn handles(code: u16) -> bool {
-    matches!(
-        code,
-        opcode::C_ADD_FRIEND
-            | opcode::C_DELETE_FRIEND
-            | opcode::C_UPDATE_FRIEND_INFO
-            | opcode::C_BLOCK_USER
-            | opcode::C_REMOVE_BLOCKED_USER
-            | opcode::C_WHISPER
-    )
-}
-
 fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> {
     let rows = db
         .contacts(owner, ContactList::Friends)

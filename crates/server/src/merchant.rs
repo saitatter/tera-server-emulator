@@ -150,17 +150,6 @@ impl Merchant {
     }
 }
 
-pub fn handles(code: u16) -> bool {
-    matches!(
-        code,
-        opcode::C_REQUEST_CONTRACT
-            | opcode::C_CANCEL_CONTRACT
-            | opcode::C_STORE_BUY_ADD_BASKET
-            | opcode::C_STORE_SELL_ADD_BASKET
-            | opcode::C_STORE_COMMIT
-    )
-}
-
 fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let Some(merchant) = visit.merchant.take() else {
         return Ok(Vec::new());

@@ -22,16 +22,6 @@ use crate::{
 const CONTRACT: i32 = 88;
 static NEXT_ID: AtomicI32 = AtomicI32::new(10000);
 
-pub fn handles(code: u16) -> bool {
-    matches!(
-        code,
-        opcode::C_REQUEST_CONTRACT
-            | opcode::C_CANCEL_CONTRACT
-            | opcode::C_REGISTER_ENCHANT_ITEM
-            | opcode::C_REQUEST_ENCHANT
-    )
-}
-
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

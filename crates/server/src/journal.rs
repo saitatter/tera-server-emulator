@@ -12,13 +12,6 @@ use crate::{
     world::Visit,
 };
 
-pub fn handles(code: u16) -> bool {
-    matches!(
-        code,
-        opcode::C_CANCEL_QUEST | opcode::C_TOGGLE_TASK_INFO_WINDOW
-    )
-}
-
 fn snapshot(
     db: &Store,
     catalog: &RuntimeCatalog,
@@ -93,6 +86,25 @@ pub async fn initial(
     catalog: Arc<RuntimeCatalog>,
     visit: &Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = skills(db.clone(), catalog.clone(), visit).await?;
+    let owner = visit.character().Id;
+    let hidden = visit.hidden_tracked_quests.clone();
+    frames.extend(
+        with_database(db, move |db| {
+            let mut frames = snapshot(db, &catalog, owner, &hidden)?;
+            frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
+            Ok(frames)
+        })
+        .await?,
+    );
+    Ok(frames)
+}
+
+pub async fn skills(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+) -> io::Result<Vec<Vec<u8>>> {
     let character = visit.character();
     let owner = character.Id;
     let skills = catalog.granted_skills(
@@ -118,11 +130,7 @@ pub async fn initial(
                 Active: active,
             })
             .collect();
-        let mut frames = vec![S_SKILL_LIST { Skills: skills }.encode()?];
-        let hidden = db.hidden_tracked_quests(owner).map_err(io::Error::other)?;
-        frames.extend(snapshot(db, &catalog, owner, &hidden)?);
-        frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
-        Ok(frames)
+        Ok(vec![S_SKILL_LIST { Skills: skills }.encode()?])
     })
     .await
 }

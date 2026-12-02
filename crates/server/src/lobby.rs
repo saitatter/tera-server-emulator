@@ -22,19 +22,6 @@ pub async fn with_database<T: Send + 'static>(
     .map_err(io::Error::other)?
 }
 
-pub fn handles(code: u16) -> bool {
-    matches!(
-        code,
-        opcode::C_GET_USER_LIST
-            | opcode::C_CAN_CREATE_USER
-            | opcode::C_CHECK_USERNAME
-            | opcode::C_STR_EVALUATE_LIST
-            | opcode::C_CREATE_USER
-            | opcode::C_DELETE_USER
-            | opcode::C_CHANGE_USER_LOBBY_SLOT_ID
-    )
-}
-
 pub async fn dispatch(
     db: Database,
     account: String,

@@ -1,5 +1,9 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 Stepstone departure timing follow-up (2026-12-03)
+
+The verified GF client defines the three configured departure scripts with 5,000, 3,000 and 4,200 ms presentation timelines. Rust currently emits the departure script and the topology load in the same response sequence. Capture their arrival times and the client presentation during a desktop Stepstone pass before deciding how to schedule travel. The local source comparison is recorded in ignored research notes. [Protocol evidence](PROTOCOL.md#stepstone-world-content-source-audit)
+
 ## Gameplay Fidelity v3 Stepstone world-content source audit (2026-12-03)
 
 The installed DataCenter hash matched the verified GF `115.02` file. Selective extracts of revision `387463` confirmed the three configured work-object windows and teleport zones. The work records lack `WorkGroup` effects. The teleport rows lack positions and headings. Quest `59902` task 10 matches the configured arrival coordinates exactly. Quest `59910` task 3 supplies a different tracker position. The client also holds the relevant presentation scripts and the Shadetree movie group, while the inspected task and work bodies omit their server-side assignments. [Field-level evidence](PROTOCOL.md#stepstone-world-content-source-audit)

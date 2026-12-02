@@ -42,6 +42,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Generate equipment statistics and shop tables in Rust. Compare all fields against the GF cache and verify the Rust shop endpoint.
 - [x] Generate the remaining world and service tables in Rust. Verify all 13 against the GF cache and start the Rust server directly from the generated catalog.
 - [x] Compare the configured Stepstone work effects, teleports, NPC phases and perception profiles with the raw GF client DataCenter. Record which fields the client supplies. [Stepstone source audit](docs/PROTOCOL.md#stepstone-world-content-source-audit)
+- [ ] Measure Stepstone departure-script playback and the interval to topology load on the GF desktop client.
 - [ ] Port the optional world-content overlay importer and verify its local configuration output.
 - [x] Validate catalog compatibility, hashes and record integrity in Rust. Audit the full extraction and report unresolved catalog references.
 - [x] Generate coverage reports for quest interpretation and missing skill references, compare extracted sheet contents across revisions, and exercise the CLI pipeline with synthetic DataCenter images in CI.

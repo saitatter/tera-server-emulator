@@ -129,8 +129,12 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     assert!(alice.receive::<S_CHAT>().await.Message.contains("825003"));
     // A reconnect must restore the hidden tracker state from SQLite.
     // The second character's preferences remain independent.
+    alice
+        .write(frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap())
+        .await;
+    alice.expect(opcode::S_PREPARE_RETURN_TO_LOBBY).await;
+    alice.expect(opcode::S_RETURN_TO_LOBBY).await;
     drop(alice);
-    tokio::time::sleep(Duration::from_millis(100)).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     assert_eq!(alice.journal.Quests.len(), 1);
     assert_eq!(alice.journal.Quests[0].Id, 825001);
@@ -150,8 +154,12 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
         })
         .await;
     assert!(alice.receive::<S_TOGGLE_TASK_INFO_WINDOW>().await.Show);
+    alice
+        .write(frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap())
+        .await;
+    alice.expect(opcode::S_PREPARE_RETURN_TO_LOBBY).await;
+    alice.expect(opcode::S_RETURN_TO_LOBBY).await;
     drop(alice);
-    tokio::time::sleep(Duration::from_millis(100)).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     assert!(alice.journal.Quests[0].ShowTracker);
     alice

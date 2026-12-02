@@ -2,6 +2,7 @@
 mod contacts;
 mod inventory;
 mod journal;
+mod services;
 mod settings;
 pub use contacts::{Contact, ContactList};
 pub use inventory::{Container, Item, ItemSlot, MoveItem};

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod consumables;
+mod enchanting;
 mod inventory;
 mod journal;
 mod lobby;
@@ -166,6 +167,16 @@ async fn serve(
             && let Some(active) = visit.as_mut().filter(|v| v.entered())
             && let Some(replies) =
                 consumables::use_potion(db.clone(), catalog.clone(), active, &packet).await?
+        {
+            for reply in replies {
+                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+            }
+            continue;
+        }
+        if enchanting::handles(code)
+            && let Some(active) = visit.as_mut().filter(|v| v.entered())
+            && let Some(replies) =
+                enchanting::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
         {
             for reply in replies {
                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
@@ -400,10 +411,14 @@ async fn main() -> io::Result<()> {
     let cache_path = env::var_os("TERA_GAME_DATA_PATH").unwrap_or_else(|| "data/game_data".into());
     let dc_path = env::var_os("TERA_DATACENTER_PATH")
         .unwrap_or_else(|| "client/S1Game/S1Data/DataCenter_Final_EUR.dat".into());
-    let catalog = Arc::new(RuntimeCatalog::load(
+    let mut catalog = RuntimeCatalog::load(
         std::path::Path::new(&cache_path),
         std::path::Path::new(&dc_path),
-    )?);
+    )?;
+    if let Some(path) = env::var_os("TERA_GAMEPLAY_RULES_PATH") {
+        catalog.load_gameplay_rules(std::path::Path::new(&path))?;
+    }
+    let catalog = Arc::new(catalog);
     let router = status::router(name.clone(), players.clone());
     let status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
     eprintln!("Rust game server listening on {}", listener.local_addr()?);

@@ -561,6 +561,33 @@ pub async fn initial(
     .await
 }
 
+pub async fn refresh_after_upgrade(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    equipped: bool,
+) -> io::Result<Vec<Vec<u8>>> {
+    if !equipped {
+        return initial(db, catalog, visit).await;
+    }
+    let (owner, game_id) = (visit.character().Id, visit.game_id());
+    let mut update = with_database(db, move |db| {
+        Inventory {
+            db,
+            catalog,
+            owner,
+            game_id,
+            owner_name: String::new(),
+        }
+        .gear_refresh(None)
+    })
+    .await?;
+    if let Some(appearance) = update.appearance {
+        update.frames.push(visit.publish_equipment(appearance)?);
+    }
+    Ok(update.frames)
+}
+
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

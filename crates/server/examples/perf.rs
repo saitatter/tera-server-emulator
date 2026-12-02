@@ -33,15 +33,14 @@ fn codec<P: Packet>(name: &str, packet: P, count: usize) {
     });
 }
 
-async fn read_frame(stream: &mut TcpStream) -> Vec<u8> {
+async fn read_frame(stream: &mut TcpStream, frame: &mut Vec<u8>) {
     let mut header = [0; 4];
     stream.read_exact(&mut header).await.unwrap();
     let size = usize::from(u16::from_le_bytes([header[0], header[1]]));
     assert!((4..=65535).contains(&size));
-    let mut frame = vec![0; size];
+    frame.resize(size, 0);
     frame[..4].copy_from_slice(&header);
     stream.read_exact(&mut frame[4..]).await.unwrap();
-    frame
 }
 
 async fn network(clients: usize, count: usize) {
@@ -53,10 +52,13 @@ async fn network(clients: usize, count: usize) {
             let (mut socket, _) = listener.accept().await.unwrap();
             socket.set_nodelay(true).unwrap();
             tasks.push(tokio::spawn(async move {
+                let mut bytes = Vec::with_capacity(128);
+                let mut reply = Vec::with_capacity(128);
                 for _ in 0..count + 100 {
-                    let bytes = read_frame(&mut socket).await;
+                    read_frame(&mut socket, &mut bytes).await;
                     let packet = C_WHISPER::decode(&bytes).unwrap();
-                    socket.write_all(&packet.encode().unwrap()).await.unwrap();
+                    packet.encode_into(&mut reply).unwrap();
+                    socket.write_all(&reply).await.unwrap();
                 }
             }));
         }
@@ -77,16 +79,18 @@ async fn network(clients: usize, count: usize) {
             }
             .encode()
             .unwrap();
+            let mut reply = Vec::with_capacity(128);
             for _ in 0..100 {
                 socket.write_all(&packet).await.unwrap();
-                assert_eq!(read_frame(&mut socket).await, packet);
+                read_frame(&mut socket, &mut reply).await;
+                assert_eq!(reply, packet);
             }
             gate.wait().await;
             let mut latencies = Vec::with_capacity(count);
             for _ in 0..count {
                 let start = Instant::now();
                 socket.write_all(&packet).await.unwrap();
-                let reply = read_frame(&mut socket).await;
+                read_frame(&mut socket, &mut reply).await;
                 latencies.push(start.elapsed().as_secs_f64() * 1e6);
                 assert_eq!(reply, packet);
             }
@@ -114,11 +118,7 @@ async fn network(clients: usize, count: usize) {
 
 #[tokio::main]
 async fn main() {
-    codec(
-        "social",
-        C_SOCIAL { Emote: 42, Unk: 0 },
-        200_000,
-    );
+    codec("social", C_SOCIAL { Emote: 42, Unk: 0 }, 200_000);
     codec(
         "whisper",
         C_WHISPER {

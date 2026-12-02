@@ -63,7 +63,8 @@ impl Visit {
     ) -> io::Result<Option<Self>> {
         let id = i32::read(packet, &mut 4)?;
         with_database(db.clone(), move |store| {
-            let hidden_tracked_quests = store.hidden_tracked_quests(id).map_err(io::Error::other)?;
+            let hidden_tracked_quests =
+                store.hidden_tracked_quests(id).map_err(io::Error::other)?;
             let state = store.select(&account, id).map_err(io::Error::other)?;
             let (mailbox, inbox) = mpsc::channel(64);
             Ok(state.map(|state| Self {

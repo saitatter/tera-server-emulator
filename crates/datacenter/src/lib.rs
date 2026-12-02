@@ -2,6 +2,7 @@
 mod cache;
 mod items;
 mod runtime_extraction;
+mod storefront;
 use aes::{
     Aes128,
     cipher::{BlockEncrypt, KeyInit},
@@ -13,6 +14,7 @@ use std::{
     io::{self, Read, Write},
     ops::Range,
 };
+pub use storefront::Storefront;
 
 pub const GF_KEY: [u8; 16] = [
     0x33, 0x47, 0xa1, 0x74, 0xf9, 0x04, 0x0d, 0x47, 0x68, 0xa0, 0xb0, 0x55, 0x58, 0xdc, 0x86, 0x6b,

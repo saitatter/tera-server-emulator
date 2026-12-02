@@ -4,6 +4,7 @@ mod enchanting;
 mod inventory;
 mod journal;
 mod lobby;
+mod merchant;
 mod party;
 mod peers;
 mod social;
@@ -155,6 +156,9 @@ async fn serve(
         ) {
             if let Some(v) = &mut visit {
                 let mut replies = v.handle(code, &packet)?;
+                if code == opcode::C_PLAYER_LOCATION {
+                    replies.extend(merchant::close_if_outside(v)?);
+                }
                 if code == opcode::C_LOAD_TOPO_FIN
                     && !replies.is_empty()
                     && let Some(owner) = account.as_ref()
@@ -190,6 +194,16 @@ async fn serve(
             && let Some(active) = visit.as_mut().filter(|v| v.entered())
             && let Some(replies) =
                 enchanting::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
+        {
+            for reply in replies {
+                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+            }
+            continue;
+        }
+        if merchant::handles(code)
+            && let Some(active) = visit.as_mut().filter(|v| v.entered())
+            && let Some(replies) =
+                merchant::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
         {
             for reply in replies {
                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;

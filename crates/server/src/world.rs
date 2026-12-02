@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::merchant::Merchant;
 use crate::{
     lobby::{Database, with_database},
     party::Parties,
@@ -31,6 +32,7 @@ pub struct Visit {
     pub hidden_tracked_quests: HashSet<i32>,
     item_cooldowns: HashMap<u32, Instant>,
     pub enchant_contract: Option<(i32, u64)>,
+    pub merchant: Option<Merchant>,
 }
 
 impl Drop for Visit {
@@ -81,6 +83,7 @@ impl Visit {
                 hidden_tracked_quests,
                 item_cooldowns: HashMap::new(),
                 enchant_contract: None,
+                merchant: None,
             }))
         })
         .await
@@ -166,6 +169,10 @@ impl Visit {
 
     pub fn character(&self) -> &LobbyEntry {
         &self.state.character
+    }
+
+    pub fn location(&self) -> (i32, [f32; 3]) {
+        (self.state.zone, self.state.xyz)
     }
 
     pub fn publish_equipment(&self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {

@@ -6,6 +6,13 @@ use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, para
 
 use crate::{Container, Store, quest_progress::QuestItemChange};
 
+pub struct SaleStack {
+    pub db_id: i64,
+    pub slot: u32,
+    pub item: u32,
+    pub amount: u32,
+}
+
 fn change_balance(tx: &Transaction<'_>, owner: i32, delta: i64) -> Result<Option<i64>> {
     let Some(minimum) = delta.min(0).checked_neg() else {
         return Ok(None);
@@ -72,6 +79,30 @@ fn remove_stack(tx: &Transaction<'_>, id: i64, current: u32, amount: u32) -> Res
     Ok(())
 }
 
+fn remove_sale(
+    tx: &Transaction<'_>,
+    owner: i32,
+    db_id: i64,
+    item: u32,
+    amount: u32,
+    expected_slot: Option<u32>,
+) -> Result<bool> {
+    let current: Option<u32> = tx
+        .query_row(
+            "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
+         AND item_id=?3 AND container=0 AND soulbound=0 AND enchant=0
+         AND (?4 IS NULL OR slot=?4)",
+            params![owner, db_id, item, expected_slot],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(current) = current.filter(|&current| amount > 0 && current >= amount) else {
+        return Ok(false);
+    };
+    remove_stack(tx, db_id, current, amount)?;
+    Ok(true)
+}
+
 fn remove_items(tx: &Transaction<'_>, owner: i32, item: u32, mut amount: u32) -> Result<bool> {
     let stacks = {
         let mut query = tx.prepare_cached(
@@ -133,6 +164,43 @@ pub(crate) fn apply_quest_items(
 }
 
 impl Store {
+    pub fn commit_storefront(
+        &mut self,
+        owner: i32,
+        purchases: &[(u32, u32)],
+        sales: &[SaleStack],
+        money_delta: i64,
+    ) -> Result<bool> {
+        if purchases.is_empty() && sales.is_empty() {
+            return Ok(false);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if change_balance(&tx, owner, money_delta)?.is_none() {
+            return Ok(false);
+        }
+        for sale in sales {
+            if !remove_sale(
+                &tx,
+                owner,
+                sale.db_id,
+                sale.item,
+                sale.amount,
+                Some(sale.slot),
+            )? {
+                return Ok(false);
+            }
+        }
+        for &(item, amount) in purchases {
+            if !add_item(&tx, owner, item, amount)? {
+                return Ok(false);
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Apply inventory deltas and currency together, or roll back the entire exchange.
     pub fn exchange(
         &mut self,
@@ -175,18 +243,9 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current: Option<u32> = tx
-            .query_row(
-                "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
-                 AND item_id=?3 AND container=0 AND soulbound=0 AND enchant=0",
-                params![owner, db_id, item],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(current) = current.filter(|&current| current >= amount) else {
+        if !remove_sale(&tx, owner, db_id, item, amount, None)? {
             return Ok(None);
-        };
-        remove_stack(&tx, db_id, current, amount)?;
+        }
         let Some(balance) = change_balance(&tx, owner, proceeds)? else {
             return Ok(None);
         };

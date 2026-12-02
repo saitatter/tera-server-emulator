@@ -13,6 +13,7 @@ use super::*;
 
 mod inventory;
 mod journal;
+mod merchant;
 
 struct TestClient {
     stream: TcpStream,

@@ -4,7 +4,7 @@ use std::{collections::HashMap, fs, io, path::Path};
 
 use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::{Document, GF_IV, GF_KEY, ItemCatalog, runtime_extraction, unpack};
+use crate::{Document, GF_IV, GF_KEY, ItemCatalog, Storefront, runtime_extraction, unpack};
 
 #[derive(Default)]
 pub struct RuntimeCatalog {
@@ -13,6 +13,7 @@ pub struct RuntimeCatalog {
     class_skills: HashMap<i32, Vec<SkillGrant>>,
     template_skills: HashMap<u32, Vec<u64>>,
     upgrades: HashMap<u32, UpgradeRule>,
+    storefronts: Vec<Storefront>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -34,6 +35,8 @@ pub struct UpgradeRule {
 struct GameplayRules {
     #[serde(rename = "Upgrades", alias = "upgrades", default)]
     upgrades: Vec<UpgradeRule>,
+    #[serde(rename = "Storefronts", alias = "storefronts", default)]
+    storefronts: Vec<Storefront>,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +139,7 @@ impl RuntimeCatalog {
             class_skills: read_json(&directory.join("class_skills.json"))?,
             template_skills,
             upgrades: HashMap::new(),
+            storefronts: Vec::new(),
         })
     }
 
@@ -159,7 +163,11 @@ impl RuntimeCatalog {
                 ));
             }
         }
+        for storefront in &rules.storefronts {
+            storefront.validate()?;
+        }
         self.upgrades = upgrades;
+        self.storefronts = rules.storefronts;
         Ok(())
     }
 
@@ -169,6 +177,18 @@ impl RuntimeCatalog {
 
     pub fn quest(&self, id: i32) -> Option<&JournalQuest> {
         self.quests.get(&id)
+    }
+
+    pub fn storefront(&self, zone_id: i32, position: [f32; 3]) -> Option<&Storefront> {
+        self.storefronts
+            .iter()
+            .filter_map(|storefront| {
+                storefront
+                    .distance_in_range(zone_id, position)
+                    .map(|distance| (distance, storefront))
+            })
+            .min_by(|(left, _), (right, _)| left.total_cmp(right))
+            .map(|(_, storefront)| storefront)
     }
 
     pub fn granted_skills(

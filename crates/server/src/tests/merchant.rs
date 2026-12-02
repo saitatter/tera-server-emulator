@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+#[tokio::test]
+async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = test_store(&database);
+    {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection.execute_batch(
+            "INSERT INTO inventory_items (db_id, character_id, item_id, container, slot, amount)
+             VALUES (100, 1, 299011, 0, 0, 3), (200, 2, 299011, 0, 0, 5);",
+        ).unwrap();
+    }
+    let rules = temp.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{
+        "Storefronts": [{
+            "Name": "Local Supplies",
+            "ZoneId": 5,
+            "Position": [16260.0, 1253.0, -4410.0],
+            "Radius": 250.0,
+            "Offers": [
+                {"ItemId": 299010, "BuyPrice": 600},
+                {"ItemId": 299011, "SellPrice": 40}
+            ]
+        }]
+    }"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let game_id = status::game_id(1);
+    let open = C_REQUEST_CONTRACT {
+        Type: 9,
+        ..Default::default()
+    };
+    alice.send(open.clone()).await;
+    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
+    let contract = alice.receive::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.RecipientName, "Local Supplies");
+    assert!(alice.receive::<S_STORE_BASKET>().await.BuyItems.is_empty());
+
+    let buy = C_STORE_BUY_ADD_BASKET {
+        GameId: game_id,
+        ContractId: contract.Id,
+        ItemId: 299010,
+        Amount: 2,
+    };
+    let sale = C_STORE_SELL_ADD_BASKET {
+        GameId: game_id,
+        ContractId: contract.Id,
+        ItemId: 299011,
+        Amount: 2,
+        Pocket: 0,
+        Slot: 0,
+    };
+    let commit = C_STORE_COMMIT {
+        GameId: game_id,
+        ContractId: contract.Id,
+    };
+    alice
+        .send(C_STORE_BUY_ADD_BASKET {
+            GameId: status::game_id(2),
+            ..buy.clone()
+        })
+        .await;
+    ping(&mut alice).await;
+    alice.send(sale.clone()).await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await.Profit, 80);
+    alice.send(buy.clone()).await;
+    let basket = alice.receive::<S_STORE_BASKET>().await;
+    assert_eq!((basket.Cost, basket.Profit), (1200, 80));
+    alice.send(commit.clone()).await;
+    alice.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = alice.receive::<S_ITEMLIST>().await;
+    assert_eq!(bag.Money, 98_880);
+    assert_eq!(
+        bag.Items
+            .iter()
+            .map(|item| (item.Id, item.Amount))
+            .collect::<Vec<_>>(),
+        [(299011, 1), (299010, 2)]
+    );
+    alice.expect(opcode::S_ITEMLIST).await;
+    alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    let empty = alice.receive::<S_STORE_BASKET>().await;
+    assert!(empty.BuyItems.is_empty() && empty.SellItems.is_empty());
+    alice.send(commit.clone()).await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await, empty);
+
+    alice
+        .send(C_STORE_SELL_ADD_BASKET { Amount: 1, ..sale })
+        .await;
+    alice.expect(opcode::S_STORE_BASKET).await;
+    alice.send(buy.clone()).await;
+    alice.expect(opcode::S_STORE_BASKET).await;
+    alice
+        .send(C_MOVE_ITEM {
+            GameId: game_id,
+            FromSlot: 0,
+            ToSlot: 7,
+            ..Default::default()
+        })
+        .await;
+    alice.expect(opcode::S_ITEMLIST).await;
+    alice.send(commit.clone()).await;
+    assert!(
+        alice
+            .receive::<S_CHAT>()
+            .await
+            .Message
+            .contains("Trade failed")
+    );
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await, empty);
+    alice
+        .send(C_STORE_BUY_ADD_BASKET {
+            Amount: 500,
+            ..buy.clone()
+        })
+        .await;
+    alice.expect(opcode::S_STORE_BASKET).await;
+    alice.send(commit.clone()).await;
+    assert!(
+        alice
+            .receive::<S_CHAT>()
+            .await
+            .Message
+            .contains("Trade failed")
+    );
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await, empty);
+
+    alice.send(buy).await;
+    alice.expect(opcode::S_STORE_BASKET).await;
+    alice
+        .send(C_PLAYER_LOCATION {
+            X: 17260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 17260.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract.Id);
+    alice.send(commit).await;
+    alice.send(open).await;
+    ping(&mut alice).await;
+    drop(alice);
+    server.await.unwrap();
+
+    let db = Store::open(&database).unwrap();
+    use tera_database::Container;
+    assert_eq!(db.money(1).unwrap(), 98_880);
+    assert_eq!(
+        db.items(1, Container::Inventory)
+            .unwrap()
+            .iter()
+            .map(|item| (item.template, item.amount))
+            .collect::<Vec<_>>(),
+        [(299010, 2), (299011, 1)]
+    );
+    assert_eq!(db.money(2).unwrap(), 100_000);
+    assert_eq!(db.item(2, 200).unwrap().unwrap().amount, 5);
+}
+
+async fn ping(client: &mut TestClient) {
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+}

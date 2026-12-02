@@ -118,12 +118,13 @@ pub async fn dispatch(
                     return Ok(None);
                 };
                 let upgraded = db
-                    .upgrade(
+                    .upgrade_inventory(
                         owner,
                         target,
-                        (rule.material_id, rule.material_amount),
-                        rule.cost,
+                        item.enchant,
                         rule.maximum_level,
+                        Some((rule.material_id, rule.material_amount)),
+                        rule.cost,
                     )
                     .map_err(io::Error::other)?;
                 Ok(upgraded.map(|_| {

@@ -1,3 +1,4 @@
+# csharp: handwritten
 packet S_LOGIN {
     pad<4> Servants;
     string Name;

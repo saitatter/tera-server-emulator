@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use std::{fmt::Write, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    fs,
+    path::Path,
+};
 
 struct Field<'a> {
     name: &'a str,
@@ -110,38 +115,57 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
     }
 }
 
-pub fn generate(target: &Path) {
-    let directory = Path::new("../../schemas");
+pub fn generate(directory: &Path, target: &Path) {
     println!("cargo:rerun-if-changed={}", directory.display());
     let mut paths = fs::read_dir(directory)
         .unwrap()
         .map(|e| e.unwrap().path())
         .collect::<Vec<_>>();
     paths.sort();
-    println!("cargo:rerun-if-changed=lobby.prot");
-    paths.push("lobby.prot".into());
-    println!("cargo:rerun-if-changed=world.prot");
-    paths.push("world.prot".into());
+    let mut definitions = BTreeMap::new();
     let mut out = String::new();
     let mut cases = String::new();
     for path in paths
         .into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == "prot"))
     {
-        let source = fs::read_to_string(path).unwrap();
+        println!("cargo:rerun-if-changed={}", path.display());
+        let source = fs::read_to_string(&path).unwrap();
         let mut lines = source
             .lines()
             .map(|s| s.split('#').next().unwrap().trim())
             .filter(|s| !s.is_empty());
         while let Some(header) = lines.next() {
             let (kind, name) = header.strip_suffix(" {").unwrap().split_once(' ').unwrap();
+            assert!(
+                matches!(kind, "packet" | "struct"),
+                "{}: invalid definition kind {kind}",
+                path.display()
+            );
+            if let Some(previous) = definitions.insert(name.to_owned(), path.clone()) {
+                panic!(
+                    "duplicate definition {name}: {} and {}",
+                    previous.display(),
+                    path.display()
+                );
+            }
             let mut fields = Vec::new();
-            for line in lines.by_ref().take_while(|line| *line != "}") {
+            let mut names = BTreeSet::new();
+            loop {
+                let line = lines.next().expect("unclosed schema definition");
+                if line == "}" {
+                    break;
+                }
                 let field = line.strip_suffix(';').unwrap();
                 let (ty, rest) = field.split_once(' ').unwrap();
                 let (name, default) = rest
                     .split_once(" = ")
                     .map_or((rest, None), |(n, d)| (n, Some(d)));
+                assert!(
+                    names.insert(name),
+                    "{}: duplicate field {name}",
+                    path.display()
+                );
                 fields.push(Field { name, ty, default });
             }
             emit(&mut out, kind, name, &fields);

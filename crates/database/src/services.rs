@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
 
-use crate::{Container, Store};
+use crate::{Container, Store, quest_progress::QuestItemChange};
 
 fn change_balance(tx: &Transaction<'_>, owner: i32, delta: i64) -> Result<Option<i64>> {
     let Some(minimum) = delta.min(0).checked_neg() else {
@@ -98,6 +98,40 @@ fn remove_items(tx: &Transaction<'_>, owner: i32, item: u32, mut amount: u32) ->
     Ok(amount == 0)
 }
 
+pub(crate) fn apply_quest_items(
+    tx: &Transaction<'_>,
+    owner: i32,
+    changes: &[QuestItemChange],
+) -> Result<bool> {
+    for change in changes {
+        if change.restore_missing {
+            if change.amount < 0 {
+                return Ok(false);
+            }
+            let existing: i64 = tx.query_row(
+                "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+                 WHERE character_id=?1 AND container=0 AND item_id=?2",
+                params![owner, change.item],
+                |row| row.get(0),
+            )?;
+            let missing = i64::from(change.amount) - existing;
+            if missing > 0 && !add_item(tx, owner, change.item, missing as u32)? {
+                return Ok(false);
+            }
+        } else {
+            let success = match change.amount {
+                1.. => add_item(tx, owner, change.item, change.amount as u32)?,
+                ..=-1 => remove_items(tx, owner, change.item, change.amount.unsigned_abs())?,
+                0 => true,
+            };
+            if !success {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 impl Store {
     /// Apply inventory deltas and currency together, or roll back the entire exchange.
     pub fn exchange(
@@ -160,47 +194,49 @@ impl Store {
         Ok(Some(balance))
     }
 
-    /// Upgrade one exact equipment item and debit materials and gold atomically.
-    pub fn upgrade(
+    /// Enchant an exact owned item, consuming configured material and currency atomically.
+    pub fn upgrade_inventory(
         &mut self,
         owner: i32,
         db_id: i64,
-        material: (u32, u32),
+        expected_enchant: u32,
+        maximum_level: u32,
+        material: Option<(u32, u32)>,
         cost: i64,
-        maximum: u32,
     ) -> Result<Option<i64>> {
-        let (material_id, quantity) = material;
-        if cost < 0 || material_id == 0 || quantity == 0 || maximum == 0 {
+        if cost < 0 || expected_enchant >= maximum_level.min(15) {
             return Ok(None);
         }
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let target: Option<(u32, u32)> = tx
+        let item: Option<u32> = tx
             .query_row(
-                "SELECT item_id,enchant FROM inventory_items
-                 WHERE character_id=?1 AND db_id=?2 AND container IN (0,14) AND amount=1",
-                params![owner, db_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                "SELECT item_id FROM inventory_items
+                 WHERE character_id=?1 AND db_id=?2 AND container IN (0,14)
+                   AND enchant=?3 AND amount=1",
+                params![owner, db_id, expected_enchant],
+                |row| row.get(0),
             )
             .optional()?;
-        let Some((template, enchant)) = target else {
+        let Some(item) = item else {
             return Ok(None);
         };
-        if template == material_id || enchant >= maximum.min(15) {
-            return Ok(None);
-        }
         let Some(balance) = change_balance(&tx, owner, -cost)? else {
             return Ok(None);
         };
-        if !remove_items(&tx, owner, material_id, quantity)?
-            || tx.execute(
-                "UPDATE inventory_items SET enchant=enchant+1 WHERE db_id=?1 AND character_id=?2",
-                params![db_id, owner],
-            )? != 1
+        if let Some((template, amount)) = material
+            && (template == 0
+                || template == item
+                || amount == 0
+                || !remove_items(&tx, owner, template, amount)?)
         {
             return Ok(None);
         }
+        tx.execute(
+            "UPDATE inventory_items SET enchant=enchant+1 WHERE db_id=?1",
+            [db_id],
+        )?;
         tx.commit()?;
         Ok(Some(balance))
     }
@@ -350,18 +386,30 @@ mod tests {
     }
 
     #[test]
-    fn upgrade_enforces_ownership_materials_balance_and_cap() {
+    fn enchantment_rejects_stale_items_and_rolls_back_materials_and_gold() {
         let mut db = store();
-        db.exchange(1, &[(10, 1), (20, 2)], 0).unwrap();
+        assert!(db.exchange(1, &[(10, 1), (20, 2)], 0).unwrap().is_some());
         let id = db.items(1, Container::Inventory).unwrap()[0].db_id;
-        assert_eq!(db.upgrade(2, id, (20, 1), 100, 2).unwrap(), None);
-        assert_eq!(db.upgrade(1, id, (20, 3), 100, 2).unwrap(), None);
-        assert_eq!(db.upgrade(1, id, (20, 1), 100001, 2).unwrap(), None);
+        assert_eq!(
+            db.upgrade_inventory(2, id, 0, 3, Some((20, 1)), 100)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            db.upgrade_inventory(1, id, 0, 3, Some((20, 3)), 100)
+                .unwrap(),
+            None
+        );
         assert_eq!(db.money(1).unwrap(), 100000);
-        assert_eq!(db.upgrade(1, id, (20, 1), 100, 1).unwrap(), Some(99900));
+        assert_eq!(db.items(1, Container::Inventory).unwrap()[1].amount, 2);
+        assert_eq!(
+            db.upgrade_inventory(1, id, 0, 3, Some((20, 1)), 100)
+                .unwrap(),
+            Some(99900)
+        );
         assert_eq!(db.item(1, id).unwrap().unwrap().enchant, 1);
-        assert_eq!(db.upgrade(1, id, (20, 1), 100, 1).unwrap(), None);
-        assert_eq!(db.items(1, Container::Inventory).unwrap()[1].amount, 1);
+        assert_eq!(db.upgrade_inventory(1, id, 0, 3, None, 100).unwrap(), None);
+        assert_eq!(db.upgrade_inventory(1, id, 1, 1, None, 100).unwrap(), None);
         assert_eq!(db.money(1).unwrap(), 99900);
     }
 

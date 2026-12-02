@@ -149,6 +149,14 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     drop(alice);
     let mut alice = TestClient::connect(address, "first", 1).await;
     assert!(alice.journal.Quests[0].ShowTracker);
+    alice
+        .send(C_TOGGLE_TASK_INFO_WINDOW {
+            Id: 825001,
+            Show: false,
+            ..Default::default()
+        })
+        .await;
+    assert!(!alice.receive::<S_TOGGLE_TASK_INFO_WINDOW>().await.Show);
 
     alice
         .send(C_CANCEL_QUEST {
@@ -173,4 +181,10 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
         |row| row.get(0),
     ).unwrap();
     assert_eq!(remaining, 0);
+    let hidden: i32 = connection.query_row(
+        "SELECT count(*) FROM character_hidden_quests WHERE character_id=1 AND quest_id=825001",
+        [],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(hidden, 0);
 }

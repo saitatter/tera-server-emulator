@@ -20,7 +20,8 @@ use crate::online::{Online, Players, game_id};
 pub const GOLD_ITEM_ID: u32 = 20_000_000;
 const HEALTH_POTION_ID: u32 = 6550;
 const MANA_POTION_ID: u32 = 6551;
-const AOI_RADIUS_SQ: f32 = 5_500.0 * 5_500.0;
+const AOI_RADIUS_SQ: f32 = 1_800.0 * 1_800.0;
+const AOI_DESPAWN_SQ: f32 = 2_200.0 * 2_200.0;
 const LOOT_RANGE_SQ: f32 = 450.0 * 450.0;
 const NPC_RUN_SPEED: i16 = 160;
 const NPC_STEP_UNITS: f32 = 36.0;
@@ -278,7 +279,14 @@ impl NpcRegistry {
                 }
                 continue;
             }
-            if dist_sq_2d(npc.xyz, origin) <= AOI_RADIUS_SQ && already_visible.insert(npc.game_id) {
+            let d2 = dist_sq_2d(npc.xyz, origin);
+            if d2 > AOI_DESPAWN_SQ {
+                if already_visible.remove(&npc.game_id) {
+                    despawned.push((npc.game_id, npc.xyz));
+                }
+                continue;
+            }
+            if d2 <= AOI_RADIUS_SQ && already_visible.insert(npc.game_id) {
                 spawned.push(VisibleWorldNpc {
                     game_id: npc.game_id,
                     npc: npc.template.key,
@@ -766,6 +774,7 @@ impl NpcRegistry {
                 let npc_gid = npc.game_id;
                 let npc_xyz = npc.xyz;
                 let npc_heading = npc.heading;
+                let npc_hz_u16 = npc.template.key.hunting_zone_id;
                 let npc_template_id = npc.template.key.template_id;
                 let mut target_died = false;
 
@@ -792,6 +801,20 @@ impl NpcRegistry {
                         target_died = died;
 
                         if applied > 0 {
+                            eprintln!(
+                                "[Combat] NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
+                                npc_hz_u16,
+                                npc_template_id,
+                                npc_gid,
+                                attack.target_id,
+                                applied,
+                                npc_xyz[0],
+                                npc_xyz[1],
+                                npc_xyz[2],
+                                target_xyz[0],
+                                target_xyz[1],
+                                target_xyz[2]
+                            );
                             if let Ok(result) = (S_EACH_SKILL_RESULT {
                                 Source: npc_gid,
                                 Target: target_gid,

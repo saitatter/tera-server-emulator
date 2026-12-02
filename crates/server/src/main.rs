@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod actors;
+mod combat;
 mod companions;
 mod consumables;
 mod dialog;
@@ -10,6 +11,7 @@ mod inventory;
 mod journal;
 mod lobby;
 mod merchant;
+mod npcs;
 mod party;
 mod peers;
 mod social;
@@ -95,15 +97,29 @@ async fn send_frame(
     stream.write_all(&frame).await
 }
 
-async fn serve(
-    mut stream: TcpStream,
-    name: &str,
+#[derive(Clone)]
+struct ServerContext {
+    name: Arc<str>,
     db: lobby::Database,
     players: status::Players,
     parties: party::Parties,
-    opcodes: &OpcodeMap,
+    npcs: npcs::WorldNpcs,
+    opcodes: Arc<OpcodeMap>,
     catalog: Arc<RuntimeCatalog>,
-) -> io::Result<()> {
+}
+
+async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
+    let ServerContext {
+        name,
+        db,
+        players,
+        parties,
+        npcs,
+        opcodes,
+        catalog,
+    } = ctx;
+    let name = name.as_ref();
+    let opcodes = opcodes.as_ref();
     stream.set_nodelay(true)?;
     let mut crypto =
         tokio::time::timeout(Duration::from_secs(10), accept_keys(&mut stream)).await??;
@@ -177,6 +193,9 @@ async fn serve(
                             territory::apply(db.clone(), catalog.clone(), v, Some(before)).await?;
                         if changes.journal {
                             replies.extend(journal::refresh(db.clone(), catalog.clone(), v).await?);
+                            replies.extend(
+                                dialog::refresh_markers(db.clone(), catalog.clone(), v).await?,
+                            );
                         }
                         if changes.inventory {
                             replies
@@ -204,12 +223,36 @@ async fn serve(
                     )
                     .await?;
                     replies.extend(v.gathering.spawn_ready(tokio::time::Instant::now())?);
-                    replies.extend(v.dialogs.spawn_actors(&catalog, v.location().0)?);
+                    replies.extend(dialog::spawn_initial(db.clone(), catalog.clone(), v).await?);
+                    replies.extend(npcs.lock().unwrap().spawn_packets_for(
+                        v.world_space(),
+                        &catalog,
+                        v.location().1,
+                    )?);
                 }
                 if code == opcode::C_RETURN_TO_LOBBY {
+                    let char_id = v.character().Id;
+                    npcs.lock().unwrap().cleanup_solo(char_id);
                     visit.take();
                 }
                 for reply in replies {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
+        }
+        if handlers::Registry::has(code, handlers::Handler::Combat) {
+            if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
+                for reply in combat::dispatch(
+                    db.clone(),
+                    catalog.clone(),
+                    npcs.clone(),
+                    active,
+                    code,
+                    &packet,
+                )
+                .await?
+                {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
             }
@@ -289,6 +332,13 @@ async fn serve(
                     journal::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
                 {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+                if code == opcode::C_CANCEL_QUEST {
+                    for reply in
+                        dialog::refresh_markers(db.clone(), catalog.clone(), active).await?
+                    {
+                        send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                    }
                 }
             }
             continue;
@@ -523,6 +573,7 @@ async fn main() -> io::Result<()> {
         .collect::<Result<_, _>>()
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     let parties = party::Parties::default();
+    let world_npcs = npcs::WorldNpcs::default();
     let cache_path = env::var_os("TERA_GAME_DATA_PATH").unwrap_or_else(|| "data/game_data".into());
     let dc_path = env::var_os("TERA_DATACENTER_PATH")
         .unwrap_or_else(|| "client/S1Game/S1Data/DataCenter_Final_EUR.dat".into());
@@ -538,6 +589,18 @@ async fn main() -> io::Result<()> {
     let status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
     eprintln!("Rust game server listening on {}", listener.local_addr()?);
     let (closing, _) = watch::channel(false);
+    let sim_npcs = world_npcs.clone();
+    let sim_players = players.clone();
+    let mut sim_close = closing.subscribe();
+    let sim_task = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_millis(200));
+        loop {
+            tokio::select! {
+                _ = interval.tick() => sim_npcs.lock().unwrap().tick(&sim_players),
+                _ = sim_close.changed() => break,
+            }
+        }
+    });
     let shutdown = shutdown(env::args_os().any(|arg| arg == "--managed"));
     tokio::pin!(shutdown);
     let mut sessions = JoinSet::new();
@@ -550,16 +613,19 @@ async fn main() -> io::Result<()> {
                 continue;
             }
         };
-        let name = Arc::clone(&name);
-        let db = Arc::clone(&db);
-        let players = players.clone();
-        let parties = parties.clone();
+        let ctx = ServerContext {
+            name: Arc::clone(&name),
+            db: Arc::clone(&db),
+            players: players.clone(),
+            parties: parties.clone(),
+            npcs: world_npcs.clone(),
+            opcodes: opcodes.clone(),
+            catalog: catalog.clone(),
+        };
         let mut signal = closing.subscribe();
-        let opcodes = opcodes.clone();
-        let catalog = catalog.clone();
         sessions.spawn(async move {
             let result = tokio::select! {
-                result = serve(stream, &name, db,players,parties,&opcodes,catalog) => result,
+                result = serve(stream, ctx) => result,
                 _ = signal.changed() => Ok(()),
             };
             if let Err(err) = result
@@ -573,6 +639,7 @@ async fn main() -> io::Result<()> {
         });
     }
     closing.send_replace(true);
+    let _ = sim_task.await;
     while sessions.join_next().await.is_some() {}
     status_task.abort();
     Ok(())

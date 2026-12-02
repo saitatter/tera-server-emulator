@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{collections::HashMap, fs, io, path::Path};
+
+use serde::Deserialize;
+
+use crate::{QuestNpc, cache::read_json};
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct PlayerSkill {
+    pub template_id: u32,
+    pub skill_id: u32,
+    #[serde(default)]
+    pub mp_cost: i32,
+    #[serde(default)]
+    pub cooldown_ms: i32,
+    #[serde(default = "default_one")]
+    pub max_stacks: i32,
+    #[serde(default)]
+    pub cooldown_group: i32,
+    #[serde(default)]
+    pub shared_cooldown_ms: i32,
+    #[serde(default)]
+    pub invincible_ms: i32,
+    #[serde(default)]
+    pub hit_delay_ms: i32,
+    #[serde(default)]
+    pub attack_range: f32,
+    #[serde(default)]
+    pub attack_angle: f32,
+    #[serde(default)]
+    pub offset_distance: f32,
+    #[serde(default)]
+    pub is_non_damaging: bool,
+    #[serde(default)]
+    pub hit_on_release: bool,
+    #[serde(default)]
+    pub moves_caster: bool,
+    #[serde(default)]
+    pub root_motion_distance: f32,
+    #[serde(default = "default_one_f32")]
+    pub damage_multiplier: f32,
+    #[serde(default)]
+    pub stage_durations_ms: Vec<i32>,
+}
+
+fn default_one() -> i32 {
+    1
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct LootRule {
+    #[serde(alias = "itemId")]
+    pub item_id: u32,
+    #[serde(alias = "minAmount", default = "default_one")]
+    pub min_amount: i32,
+    #[serde(alias = "maxAmount", default = "default_one")]
+    pub max_amount: i32,
+    #[serde(alias = "chanceBasisPoints", default = "default_ten_thousand")]
+    pub chance_basis_points: u32,
+}
+
+fn default_ten_thousand() -> u32 {
+    10_000
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct NpcBehaviorRule {
+    #[serde(alias = "aggressive", default)]
+    pub aggressive: bool,
+    #[serde(alias = "aggroRadius", default)]
+    pub aggro_radius: f32,
+    #[serde(alias = "attackRange", default = "default_attack_range")]
+    pub attack_range: f32,
+    #[serde(alias = "leashRange", default = "default_leash_range")]
+    pub leash_range: f32,
+    #[serde(alias = "respawnMs", default = "default_respawn_ms")]
+    pub respawn_ms: u64,
+    #[serde(alias = "attackDamage", default)]
+    pub attack_damage: i64,
+    #[serde(alias = "attackCooldownMs", default = "default_attack_cooldown_ms")]
+    pub attack_cooldown_ms: u64,
+}
+
+fn default_attack_range() -> f32 {
+    140.0
+}
+
+fn default_leash_range() -> f32 {
+    1400.0
+}
+
+fn default_respawn_ms() -> u64 {
+    15_000
+}
+
+fn default_attack_cooldown_ms() -> u64 {
+    2_200
+}
+
+impl Default for NpcBehaviorRule {
+    fn default() -> Self {
+        Self {
+            aggressive: false,
+            aggro_radius: 0.0,
+            attack_range: default_attack_range(),
+            leash_range: default_leash_range(),
+            respawn_ms: default_respawn_ms(),
+            attack_damage: 0,
+            attack_cooldown_ms: default_attack_cooldown_ms(),
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ConfiguredNpcRule {
+    #[serde(alias = "npc")]
+    pub npc: QuestNpc,
+    #[serde(alias = "name", default)]
+    pub name: String,
+    #[serde(alias = "level", default = "default_one")]
+    pub level: i32,
+    #[serde(alias = "maxHp", default = "default_npc_hp")]
+    pub max_hp: i64,
+    #[serde(alias = "shapeId", default)]
+    pub shape_id: u32,
+    #[serde(alias = "isVillager", default)]
+    pub is_villager: bool,
+    #[serde(alias = "isBoss", default)]
+    pub is_boss: bool,
+    #[serde(alias = "exp", default)]
+    pub exp: i64,
+    #[serde(alias = "behavior", default)]
+    pub behavior: NpcBehaviorRule,
+    #[serde(alias = "loot", default)]
+    pub loot: Vec<LootRule>,
+    #[serde(alias = "spawns", default)]
+    pub spawns: Vec<ConfiguredSpawn>,
+}
+
+fn default_npc_hp() -> i64 {
+    1_000
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ConfiguredSpawn {
+    #[serde(alias = "zoneId")]
+    pub zone_id: i32,
+    #[serde(alias = "x")]
+    pub x: f32,
+    #[serde(alias = "y")]
+    pub y: f32,
+    #[serde(alias = "z")]
+    pub z: f32,
+    #[serde(alias = "heading", default)]
+    pub heading: i16,
+}
+
+#[derive(Clone)]
+pub struct NpcTemplate {
+    pub key: QuestNpc,
+    pub name: String,
+    pub shape_id: u32,
+    pub level: i32,
+    pub max_hp: i64,
+    pub is_villager: bool,
+    pub is_boss: bool,
+    pub exp: i64,
+    pub behavior: NpcBehaviorRule,
+    pub loot: Option<Vec<LootRule>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct NpcSpawn {
+    pub zone_id: i32,
+    pub npc: QuestNpc,
+    pub xyz: [f32; 3],
+    pub heading: i16,
+}
+
+#[derive(Default)]
+pub struct CombatCatalog {
+    player_skills: HashMap<(u32, u32), PlayerSkill>,
+    npcs: HashMap<QuestNpc, NpcTemplate>,
+    spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
+}
+
+impl CombatCatalog {
+    pub fn from_cache(directory: &Path) -> io::Result<Self> {
+        let player_skills = read_json::<Vec<PlayerSkill>>(&directory.join("player_skills.json"))?
+            .into_iter()
+            .map(|skill| ((skill.template_id, skill.skill_id), skill))
+            .collect();
+        let npcs = load_npcs_tsv(&directory.join("npcs.tsv"))?;
+        let spawns_by_zone = load_spawns_tsv(&directory.join("spawns.tsv"))?;
+        Ok(Self {
+            player_skills,
+            npcs,
+            spawns_by_zone,
+        })
+    }
+
+    pub fn apply_npc_rules(&mut self, rules: Vec<ConfiguredNpcRule>) {
+        for rule in rules {
+            let entry = self.npcs.entry(rule.npc).or_insert_with(|| NpcTemplate {
+                key: rule.npc,
+                name: rule.name.clone(),
+                shape_id: rule.shape_id,
+                level: rule.level.max(1),
+                max_hp: rule.max_hp.max(1),
+                is_villager: rule.is_villager,
+                is_boss: rule.is_boss,
+                exp: rule.exp.max(0),
+                behavior: rule.behavior.clone(),
+                loot: None,
+            });
+            if !rule.name.is_empty() {
+                entry.name = rule.name;
+            }
+            if rule.shape_id != 0 {
+                entry.shape_id = rule.shape_id;
+            }
+            if rule.level > 0 {
+                entry.level = rule.level;
+            }
+            if rule.max_hp > 0 {
+                entry.max_hp = rule.max_hp;
+            }
+            entry.is_villager = rule.is_villager;
+            entry.is_boss = rule.is_boss;
+            if rule.exp > 0 {
+                entry.exp = rule.exp;
+            }
+            entry.behavior = rule.behavior;
+            if !rule.loot.is_empty() {
+                entry.loot = Some(rule.loot);
+            }
+            for spawn in rule.spawns {
+                self.spawns_by_zone
+                    .entry(spawn.zone_id)
+                    .or_default()
+                    .push(NpcSpawn {
+                        zone_id: spawn.zone_id,
+                        npc: rule.npc,
+                        xyz: [spawn.x, spawn.y, spawn.z],
+                        heading: spawn.heading,
+                    });
+            }
+        }
+    }
+
+    pub fn player_skill(&self, template_id: u32, skill_id: u32) -> Option<&PlayerSkill> {
+        self.player_skills.get(&(template_id, skill_id))
+    }
+
+    pub fn npc(&self, key: QuestNpc) -> Option<&NpcTemplate> {
+        self.npcs.get(&key)
+    }
+
+    pub fn spawns(&self, zone_id: i32) -> &[NpcSpawn] {
+        self.spawns_by_zone.get(&zone_id).map_or(&[], Vec::as_slice)
+    }
+}
+
+fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemplate>> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(error),
+    };
+    let mut npcs = HashMap::new();
+    for line in text.lines().skip(1) {
+        let parts: Vec<_> = line.split('\t').collect();
+        if parts.len() < 8 {
+            continue;
+        }
+        let Ok(hunting_zone_id) = parts[0].parse::<u16>() else {
+            continue;
+        };
+        let Ok(template_id) = parts[1].parse::<u32>() else {
+            continue;
+        };
+        let shape_id = parts[2].parse::<u32>().unwrap_or(0);
+        let level = parts[3].parse::<i32>().unwrap_or(1).max(1);
+        let max_hp = parts[4].parse::<i64>().unwrap_or(1_000).max(1);
+        let is_villager = parts[6] == "1";
+        let name = parts[7].to_string();
+        let exp = parts
+            .get(12)
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(0)
+            .max(0);
+        let key = QuestNpc {
+            hunting_zone_id,
+            template_id,
+        };
+        npcs.insert(
+            key,
+            NpcTemplate {
+                key,
+                name,
+                shape_id,
+                level,
+                max_hp,
+                is_villager,
+                is_boss: false,
+                exp,
+                behavior: NpcBehaviorRule::default(),
+                loot: None,
+            },
+        );
+    }
+    Ok(npcs)
+}
+
+fn load_spawns_tsv(path: &Path) -> io::Result<HashMap<i32, Vec<NpcSpawn>>> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(error),
+    };
+    let mut spawns: HashMap<i32, Vec<NpcSpawn>> = HashMap::new();
+    for line in text.lines().skip(1) {
+        let parts: Vec<_> = line.split('\t').collect();
+        if parts.len() < 6 {
+            continue;
+        }
+        let (Ok(zone_id), Ok(hunting_zone_id), Ok(template_id), Ok(x), Ok(y), Ok(z)) = (
+            parts[0].parse::<i32>(),
+            parts[1].parse::<u16>(),
+            parts[2].parse::<u32>(),
+            parts[3].parse::<f32>(),
+            parts[4].parse::<f32>(),
+            parts[5].parse::<f32>(),
+        ) else {
+            continue;
+        };
+        spawns.entry(zone_id).or_default().push(NpcSpawn {
+            zone_id,
+            npc: QuestNpc {
+                hunting_zone_id,
+                template_id,
+            },
+            xyz: [x, y, z],
+            heading: 0,
+        });
+    }
+    Ok(spawns)
+}

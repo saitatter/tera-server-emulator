@@ -9,13 +9,14 @@ use std::{
 use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::{
-    ActorTemplate, Document, GF_IV, GF_KEY, GatheringNode, ItemCatalog, QuestActor, QuestArea,
-    Storefront, runtime_extraction, unpack,
+    ActorTemplate, CombatCatalog, ConfiguredNpcRule, Document, GF_IV, GF_KEY, GatheringNode,
+    ItemCatalog, QuestActor, QuestArea, Storefront, runtime_extraction, unpack,
 };
 
 #[derive(Default)]
 pub struct RuntimeCatalog {
     pub items: ItemCatalog,
+    pub combat: CombatCatalog,
     quests: HashMap<i32, JournalQuest>,
     quests_by_territory: HashMap<i32, Vec<i32>>,
     class_skills: HashMap<i32, Vec<SkillGrant>>,
@@ -55,6 +56,8 @@ struct GameplayRules {
     gathering_nodes: Vec<GatheringNode>,
     #[serde(rename = "QuestActors", alias = "questActors", default)]
     quest_actors: Vec<QuestActor>,
+    #[serde(rename = "Npcs", alias = "npcs", default)]
+    npcs: Vec<ConfiguredNpcRule>,
 }
 
 #[derive(Deserialize)]
@@ -239,6 +242,12 @@ impl JournalTask {
             .any(|objective| objective.targets.contains(&npc))
     }
 
+    pub fn target_npcs(&self) -> impl Iterator<Item = QuestNpc> + '_ {
+        self.objectives
+            .iter()
+            .flat_map(|objective| objective.targets.iter().copied())
+    }
+
     pub fn objectives(&self) -> usize {
         self.objectives.len()
     }
@@ -274,6 +283,20 @@ impl JournalTask {
                 objective.targets.contains(&npc) && objective.required_count > 0
             })
             .map(|(index, objective)| (index as i32, objective.required_count))
+            .collect()
+    }
+
+    pub fn kill_credits(&self, npc: QuestNpc) -> Vec<(i32, i32)> {
+        if self.kind != 2 {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, objective)| {
+                objective.targets.contains(&npc) && objective.required_count > 0
+            })
+            .map(|(index, _)| (index as i32, 1))
             .collect()
     }
 }
@@ -359,6 +382,7 @@ impl RuntimeCatalog {
         }
         Ok(Self {
             items: ItemCatalog::from_cache(directory)?,
+            combat: CombatCatalog::from_cache(directory)?,
             quests,
             quests_by_territory,
             quests_by_npc,
@@ -442,6 +466,7 @@ impl RuntimeCatalog {
         self.companion_items = companion_items;
         self.gathering_nodes = gathering_nodes;
         self.quest_actors = rules.quest_actors;
+        self.combat.apply_npc_rules(rules.npcs);
         Ok(())
     }
 

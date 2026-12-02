@@ -208,6 +208,63 @@ impl Store {
             .optional()
     }
 
+    pub fn save_progression(
+        &mut self,
+        owner: i32,
+        progression: CharacterProgression,
+    ) -> Result<bool> {
+        let updated = self.connection.execute(
+            "UPDATE characters SET level=?1,exp=?2,hp=?3,mp=?4,money=?5 WHERE id=?6",
+            params![
+                progression.level,
+                progression.exp,
+                progression.hp,
+                progression.mp,
+                progression.money,
+                owner
+            ],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn save_vitals(&self, owner: i32, hp: i64, mp: i32) -> Result<()> {
+        self.connection.execute(
+            "UPDATE characters SET hp=?1,mp=?2 WHERE id=?3",
+            params![hp, mp, owner],
+        )?;
+        Ok(())
+    }
+
+    pub fn grant_loot(
+        &mut self,
+        owner: i32,
+        item_id: u32,
+        amount: u32,
+        gold_item_id: u32,
+    ) -> Result<Option<i64>> {
+        if amount == 0 {
+            return Ok(None);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let balance = if item_id == gold_item_id {
+            let Some(balance) = change_balance(&tx, owner, i64::from(amount))? else {
+                return Ok(None);
+            };
+            balance
+        } else {
+            if !add_item(&tx, owner, item_id, amount)? {
+                return Ok(None);
+            }
+            tx.query_row("SELECT money FROM characters WHERE id=?1", [owner], |row| {
+                row.get(0)
+            })?
+        };
+        tx.commit()?;
+        Ok(Some(balance))
+    }
+
     pub fn commit_storefront(
         &mut self,
         owner: i32,

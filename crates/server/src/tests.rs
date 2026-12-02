@@ -11,6 +11,7 @@ use tera_protocol::{packets::*, wire::Packet};
 
 use super::*;
 
+mod combat;
 mod inventory;
 mod journal;
 mod merchant;
@@ -145,22 +146,32 @@ async fn host_test_world(
     let players = status::Players::default();
     players.lock().unwrap().solo_zones.extend(solo_zone);
     let parties = party::Parties::default();
+    let world_npcs = npcs::WorldNpcs::default();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
+        let sim_npcs = world_npcs.clone();
+        let sim_players = players.clone();
+        let sim = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_millis(80));
+            loop {
+                interval.tick().await;
+                sim_npcs.lock().unwrap().tick(&sim_players);
+            }
+        });
         let mut sessions = JoinSet::new();
         for _ in 0..connections {
             let (socket, _) = listener.accept().await.unwrap();
-            let (db, players, parties, opcodes) = (
-                db.clone(),
-                players.clone(),
-                parties.clone(),
-                opcodes.clone(),
-            );
-            let catalog = catalog.clone();
-            sessions.spawn(async move {
-                serve(socket, "Test", db, players, parties, &opcodes, catalog).await
-            });
+            let ctx = ServerContext {
+                name: "Test".into(),
+                db: db.clone(),
+                players: players.clone(),
+                parties: parties.clone(),
+                npcs: world_npcs.clone(),
+                opcodes: opcodes.clone(),
+                catalog: catalog.clone(),
+            };
+            sessions.spawn(async move { serve(socket, ctx).await });
         }
         while let Some(result) = sessions.join_next().await {
             let error = result.unwrap().unwrap_err();
@@ -172,6 +183,7 @@ async fn host_test_world(
                 "{error:?}"
             );
         }
+        sim.abort();
     });
     (address, server)
 }

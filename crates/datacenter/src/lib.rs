@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod cache;
+mod combat;
 mod interactions;
 mod items;
 mod runtime_extraction;
@@ -11,6 +12,10 @@ use aes::{
 };
 pub use cache::{
     JournalQuest, JournalTask, QuestNpc, QuestReward, QuestRewardItem, RuntimeCatalog,
+};
+pub use combat::{
+    CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, LootRule, NpcBehaviorRule, NpcSpawn,
+    NpcTemplate, PlayerSkill,
 };
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{

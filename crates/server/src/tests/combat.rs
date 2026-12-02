@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+use tera_database::{Container, QuestStart};
+
+#[tokio::test]
+async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+
+    // Seed an active kill quest (3001) requiring 1 kill of NPC 9:501.
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            QuestStart {
+                id: 3001,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId": 3001,
+            "IsMission": true,
+            "Title": "Cull Mobs",
+            "Tasks": [{
+                "Id": 1,
+                "Kind": 2,
+                "Objectives": [{
+                    "Targets": [{"HuntingZoneId": 9, "TemplateId": 501}],
+                    "RequiredCount": 1
+                }]
+            }]
+        }]"#,
+    )
+    .unwrap();
+
+    // Character 1 is race=0, gender=0, class=0 => template_id = 10101.
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101,
+            "SkillId": 10100,
+            "MpCost": 50,
+            "CooldownMs": 4000,
+            "AttackRange": 300.0,
+            "AttackAngle": 360.0,
+            "DamageMultiplier": 1.0
+        }]"#,
+    )
+    .unwrap();
+
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 501},
+            "Name": "Training Slime",
+            "Level": 2,
+            "MaxHp": 100,
+            "Exp": 120,
+            "Behavior": {"RespawnMs": 350},
+            "Loot": [{"ItemId": 777, "MinAmount": 3, "MaxAmount": 3, "ChanceBasisPoints": 10000}],
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // World entry spawns the combat NPC.
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!(
+        (mob.HuntingZoneId, mob.TemplateId, mob.MaxHp),
+        (9, 501, 100)
+    );
+    assert_eq!(mob.Relation, 10);
+
+    // Target HP query returns current and max HP.
+    client.send(C_SET_TARGET_INFO { Target: mob.GameId }).await;
+    let hp_info = client.receive::<S_SHOW_HP>().await;
+    assert_eq!(
+        (hp_info.GameId, hp_info.CurHp, hp_info.MaxHp),
+        (mob.GameId, 100, 100)
+    );
+    assert!(hp_info.Enemy);
+
+    // Cast skill 10100: consumes 50 MP, starts 4000ms cooldown, kills mob (100 HP),
+    // awards 120 XP, advances kill quest 3001 to turn-in, and drops item 777 x3.
+    let cast = C_START_SKILL {
+        SkillId: (1u64 << 28) | 10100,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16280.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        Target: mob.GameId,
+        ..Default::default()
+    };
+    client.send(cast.clone()).await;
+
+    let cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(cd.Milliseconds, 4000);
+    let mp = client.receive::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!(mp.Diff, -50);
+    let stance = client.receive::<S_USER_STATUS>().await;
+    assert_eq!(stance.Status, 1);
+    client.expect(opcode::S_ACTION_STAGE).await;
+    let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, mob.GameId);
+    assert!(hit.Value >= 100);
+    let mob_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!((mob_hp.Target, mob_hp.CurHp), (mob.GameId, 0));
+    let death = client.receive::<S_DESPAWN_NPC>().await;
+    assert_eq!((death.GameId, death.Type), (mob.GameId, 5));
+    client.expect(opcode::S_ACTION_END).await;
+    let exp = client.receive::<S_PLAYER_CHANGE_EXP>().await;
+    assert_eq!(exp.GainedTotalExp, 120);
+
+    // Kill quest 3001 updated.
+    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
+    client
+        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+        .await;
+    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+    let quest_info = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!(quest_info.Quests[0].Id, 3001);
+
+    // Loot drop spawned.
+    let drop_pkt = client.receive::<S_SPAWN_DROPITEM>().await;
+    assert_eq!((drop_pkt.Item, drop_pkt.Amount), (777, 3));
+
+    // Immediate recast is rejected by cooldown.
+    client.send(cast).await;
+    client.expect(opcode::S_CANNOT_START_SKILL).await;
+
+    // Pick up the loot drop.
+    client
+        .send(C_TRY_LOOT_DROPITEM {
+            GameId: drop_pkt.GameId,
+        })
+        .await;
+    let looted = client.receive::<S_LOOT_DROPITEM>().await;
+    assert_eq!((looted.DropId, looted.Success), (drop_pkt.GameId, true));
+    let drop_gone = client.receive::<S_DESPAWN_DROPITEM>().await;
+    assert_eq!(drop_gone.GameId, drop_pkt.GameId);
+    assert!(client.receive::<S_CHAT>().await.Message.contains("777"));
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = client.receive::<S_ITEMLIST>().await;
+    assert_eq!(
+        bag.Items
+            .iter()
+            .map(|i| (i.Id, i.Amount))
+            .collect::<Vec<_>>(),
+        [(777, 3)]
+    );
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+
+    // Wait for mob respawn (350ms).
+    let respawned = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!((respawned.GameId, respawned.MaxHp), (mob.GameId, 100));
+
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    let items = store.items(1, Container::Inventory).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!((items[0].template, items[0].amount), (777, 3));
+    let journal = store.quest_journal(1).unwrap();
+    assert_eq!((journal[0].id, journal[0].step), (3001, 0));
+}
+
+#[tokio::test]
+async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Fierce Wolf",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {
+                "Aggressive": true,
+                "AggroRadius": 300.0,
+                "AttackRange": 250.0,
+                "AttackDamage": 99999,
+                "AttackCooldownMs": 500
+            },
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    let wolf = client.receive::<S_SPAWN_NPC>().await;
+    assert!(wolf.Aggressive);
+
+    // Simulation tick spots player, marks aggro, attacks, and kills player.
+    let aggro = client.receive::<S_NPC_TARGET_USER>().await;
+    assert_eq!((aggro.Target, aggro.Status), (wolf.GameId, 1));
+    client.expect(opcode::S_ACTION_STAGE).await;
+    let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!((hit.Source, hit.Target), (wolf.GameId, status::game_id(1)));
+    let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!((hp.Target, hp.CurHp), (status::game_id(1), 0));
+    client.expect(opcode::S_ACTION_END).await;
+    let dead = client.receive::<S_CREATURE_LIFE>().await;
+    assert!(!dead.Alive);
+    client.expect(opcode::S_SHOW_REVIVE_UI).await;
+    let clear = client.receive::<S_NPC_TARGET_USER>().await;
+    assert_eq!((clear.Target, clear.Status), (wolf.GameId, 0));
+
+    // Revive restores full HP and MP.
+    client.send(C_REVIVE_NOW { Type: 0, Id: 0 }).await;
+    let revived_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!(revived_hp.CurHp, revived_hp.MaxHp);
+    client.expect(opcode::S_PLAYER_CHANGE_MP).await;
+    let alive = client.receive::<S_CREATURE_LIFE>().await;
+    assert!(alive.Alive && alive.Res);
+    let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(stats.Hp, stats.MaxHp);
+
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    let progression = store.progression(1).unwrap().unwrap();
+    assert_eq!(progression.hp, stats.MaxHp);
+}

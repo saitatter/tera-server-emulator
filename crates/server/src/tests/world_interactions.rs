@@ -390,6 +390,254 @@ async fn territory_quests_start_on_entry_and_credit_only_new_crossings() {
     assert_eq!(store.items(1, Container::Inventory).unwrap()[0].amount, 1);
 }
 
+#[tokio::test]
+async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_ups() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let quests = r#"[
+        {
+            "QuestId": 2001,
+            "IsMission": true,
+            "Title": "Meet#Guide",
+            "StartNpc": {"HuntingZoneId": 9, "TemplateId": 93},
+            "OfferTextId": 200101,
+            "Rewards": [{
+                "Exp": 900,
+                "Money": 250,
+                "Items": [
+                    {"ItemId": 500, "Amount": 1, "CharacterClass": 0},
+                    {"ItemId": 501, "Amount": 1, "CharacterClass": 4}
+                ]
+            }],
+            "Tasks": [
+                {
+                    "Id": 1,
+                    "NextId": 2,
+                    "Kind": 1,
+                    "DialogTextId": 200102,
+                    "Objectives": [{
+                        "Targets": [{"HuntingZoneId": 9, "TemplateId": 94}],
+                        "RequiredCount": 1
+                    }]
+                },
+                {
+                    "Id": 2,
+                    "Kind": 1,
+                    "DialogTextId": 200103,
+                    "Objectives": [{
+                        "Targets": [{"HuntingZoneId": 9, "TemplateId": 93}],
+                        "RequiredCount": 1
+                    }]
+                }
+            ]
+        },
+        {
+            "QuestId": 2002,
+            "IsMission": true,
+            "Title": "Next Step",
+            "RequiredQuestId": 2001,
+            "Tasks": [
+                {
+                    "Id": 1,
+                    "Kind": 1,
+                    "Objectives": [{
+                        "Targets": [{"HuntingZoneId": 9, "TemplateId": 94}],
+                        "RequiredCount": 1
+                    }]
+                }
+            ]
+        }
+    ]"#;
+    std::fs::write(temp.path().join("quests.json"), quests).unwrap();
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"QuestActors":[
+            {
+                "Name": "Quest Giver",
+                "Template": {"HuntingZoneId": 9, "TemplateId": 93},
+                "Position": {"ZoneId": 5, "X": 16260, "Y": 1253, "Z": -4410},
+                "Radius": 350,
+                "DialogueTextId": 9300,
+                "Services": ["Banker", "SkillTrainer"]
+            },
+            {
+                "Name": "Scout",
+                "Template": {"HuntingZoneId": 9, "TemplateId": 94},
+                "Position": {"ZoneId": 5, "X": 16300, "Y": 1253, "Z": -4410},
+                "Radius": 350
+            }
+        ]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Initial spawn: Quest Giver has available mission marker (13); Scout has no marker (0).
+    let giver = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!((giver.TemplateId, giver.QuestInfo), (93, 13));
+    let marker = client.receive::<S_QUEST_VILLAGER_INFO>().await;
+    assert_eq!((marker.GameId, marker.Marker), (giver.GameId, 13));
+    let scout = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!((scout.TemplateId, scout.QuestInfo), (94, 0));
+    let world_villagers = client.receive::<S_WORLD_QUEST_VILLAGER_INFO>().await;
+    assert_eq!(world_villagers.Npcs.len(), 1);
+    assert_eq!(world_villagers.Npcs[0].Template, 93);
+
+    // Open Quest Giver dialog: offer text, reward preview filtered to class 0, accept + services.
+    client
+        .send(C_NPC_CONTACT {
+            GameId: giver.GameId,
+        })
+        .await;
+    let offer = client.receive::<S_DIALOG>().await;
+    assert_eq!((offer.Type, offer.Key1, offer.TextId), (2, 2001, 200101));
+    assert_eq!(offer.Buttons[0].Text, "Accept Meet Guide");
+    assert_eq!(offer.Buttons[1].Text, "Open Bank");
+    assert_eq!(offer.Buttons[2].Text, "Tactics & Skills");
+    assert_eq!(offer.QuestRewards.len(), 1);
+    assert_eq!(
+        offer.QuestRewards[0]
+            .Items
+            .iter()
+            .map(|item| (item.Id, item.Amount))
+            .collect::<Vec<_>>(),
+        [(500, 1)]
+    );
+
+    // Accept quest 2001: giver marker clears (0), scout marker becomes active mission (11).
+    client
+        .send(C_DIALOG {
+            Id: offer.Id,
+            Index: offer.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
+    let accepted = next_quest_snapshot(&mut client).await;
+    assert_eq!((accepted.Quests[0].Id, accepted.Quests[0].Step), (2001, 1));
+    assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 0);
+    let scout_active = client.receive::<S_QUEST_VILLAGER_INFO>().await;
+    assert_eq!(
+        (scout_active.GameId, scout_active.Marker),
+        (scout.GameId, 11)
+    );
+    client.expect(opcode::S_DIALOG_CLOSE).await;
+
+    // Contact Scout: credits task 1, advances to task 2, clears scout marker, sets giver active (11).
+    client
+        .send(C_NPC_CONTACT {
+            GameId: scout.GameId,
+        })
+        .await;
+    let after_visit = next_quest_snapshot(&mut client).await;
+    assert_eq!(after_visit.Quests[0].Step, 2);
+    let giver_active = client.receive::<S_QUEST_VILLAGER_INFO>().await;
+    assert_eq!(
+        (giver_active.GameId, giver_active.Marker),
+        (giver.GameId, 11)
+    );
+    let scout_clear = client.receive::<S_QUEST_VILLAGER_INFO>().await;
+    assert_eq!((scout_clear.GameId, scout_clear.Marker), (scout.GameId, 0));
+    let story = client.receive::<S_DIALOG>().await;
+    assert_eq!(
+        (story.Type, story.QuestTaskId, story.TextId),
+        (3, 1, 200102)
+    );
+
+    // Contact Quest Giver: credits task 2 -> step 0 (turn-in), sets giver marker to 2, offers turn-in.
+    client
+        .send(C_NPC_CONTACT {
+            GameId: giver.GameId,
+        })
+        .await;
+    let ready = next_quest_snapshot(&mut client).await;
+    assert_eq!(ready.Quests[0].Step, 2);
+    let giver_turnin = client.receive::<S_QUEST_VILLAGER_INFO>().await;
+    assert_eq!(
+        (giver_turnin.GameId, giver_turnin.Marker),
+        (giver.GameId, 2)
+    );
+    let turnin = client.receive::<S_DIALOG>().await;
+    assert_eq!(
+        (turnin.Type, turnin.QuestTaskId, turnin.TextId),
+        (3, 2, 200103)
+    );
+    assert_eq!(turnin.Buttons[0].Text, "Complete Meet Guide");
+
+    // Turn in quest 2001: awards XP/gold/item 500, levels up to 2, auto-chains 2002, reconciles markers.
+    client
+        .send(C_DIALOG {
+            Id: turnin.Id,
+            Index: turnin.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
+    let exp = client.receive::<S_PLAYER_CHANGE_EXP>().await;
+    assert_eq!(exp.GainedTotalExp, 900);
+    let levelup = client.receive::<S_USER_LEVELUP>().await;
+    assert_eq!(levelup.Level, 2);
+    client.expect(opcode::S_PLAYER_STAT_UPDATE).await;
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = client.receive::<S_ITEMLIST>().await;
+    assert_eq!(
+        bag.Items
+            .iter()
+            .map(|item| (item.Id, item.Amount))
+            .collect::<Vec<_>>(),
+        [(500, 1)]
+    );
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    client.expect(opcode::S_SKILL_LIST).await;
+    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
+    client
+        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+        .await;
+    assert_eq!(
+        client.receive::<S_COMPLETED_MISSION_INFO>().await.Missions[0].QuestId,
+        2001
+    );
+    let chained = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!(chained.Quests.len(), 1);
+    assert_eq!((chained.Quests[0].Id, chained.Quests[0].Step), (2002, 1));
+    client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
+    let giver_done = client.receive::<S_QUEST_VILLAGER_INFO>().await;
+    assert_eq!((giver_done.GameId, giver_done.Marker), (giver.GameId, 0));
+    let scout_chained = client.receive::<S_QUEST_VILLAGER_INFO>().await;
+    assert_eq!(
+        (scout_chained.GameId, scout_chained.Marker),
+        (scout.GameId, 11)
+    );
+    assert!(
+        client
+            .receive::<S_CHAT>()
+            .await
+            .Message
+            .contains("Completed Quest #2001")
+    );
+    client.expect(opcode::S_DIALOG_CLOSE).await;
+
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    let progression = store.progression(1).unwrap().unwrap();
+    assert_eq!((progression.level, progression.money), (2, 100_250));
+    let items = store.items(1, Container::Inventory).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!((items[0].template, items[0].amount), (500, 1));
+    let rows = store.quest_journal(1).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].completed);
+    assert_eq!(
+        (rows[1].id, rows[1].step, rows[1].completed),
+        (2002, 1, false)
+    );
+}
+
 async fn next_quest_snapshot(client: &mut TestClient) -> S_QUEST_INFO {
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client

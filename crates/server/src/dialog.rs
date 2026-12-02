@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::{io, sync::Arc};
+use std::{collections::HashMap, io, sync::Arc};
 
-use tera_database::{CharacterProgression, QuestEffects, QuestItemChange, QuestStart};
+use tera_database::{CharacterProgression, QuestEffects, QuestItemChange, QuestStart, SavedQuest};
 use tera_datacenter::{
     JournalQuest, JournalTask, QuestActorService, QuestNpc, QuestReward, RuntimeCatalog,
 };
@@ -18,9 +18,17 @@ use crate::{
     world::Visit,
 };
 
+const AVAILABLE_QUEST_MARKER: i16 = 21;
+const ACTIVE_QUEST_MARKER: i16 = 19;
+const TURN_IN_QUEST_MARKER: i16 = 4;
+const AVAILABLE_MISSION_MARKER: i16 = 13;
+const ACTIVE_MISSION_MARKER: i16 = 11;
+const TURN_IN_MISSION_MARKER: i16 = 2;
+
 #[derive(Default)]
 pub struct Dialogs {
     actors: Vec<DialogActor>,
+    visible_markers: HashMap<u64, i16>,
     active: Option<Dialog>,
     next_id: u32,
 }
@@ -71,8 +79,11 @@ impl Dialogs {
         &mut self,
         catalog: &RuntimeCatalog,
         zone: i32,
+        rows: &[SavedQuest],
     ) -> io::Result<Vec<Vec<u8>>> {
-        let mut frames = Vec::new();
+        self.actors.clear();
+        self.visible_markers.clear();
+        let mut pending = Vec::new();
         for (index, storefront) in catalog.storefronts().iter().enumerate() {
             if storefront.zone_id != zone {
                 continue;
@@ -80,29 +91,99 @@ impl Dialogs {
             if let Some(template) = storefront.npc {
                 let mut packet = actors::spawn(template, storefront.position);
                 packet.NpcName = storefront.name.clone();
-                frames.push(packet.encode()?);
+                let npc = QuestNpc {
+                    hunting_zone_id: template.hunting_zone_id,
+                    template_id: template.template_id,
+                };
                 self.actors.push(DialogActor {
                     game_id: packet.GameId,
-                    npc: QuestNpc {
-                        hunting_zone_id: template.hunting_zone_id,
-                        template_id: template.template_id,
-                    },
+                    npc,
                     source: ActorSource::Storefront(index),
                 });
+                pending.push((npc, packet));
             }
         }
         for (index, actor) in catalog.quest_actors(zone) {
-            let mut packet = actors::spawn(actor.template, actor.xyz());
+            let xyz = actor.xyz();
+            let mut packet = actors::spawn(actor.template, xyz);
             packet.NpcName = actor.name.clone();
-            frames.push(packet.encode()?);
+            let npc = QuestNpc {
+                hunting_zone_id: actor.template.hunting_zone_id,
+                template_id: actor.template.template_id,
+            };
             self.actors.push(DialogActor {
                 game_id: packet.GameId,
-                npc: QuestNpc {
-                    hunting_zone_id: actor.template.hunting_zone_id,
-                    template_id: actor.template.template_id,
-                },
+                npc,
                 source: ActorSource::QuestActor(index),
             });
+            pending.push((npc, packet));
+        }
+        let markers = compute_markers(catalog, &self.actors, rows);
+        let mut frames = Vec::new();
+        let mut villagers = Vec::new();
+        for (npc, mut packet) in pending {
+            let marker = markers.get(&npc).copied().unwrap_or(0);
+            packet.QuestInfo = marker;
+            let game_id = packet.GameId;
+            let (x, y, z) = (packet.X, packet.Y, packet.Z);
+            frames.push(packet.encode()?);
+            if marker != 0 {
+                self.visible_markers.insert(game_id, marker);
+                frames.push(
+                    S_QUEST_VILLAGER_INFO {
+                        GameId: game_id,
+                        Marker: i32::from(marker),
+                        Update: true,
+                    }
+                    .encode()?,
+                );
+                villagers.push(WorldQuestVillagerEntry {
+                    Template: npc.template_id as i32,
+                    HuntingZone: i32::from(npc.hunting_zone_id),
+                    X: x,
+                    Y: y,
+                    Z: z,
+                    Zone: zone,
+                    ..Default::default()
+                });
+            }
+        }
+        if !villagers.is_empty() {
+            frames.push(S_WORLD_QUEST_VILLAGER_INFO { Npcs: villagers }.encode()?);
+        }
+        Ok(frames)
+    }
+
+    pub fn reconcile_markers(
+        &mut self,
+        catalog: &RuntimeCatalog,
+        rows: &[SavedQuest],
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let markers = compute_markers(catalog, &self.actors, rows);
+        let mut frames = Vec::new();
+        for actor in &self.actors {
+            let marker = markers.get(&actor.npc).copied().unwrap_or(0);
+            let previous = self
+                .visible_markers
+                .get(&actor.game_id)
+                .copied()
+                .unwrap_or(0);
+            if previous == marker {
+                continue;
+            }
+            if marker == 0 {
+                self.visible_markers.remove(&actor.game_id);
+            } else {
+                self.visible_markers.insert(actor.game_id, marker);
+            }
+            frames.push(
+                S_QUEST_VILLAGER_INFO {
+                    GameId: actor.game_id,
+                    Marker: i32::from(marker),
+                    Update: true,
+                }
+                .encode()?,
+            );
         }
         Ok(frames)
     }
@@ -164,6 +245,96 @@ impl Dialogs {
     }
 }
 
+pub async fn spawn_initial(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let rows = with_database(db, move |db| {
+        db.quest_journal(owner).map_err(io::Error::other)
+    })
+    .await?;
+    visit
+        .dialogs
+        .spawn_actors(&catalog, visit.location().0, &rows)
+}
+
+pub async fn refresh_markers(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let rows = with_database(db, move |db| {
+        db.quest_journal(owner).map_err(io::Error::other)
+    })
+    .await?;
+    visit.dialogs.reconcile_markers(&catalog, &rows)
+}
+
+fn compute_markers(
+    catalog: &RuntimeCatalog,
+    actors: &[DialogActor],
+    rows: &[SavedQuest],
+) -> HashMap<QuestNpc, i16> {
+    let existing: HashMap<_, _> = rows.iter().map(|row| (row.id, row)).collect();
+    let mut markers = HashMap::new();
+    let mut add = |npc: QuestNpc, marker: i16| {
+        markers
+            .entry(npc)
+            .and_modify(|current: &mut i16| {
+                if marker < *current {
+                    *current = marker;
+                }
+            })
+            .or_insert(marker);
+    };
+    for row in rows.iter().filter(|row| !row.completed) {
+        let Some(quest) = catalog.quest(row.id) else {
+            continue;
+        };
+        if row.step == 0 {
+            if let Some(turn_in) = quest.turn_in_npc() {
+                add(
+                    turn_in,
+                    if quest.is_mission {
+                        TURN_IN_MISSION_MARKER
+                    } else {
+                        TURN_IN_QUEST_MARKER
+                    },
+                );
+            }
+        } else if let Some(task) = quest.task(row.step)
+            && matches!(task.kind(), 1 | 4 | 7)
+        {
+            let marker = if quest.is_mission {
+                ACTIVE_MISSION_MARKER
+            } else {
+                ACTIVE_QUEST_MARKER
+            };
+            for target in task.target_npcs() {
+                add(target, marker);
+            }
+        }
+    }
+    for actor in actors {
+        for quest in catalog.quests_for_npc(actor.npc) {
+            if can_offer(quest, &existing) {
+                add(
+                    actor.npc,
+                    if quest.is_mission {
+                        AVAILABLE_MISSION_MARKER
+                    } else {
+                        AVAILABLE_QUEST_MARKER
+                    },
+                );
+            }
+        }
+    }
+    markers
+}
+
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -221,6 +392,7 @@ pub async fn dispatch(
         let mut frames =
             credit_contact_objectives(db.clone(), catalog.clone(), visit, contact).await?;
         let snapshot = snapshot(db.clone(), visit.character().Id).await?;
+        frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot.rows)?);
         let (mut choices, mut buttons) = build_choices(&catalog, contact, &snapshot.rows);
         if let ActorSource::Storefront(index) = source
             && choices.len() < 5
@@ -368,6 +540,7 @@ pub async fn dispatch(
                                 inventory::initial(db.clone(), catalog.clone(), visit).await?,
                             );
                         }
+                        frames.extend(refresh_markers(db.clone(), catalog.clone(), visit).await?);
                     }
                 }
                 Choice::TurnIn(quest_id) => {
@@ -666,8 +839,9 @@ async fn complete_quest(
     if visit.character().Level > previous_level {
         frames.extend(journal::initial(db.clone(), catalog.clone(), visit).await?);
     } else {
-        frames.extend(journal::refresh(db, catalog, visit).await?);
+        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
     }
+    frames.extend(refresh_markers(db, catalog, visit).await?);
     frames.extend(system_chat(&format!(
         "Completed Quest #{quest_id}! Earned {} XP, {} copper{}.",
         gained_exp,
@@ -889,7 +1063,7 @@ fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
     changes
 }
 
-fn calculate_progression(
+pub(crate) fn calculate_progression(
     current: CharacterProgression,
     gained_exp: i64,
     money_delta: i64,

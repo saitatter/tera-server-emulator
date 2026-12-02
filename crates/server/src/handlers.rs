@@ -40,11 +40,13 @@ type LoginArbiterPacket = RawPacket<{ opcode::C_LOGIN_ARBITER }>;
 type GameStatPingPacket = RawPacket<{ opcode::C_REQUEST_GAMESTAT_PING }>;
 type GuardPolicyPacket = RawPacket<{ opcode::C_GUARD_PK_POLICY }>;
 type ServerTimePacket = RawPacket<{ opcode::C_SERVER_TIME }>;
+type DashLocationPacket = RawPacket<{ opcode::C_NOTIFY_LOCATION_IN_DASH }>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
     SelectUser,
     WorldVisit,
+    Combat,
     NpcDialog,
     Gathering,
     Consumable,
@@ -89,6 +91,19 @@ impl Registry {
             C_RETURN_TO_LOBBY => ReturnLobbyPacket => WorldVisit,
             C_SET_VISIBLE_RANGE => C_SET_VISIBLE_RANGE => WorldVisit,
             C_SOCIAL => C_SOCIAL => WorldVisit,
+            C_START_SKILL => C_START_SKILL => Combat,
+            C_START_INSTANCE_SKILL => C_START_INSTANCE_SKILL => Combat,
+            C_START_INSTANCE_SKILL_EX => C_START_INSTANCE_SKILL_EX => Combat,
+            C_START_COMBO_INSTANT_SKILL => C_START_COMBO_INSTANT_SKILL => Combat,
+            C_START_TARGETED_SKILL => C_START_TARGETED_SKILL => Combat,
+            C_PRESS_SKILL => C_PRESS_SKILL => Combat,
+            C_NOTIMELINE_SKILL => C_NOTIMELINE_SKILL => Combat,
+            C_CANCEL_SKILL => C_CANCEL_SKILL => Combat,
+            C_NOTIFY_LOCATION_IN_ACTION => C_NOTIFY_LOCATION_IN_ACTION => Combat,
+            C_NOTIFY_LOCATION_IN_DASH => DashLocationPacket => Combat,
+            C_SET_TARGET_INFO => C_SET_TARGET_INFO => Combat,
+            C_REVIVE_NOW => C_REVIVE_NOW => Combat,
+            C_TRY_LOOT_DROPITEM => C_TRY_LOOT_DROPITEM => Combat,
             C_NPC_CONTACT => C_NPC_CONTACT => NpcDialog,
             C_DIALOG => C_DIALOG => NpcDialog,
             C_DIALOG_EVENT => C_DIALOG_EVENT => NpcDialog,

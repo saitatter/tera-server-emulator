@@ -1,0 +1,728 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    collections::{HashMap, HashSet},
+    f32::consts::PI,
+    io,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use tera_datacenter::{NpcTemplate, QuestNpc, RuntimeCatalog};
+use tera_protocol::{packets::*, wire::Packet};
+
+use crate::status::{Online, Players, game_id};
+
+pub const GOLD_ITEM_ID: u32 = 20_000_000;
+const HEALTH_POTION_ID: u32 = 6550;
+const MANA_POTION_ID: u32 = 6551;
+const AOI_RADIUS_SQ: f32 = 5_500.0 * 5_500.0;
+const LOOT_RANGE_SQ: f32 = 450.0 * 450.0;
+const NPC_RUN_SPEED: i16 = 160;
+const NPC_STEP_UNITS: f32 = 36.0;
+
+static NEXT_WORLD_NPC_ID: AtomicU64 = AtomicU64::new(0x0000_A000_0000_0001);
+static NEXT_DROP_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0001);
+
+pub type WorldNpcs = Arc<Mutex<NpcRegistry>>;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WorldSpace {
+    Shared(i32),
+    Solo(i32, i32),
+}
+
+impl WorldSpace {
+    pub fn for_player(online: &Online, zone: i32, char_id: i32) -> Self {
+        if online.solo_zones.contains(&zone) {
+            Self::Solo(zone, char_id)
+        } else {
+            Self::Shared(zone)
+        }
+    }
+
+    pub fn zone_id(self) -> i32 {
+        match self {
+            Self::Shared(zone) | Self::Solo(zone, _) => zone,
+        }
+    }
+
+    fn contains_player(self, player_id: i32, player_zone: i32) -> bool {
+        match self {
+            Self::Shared(zone) => player_zone == zone,
+            Self::Solo(zone, owner) => player_zone == zone && player_id == owner,
+        }
+    }
+}
+
+pub struct SpawnedNpc {
+    pub game_id: u64,
+    pub space: WorldSpace,
+    pub template: NpcTemplate,
+    pub spawn_xyz: [f32; 3],
+    pub spawn_heading: i16,
+    pub xyz: [f32; 3],
+    pub heading: i16,
+    pub hp: i64,
+    pub max_hp: i64,
+    pub alive: bool,
+    pub aggro_target: Option<i32>,
+    pub next_attack_at: Option<Instant>,
+    pub respawn_at: Option<Instant>,
+}
+
+impl SpawnedNpc {
+    pub fn hp_level(&self) -> i16 {
+        if self.max_hp <= 0 || self.hp <= 0 {
+            return 0;
+        }
+        ((self.hp * 5 + self.max_hp - 1) / self.max_hp).clamp(1, 5) as i16
+    }
+
+    pub fn can_be_attacked(&self) -> bool {
+        !self.template.is_villager
+    }
+
+    pub fn spawn_packet(&self) -> S_SPAWN_NPC {
+        let [x, y, z] = self.xyz;
+        let attackable = self.can_be_attacked();
+        S_SPAWN_NPC {
+            GameId: self.game_id,
+            X: x,
+            Y: y,
+            Z: z,
+            Heading: self.heading,
+            TemplateId: self.template.key.template_id,
+            HuntingZoneId: self.template.key.hunting_zone_id,
+            ShapeId: self.template.shape_id as i32,
+            Level: self.template.level,
+            MaxHp: self.max_hp,
+            HpLevel: self.hp_level(),
+            Relation: if attackable { 10 } else { 12 },
+            Villager: !attackable,
+            Aggressive: attackable && self.template.behavior.aggressive,
+            Target: self.aggro_target.map_or(0, game_id),
+            RunSpeed: NPC_RUN_SPEED,
+            NpcName: self.template.name.clone(),
+            ..Default::default()
+        }
+    }
+}
+
+pub struct DamageResult {
+    pub npc_id: u64,
+    pub template: NpcTemplate,
+    pub xyz: [f32; 3],
+    pub hp: i64,
+    pub max_hp: i64,
+    pub killed: bool,
+    pub newly_aggroed: bool,
+}
+
+#[derive(Clone)]
+pub struct LootDrop {
+    pub game_id: u64,
+    pub space: WorldSpace,
+    pub item_id: u32,
+    pub amount: i32,
+    pub xyz: [f32; 3],
+    pub owner_char_id: i32,
+    pub owner_game_id: u64,
+    pub reserved_until: Instant,
+    pub expires_at: Instant,
+}
+
+#[derive(Default)]
+pub struct NpcRegistry {
+    initialized_spaces: HashSet<WorldSpace>,
+    npcs: HashMap<u64, SpawnedNpc>,
+    drops: HashMap<u64, LootDrop>,
+    next_action_id: u32,
+    next_hit_id: u32,
+    rng_state: u64,
+}
+
+impl NpcRegistry {
+    fn next_rand(&mut self) -> u64 {
+        let mut x = if self.rng_state == 0 {
+            0x9e37_79b9_7f4a_7c15
+        } else {
+            self.rng_state
+        };
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng_state = x;
+        x
+    }
+
+    pub fn ensure_space(&mut self, space: WorldSpace, catalog: &RuntimeCatalog) {
+        if !self.initialized_spaces.insert(space) {
+            return;
+        }
+        for spawn in catalog.combat.spawns(space.zone_id()) {
+            let Some(template) = catalog.combat.npc(spawn.npc).cloned() else {
+                continue;
+            };
+            let id = NEXT_WORLD_NPC_ID.fetch_add(1, Ordering::Relaxed);
+            let max_hp = template.max_hp.max(1);
+            self.npcs.insert(
+                id,
+                SpawnedNpc {
+                    game_id: id,
+                    space,
+                    template,
+                    spawn_xyz: spawn.xyz,
+                    spawn_heading: spawn.heading,
+                    xyz: spawn.xyz,
+                    heading: spawn.heading,
+                    hp: max_hp,
+                    max_hp,
+                    alive: true,
+                    aggro_target: None,
+                    next_attack_at: None,
+                    respawn_at: None,
+                },
+            );
+        }
+    }
+
+    pub fn spawn_packets_for(
+        &mut self,
+        space: WorldSpace,
+        catalog: &RuntimeCatalog,
+        origin: [f32; 3],
+    ) -> io::Result<Vec<Vec<u8>>> {
+        self.ensure_space(space, catalog);
+        let mut frames = Vec::new();
+        for npc in self.npcs.values() {
+            if npc.space == space && npc.alive && dist_sq_2d(npc.xyz, origin) <= AOI_RADIUS_SQ {
+                frames.push(npc.spawn_packet().encode()?);
+            }
+        }
+        Ok(frames)
+    }
+
+    pub fn npc_hp(&self, space: WorldSpace, npc_id: u64) -> Option<(i64, i64, bool)> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then_some((npc.hp, npc.max_hp, npc.can_be_attacked()))
+    }
+
+    pub fn find_targets(
+        &self,
+        space: WorldSpace,
+        origin: [f32; 3],
+        heading: i16,
+        range: f32,
+        angle_deg: f32,
+        explicit_target: u64,
+    ) -> Vec<u64> {
+        let range = if range > 0.0 { range } else { 220.0 };
+        let range_sq = range * range;
+        if explicit_target != 0
+            && let Some(npc) = self.npcs.get(&explicit_target)
+            && npc.space == space
+            && npc.alive
+            && npc.can_be_attacked()
+            && dist_sq_3d(npc.xyz, origin) <= (range + 80.0).powi(2)
+        {
+            return vec![explicit_target];
+        }
+        let rad = f32::from(heading) * (PI / 32_768.0);
+        let (fx, fy) = (rad.cos(), rad.sin());
+        let half_cos = if angle_deg > 0.0 && angle_deg < 359.0 {
+            Some((angle_deg.to_radians() * 0.5).cos())
+        } else {
+            None
+        };
+        let mut hits: Vec<(f32, u64)> = self
+            .npcs
+            .values()
+            .filter(|npc| npc.space == space && npc.alive && npc.can_be_attacked())
+            .filter_map(|npc| {
+                let dx = npc.xyz[0] - origin[0];
+                let dy = npc.xyz[1] - origin[1];
+                let dz = npc.xyz[2] - origin[2];
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if d2 > range_sq {
+                    return None;
+                }
+                if let Some(min_cos) = half_cos {
+                    let horiz = (dx * dx + dy * dy).sqrt();
+                    if horiz > 1.0 && (dx * fx + dy * fy) / horiz < min_cos {
+                        return None;
+                    }
+                }
+                Some((d2, npc.game_id))
+            })
+            .collect();
+        hits.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        hits.into_iter().map(|(_, id)| id).take(8).collect()
+    }
+
+    pub fn apply_damage(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+        damage: i64,
+    ) -> Option<DamageResult> {
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive || !npc.can_be_attacked() {
+            return None;
+        }
+        let damage = damage.max(1);
+        npc.hp = (npc.hp - damage).max(0);
+        let killed = npc.hp == 0;
+        let newly_aggroed = !killed && npc.aggro_target != Some(attacker_char_id);
+        if killed {
+            npc.alive = false;
+            npc.aggro_target = None;
+            npc.next_attack_at = None;
+            let respawn_ms = npc.template.behavior.respawn_ms.max(100);
+            npc.respawn_at = Some(Instant::now() + Duration::from_millis(respawn_ms));
+        } else {
+            npc.aggro_target = Some(attacker_char_id);
+        }
+        Some(DamageResult {
+            npc_id,
+            template: npc.template.clone(),
+            xyz: npc.xyz,
+            hp: npc.hp,
+            max_hp: npc.max_hp,
+            killed,
+            newly_aggroed,
+        })
+    }
+
+    pub fn spawn_loot(
+        &mut self,
+        space: WorldSpace,
+        source_npc: u64,
+        xyz: [f32; 3],
+        killer_char_id: i32,
+        killer_name: &str,
+        template: &NpcTemplate,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut to_spawn: Vec<(u32, i32, [f32; 3])> = Vec::new();
+        if let Some(rules) = &template.loot {
+            for rule in rules {
+                if rule.item_id == 0 || rule.min_amount <= 0 || rule.max_amount < rule.min_amount {
+                    continue;
+                }
+                let roll = (self.next_rand() % 10_000) as u32;
+                if roll >= rule.chance_basis_points {
+                    continue;
+                }
+                let span = (rule.max_amount - rule.min_amount + 1) as u64;
+                let amount = rule.min_amount + (self.next_rand() % span) as i32;
+                to_spawn.push((rule.item_id, amount, [xyz[0] + 20.0, xyz[1], xyz[2]]));
+            }
+        } else {
+            let gold = (template.level * 25 + 10).max(10);
+            to_spawn.push((GOLD_ITEM_ID, gold, [xyz[0] + 20.0, xyz[1], xyz[2]]));
+            if self.next_rand().is_multiple_of(2) {
+                let potion = if self.next_rand().is_multiple_of(2) {
+                    HEALTH_POTION_ID
+                } else {
+                    MANA_POTION_ID
+                };
+                to_spawn.push((potion, 1, [xyz[0] - 20.0, xyz[1] + 15.0, xyz[2]]));
+            }
+        }
+        let now = Instant::now();
+        let owner_gid = game_id(killer_char_id);
+        let mut frames = Vec::with_capacity(to_spawn.len());
+        for (item_id, amount, pos) in to_spawn {
+            let drop_id = NEXT_DROP_ID.fetch_add(1, Ordering::Relaxed);
+            self.drops.insert(
+                drop_id,
+                LootDrop {
+                    game_id: drop_id,
+                    space,
+                    item_id,
+                    amount,
+                    xyz: pos,
+                    owner_char_id: killer_char_id,
+                    owner_game_id: owner_gid,
+                    reserved_until: now + Duration::from_secs(30),
+                    expires_at: now + Duration::from_secs(60),
+                },
+            );
+            frames.push(
+                S_SPAWN_DROPITEM {
+                    Owners: vec![DropItemOwner {
+                        PlayerId: killer_char_id as u32,
+                    }],
+                    OwnerName: killer_name.to_string(),
+                    GameId: drop_id,
+                    X: pos[0],
+                    Y: pos[1],
+                    Z: pos[2],
+                    Item: item_id,
+                    Amount: amount,
+                    Expiry: 60_000,
+                    Explode: true,
+                    Source: source_npc,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+        Ok(frames)
+    }
+
+    pub fn claim_drop(
+        &mut self,
+        space: WorldSpace,
+        drop_id: u64,
+        looter_char_id: i32,
+        looter_xyz: [f32; 3],
+    ) -> Option<LootDrop> {
+        let drop = self.drops.get(&drop_id)?;
+        if drop.space != space || dist_sq_3d(drop.xyz, looter_xyz) > LOOT_RANGE_SQ {
+            return None;
+        }
+        if drop.owner_char_id != looter_char_id && Instant::now() < drop.reserved_until {
+            return None;
+        }
+        self.drops.remove(&drop_id)
+    }
+
+    pub fn cleanup_solo(&mut self, char_id: i32) {
+        self.initialized_spaces
+            .retain(|space| !matches!(space, WorldSpace::Solo(_, owner) if *owner == char_id));
+        self.npcs
+            .retain(|_, npc| !matches!(npc.space, WorldSpace::Solo(_, owner) if owner == char_id));
+        self.drops.retain(
+            |_, drop| !matches!(drop.space, WorldSpace::Solo(_, owner) if owner == char_id),
+        );
+    }
+
+    pub fn tick(&mut self, players: &Players) {
+        let now = Instant::now();
+        let mut online = players.lock().unwrap();
+
+        // 1. Expire old loot drops.
+        let expired_drops: Vec<(u64, WorldSpace)> = self
+            .drops
+            .iter()
+            .filter(|(_, drop)| now >= drop.expires_at)
+            .map(|(&id, drop)| (id, drop.space))
+            .collect();
+        for (drop_id, space) in expired_drops {
+            self.drops.remove(&drop_id);
+            if let Ok(frame) = (S_DESPAWN_DROPITEM { GameId: drop_id }).encode() {
+                broadcast_space(&online, space, &frame);
+            }
+        }
+
+        // 2. Update NPCs (respawns, perception, chase, leash, retaliation attacks).
+        let npc_ids: Vec<u64> = self.npcs.keys().copied().collect();
+        for npc_id in npc_ids {
+            let Some(npc) = self.npcs.get_mut(&npc_id) else {
+                continue;
+            };
+            if !npc.alive {
+                if npc.respawn_at.is_some_and(|at| now >= at) {
+                    npc.alive = true;
+                    npc.hp = npc.max_hp;
+                    npc.xyz = npc.spawn_xyz;
+                    npc.heading = npc.spawn_heading;
+                    npc.aggro_target = None;
+                    npc.next_attack_at = None;
+                    npc.respawn_at = None;
+                    if let Ok(frame) = npc.spawn_packet().encode() {
+                        broadcast_space(&online, npc.space, &frame);
+                    }
+                }
+                continue;
+            }
+            if !npc.can_be_attacked() {
+                continue;
+            }
+
+            // Aggressive perception when idle.
+            if npc.aggro_target.is_none()
+                && npc.template.behavior.aggressive
+                && npc.template.behavior.aggro_radius > 0.0
+            {
+                let aggro_sq = npc.template.behavior.aggro_radius.powi(2);
+                if let Some(spot) = online
+                    .players
+                    .values()
+                    .filter(|p| npc.space.contains_player(p.id, p.zone) && p.hp > 0)
+                    .filter(|p| dist_sq_3d(npc.xyz, [p.x, p.y, p.z]) <= aggro_sq)
+                    .min_by(|a, b| {
+                        dist_sq_3d(npc.xyz, [a.x, a.y, a.z])
+                            .total_cmp(&dist_sq_3d(npc.xyz, [b.x, b.y, b.z]))
+                    })
+                {
+                    npc.aggro_target = Some(spot.id);
+                    if let Ok(frame) = (S_NPC_TARGET_USER {
+                        Target: npc.game_id,
+                        Status: 1,
+                    })
+                    .encode()
+                    {
+                        let _ = spot.mailbox.try_send(frame);
+                    }
+                }
+            }
+
+            let Some(target_id) = npc.aggro_target else {
+                continue;
+            };
+            let leash_sq = npc.template.behavior.leash_range.max(300.0).powi(2);
+            let target_pos = online
+                .players
+                .get(&target_id)
+                .filter(|p| npc.space.contains_player(p.id, p.zone) && p.hp > 0)
+                .map(|p| [p.x, p.y, p.z]);
+            let Some(target_xyz) =
+                target_pos.filter(|&pos| dist_sq_3d(npc.spawn_xyz, pos) <= leash_sq)
+            else {
+                // Lost target or exceeded leash: clear aggro and return to spawn.
+                npc.aggro_target = None;
+                npc.next_attack_at = None;
+                if let Some(old) = online.players.get(&target_id)
+                    && let Ok(frame) = (S_NPC_TARGET_USER {
+                        Target: npc.game_id,
+                        Status: 0,
+                    })
+                    .encode()
+                {
+                    let _ = old.mailbox.try_send(frame);
+                }
+                if dist_sq_3d(npc.xyz, npc.spawn_xyz) > 4.0 {
+                    let from = npc.xyz;
+                    npc.xyz = npc.spawn_xyz;
+                    npc.heading = npc.spawn_heading;
+                    if let Ok(frame) = (S_NPC_LOCATION {
+                        GameId: npc.game_id,
+                        X: from[0],
+                        Y: from[1],
+                        Z: from[2],
+                        Heading: npc.heading,
+                        Speed: NPC_RUN_SPEED,
+                        DestX: npc.xyz[0],
+                        DestY: npc.xyz[1],
+                        DestZ: npc.xyz[2],
+                        MoveType: 2,
+                    })
+                    .encode()
+                    {
+                        broadcast_space(&online, npc.space, &frame);
+                    }
+                }
+                continue;
+            };
+
+            let attack_range = npc.template.behavior.attack_range.max(60.0);
+            let dist = dist_sq_3d(npc.xyz, target_xyz).sqrt();
+            npc.heading = heading_toward(npc.xyz, target_xyz);
+            if dist <= attack_range {
+                if npc.next_attack_at.is_some_and(|at| now < at) {
+                    continue;
+                }
+                let cooldown =
+                    Duration::from_millis(npc.template.behavior.attack_cooldown_ms.max(500));
+                npc.next_attack_at = Some(now + cooldown);
+                let damage = if npc.template.behavior.attack_damage > 0 {
+                    npc.template.behavior.attack_damage
+                } else {
+                    (i64::from(npc.template.level) * 18 + 25).max(15)
+                };
+                let space = npc.space;
+                let npc_gid = npc.game_id;
+                let npc_xyz = npc.xyz;
+                let npc_heading = npc.heading;
+                let npc_template_id = npc.template.key.template_id;
+                let npc_hz = u64::from(npc.template.key.hunting_zone_id);
+                let skill_id = (1u64 << 32) | (1u64 << 28) | ((npc_hz & 0xFFF) << 16) | 1101;
+                self.next_action_id = self.next_action_id.wrapping_add(1).max(1);
+                let action_id = self.next_action_id;
+                self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
+                let hit_id = self.next_hit_id;
+
+                let Some(target) = online.players.get_mut(&target_id) else {
+                    continue;
+                };
+                let target_gid = target.game_id();
+                let target_xyz = [target.x, target.y, target.z];
+                let before_hp = target.hp;
+                target.hp = (target.hp - damage).max(0);
+                let new_hp = target.hp;
+                let max_hp = target.max_hp;
+                let died = new_hp == 0 && before_hp > 0;
+                let target_mailbox = target.mailbox.clone();
+                if died && let Some(npc) = self.npcs.get_mut(&npc_id) {
+                    npc.aggro_target = None;
+                }
+
+                if let Ok(stage) = (S_ACTION_STAGE {
+                    GameId: npc_gid,
+                    X: npc_xyz[0],
+                    Y: npc_xyz[1],
+                    Z: npc_xyz[2],
+                    Heading: npc_heading,
+                    TemplateId: npc_template_id,
+                    SkillId: skill_id,
+                    ActionId: action_id,
+                    DestX: target_xyz[0],
+                    DestY: target_xyz[1],
+                    DestZ: target_xyz[2],
+                    Target: target_gid,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    broadcast_space(&online, space, &stage);
+                }
+                if let Ok(result) = (S_EACH_SKILL_RESULT {
+                    Source: npc_gid,
+                    Target: target_gid,
+                    TemplateId: npc_template_id,
+                    SkillId: skill_id,
+                    OriginSkill: skill_id,
+                    Id: hit_id,
+                    Value: damage,
+                    Type: 1,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    broadcast_space(&online, space, &result);
+                }
+                if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
+                    CurHp: new_hp,
+                    MaxHp: max_hp,
+                    Diff: new_hp - before_hp,
+                    Type: 0,
+                    Target: target_gid,
+                    Source: npc_gid,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    broadcast_space(&online, space, &hp_pkt);
+                }
+                if let Ok(end) = (S_ACTION_END {
+                    GameId: npc_gid,
+                    X: npc_xyz[0],
+                    Y: npc_xyz[1],
+                    Z: npc_xyz[2],
+                    Heading: npc_heading,
+                    TemplateId: npc_template_id,
+                    SkillId: skill_id,
+                    ActionId: action_id,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    broadcast_space(&online, space, &end);
+                }
+                if died {
+                    if let Ok(life) = (S_CREATURE_LIFE {
+                        GameId: target_gid,
+                        X: target_xyz[0],
+                        Y: target_xyz[1],
+                        Z: target_xyz[2],
+                        Alive: false,
+                        Res: false,
+                    })
+                    .encode()
+                    {
+                        broadcast_space(&online, space, &life);
+                    }
+                    if let Ok(revive_ui) = S_SHOW_REVIVE_UI::default().encode() {
+                        let _ = target_mailbox.try_send(revive_ui);
+                    }
+                    if let Ok(clear_aggro) = (S_NPC_TARGET_USER {
+                        Target: npc_gid,
+                        Status: 0,
+                    })
+                    .encode()
+                    {
+                        let _ = target_mailbox.try_send(clear_aggro);
+                    }
+                }
+            } else {
+                // Chase step toward target.
+                let step = NPC_STEP_UNITS.min((dist - attack_range * 0.85).max(1.0));
+                let ratio = step / dist;
+                let from = npc.xyz;
+                npc.xyz = [
+                    from[0] + (target_xyz[0] - from[0]) * ratio,
+                    from[1] + (target_xyz[1] - from[1]) * ratio,
+                    from[2] + (target_xyz[2] - from[2]) * ratio,
+                ];
+                if let Ok(frame) = (S_NPC_LOCATION {
+                    GameId: npc.game_id,
+                    X: from[0],
+                    Y: from[1],
+                    Z: from[2],
+                    Heading: npc.heading,
+                    Speed: NPC_RUN_SPEED,
+                    DestX: npc.xyz[0],
+                    DestY: npc.xyz[1],
+                    DestZ: npc.xyz[2],
+                    MoveType: 2,
+                })
+                .encode()
+                {
+                    broadcast_space(&online, npc.space, &frame);
+                }
+            }
+        }
+    }
+}
+
+pub fn broadcast_space(online: &Online, space: WorldSpace, frame: &[u8]) {
+    for player in online.players.values() {
+        if space.contains_player(player.id, player.zone) {
+            let _ = player.mailbox.try_send(frame.to_vec());
+        }
+    }
+}
+
+pub fn broadcast_space_except(online: &Online, space: WorldSpace, exclude_char: i32, frame: &[u8]) {
+    for player in online.players.values() {
+        if player.id != exclude_char && space.contains_player(player.id, player.zone) {
+            let _ = player.mailbox.try_send(frame.to_vec());
+        }
+    }
+}
+
+fn dist_sq_2d(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    dx * dx + dy * dy
+}
+
+fn dist_sq_3d(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    dx * dx + dy * dy + dz * dz
+}
+
+fn heading_toward(from: [f32; 3], to: [f32; 3]) -> i16 {
+    let angle = (to[1] - from[1]).atan2(to[0] - from[0]);
+    ((angle * (32_768.0 / PI)).round_ties_even() as i32) as i16
+}
+
+pub fn npc_key_exp(template: &NpcTemplate) -> i64 {
+    if template.exp > 0 {
+        template.exp
+    } else {
+        i64::from(template.level.max(1)) * 35
+    }
+}
+
+pub fn npc_quest_key(template: &NpcTemplate) -> QuestNpc {
+    template.key
+}

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::merchant::Merchant;
 use crate::{
-    actors, companions,
+    actors,
+    combat::CombatState,
+    companions,
     dialog::Dialogs,
     gathering::Gathering,
     lobby::{Database, with_database},
+    npcs::{WorldSpace, broadcast_space_except},
     party::Parties,
     status::{Player, Players, game_id},
     vitals::Vitals,
@@ -38,6 +41,7 @@ pub struct Visit {
     pub merchant: Option<Merchant>,
     pub gathering: Gathering,
     pub dialogs: Dialogs,
+    pub combat: CombatState,
     pub companion_tick: Option<tokio::time::Instant>,
 }
 
@@ -92,6 +96,7 @@ impl Visit {
                 merchant: None,
                 gathering: Gathering::default(),
                 dialogs: Dialogs::default(),
+                combat: CombatState::default(),
                 companion_tick: None,
             }))
         })
@@ -306,7 +311,48 @@ impl Visit {
 
     pub fn vitals(&self) -> Vitals {
         let c = self.character();
+        if self.entered
+            && let Some(player) = self.online.lock().unwrap().players.get(&c.Id)
+        {
+            return Vitals {
+                hp: player.hp,
+                max_hp: player.max_hp,
+                mp: player.mp,
+                max_mp: player.max_mp,
+            };
+        }
         Vitals::from_saved(c.Class, c.Level, c.Hp, c.Mp)
+    }
+
+    pub fn world_space(&self) -> WorldSpace {
+        WorldSpace::for_player(
+            &self.online.lock().unwrap(),
+            self.state.zone,
+            self.character().Id,
+        )
+    }
+
+    pub fn broadcast_space_except(&self, frame: &[u8]) {
+        let online = self.online.lock().unwrap();
+        let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
+        broadcast_space_except(&online, space, self.character().Id, frame);
+    }
+
+    pub fn set_action_position(&mut self, xyz: [f32; 3], heading: i16) {
+        self.state.xyz = xyz;
+        self.state.heading = heading;
+        if let Some(player) = self
+            .online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.character().Id)
+        {
+            player.x = xyz[0];
+            player.y = xyz[1];
+            player.z = xyz[2];
+            player.heading = heading;
+        }
     }
 
     pub fn item_ready(&self, item: u32) -> bool {

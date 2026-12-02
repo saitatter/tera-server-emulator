@@ -1,12 +1,20 @@
 # Session Handoff
 
+## Gameplay Fidelity v3: native world and service tables (2026-12-02)
+
+The Rust catalog now generates the remaining 13 tables for item use, villager dialogues and services, achievements, Pegasus, abnormalities, crests and passivities, crafting, enchanting, inventory expansion and skill polishing. All 13 match the local GF revision `387463` schema 31 cache. The Rust exporter covers all 26 active C# data tables and writes a total of 29 files. Two runs produced byte-identical output. [Verification counts](STATUS.md#rust-datacenter-extraction)
+
+The Rust build, formatting, Clippy with warnings denied and all 51 Rust tests passed. The .NET solution built without warnings and all 71 tests passed. A disposable headless Rust server used the generated directory directly and served status and the full shop catalog with the client image absent. Gameplay integration of the new service projections remains separate. The optional world-content overlay importer still uses C# tooling.
+
+Continue with catalog validation and reference audits, followed by the remaining tooling work. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+
 ## Gameplay Fidelity v3: native equipment and shop catalog (2026-12-02)
 
 The Rust catalog now generates `equipment_stats.json` and `shop_items.json`. GF revision `387463` matches the local schema 31 cache for all 94,724 equipment records and 1,337 product records, including prices, quantities, tooltip text and product order. Existing native item metadata matched the previous Rust catalog. Repeating generation produced byte-identical output. A disposable headless Rust server used the generated directory directly and served the complete shop list, category and ID filters, and shop HTML. [Verification counts](STATUS.md#rust-datacenter-extraction)
 
 Rust formatting, workspace build, Clippy with warnings denied and all 51 Rust tests passed. The .NET solution built without warnings and all 71 tests passed. A synthetic tooltip regression covers case-insensitive control tokens and UTF-16 truncation.
 
-Continue with the remaining world content and service tables. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3) for the remaining milestones.
 
 ## Gameplay Fidelity v3: native quest and work-object catalog (2026-12-02)
 

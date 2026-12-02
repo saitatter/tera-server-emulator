@@ -41,7 +41,7 @@ A full export also writes `image.dat`, the byte-exact unpacked image. This retai
 
 `tera-datacenter catalog` reads `image.dat` from a full extraction after checking its size and revision against `extraction_summary.json`. It writes deterministic `item_metadata.json`, `class_skills.json`, `player_skills.json`, `npc_skills.json` and `skills.tsv` into a new directory, then writes `catalog_manifest.json` with the format version, source revision and record counts. The item file includes category, level and cooldown maps. It includes the authored item level for entries with a cooldown and no equipment template.
 
-The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing the client image for those fields. A local copy of the complete normalized cache for the same DataCenter revision can supply remaining tables. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`.
+The Rust server reads its gameplay tables directly from the generated directory through `TERA_GAME_DATA_PATH`. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`. The current Rust exporter covers the 26 data tables written by the C# exporter and adds a versioned manifest, native item metadata and an unsupported-quest report.
 
 `equipment_stats.json` joins `EquipmentData` with `ItemData` and exports minimum and maximum attack, defense, impact, balance, item level and cooldown. The item level and cooldown already feed the Rust inventory and consumable routes. Integration of the exported combat stats into Rust damage calculation is a separate milestone.
 
@@ -64,6 +64,8 @@ Ambient placement follows the existing territory projection. A compact, terrain-
 The quest projection combines `Quest`, `StrSheet_Quest`, `QuestDialog` and `QuestCompensationData` into `quests.json`. It retains task links, objective groups, localized titles, dialogue references and class-filtered rewards. The projection preserves the existing tutorial rules for the Sticky Grass recipe and the movement fence. `unsupported_quests.json` lists each unsupported quest and task ID with its source task name.
 
 `work_objects.json` and `quest_collections.json` join templates with their localized placement sheets. The work-object projection retains scripts and deterministic grants. It resolves a declared teleport from `TeleportData` or from a linked task position in the declared destination zone. `teleports.json` also retains standalone teleport records. Server world-content configuration supplies the tutorial's missing effect bindings.
+
+The export also includes villager dialogue keys and service classifications, achievements and their item rewards, Pegasus routes, and item-use records linked to mount vehicles. Progression and service tables cover abnormalities, glyph costs and passivities, crafting and extraction recipes, enchanting profiles, inventory expansion and skill polishing. The manifest reports their record counts. Runtime interpretation and behavioral verification are separate milestones for these tables.
 
 ## Solution Layout
 

@@ -37,6 +37,8 @@ struct Manifest {
     quest_collection_locations: usize,
     teleports: usize,
     shop_items: usize,
+    item_use: usize,
+    service_tables: BTreeMap<&'static str, usize>,
 }
 
 fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usize> {
@@ -72,11 +74,15 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     export::write_json(&output.join(ITEM_METADATA_FILE), &items)?;
     export::write_json(&output.join("equipment_stats.json"), &item_tables.equipment)?;
     export::write_json(&output.join("shop_items.json"), &item_tables.shop)?;
+    export::write_json(&output.join("item_use.json"), &item_tables.item_use)?;
     export::write_json(&output.join("class_skills.json"), &skills)?;
     export::write_json(&output.join("player_skills.json"), &combat_skills.players)?;
     export::write_json(&output.join("npc_skills.json"), &combat_skills.npcs)?;
     let template_skill_sets =
         write_template_skills(&output.join("skills.tsv"), &combat_skills.players)?;
+    let mut service_tables = BTreeMap::new();
+    runtime_extraction::world_services::write(&document, &world_npcs, output, &mut service_tables)?;
+    runtime_extraction::character_services::write(&document, output, &mut service_tables)?;
     let world_npcs = world_npcs.write(output)?;
     let quest_rows: Vec<_> = quests.values().collect();
     export::write_json(&output.join("quests.json"), &quest_rows)?;
@@ -87,7 +93,7 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     export::write_json(
         &output.join("catalog_manifest.json"),
         &Manifest {
-            catalog_format_version: 5,
+            catalog_format_version: 6,
             extraction_format_version: source.format_version,
             datacenter_revision: source.datacenter_revision,
             equipment_levels: items.equipment.len(),
@@ -118,6 +124,8 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
                 .sum(),
             teleports: objects.teleports.len(),
             shop_items: item_tables.shop.len(),
+            item_use: item_tables.item_use.len(),
+            service_tables,
         },
     )
 }

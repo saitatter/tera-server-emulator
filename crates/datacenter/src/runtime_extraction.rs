@@ -7,11 +7,13 @@ use std::{
 
 use crate::{Document, Element, Value, cache::SkillGrant};
 
+pub(crate) mod character_services;
 pub(crate) mod combat_skills;
 pub(crate) mod item_data;
 pub(crate) mod quest_objects;
 pub(crate) mod quests;
 pub(crate) mod world_npcs;
+pub(crate) mod world_services;
 
 struct Attributes(Vec<(String, Value)>);
 
@@ -45,6 +47,10 @@ impl Attributes {
             Some(Value::Text(text)) => text == "1" || text.eq_ignore_ascii_case("true"),
             _ => false,
         }
+    }
+
+    fn authored_flag(&self, name: &str) -> bool {
+        matches!(self.value(name), Some(Value::Bool(true)))
     }
 
     fn integer(&self, name: &str, fallback: i32) -> i32 {

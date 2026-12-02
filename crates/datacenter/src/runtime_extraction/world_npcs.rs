@@ -104,6 +104,12 @@ pub(crate) struct WorldNpcs {
 }
 
 impl WorldNpcs {
+    pub(super) fn template_name(&self, zone: i32, template: i32) -> &str {
+        self.templates
+            .get(&(zone, template))
+            .map_or("", |row| row.name.as_str())
+    }
+
     pub(crate) fn read(doc: &Document) -> io::Result<Self> {
         let templates = read_templates(doc)?;
         let regular = read_spawns(doc)?;

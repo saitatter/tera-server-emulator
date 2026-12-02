@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    io,
+    path::Path,
+};
+
+use serde::Serialize;
+
+use crate::{Document, Element, QuestRewardItem, export::write_json};
+
+use super::{fields, rows, sheets, world_npcs::WorldNpcs};
+
+pub(crate) fn write(
+    doc: &Document,
+    npcs: &WorldNpcs,
+    directory: &Path,
+    counts: &mut BTreeMap<&'static str, usize>,
+) -> io::Result<()> {
+    let dialogues = dialogues(doc)?;
+    let services = villagers(doc, npcs)?;
+    let routes = pegasus_routes(doc)?;
+    let achievements = achievements(doc)?;
+    write_json(&directory.join("villager_dialogues.json"), &dialogues)?;
+    write_json(&directory.join("villager_services.json"), &services)?;
+    write_json(&directory.join("pegasus_routes.json"), &routes)?;
+    write_json(&directory.join("achievements.json"), &achievements)?;
+    counts.extend([
+        ("villager_dialogues", dialogues.len()),
+        ("villager_services", services.len()),
+        ("pegasus_routes", routes.len()),
+        ("achievements", achievements.len()),
+    ]);
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Dialogue {
+    hunting_zone_id: i32,
+    template_id: i32,
+    text_id: i32,
+}
+
+fn dialogues(doc: &Document) -> io::Result<Vec<Dialogue>> {
+    let mut dialogues = BTreeMap::new();
+    for sheet in sheets(doc, "VillagerDialog")? {
+        let attrs = fields(doc, Some(sheet))?;
+        let hunting_zone_id = attrs.integer("huntingZoneId", 0);
+        let template_id = attrs.integer("id", 0);
+        if template_id <= 0 {
+            continue;
+        }
+        for row in doc.children(sheet)? {
+            if doc.name(row)? == "Text"
+                && fields(doc, Some(row))?.integer("id", 0) == 1
+                && doc.children(row)?.next().is_some()
+            {
+                dialogues
+                    .entry((hunting_zone_id, template_id))
+                    .or_insert(Dialogue {
+                        hunting_zone_id,
+                        template_id,
+                        text_id: 1,
+                    });
+                break;
+            }
+        }
+    }
+    Ok(dialogues.into_values().collect())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct VillagerService {
+    hunting_zone_id: i32,
+    template_id: i32,
+    services: u16,
+    title: String,
+}
+
+fn villagers(doc: &Document, npcs: &WorldNpcs) -> io::Result<Vec<VillagerService>> {
+    let mut titles = HashMap::new();
+    for sheet in sheets(doc, "StrSheet_Npc")? {
+        for zone in doc.children(sheet)? {
+            let zone_id = fields(doc, Some(zone))?.integer("id", 0);
+            if zone_id <= 0 {
+                continue;
+            }
+            for entry in doc.children(zone)? {
+                let attrs = fields(doc, Some(entry))?;
+                let id = attrs.integer("templateId", 0);
+                let title = attrs.text("title").trim();
+                if id > 0 && !title.is_empty() {
+                    titles.insert((zone_id, id), title.to_owned());
+                }
+            }
+        }
+    }
+    let mut keys: BTreeSet<(i32, i32)> = titles.keys().copied().collect();
+    rows(doc, "VillagerMenu", |row| {
+        if let Some((zone, template)) = row.text("id").split_once(',')
+            && let (Ok(zone), Ok(template)) = (zone.trim().parse(), template.trim().parse())
+            && zone > 0
+            && template > 0
+        {
+            keys.insert((zone, template));
+        }
+    })?;
+    Ok(keys
+        .into_iter()
+        .filter_map(|(hunting_zone_id, template_id)| {
+            let title = titles
+                .remove(&(hunting_zone_id, template_id))
+                .unwrap_or_default();
+            let services =
+                classify_villager(&title, npcs.template_name(hunting_zone_id, template_id));
+            (services != 0).then_some(VillagerService {
+                hunting_zone_id,
+                template_id,
+                services,
+                title,
+            })
+        })
+        .collect())
+}
+
+fn classify_villager(title: &str, name: &str) -> u16 {
+    const MERCHANT: u16 = 1 << 0;
+    const BANKER: u16 = 1 << 1;
+    const PARCEL: u16 = 1 << 2;
+    const BROKER: u16 = 1 << 3;
+    const FLIGHT_MASTER: u16 = 1 << 4;
+    const TELEPORTAL: u16 = 1 << 5;
+    const SKILL_TRAINER: u16 = 1 << 6;
+    const GUILD_MANAGER: u16 = 1 << 7;
+    const CRYSTAL_MERCHANT: u16 = 1 << 8;
+    const SPECIALTY_STORE: u16 = 1 << 9;
+    let title = title.to_ascii_lowercase();
+    let rules: &[(&[&str], &str, u16)] = &[
+        (&["crystal"], "", CRYSTAL_MERCHANT | MERCHANT),
+        (&["specialty"], "", SPECIALTY_STORE | MERCHANT),
+        (&["merchant", "vendor", "quartermaster"], "상인", MERCHANT),
+        (&["banker"], "창고", BANKER),
+        (&["parcel", "post"], "우편", PARCEL),
+        (&["broker"], "거래중개", BROKER),
+        (&["flight", "pegasus"], "페가수스", FLIGHT_MASTER),
+        (&["teleportal", "teleport"], "차원의 마법석", TELEPORTAL),
+        (&["tactics instructor", "skill"], "교관", SKILL_TRAINER),
+        (&["guild"], "길드", GUILD_MANAGER),
+    ];
+    let mut services = 0;
+    for &(tokens, local_name, bits) in rules {
+        if tokens.iter().any(|token| title.contains(token))
+            || !local_name.is_empty() && name.contains(local_name)
+        {
+            services |= bits;
+        }
+    }
+    services
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct PegasusRoute {
+    destination_region_id: i32,
+    pegasus_id: i32,
+    path_id: i32,
+    continent_id: i32,
+}
+
+fn pegasus_routes(doc: &Document) -> io::Result<Vec<PegasusRoute>> {
+    let mut continents = HashMap::new();
+    for sheet in sheets(doc, "PegasusPaths")? {
+        for path in doc.children(sheet)? {
+            let index = fields(doc, Some(path))?.integer("index", 0);
+            if index <= 0 {
+                continue;
+            }
+            for stage in doc.children(path)? {
+                let continent = fields(doc, Some(stage))?.integer("continentId", 0);
+                if continent > 0 {
+                    continents.insert(index, continent);
+                }
+            }
+        }
+    }
+    let mut routes = Vec::new();
+    let mut seen = HashSet::new();
+    for sheet in sheets(doc, "PegasusRiderData")? {
+        for rider in doc.children(sheet)? {
+            for dest in doc.children(rider)? {
+                let attrs = fields(doc, Some(dest))?;
+                let destination_region_id = attrs.integer("destinationRegionId", 0);
+                let path_id = attrs.integer("pegasusPathId", 0);
+                if destination_region_id > 0
+                    && path_id > 0
+                    && seen.insert((destination_region_id, path_id))
+                {
+                    routes.push(PegasusRoute {
+                        destination_region_id,
+                        path_id,
+                        pegasus_id: attrs.integer("pegasusId", 0),
+                        continent_id: continents.get(&path_id).copied().unwrap_or(0),
+                    });
+                }
+            }
+        }
+    }
+    Ok(routes)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Achievement {
+    id: i32,
+    classes: String,
+    quest_id: i32,
+    reward_items: Vec<QuestRewardItem>,
+}
+
+fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
+    let mut achievements = Vec::new();
+    let mut seen = HashSet::new();
+    for sheet in sheets(doc, "AchievementList")? {
+        let mut pending: Vec<_> = doc.children(sheet)?.collect();
+        pending.reverse();
+        while let Some(node) = pending.pop() {
+            if doc.name(node)? != "Achievement" {
+                let children: Vec<_> = doc.children(node)?.collect();
+                pending.extend(children.into_iter().rev());
+                continue;
+            }
+            let attrs = fields(doc, Some(node))?;
+            let id = attrs.integer("id", 0);
+            if id <= 0 || !seen.insert(id) {
+                continue;
+            }
+            let mut conditions = Vec::new();
+            let mut reward_items = Vec::new();
+            for child in doc.children(node)? {
+                match doc.name(child)?.as_str() {
+                    "Condition" => conditions.push(child),
+                    "Reward" | "Rewards" | "RewardList" => {
+                        achievement_rewards(doc, child, &mut reward_items)?;
+                    }
+                    _ => {}
+                }
+            }
+            let mut quest_id = 0;
+            if attrs.authored_flag("active")
+                && let [condition] = conditions.as_slice()
+            {
+                let condition = fields(doc, Some(*condition))?;
+                if condition.text("type") == "check" && condition.integer("templateId", 0) == 4012 {
+                    quest_id = condition.integer("value1", 0);
+                }
+            }
+            achievements.push(Achievement {
+                id,
+                classes: attrs.text("classes").to_owned(),
+                quest_id,
+                reward_items,
+            });
+        }
+    }
+    Ok(achievements)
+}
+
+fn achievement_rewards(
+    doc: &Document,
+    reward: Element<'_>,
+    output: &mut Vec<QuestRewardItem>,
+) -> io::Result<()> {
+    let mut pending = vec![reward];
+    while let Some(node) = pending.pop() {
+        if matches!(
+            doc.name(node)?.as_str(),
+            "Reward" | "RewardItem" | "Attributes" | "Item"
+        ) {
+            let attrs = fields(doc, Some(node))?;
+            let id = ["templateId", "itemTemplateId"]
+                .into_iter()
+                .map(|key| attrs.integer(key, 0))
+                .find(|&value| value > 0);
+            if let Some(id) = id {
+                let amount = ["amount", "itemAmount", "quantity", "count"]
+                    .into_iter()
+                    .map(|key| attrs.integer(key, 0))
+                    .find(|&value| value > 0)
+                    .unwrap_or(1);
+                output.push(QuestRewardItem {
+                    item_id: id as u32,
+                    amount: amount as u32,
+                    character_class: None,
+                });
+            }
+        }
+        let children: Vec<_> = doc.children(node)?.collect();
+        pending.extend(children.into_iter().rev());
+    }
+    Ok(())
+}

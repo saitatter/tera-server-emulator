@@ -40,7 +40,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Generate NPC templates, standard spawn tables and ambient placements in Rust. Verify localization, quest phase fields, coordinates, headings and patrol points against the GF cache.
 - [x] Generate quests, work objects, quest collections and teleport records in Rust and list unsupported quest tasks. Verify parity against the GF cache and exercise the opening quest from the generated catalog over encrypted loopback.
 - [x] Generate equipment statistics and shop tables in Rust. Compare all fields against the GF cache and verify the Rust shop endpoint.
-- [ ] Port the remaining world content and service tables.
+- [x] Generate the remaining world and service tables in Rust. Verify all 13 against the GF cache and start the Rust server directly from the generated catalog.
+- [ ] Port the optional world-content overlay importer and verify its local configuration output.
 - [ ] Add interpretation and reference audits, compatibility metadata, validation, version diffs and extraction/loading benchmarks. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 

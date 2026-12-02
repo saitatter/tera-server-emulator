@@ -107,14 +107,30 @@ pub(crate) struct ShopEntry {
 pub(crate) struct ItemTables {
     pub(crate) equipment: Vec<EquipmentStats>,
     pub(crate) shop: Vec<ShopEntry>,
+    pub(crate) item_use: Vec<ItemUse>,
 }
 
 impl ItemTables {
     pub(crate) fn read(doc: &Document, items: &mut ItemCatalog) -> io::Result<Self> {
         let offers = shop_offers(doc)?;
         let ids: HashSet<_> = offers.iter().map(|offer| offer.id).collect();
+        let mount_vehicles = mount_vehicles(doc)?;
+        let mut localized = HashMap::new();
+        rows(doc, "StrSheet_Item", |row| {
+            let id = row.number("id");
+            let name = row.text("string").trim();
+            if id > 0 && !name.is_empty() {
+                let tooltip = if ids.contains(&id) {
+                    clean_tooltip(row.text("toolTip"))
+                } else {
+                    String::new()
+                };
+                localized.insert(id, (name.to_owned(), tooltip));
+            }
+        })?;
         let mut metadata = HashMap::new();
         let mut equipment = BTreeMap::new();
+        let mut item_use = BTreeMap::new();
         read_items(doc, items, |id, row, stats| {
             if let Some(stats) = stats {
                 equipment.insert(id, stats);
@@ -129,14 +145,15 @@ impl ItemTables {
                     },
                 );
             }
-        })?;
-
-        let mut localized = HashMap::new();
-        rows(doc, "StrSheet_Item", |row| {
-            let id = row.number("id");
-            let name = row.text("string").trim();
-            if ids.contains(&id) && !name.is_empty() {
-                localized.insert(id, (name.to_owned(), clean_tooltip(row.text("toolTip"))));
+            let text = localized.get(&id);
+            if let Some(item) = item_use_row(
+                id,
+                row,
+                &mount_vehicles,
+                text.map(|(name, _)| name.as_str()),
+                ids.contains(&id) && text.is_some(),
+            ) {
+                item_use.insert(id, item);
             }
         })?;
         let shop = offers
@@ -163,8 +180,82 @@ impl ItemTables {
         Ok(Self {
             equipment: equipment.into_values().collect(),
             shop,
+            item_use: item_use.into_values().collect(),
         })
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct ItemUse {
+    template_id: u32,
+    name: String,
+    category: String,
+    combat_item_type: String,
+    link_skill_id: i32,
+    vehicle_id: u32,
+}
+
+fn mount_vehicles(doc: &Document) -> io::Result<HashMap<i32, u32>> {
+    let mut vehicles = HashMap::new();
+    for sheet in sheets(doc, "SkillData")? {
+        for skill in doc.children(sheet)? {
+            let skill_id = fields(doc, Some(skill))?.integer("id", 0);
+            if skill_id <= 0 {
+                continue;
+            }
+            for entry in doc.children(skill)? {
+                if doc.name(entry)? == "Mount" {
+                    let vehicle_id = fields(doc, Some(entry))?.integer("vehicleId", 0) as u32;
+                    if vehicle_id > 0 {
+                        vehicles.insert(skill_id, vehicle_id);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    Ok(vehicles)
+}
+
+fn item_use_row(
+    id: u32,
+    row: &Attributes,
+    mount_vehicles: &HashMap<i32, u32>,
+    name: Option<&str>,
+    offered: bool,
+) -> Option<ItemUse> {
+    let category = row.text("category");
+    let combat_item_type = row.text("combatItemType");
+    let link_skill_id = row.integer("linkSkillId", 0);
+    if link_skill_id <= 0
+        && !offered
+        && !category.to_ascii_lowercase().starts_with("style_")
+        && !["underwear", "skillbook"]
+            .iter()
+            .any(|key| category.eq_ignore_ascii_case(key))
+        && ![
+            "GET_SERVANT",
+            "POTION",
+            "DISPEL",
+            "TELEPORT",
+            "SKILLBOOK",
+            "BOX",
+            "CAMPFIRE",
+        ]
+        .iter()
+        .any(|key| combat_item_type.eq_ignore_ascii_case(key))
+    {
+        return None;
+    }
+    Some(ItemUse {
+        template_id: id,
+        name: name.map_or_else(|| format!("Item #{id}"), str::to_owned),
+        category: category.to_owned(),
+        combat_item_type: combat_item_type.to_owned(),
+        link_skill_id,
+        vehicle_id: mount_vehicles.get(&link_skill_id).copied().unwrap_or(0),
+    })
 }
 
 struct Offer {

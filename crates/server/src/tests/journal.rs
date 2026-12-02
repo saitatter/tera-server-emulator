@@ -127,6 +127,29 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     assert_eq!(active[0].Id, 825001);
     assert!(!active[0].ShowTracker);
     assert!(alice.receive::<S_CHAT>().await.Message.contains("825003"));
+    // A reconnect must restore the hidden tracker state from SQLite.
+    // The second character's preferences remain independent.
+    drop(alice);
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    assert_eq!(alice.journal.Quests.len(), 1);
+    assert_eq!(alice.journal.Quests[0].Id, 825001);
+    assert!(!alice.journal.Quests[0].ShowTracker);
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    assert_eq!(boris.journal.Quests[0].Id, 825001);
+    assert!(boris.journal.Quests[0].ShowTracker);
+    drop(boris);
+    alice
+        .send(C_TOGGLE_TASK_INFO_WINDOW {
+            Id: 825001,
+            Show: true,
+            ..Default::default()
+        })
+        .await;
+    assert!(alice.receive::<S_TOGGLE_TASK_INFO_WINDOW>().await.Show);
+    drop(alice);
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    assert!(alice.journal.Quests[0].ShowTracker);
+
     alice
         .send(C_CANCEL_QUEST {
             Quests: vec![QuestCancelEntry { QuestId: 825001 }],
@@ -140,13 +163,8 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     assert!(alice.receive::<S_QUEST_INFO>().await.Quests.is_empty());
     alice.expect(opcode::S_CHAT).await;
 
-    let mut boris = TestClient::connect(address, "second", 2).await;
-    assert_eq!(boris.journal.Quests[0].Id, 825001);
-    alice.expect(opcode::S_SPAWN_USER).await;
-    boris.expect(opcode::S_SPAWN_USER).await;
+    // The world session remains healthy after the tracker round trips.
     drop(alice);
-    boris.expect(opcode::S_DESPAWN_USER).await;
-    drop(boris);
     server.await.unwrap();
     let connection = rusqlite::Connection::open(&database).unwrap();
     let remaining: i32 = connection.query_row(

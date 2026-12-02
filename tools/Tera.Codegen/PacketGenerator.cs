@@ -14,16 +14,38 @@ public static partial class PacketGenerator
     private sealed record FieldDef(string Type, string Name, string? DefaultValue);
     private sealed record TypeDef(string Kind, string Name, List<FieldDef> Fields);
 
+    // During migration, these files describe layouts still implemented by the
+    // handwritten C# serializers. Both generators parse and validate every schema.
+    private const string HandwrittenCSharp = "# csharp: handwritten";
+
+    private static List<(string Path, List<TypeDef> Definitions, bool Handwritten)> LoadSchemas(string schemasDir)
+    {
+        var result = new List<(string, List<TypeDef>, bool)>();
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string file in Directory.GetFiles(schemasDir, "*.prot").OrderBy(x => x, StringComparer.Ordinal))
+        {
+            var defs = ParseSchema(file);
+            foreach (var def in defs)
+            {
+                if (!names.TryAdd(def.Name, file))
+                    throw new FormatException($"Duplicate definition {def.Name}: {names[def.Name]} and {file}");
+            }
+            bool handwritten = File.ReadLines(file).Any(line => line.Trim() == HandwrittenCSharp);
+            result.Add((file, defs, handwritten));
+        }
+        return result;
+    }
+
     public static void GenerateAll(string schemasDir, string outputDir)
     {
         Directory.CreateDirectory(outputDir);
         int totalPackets = 0;
 
-        foreach (string file in Directory.GetFiles(schemasDir, "*.prot").OrderBy(x => x, StringComparer.Ordinal))
+        foreach (var (file, defs, handwritten) in LoadSchemas(schemasDir))
         {
+            if (handwritten) continue;
             string domain = Path.GetFileNameWithoutExtension(file);
             string pascalDomain = char.ToUpperInvariant(domain[0]) + domain[1..];
-            var defs = ParseSchema(file);
             string code = EmitCSharp(pascalDomain, Path.GetFileName(file), defs);
             string outPath = Path.Combine(outputDir, $"{pascalDomain}Packets.g.cs");
             File.WriteAllText(outPath, code.TrimEnd() + Environment.NewLine, new UTF8Encoding(false));
@@ -40,9 +62,11 @@ public static partial class PacketGenerator
         var names = new HashSet<string>(StringComparer.Ordinal);
         if (!Directory.Exists(schemasDir)) return names;
 
-        foreach (string file in Directory.GetFiles(schemasDir, "*.prot"))
+        // ProgressGenerator's "Generated schema" column tracks C# generation.
+        foreach (var (_, definitions, handwritten) in LoadSchemas(schemasDir))
         {
-            foreach (var def in ParseSchema(file))
+            if (handwritten) continue;
+            foreach (var def in definitions)
             {
                 if (def.Kind == "packet")
                     names.Add(def.Name);
@@ -81,10 +105,15 @@ public static partial class PacketGenerator
                 if (!m.Success)
                     throw new FormatException($"Invalid field in {path}: '{line}'");
                 string? defVal = m.Groups[3].Success ? m.Groups[3].Value.Trim() : null;
-                current.Fields.Add(new FieldDef(m.Groups[1].Value, m.Groups[2].Value, defVal));
+                string name = m.Groups[2].Value;
+                if (current.Fields.Any(field => field.Name == name))
+                    throw new FormatException($"Duplicate field {name} in {path}: {current.Name}");
+                current.Fields.Add(new FieldDef(m.Groups[1].Value, name, defVal));
             }
         }
 
+        if (current is not null)
+            throw new FormatException($"Unclosed definition {current.Name} in {path}");
         return result;
     }
 
@@ -179,7 +208,7 @@ public static partial class PacketGenerator
                 sb.AppendLine($"{indent}int {varName} = writer.ReserveOffset();");
                 deferred.Add((f, varName));
             }
-            else if (f.Type == "bytes")
+            else if (f.Type is "bytes" or "blob")
             {
                 string varName = $"off_{f.Name}";
                 sb.AppendLine($"{indent}int {varName} = writer.ReserveOffset();");
@@ -221,9 +250,12 @@ public static partial class PacketGenerator
                 sb.AppendLine($"{indent}writer.PatchOffsetHere({offVar});");
                 sb.AppendLine($"{indent}writer.WriteUtf16String({access});");
             }
-            else if (f.Type == "bytes")
+            else if (f.Type is "bytes" or "blob")
             {
-                sb.AppendLine($"{indent}if ({access}.Length > 0) {{ writer.PatchOffsetHere({offVar}); writer.WriteBytes({access}); }}");
+                if (f.Type == "blob")
+                    sb.AppendLine($"{indent}writer.PatchOffsetHere({offVar}); writer.WriteBytes({access});");
+                else
+                    sb.AppendLine($"{indent}if ({access}.Length > 0) {{ writer.PatchOffsetHere({offVar}); writer.WriteBytes({access}); }}");
             }
             else if (f.Type.StartsWith("array<", StringComparison.Ordinal))
             {
@@ -259,7 +291,7 @@ public static partial class PacketGenerator
                 sb.AppendLine($"        ushort {off} = reader.ReadUInt16();");
                 deferredReads.Add((f, off, null));
             }
-            else if (f.Type == "bytes")
+            else if (f.Type is "bytes" or "blob")
             {
                 string off = $"off_{f.Name}";
                 string cnt = $"cnt_{f.Name}";
@@ -299,7 +331,7 @@ public static partial class PacketGenerator
         {
             if (f.Type == "string")
                 sb.AppendLine($"        string v_{f.Name} = reader.ReadUtf16StringAt({off});");
-            else if (f.Type == "bytes")
+            else if (f.Type is "bytes" or "blob")
                 sb.AppendLine($"        byte[] v_{f.Name} = reader.ReadBytesAt({off}, {cnt!}).ToArray();");
             else if (f.Type.StartsWith("array<", StringComparison.Ordinal))
             {
@@ -353,7 +385,7 @@ public static partial class PacketGenerator
         "uint64" => "ulong",
         "float" => "float",
         "string" => "string",
-        "bytes" => "byte[]",
+        "bytes" or "blob" => "byte[]",
         _ when t.StartsWith("fixedbytes<", StringComparison.Ordinal) => "byte[]",
         _ when t.StartsWith("array<", StringComparison.Ordinal) => $"IReadOnlyList<{t[6..^1]}>",
         _ when structs.ContainsKey(t) => t,
@@ -363,7 +395,7 @@ public static partial class PacketGenerator
     private static string GetDefaultInitializer(string t, Dictionary<string, TypeDef> structs) => t switch
     {
         "string" => " = string.Empty;",
-        "bytes" => " = [];",
+        "bytes" or "blob" => " = [];",
         _ when t.StartsWith("fixedbytes<", StringComparison.Ordinal) => $" = new byte[{t[11..^1]}];",
         _ when t.StartsWith("array<", StringComparison.Ordinal) => " = [];",
         _ when structs.ContainsKey(t) => " = new();",

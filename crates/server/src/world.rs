@@ -30,6 +30,7 @@ pub struct Visit {
     pub inbox: mpsc::Receiver<Vec<u8>>,
     pub hidden_tracked_quests: HashSet<i32>,
     item_cooldowns: HashMap<u32, Instant>,
+    pub enchant_contract: Option<(i32, u64)>,
 }
 
 impl Drop for Visit {
@@ -79,6 +80,7 @@ impl Visit {
                 inbox,
                 hidden_tracked_quests,
                 item_cooldowns: HashMap::new(),
+                enchant_contract: None,
             }))
         })
         .await

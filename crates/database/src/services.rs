@@ -226,7 +226,10 @@ impl Store {
             return Ok(None);
         };
         if let Some((template, amount)) = material
-            && (template == item || amount == 0 || !remove_items(&tx, owner, template, amount)?)
+            && (template == 0
+                || template == item
+                || amount == 0
+                || !remove_items(&tx, owner, template, amount)?)
         {
             return Ok(None);
         }

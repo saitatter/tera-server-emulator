@@ -12,6 +12,28 @@ pub struct RuntimeCatalog {
     quests: HashMap<i32, JournalQuest>,
     class_skills: HashMap<i32, Vec<SkillGrant>>,
     template_skills: HashMap<u32, Vec<u64>>,
+    upgrades: HashMap<u32, UpgradeRule>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct UpgradeRule {
+    #[serde(alias = "itemId")]
+    pub item_id: u32,
+    #[serde(alias = "materialId")]
+    pub material_id: u32,
+    #[serde(alias = "materialAmount")]
+    pub material_amount: u32,
+    #[serde(alias = "cost")]
+    pub cost: i64,
+    #[serde(alias = "maximumLevel")]
+    pub maximum_level: u32,
+}
+
+#[derive(Deserialize)]
+struct GameplayRules {
+    #[serde(rename = "Upgrades", alias = "upgrades", default)]
+    upgrades: Vec<UpgradeRule>,
 }
 
 #[derive(Deserialize)]
@@ -113,7 +135,36 @@ impl RuntimeCatalog {
                 .collect(),
             class_skills: read_json(&directory.join("class_skills.json"))?,
             template_skills,
+            upgrades: HashMap::new(),
         })
+    }
+
+    pub fn load_gameplay_rules(&mut self, path: &Path) -> io::Result<()> {
+        let file = fs::File::open(path)?;
+        let rules: GameplayRules = serde_json::from_reader(io::BufReader::new(file))
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let mut upgrades = HashMap::new();
+        for rule in rules.upgrades {
+            if rule.item_id == 0
+                || rule.material_id == 0
+                || rule.item_id == rule.material_id
+                || rule.material_amount == 0
+                || rule.cost < 0
+                || rule.maximum_level == 0
+                || upgrades.insert(rule.item_id, rule).is_some()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate upgrade rule",
+                ));
+            }
+        }
+        self.upgrades = upgrades;
+        Ok(())
+    }
+
+    pub fn upgrade(&self, item: u32) -> Option<UpgradeRule> {
+        self.upgrades.get(&item).copied()
     }
 
     pub fn quest(&self, id: i32) -> Option<&JournalQuest> {

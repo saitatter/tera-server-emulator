@@ -49,9 +49,7 @@ pub struct QuestTransition {
 
 impl QuestTransition {
     fn valid(&self, step: i32) -> bool {
-        step > 0
-            && (self.next_step == 0 || self.next_step > step)
-            && self.next_target_count >= 0
+        step > 0 && (self.next_step == 0 || self.next_step > step) && self.next_target_count >= 0
     }
 }
 
@@ -143,9 +141,9 @@ impl Store {
         let mut indices = HashSet::new();
         if !transition.valid(step)
             || credits.is_empty()
-            || credits.iter().any(|&(index, required)| {
-                index < 0 || required <= 0 || !indices.insert(index)
-            })
+            || credits
+                .iter()
+                .any(|&(index, required)| index < 0 || required <= 0 || !indices.insert(index))
         {
             return Ok(None);
         }
@@ -384,11 +382,17 @@ mod tests {
             }),
             ..Default::default()
         };
-        assert!(!db.complete_quest(1, 100, &effects, &[start(101, 1, 1)]).unwrap());
+        assert!(
+            !db.complete_quest(1, 100, &effects, &[start(101, 1, 1)])
+                .unwrap()
+        );
         assert_eq!(db.money(1).unwrap(), 100000);
         assert!(db.quest_completion_times(1).unwrap().is_empty());
         effects.items = vec![item(30, 2)];
-        assert!(db.complete_quest(1, 100, &effects, &[start(101, 1, 1)]).unwrap());
+        assert!(
+            db.complete_quest(1, 100, &effects, &[start(101, 1, 1)])
+                .unwrap()
+        );
         assert!(!db.complete_quest(1, 100, &effects, &[]).unwrap());
         assert_eq!(db.money(1).unwrap(), 100500);
         let journal = db.quest_journal(1).unwrap();

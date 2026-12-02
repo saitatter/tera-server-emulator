@@ -387,11 +387,23 @@ mod tests {
         let mut db = store();
         assert!(db.exchange(1, &[(10, 1), (20, 2)], 0).unwrap().is_some());
         let id = db.items(1, Container::Inventory).unwrap()[0].db_id;
-        assert_eq!(db.upgrade_inventory(2, id, 0, 3, Some((20, 1)), 100).unwrap(), None);
-        assert_eq!(db.upgrade_inventory(1, id, 0, 3, Some((20, 3)), 100).unwrap(), None);
+        assert_eq!(
+            db.upgrade_inventory(2, id, 0, 3, Some((20, 1)), 100)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            db.upgrade_inventory(1, id, 0, 3, Some((20, 3)), 100)
+                .unwrap(),
+            None
+        );
         assert_eq!(db.money(1).unwrap(), 100000);
         assert_eq!(db.items(1, Container::Inventory).unwrap()[1].amount, 2);
-        assert_eq!(db.upgrade_inventory(1, id, 0, 3, Some((20, 1)), 100).unwrap(), Some(99900));
+        assert_eq!(
+            db.upgrade_inventory(1, id, 0, 3, Some((20, 1)), 100)
+                .unwrap(),
+            Some(99900)
+        );
         assert_eq!(db.item(1, id).unwrap().unwrap().enchant, 1);
         assert_eq!(db.upgrade_inventory(1, id, 0, 3, None, 100).unwrap(), None);
         assert_eq!(db.upgrade_inventory(1, id, 1, 1, None, 100).unwrap(), None);

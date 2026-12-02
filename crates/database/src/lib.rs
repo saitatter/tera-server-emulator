@@ -136,11 +136,12 @@ impl Store {
     }
 
     pub fn save_location(&self, id: i32, xyz: [f32; 3], heading: i16) -> Result<()> {
-        self.connection.execute(
-            "UPDATE characters SET x = ?2, y = ?3, z = ?4, heading = ?5,
-                                   last_logout_time = unixepoch() WHERE id = ?1",
-            params![id, xyz[0], xyz[1], xyz[2], heading],
-        )?;
+        self.connection
+            .prepare_cached(
+                "UPDATE characters SET x = ?2, y = ?3, z = ?4, heading = ?5,
+                                       last_logout_time = unixepoch() WHERE id = ?1",
+            )?
+            .execute(params![id, xyz[0], xyz[1], xyz[2], heading])?;
         Ok(())
     }
 

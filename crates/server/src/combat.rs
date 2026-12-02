@@ -58,6 +58,7 @@ struct ActiveSkill {
     skill_id: u64,
     origin: [f32; 3],
     stage: u32,
+    started_at: tokio::time::Instant,
     next_stage_at: tokio::time::Instant,
     stage_durations_ms: Vec<i32>,
     invincible_ms: i32,
@@ -518,6 +519,51 @@ async fn handle_release_press_skill(
         .as_ref()
         .filter(|s| s.hit_on_release && !s.is_non_damaging)
     {
+        // Charge skills (e.g. Berserker Thunder Strike 30100 -> 30110..30113, Lethal Strike 100100 -> 100110)
+        // chain into their +10 (+ overcharge tier) release swing skill when present in the catalog.
+        let held_ms = tokio::time::Instant::now()
+            .saturating_duration_since(finished.started_at)
+            .as_millis() as u32;
+        let max_tier = (held_ms / 600).min(3);
+        let release_skill_id = (0..=max_tier)
+            .rev()
+            .map(|tier| player_skill_id + 10 + tier)
+            .find(|&id| catalog.combat.player_skill(template_id, id).is_some());
+        if let Some(release_id) = release_skill_id {
+            let cancel_charge = S_ACTION_END {
+                GameId: visit.game_id(),
+                X: xyz[0],
+                Y: xyz[1],
+                Z: xyz[2],
+                Heading: heading,
+                TemplateId: template_id,
+                SkillId: finished.skill_id,
+                Type: 4,
+                ActionId: finished.action_id,
+            }
+            .encode()?;
+            visit.broadcast_space_except(&cancel_charge);
+            frames.push(cancel_charge);
+            frames.extend(
+                play_skill(
+                    db,
+                    catalog,
+                    npcs,
+                    visit,
+                    SkillCast {
+                        skill_id: encode_action_skill_id(release_id),
+                        xyz,
+                        heading,
+                        moving: false,
+                        dest: xyz,
+                        target: 0,
+                        held_input: false,
+                    },
+                )
+                .await?,
+            );
+            return Ok(frames);
+        }
         let range = if info.attack_range > 0.0 {
             info.attack_range
         } else {
@@ -960,12 +1006,14 @@ async fn play_skill(
         Target: cast.target,
     }
     .encode()?;
+    let now_stage = tokio::time::Instant::now();
     visit.combat.active_skill = Some(ActiveSkill {
         action_id,
         skill_id: cast.skill_id,
         origin: xyz,
         stage: 0,
-        next_stage_at: tokio::time::Instant::now() + Duration::from_millis(first_delay),
+        started_at: now_stage,
+        next_stage_at: now_stage + Duration::from_millis(first_delay),
         stage_durations_ms: stage_durations,
         invincible_ms,
         moving: cast.moving,

@@ -14,7 +14,7 @@ use crate::{
     progression::calculate_progression,
     quests::journal,
     social::system_chat,
-    territory,
+    territory, work_objects,
     world::Visit,
 };
 
@@ -519,6 +519,9 @@ pub async fn dispatch(
         };
         if !Dialogs::source_in_range(&catalog, source, zone, xyz) {
             return Ok(Vec::new());
+        }
+        if let Some(work_frames) = work_objects::prepare_visual_npc(visit, contact)? {
+            return Ok(work_frames);
         }
         let before = snapshot(db.clone(), visit.character().Id).await?;
         let story = before.rows.iter().find_map(|row| {

@@ -156,10 +156,14 @@ pub struct QuestWorkObject {
     pub locations: Vec<QuestPosition>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub social_motion_id: i32,
+    #[serde(default)]
+    pub visual_npc: Option<QuestNpc>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub start_script_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub end_script_id: u32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub departure_script_id: u32,
     #[serde(default)]
     pub destination: Option<QuestPosition>,
     #[serde(default)]
@@ -660,7 +664,120 @@ impl RuntimeCatalog {
     }
 
     pub fn load_world_content(&mut self, path: &Path) -> io::Result<()> {
-        self.combat.apply_world_content(path)
+        self.combat.apply_world_content(path)?;
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldContentWorkFile {
+            #[serde(default)]
+            work_visuals: Vec<WorldWorkVisual>,
+            #[serde(default)]
+            work_effects: Vec<WorldWorkEffect>,
+            #[serde(default)]
+            teleports: Vec<WorldTeleport>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldWorkVisual {
+            template_id: i32,
+            npc: WorldNpcRef,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldNpcRef {
+            hunting_zone_id: u16,
+            template_id: u32,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldWorkEffect {
+            template_id: i32,
+            #[serde(default)]
+            quest_id: i32,
+            #[serde(default)]
+            first_task: i32,
+            #[serde(default)]
+            last_task: i32,
+            #[serde(default)]
+            teleport_id: i32,
+            #[serde(default)]
+            departure_script_id: u32,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldTeleport {
+            id: i32,
+            #[serde(default)]
+            destination: Option<WorldPos>,
+            #[serde(default)]
+            heading: Option<i16>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldPos {
+            zone_id: i32,
+            x: f32,
+            y: f32,
+            z: f32,
+        }
+        let content: WorldContentWorkFile = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let teleports: HashMap<i32, (QuestPosition, Option<i16>)> = content
+            .teleports
+            .into_iter()
+            .filter_map(|tp| {
+                let dest = tp.destination?;
+                Some((
+                    tp.id,
+                    (
+                        QuestPosition {
+                            zone_id: dest.zone_id,
+                            x: dest.x,
+                            y: dest.y,
+                            z: dest.z,
+                        },
+                        tp.heading,
+                    ),
+                ))
+            })
+            .collect();
+        for visual in content.work_visuals {
+            if let Some(work) = self.work_objects.get_mut(&visual.template_id) {
+                work.visual_npc = Some(QuestNpc {
+                    hunting_zone_id: visual.npc.hunting_zone_id,
+                    template_id: visual.npc.template_id,
+                });
+            }
+        }
+        for effect in content.work_effects {
+            if let Some(work) = self.work_objects.get_mut(&effect.template_id) {
+                if effect.quest_id > 0 {
+                    work.quest_id = effect.quest_id;
+                }
+                if effect.first_task > 0 {
+                    work.first_task = effect.first_task;
+                }
+                if effect.last_task > 0 {
+                    work.last_task = effect.last_task;
+                }
+                if effect.departure_script_id > 0 {
+                    work.departure_script_id = effect.departure_script_id;
+                }
+                if effect.teleport_id > 0
+                    && let Some(&(dest, heading)) = teleports.get(&effect.teleport_id)
+                {
+                    work.destination = Some(dest);
+                    if heading.is_some() {
+                        work.teleport_heading = heading;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn shop_items(&self) -> &[ShopCatalogItem] {

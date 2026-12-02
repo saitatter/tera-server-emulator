@@ -826,3 +826,146 @@ async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_skill_chains_release()
+{
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            QuestStart {
+                id: 59902,
+                step: 9,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         599\t202\t905720\t1\t5000\t1.0\t1\tRepairedZoZo\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("ambient_npcs.json"),
+        r#"[{"Spawn":{"ContinentId":5,"HuntingZoneId":599,"TemplateId":202,"X":16290.0,"Y":1253.0,"Z":-4410.0},"Heading":0,"PatrolPoints":[]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId": 59902,
+            "IsMission": true,
+            "AutoComplete": true,
+            "Tasks": [{"Id": 9, "Kind": 3, "Objectives": [{"WorkObjectId": 81813, "RequiredCount": 1}]}]
+        }]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("work_objects.json"),
+        r#"[{"TemplateId": 81813, "QuestId": 59902, "FirstTask": 9, "LastTask": 9, "PrepareMs": 120, "Locations": [{"ZoneId": 5, "X": 16290.0, "Y": 1253.0, "Z": -4410.0}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+            {"TemplateId": 10101, "SkillId": 30100, "HitOnRelease": true},
+            {"TemplateId": 10101, "SkillId": 30110, "IsNonDamaging": true, "StageDurationsMs": [150]}
+        ]"#,
+    )
+    .unwrap();
+    let world_content = temp.path().join("world_content.json");
+    std::fs::write(
+        &world_content,
+        r#"{
+            "npcPlacements": [
+                {"continentId": 5, "huntingZoneId": 599, "templateId": 202, "x": 16288.0, "y": 1253.0, "z": -4410.0}
+            ],
+            "workVisuals": [
+                {"templateId": 81813, "npc": {"huntingZoneId": 599, "templateId": 202}}
+            ],
+            "workEffects": [
+                {"templateId": 81813, "questId": 59902, "firstTask": 9, "lastTask": 9, "teleportId": 5990200, "departureScriptId": 5990001}
+            ],
+            "teleports": [
+                {"id": 5990200, "zoneId": 9827, "destination": {"zoneId": 9827, "x": -12142, "y": -27790, "z": -4393}}
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_world_content(&world_content).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Only ONE 599:202 doll spawns (deduplicated against ambient_npcs.json), plus work object 81813.
+    let doll = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!(doll.TemplateId, 202);
+    let work = client.receive::<S_SPAWN_WORKOBJECT>().await;
+    assert_eq!(work.TemplateId, 81813);
+    client.expect(opcode::S_SET_WORKOBJECT).await;
+
+    // Charge skill 30100 press -> release chains into 30110!
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 30100,
+            Press: true,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    client.expect(opcode::S_USER_STATUS).await;
+    let charge_stage = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(charge_stage.SkillId, (1u64 << 28) | 30100);
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 30100,
+            Press: false,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    let cancel_charge = client.receive::<S_ACTION_END>().await;
+    assert_eq!(
+        (cancel_charge.SkillId, cancel_charge.Type),
+        ((1u64 << 28) | 30100, 4)
+    );
+    let release_stage = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(release_stage.SkillId, (1u64 << 28) | 30110);
+    let release_end = client.receive::<S_ACTION_END>().await;
+    assert_eq!(release_end.SkillId, (1u64 << 28) | 30110);
+
+    // Contacting the visual doll NPC (599:202) triggers work object 81813 -> departure script -> Shadetree 9827!
+    client
+        .send(C_NPC_CONTACT {
+            GameId: doll.GameId,
+        })
+        .await;
+    client.expect(opcode::S_SET_WORKOBJECT).await;
+    let prep = client.receive::<S_PREPARE_WORKOBJECT>().await;
+    assert_eq!(prep.WorkObject, work.GameId);
+    client.expect(opcode::S_PREPARE_DONE_WORKOBJECT).await;
+    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
+    client
+        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+        .await;
+    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+    client.expect(opcode::S_QUEST_INFO).await;
+    let depart = client.receive::<S_START_ACTION_SCRIPT>().await;
+    assert_eq!(depart.ScriptId, 5990001);
+    let topo = client.receive::<S_LOAD_TOPO>().await;
+    assert_eq!(topo.Zone, 9827);
+
+    drop(client);
+    server.await.unwrap();
+}

@@ -586,16 +586,27 @@ impl CombatCatalog {
                 hunting_zone_id: placement.hunting_zone_id,
                 template_id: placement.template_id,
             };
-            self.spawns_by_zone
+            let list = self
+                .spawns_by_zone
                 .entry(placement.continent_id)
-                .or_default()
-                .push(NpcSpawn {
+                .or_default();
+            let duplicate = list.iter().any(|existing| {
+                existing.npc == key && {
+                    let dx = existing.xyz[0] - placement.x;
+                    let dy = existing.xyz[1] - placement.y;
+                    let dz = existing.xyz[2] - placement.z;
+                    dx * dx + dy * dy + dz * dz <= 200.0 * 200.0
+                }
+            });
+            if !duplicate {
+                list.push(NpcSpawn {
                     zone_id: placement.continent_id,
                     npc: key,
                     xyz: [placement.x, placement.y, placement.z],
                     heading: placement.heading,
                     passive: false,
                 });
+            }
         }
         Ok(())
     }

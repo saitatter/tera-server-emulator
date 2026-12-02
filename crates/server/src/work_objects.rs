@@ -11,7 +11,7 @@ use std::{
 };
 
 use tera_database::{QuestEffects, QuestItemChange, QuestTransition, QuestTravel};
-use tera_datacenter::{QuestPosition, QuestWorkObject, RuntimeCatalog};
+use tera_datacenter::{QuestNpc, QuestPosition, QuestWorkObject, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
@@ -228,6 +228,83 @@ pub async fn sync(
     Ok(frames)
 }
 
+pub fn prepare_visual_npc(visit: &mut Visit, npc: QuestNpc) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if visit.vitals().hp <= 0 || visit.work_objects.active.is_some() {
+        return Ok(None);
+    }
+    let (zone, xyz) = visit.location();
+    let Some(game_id) = visit
+        .work_objects
+        .visible
+        .iter()
+        .find(|w| {
+            !w.in_use && w.template.visual_npc == Some(npc) && in_range(zone, xyz, w.position)
+        })
+        .map(|w| w.game_id)
+    else {
+        return Ok(None);
+    };
+    start_prepare(visit, game_id).map(Some)
+}
+
+fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u8>>> {
+    let (zone, xyz) = visit.location();
+    let user = visit.game_id();
+    let Some(work) = visit
+        .work_objects
+        .visible
+        .iter_mut()
+        .find(|w| w.game_id == target_game_id && !w.in_use)
+    else {
+        return Ok(Vec::new());
+    };
+    if !in_range(zone, xyz, work.position) {
+        return Ok(Vec::new());
+    }
+    work.in_use = true;
+    let prepare_ms = work.template.prepare_ms.min(30_000);
+    let start_script = work.template.start_script_id;
+    let social = work.template.social_motion_id;
+    let game_id = work.game_id;
+    visit.work_objects.active = Some(ActivePrepare {
+        game_id,
+        deadline: Instant::now() + Duration::from_millis(prepare_ms),
+    });
+    let mut frames = vec![
+        S_SET_WORKOBJECT {
+            GameId: game_id,
+            State: 1,
+        }
+        .encode()?,
+        S_PREPARE_WORKOBJECT {
+            User: user,
+            WorkObject: game_id,
+        }
+        .encode()?,
+    ];
+    if start_script > 0 {
+        frames.push(
+            S_START_ACTION_SCRIPT {
+                GameId: game_id,
+                ScriptId: start_script,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+    }
+    if social > 0 {
+        frames.push(
+            S_SOCIAL {
+                Target: user,
+                Animation: social as u32,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+    }
+    Ok(frames)
+}
+
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -240,61 +317,7 @@ pub async fn dispatch(
             return Ok(Vec::new());
         }
         let req = C_PREPARE_WORKOBJECT::decode(packet)?;
-        let (zone, xyz) = visit.location();
-        let user = visit.game_id();
-        let Some(work) = visit
-            .work_objects
-            .visible
-            .iter_mut()
-            .find(|w| w.game_id == req.GameId && !w.in_use)
-        else {
-            return Ok(Vec::new());
-        };
-        if !in_range(zone, xyz, work.position) {
-            return Ok(Vec::new());
-        }
-        work.in_use = true;
-        let prepare_ms = work.template.prepare_ms.min(30_000);
-        let start_script = work.template.start_script_id;
-        let social = work.template.social_motion_id;
-        let game_id = work.game_id;
-        visit.work_objects.active = Some(ActivePrepare {
-            game_id,
-            deadline: Instant::now() + Duration::from_millis(prepare_ms),
-        });
-        let mut frames = vec![
-            S_SET_WORKOBJECT {
-                GameId: game_id,
-                State: 1,
-            }
-            .encode()?,
-            S_PREPARE_WORKOBJECT {
-                User: user,
-                WorkObject: game_id,
-            }
-            .encode()?,
-        ];
-        if start_script > 0 {
-            frames.push(
-                S_START_ACTION_SCRIPT {
-                    GameId: game_id,
-                    ScriptId: start_script,
-                    ..Default::default()
-                }
-                .encode()?,
-            );
-        }
-        if social > 0 {
-            frames.push(
-                S_SOCIAL {
-                    Target: user,
-                    Animation: social as u32,
-                    ..Default::default()
-                }
-                .encode()?,
-            );
-        }
-        return Ok(frames);
+        return start_prepare(visit, req.GameId);
     }
 
     if code == opcode::C_END_MOVIE {
@@ -470,6 +493,16 @@ pub async fn tick(
             frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
             frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
             if let Some(dest) = dest {
+                if template.departure_script_id > 0 {
+                    frames.push(
+                        S_START_ACTION_SCRIPT {
+                            GameId: visit.game_id(),
+                            ScriptId: template.departure_script_id,
+                            ..Default::default()
+                        }
+                        .encode()?,
+                    );
+                }
                 frames.extend(visit.teleport_to(
                     dest.zone_id,
                     [dest.x, dest.y, dest.z],

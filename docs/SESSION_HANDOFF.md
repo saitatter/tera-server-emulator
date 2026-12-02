@@ -1,6 +1,8 @@
 # Session Handoff
 
-## Configurable Rust merchant contracts (2026-12-02)
+## Benchmark integration and Rust merchant contracts (2026-12-02)
+
+PR #5 merged after the Rust workspace, .NET build and tests, Codegen, crypto benchmarks and server benchmarks all passed. It adds Rust and .NET 9/10 benchmark harnesses, packet buffer reuse and Pike optimizations. Local release tests verified the Pike vectors, fragmentation and wire fixtures on the combined tree.
 
 The Rust runtime routes native type 9 merchant contracts to the nearest configured in-range storefront. It prices both sides from server rules and settles inventory and gold in one SQLite transaction. Repeating a commit after the basket clears does not charge again. Leaving range closes the contract. The encrypted smoke verifies mixed baskets, stale selection rollback, insufficient funds, client identity checks and disconnect persistence. A persistence test covers full inventory rollback and use of a slot freed by a sale.
 

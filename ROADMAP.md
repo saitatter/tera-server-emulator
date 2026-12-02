@@ -50,7 +50,9 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Generate coverage reports for quest interpretation and missing skill references, compare extracted sheet contents across revisions, and exercise the CLI pipeline with synthetic DataCenter images in CI.
 - [x] Record runtime fallback usage for player skills, NPC attacks and quest travel. Verify the Stepstone doll teleport over encrypted loopback.
 - [x] Benchmark full DataCenter extraction, catalog generation and catalog loading on GF revision `387463`.
-- [ ] Expand interpretation reporting to individual fields and mechanics. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
+- [x] Report native field availability and catalog population for NPC phases, work-object effects and teleport payloads.
+- [ ] Extend field-level coverage to quest event payloads, player skills and NPC attacks.
+- [ ] Evaluate XML export, compact catalogs, parallel processing and incremental builds.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*

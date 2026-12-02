@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 field coverage for world content (2026-12-03)
+
+The Rust `coverage` command now writes `world_field_coverage.json`. It counts raw source availability separately from catalog population and includes field statuses by work-object and teleport IDs. The GF `387463` scan confirmed that the phase fields are absent from all 25,979 NPC template rows, coordinates and headings are absent from all 1,078 eligible teleport rows, and work effect groups are absent from all 168 quest-owned work-object rows. A separate raw extraction scan produced the same counts. [Field coverage format](ARCHITECTURE.md#catalog-validation)
+
+Two Release runs produced byte-identical reports in 1.23 s and 1.19 s. The synthetic CLI fixture verifies a valid zero heading, an invalid position, an omitted heading, and a duplicate source row whose fields do not replace the first entry. Rust formatting, workspace build, Clippy, all 59 Rust tests, the .NET build and all 71 .NET tests passed. Continue with field coverage for quest event payloads, player skills and NPC attacks. Desktop playback and Abnormality stat modifiers remain separate fidelity work.
+
 ## Gameplay Fidelity v3 weighted work effects (2026-12-03)
 
 Rust now executes imported weighted work outcomes after authoritative objective credit. It reuses living NPCs from the same work-object placement and scopes NPC and area effects to the current world instance. Area effects use catalog durations and expire through the existing abnormality lifecycle. Work credit honors the objective's configured count. Quest teleports wait for the persisted task transition. Encrypted tests cover repeated interactions, radius checks, solo isolation and unassigned probability. Disposable GF catalog runs observed the NPC from work object `5` and both configured alternatives from work object `50616`. [Protocol evidence](PROTOCOL.md#npc-phases-and-work-object-effects)

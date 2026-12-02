@@ -14,7 +14,10 @@ use super::{
     integrity::{check_source, invalid, read_json, read_manifest},
     references,
 };
-use crate::export::{ImageMetadata, write_json};
+use crate::{
+    export::{ImageMetadata, write_json},
+    runtime_extraction::field_coverage,
+};
 
 #[derive(Deserialize)]
 struct RawSheet {
@@ -52,7 +55,7 @@ struct UnresolvedSkills<'a> {
 /// Writes coverage reports for an extraction and its generated catalog.
 pub fn coverage(input: &Path, directory: &Path, output: &Path) -> io::Result<()> {
     let manifest = read_manifest(directory)?;
-    let (source, _) = check_source(input, &manifest)?;
+    let (source, document, _) = check_source(input, &manifest)?;
     let unresolved = references::inspect(directory, &manifest)?;
     let sheets: BTreeMap<String, RawSheet> = read_json(input, "sheet_coverage.json")?;
     if sheets.len() != source.sheet_names
@@ -100,9 +103,11 @@ pub fn coverage(input: &Path, directory: &Path, output: &Path) -> io::Result<()>
     for task in quests.into_iter().flat_map(|quest| quest.tasks) {
         *tasks.entry(task.kind).or_default() += 1;
     }
+    let fields = field_coverage::report(&document, directory)?;
     fs::create_dir(output)?;
     write_json(&output.join("unknown_attributes.json"), &unknown)?;
     write_json(&output.join("unsupported_skills.json"), &skills)?;
+    write_json(&output.join("world_field_coverage.json"), &fields)?;
     let mut report = BufWriter::new(File::create_new(output.join("gameplay_coverage.md"))?);
     write_markdown(
         &mut report,
@@ -179,6 +184,6 @@ fn write_markdown(
     }
     writeln!(
         out,
-        "\n## Runtime verification\n\nThis report measures extraction and interpretation. The project status tracks encrypted tests and desktop observations independently."
+        "\n[World field coverage](world_field_coverage.json) describes NPC phases, work-object effects and teleport payloads.\n\n## Runtime verification\n\nThis report measures extraction and interpretation. The project status tracks encrypted tests and desktop observations independently."
     )
 }

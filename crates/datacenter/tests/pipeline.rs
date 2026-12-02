@@ -55,6 +55,11 @@ fn fixture(revision: u32, edited: bool) -> Vec<u8> {
     bytes[12..16].copy_from_slice(&revision.to_le_bytes());
     let string_offset = if edited { 2 } else { 0 };
     let text = if edited { "xxcombat\0" } else { "combat\0" };
+    let position_offset = text.len() as u32;
+    let position = "1,2,3\0";
+    let heading_offset = position_offset + position.len() as u32;
+    let heading = "0\0";
+    let invalid_position_offset = heading_offset + heading.len() as u32;
     let attributes = [
         [5 | 1 << 16, if edited { 20 } else { 10 }, 0],
         [5 | 127 << 16, 100, 0],
@@ -62,15 +67,30 @@ fn fixture(revision: u32, edited: bool) -> Vec<u8> {
         [7 | 1 << 16, 12, 0],
         [8 | 1 << 16, 20, 0],
         [9 | 3 << 16, string_offset << 16, 0],
+        [13 | 1 << 16, 101, 0],
+        [14 | 1 << 16, 20, 0],
+        [15 | 3 << 16, position_offset << 16, 0],
+        [16 | 3 << 16, heading_offset << 16, 0],
+        [13 | 1 << 16, 102, 0],
+        [14 | 1 << 16, 20, 0],
+        [15 | 3 << 16, invalid_position_offset << 16, 0],
+        [13 | 1 << 16, 101, 0],
+        [14 | 1 << 16, 20, 0],
+        [15 | 3 << 16, invalid_position_offset << 16, 0],
     ];
     let elements = [
-        element(0, 0, 0, 1, 3),
-        element(1, 0, 0, 4, 1),
-        element(2, 0, 0, 5, 1),
-        element(3, 0, 0, 6, 1),
+        element(0, 0, 0, 1, 4),
+        element(1, 0, 0, 5, 1),
+        element(2, 0, 0, 6, 1),
+        element(3, 0, 0, 7, 1),
+        element(10, 0, 0, 8, 1),
         element(4, 0, 2, 0, 0),
         element(4, 2, 4, 0, 0),
         element(4, 0, 0, 0, 0),
+        element(11, 0, 0, 9, 3),
+        element(12, 6, 4, 0, 0),
+        element(12, 10, 3, 0, 0),
+        element(12, 13, 3, 0, 0),
     ];
     append_words(
         &mut bytes,
@@ -84,7 +104,9 @@ fn fixture(revision: u32, edited: bool) -> Vec<u8> {
     append_words(&mut bytes, elements.into_iter().flatten());
     string_table(
         &mut bytes,
-        &text.encode_utf16().collect::<Vec<_>>(),
+        &format!("{text}{position}{heading}bad\0")
+            .encode_utf16()
+            .collect::<Vec<_>>(),
         1024,
         &[],
     );
@@ -101,6 +123,13 @@ fn fixture(revision: u32, edited: bool) -> Vec<u8> {
         "level",
         "coolTime",
         "category",
+        "TeleportData",
+        "Group",
+        "Teleport",
+        "uniqueId",
+        "continentId",
+        "pos",
+        "dir",
     ] {
         addresses.push((names.len() as u32) << 16);
         names.extend(name.encode_utf16().chain([0]));
@@ -156,16 +185,40 @@ fn cli_extracts_checks_and_compares_synthetic_catalogs() {
         path(&coverage),
     ]);
     let summary = fs::read_to_string(coverage.join("gameplay_coverage.md")).unwrap();
-    assert!(summary.contains("| Elements | 7 |"));
+    assert!(summary.contains("| Elements | 12 |"));
     let attributes: Value =
         serde_json::from_slice(&fs::read(coverage.join("unknown_attributes.json")).unwrap())
             .unwrap();
     assert_eq!(attributes["sheets"]["Changed"]["127"], 1);
+    let fields: Value =
+        serde_json::from_slice(&fs::read(coverage.join("world_field_coverage.json")).unwrap())
+            .unwrap();
+    assert_eq!(fields["teleports"]["catalog_records"], 2);
+    assert_eq!(fields["teleports"]["duplicate_source_records"], 1);
+    assert_eq!(fields["teleports"]["source_fields"]["pos"]["unusable"], 2);
+    assert_eq!(fields["teleports"]["source_fields"]["pos"]["present"], 1);
+    assert_eq!(
+        fields["teleports"]["fields"]["heading"]["source_and_catalog"],
+        1
+    );
+    assert_eq!(
+        fields["teleports"]["records"]["101"]["destination"],
+        "source_and_catalog"
+    );
+    assert_eq!(
+        fields["teleports"]["records"]["102"]["destination"],
+        "source_unusable"
+    );
+    assert_eq!(
+        fields["teleports"]["records"]["102"]["heading"],
+        "source_absent"
+    );
+    assert_eq!(fields["npc_phases"]["catalog_records"], 0);
     let diff = cli(&["diff", "--old", path(&old), "--new", path(&new)]);
     let diff: Value = serde_json::from_slice(&diff.stdout).unwrap();
     assert_eq!(diff["old_revision"], 100);
     assert_eq!(diff["new_revision"], 101);
-    assert_eq!(diff["unchanged_sheets"], 1);
+    assert_eq!(diff["unchanged_sheets"], 2);
     let changes = diff["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 3);
     assert_eq!(changes[0]["status"], "added");

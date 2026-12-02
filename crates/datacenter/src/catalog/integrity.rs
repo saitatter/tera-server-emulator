@@ -175,7 +175,7 @@ pub fn validate(directory: &Path, out: &mut impl Write) -> io::Result<()> {
 /// Checks the catalog against its extraction and writes unresolved reference details.
 pub fn audit(input: &Path, directory: &Path, out: &mut impl Write) -> io::Result<()> {
     let manifest = read_manifest(directory)?;
-    let (_, source_checksum_verified) = check_source(input, &manifest)?;
+    let (_, _, source_checksum_verified) = check_source(input, &manifest)?;
     let unresolved = references::inspect(directory, &manifest)?;
     write_report(
         out,
@@ -190,7 +190,7 @@ pub fn audit(input: &Path, directory: &Path, out: &mut impl Write) -> io::Result
 pub(super) fn check_source(
     input: &Path,
     manifest: &Manifest,
-) -> io::Result<(export::ImageMetadata, bool)> {
+) -> io::Result<(export::ImageMetadata, crate::Document, bool)> {
     let (source, document) = export::read_image(input)?;
     if source.datacenter_revision != manifest.datacenter_revision
         || source.format_version != manifest.extraction_format_version
@@ -207,7 +207,7 @@ pub(super) fn check_source(
             "Extraction image SHA-256 differs from the catalog manifest",
         ));
     }
-    Ok((source, source_checksum_verified))
+    Ok((source, document, source_checksum_verified))
 }
 
 #[cfg(test)]

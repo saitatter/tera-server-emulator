@@ -79,13 +79,21 @@ fn object_positions(doc: &Document, sheet: &str) -> io::Result<HashMap<i32, Vec<
     Ok(positions)
 }
 
-fn exact_position(zone_id: i32, text: &str) -> Option<QuestPosition> {
+pub(super) fn exact_position(zone_id: i32, text: &str) -> Option<QuestPosition> {
     let mut coordinates = text.split(',');
     let [x, y, z] = read_position(&mut coordinates)?;
     coordinates
         .next()
         .is_none()
         .then_some(QuestPosition { zone_id, x, y, z })
+}
+
+pub(super) fn packed_heading(text: &str) -> Option<i16> {
+    text.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(|deg| (deg % 360.0 * (65536.0 / 360.0)) as i32 as i16)
 }
 
 fn teleports(doc: &Document) -> io::Result<BTreeMap<i32, Teleport>> {
@@ -97,13 +105,7 @@ fn teleports(doc: &Document) -> io::Result<BTreeMap<i32, Teleport>> {
                 let id = attrs.integer("uniqueId", 0);
                 let zone_id = attrs.integer("continentId", 0);
                 if id > 0 && zone_id > 0 {
-                    let heading = attrs
-                        .text("dir")
-                        .trim()
-                        .parse::<f32>()
-                        .ok()
-                        .filter(|v| v.is_finite())
-                        .map(|deg| (deg % 360.0 * (65536.0 / 360.0)) as i32 as i16);
+                    let heading = packed_heading(attrs.text("dir"));
                     teleports.entry(id).or_insert_with(|| Teleport {
                         id,
                         zone_id,

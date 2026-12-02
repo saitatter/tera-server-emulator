@@ -47,7 +47,7 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let (address, server) = host_test_world(db, catalog, None, 4).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let skills: Vec<_> = alice
         .skills
@@ -130,6 +130,7 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     // A reconnect must restore the hidden tracker state from SQLite.
     // The second character's preferences remain independent.
     drop(alice);
+    tokio::time::sleep(Duration::from_millis(100)).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     assert_eq!(alice.journal.Quests.len(), 1);
     assert_eq!(alice.journal.Quests[0].Id, 825001);
@@ -137,7 +138,10 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     let mut boris = TestClient::connect(address, "second", 2).await;
     assert_eq!(boris.journal.Quests[0].Id, 825001);
     assert!(boris.journal.Quests[0].ShowTracker);
+    alice.expect(opcode::S_SPAWN_USER).await;
+    boris.expect(opcode::S_SPAWN_USER).await;
     drop(boris);
+    alice.expect(opcode::S_DESPAWN_USER).await;
     alice
         .send(C_TOGGLE_TASK_INFO_WINDOW {
             Id: 825001,
@@ -179,7 +183,8 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
         "SELECT count(*) FROM quest_objective_progress WHERE character_id=1 AND quest_id=825001",
         [],
         |row| row.get(0),
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(remaining, 0);
     let hidden: i32 = connection.query_row(
         "SELECT count(*) FROM character_hidden_quests WHERE character_id=1 AND quest_id=825001",

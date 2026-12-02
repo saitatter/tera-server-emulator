@@ -1,5 +1,16 @@
 # Session Handoff
 
+## Rust modularity review (2026-12-02)
+
+Static inspection identified four independent refactoring candidates, in suggested order:
+
+1. Move the online player types, lookup, game ID and space comparison out of `server/src/status.rs` into a server module shared by HTTP and gameplay. World, parties, peers and NPC simulation already depend on those definitions. Preserve the status JSON fields and coordinate rounding.
+2. Move `calculate_progression` out of `server/src/dialog.rs`. Both combat and quest rewards call it. Cover level thresholds and multi-level rewards before extracting further quest logic.
+3. Group parcel persistence in a database module. `list_parcels` and `get_parcel` duplicate the same nine-column row mapping. Keep balance, inventory and claim updates inside the same immediate transaction. Verify rollback with a full inventory and ensure a second claim cannot grant another reward.
+4. Extract GPUI components and tab views from `launcher/src/main.rs`. Start with the shared button and field constructors, then split the 440-line news tab by panel. Keep polling and process ownership with the launcher state. Verify tab switching, pagination and session controls on the desktop.
+
+Paths above are relative to `crates/`. This review changed documentation only. Live client verification remains pending.
+
 ## Rust migration completion: services, local /shop + GM bridge, GPUI launcher parity, and DataCenter CLI patcher (2026-12-02)
 
 Completed the remaining Rust migration items across server, database, GPUI launcher, and DataCenter CLI:

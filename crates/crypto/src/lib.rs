@@ -47,24 +47,20 @@ fn compress(state: &mut [u32; 5], block: &[u8]) {
     }
 }
 
-struct Register {
-    words: Box<[u32]>,
+struct Register<const N: usize> {
+    words: [u32; N],
     first: usize,
     second: usize,
     sum: u32,
     carry: bool,
 }
 
-impl Register {
+impl<const N: usize> Register<N> {
     fn new(bytes: &[u8], second: usize) -> Self {
         Self {
-            words: bytes
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .copied()
-                .map(u32::from_le_bytes)
-                .collect(),
+            words: std::array::from_fn(|i| {
+                u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
+            }),
             first: 0,
             second,
             sum: 0,
@@ -72,16 +68,26 @@ impl Register {
         }
     }
 
+    #[inline]
     fn step(&mut self) {
         (self.sum, self.carry) = self.words[self.first].overflowing_add(self.words[self.second]);
-        self.first = (self.first + 1) % self.words.len();
-        self.second = (self.second + 1) % self.words.len();
+        self.first += 1;
+        if self.first == N {
+            self.first = 0;
+        }
+        self.second += 1;
+        if self.second == N {
+            self.second = 0;
+        }
     }
 }
 
 pub struct Pike {
-    registers: [Register; 3],
-    pending: std::array::IntoIter<u8, 4>,
+    r0: Register<55>,
+    r1: Register<57>,
+    r2: Register<58>,
+    pending: u32,
+    remaining: u8,
 }
 
 impl Pike {
@@ -94,32 +100,51 @@ impl Pike {
                 expanded[start..start + 4].copy_from_slice(&word.to_le_bytes());
             }
         }
-        let mut pending = [0; 4].into_iter();
-        pending.by_ref().count();
         Self {
-            registers: [
-                Register::new(&expanded[..220], 31),
-                Register::new(&expanded[220..448], 50),
-                Register::new(&expanded[448..], 39),
-            ],
-            pending,
+            r0: Register::new(&expanded[..220], 31),
+            r1: Register::new(&expanded[220..448], 50),
+            r2: Register::new(&expanded[448..], 39),
+            pending: 0,
+            remaining: 0,
         }
     }
 
+    #[inline]
+    fn next_word(&mut self) -> u32 {
+        let (a, b, c) = (self.r0.carry, self.r1.carry, self.r2.carry);
+        let majority = (a & b) | (c & (a | b));
+        if a == majority {
+            self.r0.step();
+        }
+        if b == majority {
+            self.r1.step();
+        }
+        if c == majority {
+            self.r2.step();
+        }
+        self.r0.sum ^ self.r1.sum ^ self.r2.sum
+    }
+
     pub fn apply(&mut self, data: &mut [u8]) {
-        for byte in data {
-            if self.pending.len() == 0 {
-                let majority = self.registers.iter().filter(|r| r.carry).count() >= 2;
-                let mut word = 0;
-                for r in &mut self.registers {
-                    if r.carry == majority {
-                        r.step();
-                    }
-                    word ^= r.sum;
-                }
-                self.pending = word.to_le_bytes().into_iter();
+        let prefix = data.len().min(usize::from(self.remaining));
+        let (head, rest) = data.split_at_mut(prefix);
+        for byte in head {
+            *byte ^= self.pending as u8;
+            self.pending >>= 8;
+            self.remaining -= 1;
+        }
+        let (words, tail) = rest.as_chunks_mut::<4>();
+        for word in words {
+            *word = (u32::from_le_bytes(*word) ^ self.next_word()).to_le_bytes();
+        }
+        if !tail.is_empty() {
+            self.pending = self.next_word();
+            self.remaining = 4;
+            for byte in tail {
+                *byte ^= self.pending as u8;
+                self.pending >>= 8;
+                self.remaining -= 1;
             }
-            *byte ^= self.pending.next().unwrap();
         }
     }
 }
@@ -167,6 +192,26 @@ mod tests {
             sha0(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
             [0xd2516ee1, 0xacfa5baf, 0x33dfc1c4, 0x71e43844, 0x9ef134c8]
         );
+    }
+
+    #[test]
+    fn pike_fragmentation_matches_contiguous_stream() {
+        let key = std::array::from_fn(|i| i as u8);
+        let input: Vec<u8> = (0..4099).map(|i| (i * 17) as u8).collect();
+        let mut expected = input.clone();
+        Pike::new(&key).apply(&mut expected);
+        for size in 1..=65 {
+            let mut actual = input.clone();
+            let mut cipher = Pike::new(&key);
+            for chunk in actual.chunks_mut(size) {
+                cipher.apply(&mut []);
+                cipher.apply(chunk);
+            }
+            assert_eq!(actual, expected, "fragment size {size}");
+            let mut decrypt = Pike::new(&key);
+            decrypt.apply(&mut actual);
+            assert_eq!(actual, input);
+        }
     }
 
     #[test]

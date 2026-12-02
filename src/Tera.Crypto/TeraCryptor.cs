@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 
 namespace Tera.Crypto;
 
@@ -88,59 +89,58 @@ public sealed class TeraCryptor
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private uint NextWord()
     {
-        bool majority = (_r0.Carry && _r1.Carry) || (_r2.Carry && (_r0.Carry || _r1.Carry));
+        bool a = _r0.Carry, b = _r1.Carry, c = _r2.Carry;
+        bool majority = (a & b) | (c & (a | b));
 
-        if (_r0.Carry == majority) _r0.Step();
-        if (_r1.Carry == majority) _r1.Step();
-        if (_r2.Carry == majority) _r2.Step();
+        _r0.Step(a == majority);
+        _r1.Step(b == majority);
+        _r2.Step(c == majority);
 
         return _r0.Sum ^ _r1.Sum ^ _r2.Sum;
     }
 
     private sealed class CryptorRegister
     {
-        private readonly uint[] _buffer;
-        private readonly int _size;
-        private int _pos1;
-        private int _pos2;
+        private readonly uint[] _sums;
+        private readonly bool[] _carries;
+        private readonly int _lag;
+        private int _position;
 
         public bool Carry { get; private set; }
         public uint Sum { get; private set; }
 
         public CryptorRegister(int size, int initialPos2)
         {
-            _size = size;
-            _buffer = new uint[size];
-            _pos1 = 0;
-            _pos2 = initialPos2;
+            _sums = new uint[size];
+            _carries = new bool[size];
+            _lag = initialPos2;
         }
 
         public int Load(ReadOnlySpan<byte> source, int offset)
         {
-            for (int i = 0; i < _size; i++)
+            int size = _sums.Length;
+            for (int i = 0; i < size; i++)
             {
-                _buffer[i] = BinaryPrimitives.ReadUInt32LittleEndian(source.Slice(offset, 4));
-                offset += 4;
+                uint a = BinaryPrimitives.ReadUInt32LittleEndian(source.Slice(offset + i * 4, 4));
+                uint b = BinaryPrimitives.ReadUInt32LittleEndian(source.Slice(offset + ((i + _lag) % size) * 4, 4));
+                ulong wide = (ulong)a + b;
+                _sums[i] = unchecked((uint)wide);
+                _carries[i] = wide > uint.MaxValue;
             }
-            return offset;
+            return offset + size * 4;
         }
 
-        public void Step()
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Step(bool advance)
         {
-            uint v1 = _buffer[_pos1];
-            uint v2 = _buffer[_pos2];
-            ulong wide = (ulong)v1 + v2;
-
-            Sum = (uint)wide;
-            Carry = wide > uint.MaxValue;
-
-            _pos1++;
-            if (_pos1 == _size) _pos1 = 0;
-
-            _pos2++;
-            if (_pos2 == _size) _pos2 = 0;
+            int position = _position;
+            Sum = advance ? _sums[position] : Sum;
+            Carry = advance ? _carries[position] : Carry;
+            int next = position + (advance ? 1 : 0);
+            _position = next == _sums.Length ? 0 : next;
         }
     }
 }

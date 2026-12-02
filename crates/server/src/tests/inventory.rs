@@ -352,7 +352,6 @@ async fn enchant_contract_enforces_rules_and_persists_equipment() {
             ContractId: contract.Id,
             DbId: 100,
             ItemId: 299001,
-            ..Default::default()
         })
         .await;
     alice.send(request(0)).await;

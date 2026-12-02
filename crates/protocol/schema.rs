@@ -22,6 +22,7 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
         "#[derive(Debug, Clone, PartialEq)]\npub struct {name} {{"
     )
     .unwrap();
+    let mut min_size = 4usize;
     let mut defaults = String::new();
     let mut fixed = String::new();
     let mut tail = String::new();
@@ -33,6 +34,17 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
         default,
     } in fields
     {
+        min_size += match *ty {
+            "string" | "int16" | "uint16" => 2,
+            "bytes" | "blob" | "float" | "int32" | "uint32" => 4,
+            "int64" | "uint64" => 8,
+            "byte" | "bool" => 1,
+            t if t.starts_with("array<") => 4,
+            t if t.starts_with("pad<") || t.starts_with("fixedbytes<") => {
+                parameter(t).parse::<usize>().unwrap()
+            }
+            _ => 0,
+        };
         let mut dtype = String::new();
         let mut initial = default.unwrap_or("Default::default()").to_owned();
         if ty.starts_with("pad<") {
@@ -109,7 +121,7 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
     if kind == "packet" {
         writeln!(
             out,
-            "impl Packet for {name} {{\n    const OPCODE: u16 = opcode::{name};\n}}\n"
+            "impl Packet for {name} {{\n    const OPCODE: u16 = opcode::{name};\n    const MIN_SIZE: usize = {min_size};\n}}\n"
         )
         .unwrap();
     }

@@ -15,13 +15,19 @@ public sealed class PacketWriter
     private byte[] _buffer;
     private int _position;
 
-    public ushort Opcode { get; }
+    public ushort Opcode { get; private set; }
     public int Position => _position;
 
     public PacketWriter(ushort opcode, int initialCapacity = 128)
     {
-        Opcode = opcode;
         _buffer = new byte[Math.Max(initialCapacity, PacketReader.HeaderSize)];
+        Reset(opcode);
+    }
+
+    /// <summary>Starts a new packet without allocating a new backing buffer.</summary>
+    public void Reset(ushort opcode)
+    {
+        Opcode = opcode;
         _position = PacketReader.HeaderSize;
         BinaryPrimitives.WriteUInt16LittleEndian(_buffer.AsSpan(2, 2), opcode);
     }
@@ -116,7 +122,7 @@ public sealed class PacketWriter
     /// </summary>
     public void WriteUtf16String(string value)
     {
-        int byteCount = Encoding.Unicode.GetByteCount(value);
+        int byteCount = checked(value.Length * 2);
         EnsureCapacity(byteCount + 2);
         Encoding.Unicode.GetBytes(value, _buffer.AsSpan(_position, byteCount));
         _position += byteCount;
@@ -129,13 +135,19 @@ public sealed class PacketWriter
     /// </summary>
     public byte[] ToArray()
     {
+        return WrittenSpan().ToArray();
+    }
+
+    /// <summary>
+    /// Finalizes the header and returns a borrowed view, valid until the next write or reset.
+    /// </summary>
+    public ReadOnlySpan<byte> WrittenSpan()
+    {
         if (_position > ushort.MaxValue)
             throw new InvalidOperationException("TERA packet exceeds maximum uint16 size (65535 bytes).");
 
         BinaryPrimitives.WriteUInt16LittleEndian(_buffer.AsSpan(0, 2), (ushort)_position);
-        byte[] result = new byte[_position];
-        Buffer.BlockCopy(_buffer, 0, result, 0, _position);
-        return result;
+        return _buffer.AsSpan(0, _position);
     }
 
     private void EnsureCapacity(int additional)

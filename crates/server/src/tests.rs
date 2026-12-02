@@ -11,9 +11,15 @@ use tera_protocol::{packets::*, wire::Packet};
 
 use super::*;
 
+mod inventory;
+mod journal;
+
 struct TestClient {
     stream: TcpStream,
     crypto: Session,
+    skills: S_SKILL_LIST,
+    completed: S_COMPLETED_MISSION_INFO,
+    journal: S_QUEST_INFO,
 }
 
 impl TestClient {
@@ -32,7 +38,13 @@ impl TestClient {
             &server_keys[0],
             &server_keys[1],
         );
-        let mut client = Self { stream, crypto };
+        let mut client = Self {
+            stream,
+            crypto,
+            skills: S_SKILL_LIST::default(),
+            completed: S_COMPLETED_MISSION_INFO::default(),
+            journal: S_QUEST_INFO::default(),
+        };
         let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
         login.extend(account.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
         client
@@ -54,6 +66,18 @@ impl TestClient {
             .await;
         client.expect(opcode::S_SPAWN_ME).await;
         client.expect(opcode::S_CURRENT_CHANNEL).await;
+        client.expect(opcode::S_INVEN_USERDATA).await;
+        client.expect(opcode::S_ITEMLIST).await;
+        client.expect(opcode::S_ITEMLIST).await;
+        client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+        client.skills = client.receive().await;
+        client.expect(opcode::S_CLEAR_QUEST_INFO).await;
+        client
+            .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+            .await;
+        client.completed = client.receive().await;
+        client.journal = client.receive().await;
+        client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
         client.expect(opcode::S_VISITED_SECTION_LIST).await;
         client.expect(opcode::S_USER_BLOCK_LIST).await;
         client
@@ -88,7 +112,12 @@ impl TestClient {
 async fn start_test_world(
     solo_zone: Option<i32>,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    let db = Arc::new(Mutex::new(Store::open(Path::new(":memory:")).unwrap()));
+    let db = test_store(Path::new(":memory:"));
+    host_test_world(db, Arc::default(), solo_zone, 2).await
+}
+
+fn test_store(path: &Path) -> lobby::Database {
+    let db = Arc::new(Mutex::new(Store::open(path).unwrap()));
     for (account, name) in [("first", "Alice"), ("second", "Boris")] {
         db.lock()
             .unwrap()
@@ -101,6 +130,15 @@ async fn start_test_world(
             )
             .unwrap();
     }
+    db
+}
+
+async fn host_test_world(
+    db: lobby::Database,
+    catalog: Arc<RuntimeCatalog>,
+    solo_zone: Option<i32>,
+    connections: usize,
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let opcodes = Arc::new(OpcodeMap::load(None).unwrap());
     let players = status::Players::default();
     players.lock().unwrap().solo_zones.extend(solo_zone);
@@ -109,7 +147,7 @@ async fn start_test_world(
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
         let mut sessions = JoinSet::new();
-        for _ in 0..2 {
+        for _ in 0..connections {
             let (socket, _) = listener.accept().await.unwrap();
             let (db, players, parties, opcodes) = (
                 db.clone(),
@@ -117,14 +155,20 @@ async fn start_test_world(
                 parties.clone(),
                 opcodes.clone(),
             );
-            sessions
-                .spawn(async move { serve(socket, "Test", db, players, parties, &opcodes).await });
+            let catalog = catalog.clone();
+            sessions.spawn(async move {
+                serve(socket, "Test", db, players, parties, &opcodes, catalog).await
+            });
         }
         while let Some(result) = sessions.join_next().await {
-            assert!(matches!(
-                result.unwrap().unwrap_err().kind(),
-                io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
-            ));
+            let error = result.unwrap().unwrap_err();
+            assert!(
+                matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                ),
+                "{error:?}"
+            );
         }
     });
     (address, server)

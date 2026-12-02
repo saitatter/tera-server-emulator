@@ -2,6 +2,10 @@
 
 ## Rust migration
 
+Rust now reads and mutates the existing SQLite inventory and warehouse rows through the game protocol. Current coverage includes listing, tooltips, move and swap, sort, deletion, catalog-defined equipment use, unequip, whole-stack warehouse deposit and withdrawal, and appearance refresh for nearby clients. It also reads saved quest progress, completed missions, tracker visibility and per-objective counts, supports abandonment of active owned quests, and sends learned, class and race-filtered skills.
+
+Runtime data uses normalized cache files when available. The Rust reader can derive missing item metadata and class skill grants directly from the local GF DataCenter. A real-source comparison matched 624 class, race, gender and level combinations and 82,718 equipment levels common to both sources. A headless server started successfully with only the DataCenter and with the normalized cache. Merchant, enchanting, consumable effects, quest execution, quest markers, combat and NPC systems still need their own migration and validation.
+
 The Rust server now publishes and refreshes peer actors in both directions, forwards player movement, and despawns peers on departure. Set `TERA_SOLO_ZONES` for private zones. Chat, whisper delivery, SQLite-backed friend and block lists, and party invitations and roster updates are available in the Rust session loop. Initial party vitals combine saved values with the existing class base pools. Combat-driven updates, catalog-backed instance configuration and desktop UI confirmation are pending.
 
 The workspace uses stable rustfmt plus an AST-based spacing check. Run `cargo fmt --all` followed by `cargo style --fix` before committing. CI runs the formatter, spacing checks, tests and Clippy.

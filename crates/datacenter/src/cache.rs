@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{collections::HashMap, fs, io, path::Path};
+
+use serde::{Deserialize, de::DeserializeOwned};
+
+use crate::{Document, GF_IV, GF_KEY, ItemCatalog, runtime_extraction, unpack};
+
+#[derive(Default)]
+pub struct RuntimeCatalog {
+    pub items: ItemCatalog,
+    quests: HashMap<i32, JournalQuest>,
+    class_skills: HashMap<i32, Vec<SkillGrant>>,
+    template_skills: HashMap<u32, Vec<u64>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct JournalQuest {
+    quest_id: i32,
+    pub is_mission: bool,
+    tasks: Vec<JournalTask>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct JournalTask {
+    pub id: i32,
+    next_id: Option<i32>,
+    kind: u8,
+    objectives: Vec<serde::de::IgnoredAny>,
+}
+
+impl JournalQuest {
+    pub fn task(&self, id: i32) -> Option<&JournalTask> {
+        if id > 0 {
+            return self.tasks.iter().find(|task| task.id == id);
+        }
+        let mut current = self.tasks.first()?;
+        while let Some(next) = current.next_id {
+            if next <= current.id {
+                return None;
+            }
+            current = self.tasks.iter().find(|task| task.id == next)?;
+        }
+        Some(current)
+    }
+}
+
+impl JournalTask {
+    pub fn objectives(&self) -> usize {
+        self.objectives.len()
+    }
+
+    pub fn delivers_work_sample(&self) -> bool {
+        self.kind == 4 // QuestTaskKind.DeliverWorkSample in the normalized cache.
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct SkillGrant {
+    pub(crate) required_level: i32,
+    pub(crate) skill_id: u64,
+    pub(crate) is_active: bool,
+    pub(crate) race: i32,
+    pub(crate) gender: i32,
+}
+
+impl RuntimeCatalog {
+    pub fn load(directory: &Path, datacenter: &Path) -> io::Result<Self> {
+        let mut catalog = Self::from_cache(directory)?;
+        let missing_items =
+            catalog.items.categories.is_empty() || catalog.items.equipment.is_empty();
+        let missing_skills = catalog.class_skills.is_empty();
+        if (missing_items || missing_skills) && datacenter.is_file() {
+            let document = Document::parse(unpack(fs::read(datacenter)?, &GF_KEY, &GF_IV)?)?;
+            if missing_items {
+                runtime_extraction::items(&document, &mut catalog.items)?;
+            }
+            if missing_skills {
+                catalog.class_skills = runtime_extraction::skills(&document)?;
+            }
+        }
+        Ok(catalog)
+    }
+
+    pub fn from_cache(directory: &Path) -> io::Result<Self> {
+        let skill_table = match fs::read_to_string(directory.join("skills.tsv")) {
+            Ok(data) => data,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error),
+        };
+        let template_skills = skill_table
+            .lines()
+            .skip(1)
+            .filter_map(|line| {
+                let (template, ids) = line.split_once('\t')?;
+                let template = template.parse().ok()?;
+                let ids = ids
+                    .split(',')
+                    .filter_map(|id| id.parse().ok())
+                    .take(24)
+                    .collect();
+                Some((template, ids))
+            })
+            .collect();
+        Ok(Self {
+            items: ItemCatalog::from_cache(directory)?,
+            quests: read_json::<Vec<JournalQuest>>(&directory.join("quests.json"))?
+                .into_iter()
+                .map(|quest| (quest.quest_id, quest))
+                .collect(),
+            class_skills: read_json(&directory.join("class_skills.json"))?,
+            template_skills,
+        })
+    }
+
+    pub fn quest(&self, id: i32) -> Option<&JournalQuest> {
+        self.quests.get(&id)
+    }
+
+    pub fn granted_skills(
+        &self,
+        class: i32,
+        level: i32,
+        template: u32,
+        race: i32,
+        gender: i32,
+    ) -> Vec<(u64, bool)> {
+        let mut seen = std::collections::HashSet::new();
+        let skills: Vec<_> = [class, -1]
+            .into_iter()
+            .filter_map(|class| self.class_skills.get(&class))
+            .flatten()
+            .filter(|skill| {
+                skill.required_level <= level
+                    && (skill.race < 0 || skill.race == race)
+                    && (skill.gender < 0 || skill.gender == gender)
+            })
+            .map(|skill| (skill.skill_id, skill.is_active))
+            .filter(|&skill| seen.insert(skill))
+            .collect();
+        if skills.is_empty() {
+            self.template_skills
+                .get(&template)
+                .into_iter()
+                .flatten()
+                .map(|&id| (id, true))
+                .collect()
+        } else {
+            skills
+        }
+    }
+}
+
+pub(crate) fn read_json<T: Default + DeserializeOwned>(path: &Path) -> io::Result<T> {
+    match fs::File::open(path) {
+        Ok(file) => serde_json::from_reader(io::BufReader::new(file)).map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: {error}", path.display()),
+            )
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+        Err(error) => Err(error),
+    }
+}

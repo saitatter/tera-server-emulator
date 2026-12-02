@@ -10,6 +10,8 @@ The Rust world visit owns an exclusive character reservation. Acknowledging topo
 
 Rust session mailboxes deliver peer and social frames through the owning session's outbound cipher. The world registry tracks which peers each client has been sent and filters local visibility and chat by zone scope. Party invitations and membership use a separate synchronized directory. SQLite retains the existing friend and block table layout.
 
+The Rust inventory and journal handlers use the same SQLite tables as the .NET baseline. Inventory movement, sort, stack removal and quest abandonment use scoped transactions. The runtime catalog reads normalized metadata and uses the binary DataCenter reader as a fallback for equipment classifications and class skill grants.
+
 ## Solution Layout
 
 ```text

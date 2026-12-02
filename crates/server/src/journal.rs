@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{collections::HashSet, io, sync::Arc};
+
+use tera_database::Store;
+use tera_datacenter::RuntimeCatalog;
+use tera_protocol::{opcode, packets::*, wire::Packet};
+
+use crate::{
+    lobby::{Database, with_database},
+    social::system_chat,
+    world::Visit,
+};
+
+pub fn handles(code: u16) -> bool {
+    matches!(
+        code,
+        opcode::C_CANCEL_QUEST | opcode::C_TOGGLE_TASK_INFO_WINDOW
+    )
+}
+
+fn snapshot(
+    db: &Store,
+    catalog: &RuntimeCatalog,
+    owner: i32,
+    hidden: &HashSet<i32>,
+) -> io::Result<Vec<Vec<u8>>> {
+    let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+    let mut quests = Vec::new();
+    let mut completed = Vec::new();
+    for row in rows {
+        let Some(quest) = catalog.quest(row.id) else {
+            continue;
+        };
+        if row.completed {
+            if quest.is_mission {
+                completed.push(CompletedMissionEntry { QuestId: row.id });
+            }
+            continue;
+        }
+        let Some(task) = quest.task(row.step) else {
+            continue;
+        };
+        let mut counts = vec![0; task.objectives()];
+        match counts.as_mut_slice() {
+            [] => {}
+            [only] => {
+                *only = if task.delivers_work_sample() {
+                    1
+                } else {
+                    row.progress
+                }
+            }
+            multiple => db
+                .quest_objectives(owner, row.id, task.id, multiple)
+                .map_err(io::Error::other)?,
+        }
+        quests.push(QuestInfoEntry {
+            Id: row.id,
+            DbId: row.id,
+            Step: task.id,
+            Goals: counts
+                .into_iter()
+                .map(|count| QuestGoalEntry { Count: count })
+                .collect(),
+            ShowTracker: !hidden.contains(&row.id),
+            ..Default::default()
+        });
+    }
+    Ok(vec![
+        S_CLEAR_QUEST_INFO::default().encode()?,
+        S_CLEAR_WORLD_QUEST_VILLAGER_INFO::default().encode()?,
+        S_COMPLETED_MISSION_INFO {
+            Missions: completed,
+        }
+        .encode()?,
+        S_QUEST_INFO { Quests: quests }.encode()?,
+    ])
+}
+
+pub async fn initial(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let character = visit.character();
+    let owner = character.Id;
+    let skills = catalog.granted_skills(
+        character.Class,
+        character.Level,
+        visit.template_id(),
+        character.Race,
+        character.Gender,
+    );
+    with_database(db, move |db| {
+        let mut present: HashSet<_> = skills.iter().map(|&(id, _)| id).collect();
+        let learned = db.learned_skills(owner).map_err(io::Error::other)?;
+        let skills = skills
+            .into_iter()
+            .chain(
+                learned
+                    .into_iter()
+                    .filter(|&id| present.insert(id))
+                    .map(|id| (id, true)),
+            )
+            .map(|(id, active)| SkillListEntry {
+                Id: id,
+                Active: active,
+            })
+            .collect();
+        let mut frames = vec![S_SKILL_LIST { Skills: skills }.encode()?];
+        frames.extend(snapshot(db, &catalog, owner, &HashSet::new())?);
+        frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
+        Ok(frames)
+    })
+    .await
+}
+
+pub async fn dispatch(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    if code == opcode::C_TOGGLE_TASK_INFO_WINDOW {
+        let Ok(request) = C_TOGGLE_TASK_INFO_WINDOW::decode(packet) else {
+            return Ok(Vec::new());
+        };
+        let ids = with_database(db, move |db| {
+            let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+            Ok(rows
+                .into_iter()
+                .filter(|quest| {
+                    !quest.completed && (request.IsGroup || quest.id as u32 == request.Id)
+                })
+                .map(|quest| quest.id)
+                .collect::<Vec<_>>())
+        })
+        .await?;
+        let mut frames = Vec::new();
+        for id in ids {
+            if request.Show {
+                visit.hidden_tracked_quests.remove(&id);
+            } else {
+                visit.hidden_tracked_quests.insert(id);
+            }
+            frames.push(
+                S_TOGGLE_TASK_INFO_WINDOW {
+                    QuestId: id as u32,
+                    DbId: id as u32,
+                    Show: request.Show,
+                }
+                .encode()?,
+            );
+        }
+        return Ok(frames);
+    }
+
+    let Ok(request) = C_CANCEL_QUEST::decode(packet) else {
+        return Ok(Vec::new());
+    };
+    let ids: Vec<_> = request
+        .Quests
+        .into_iter()
+        .filter_map(|quest| i32::try_from(quest.QuestId).ok())
+        .collect();
+    let hidden = visit.hidden_tracked_quests.clone();
+    let (abandoned, frames) = with_database(db, move |db| {
+        let abandoned = db.abandon_quests(owner, &ids).map_err(io::Error::other)?;
+        let frames = if abandoned.is_empty() {
+            Vec::new()
+        } else {
+            snapshot(db, &catalog, owner, &hidden)?
+        };
+        Ok((abandoned, frames))
+    })
+    .await?;
+    let mut frames = frames;
+    for id in abandoned {
+        visit.hidden_tracked_quests.remove(&id);
+        frames.extend(system_chat(&format!("Abandoned Quest #{id}."))?);
+    }
+    Ok(frames)
+}

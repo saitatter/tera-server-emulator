@@ -12,7 +12,10 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Verify desktop IPC and the rest of the world bootstrap. Catalog extraction and local gameplay overlay parity are pending.
 - [x] Port peer visibility and movement, local and global chat, whispers, friend and block lists, and basic party rosters.
 - [ ] Verify desktop rendering, catalog-backed instance scopes and combat-driven party updates.
-- [ ] Match inventory, quests, NPC simulation, combat, and timed effects against the existing gameplay flows.
+- [x] Port inventory listing, sorting, item movement, equipment changes, tooltips, and whole-stack warehouse transfers.
+- [x] Port saved quest journal, mission completion display, quest tracker visibility, abandonment, and skill grants.
+- [x] Extract equipment metadata and class skill grants from the raw local DataCenter when the cache lacks them.
+- [ ] Match merchant, enchanting and consumable effects, quest triggers and markers, NPC simulation, combat, and timed effects against the existing gameplay flows.
 - [ ] Complete launcher settings, server management, multibox and admin UI in GPUI. Verify IPC and world entry on the Windows desktop before cutover.
 - [ ] Port the remaining maintenance tools and replace .NET entry points after parity verification.
 

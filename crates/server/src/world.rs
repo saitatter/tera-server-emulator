@@ -6,6 +6,7 @@ use crate::{
     vitals::Vitals,
 };
 use std::{
+    collections::HashSet,
     io,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
@@ -27,6 +28,7 @@ pub struct Visit {
     has_moved: bool,
     mailbox: mpsc::Sender<Vec<u8>>,
     pub inbox: mpsc::Receiver<Vec<u8>>,
+    pub hidden_tracked_quests: HashSet<i32>,
 }
 
 impl Drop for Visit {
@@ -72,6 +74,7 @@ impl Visit {
                 has_moved: false,
                 mailbox,
                 inbox,
+                hidden_tracked_quests: HashSet::new(),
             }))
         })
         .await
@@ -159,7 +162,14 @@ impl Visit {
         &self.state.character
     }
 
-    fn template_id(&self) -> u32 {
+    pub fn publish_equipment(&self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
+        self.online
+            .lock()
+            .unwrap()
+            .equipment(self.character().Id, appearance)
+    }
+
+    pub fn template_id(&self) -> u32 {
         let c = self.character();
         (10000i64
             + (i64::from(c.Race) * 2 + i64::from(c.Gender) + 1) * 100

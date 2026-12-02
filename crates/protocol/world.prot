@@ -111,3 +111,15 @@ packet S_USER_LOCATION {
     int32 MoveType;
     bool InShuttle;
 }
+
+struct InventorySortEntry {
+    uint32 Slot;
+    int64 DbId;
+}
+
+packet C_APPLY_INVEN_POCKET_SORT {
+    array<InventorySortEntry> Items;
+    pad<4> Reserved;
+    uint32 Pocket;
+    byte Flags;
+}

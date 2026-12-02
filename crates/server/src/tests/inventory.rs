@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+#[tokio::test]
+async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = test_store(&database);
+    {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO inventory_items
+             (db_id, character_id, item_id, container, slot, amount, enchant, soulbound)
+             VALUES (100, 1, 299001, 0, 0, 1, 2, 1),
+                    (101, 1, 299002, 0, 1, 4, 0, 0),
+                    (200, 2, 299003, 0, 0, 1, 0, 0);",
+            )
+            .unwrap();
+    }
+    std::fs::write(
+        temp.path().join("equipment_stats.json"),
+        r#"[{"ItemId":299001,"ItemLevel":50}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("item_use.json"),
+        r#"[{"TemplateId":299001,"Category":"staff"}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    let actor = boris.receive::<S_SPAWN_USER>().await;
+    assert_eq!(actor.Weapon, 0);
+
+    alice
+        .send(C_SHOW_ITEM_TOOLTIP_EX {
+            DbId: 200,
+            ..Default::default()
+        })
+        .await;
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    alice
+        .send(C_SHOW_ITEM_TOOLTIP_EX {
+            DbId: 100,
+            ..Default::default()
+        })
+        .await;
+    let tooltip = alice.receive::<S_SHOW_ITEM_TOOLTIP>().await;
+    assert_eq!(
+        (tooltip.Id, tooltip.SoulboundName.as_str()),
+        (299001, "Alice")
+    );
+
+    alice
+        .send(C_MOVE_ITEM {
+            GameId: actor.GameId,
+            FromSlot: 1,
+            ToSlot: 0,
+            ..Default::default()
+        })
+        .await;
+    let bag = alice.receive::<S_ITEMLIST>().await;
+    assert_eq!(
+        bag.Items.iter().map(|item| item.DbId).collect::<Vec<_>>(),
+        [101, 100]
+    );
+
+    alice
+        .send(C_APPLY_INVEN_POCKET_SORT {
+            Items: vec![InventorySortEntry { DbId: 100, Slot: 0 }],
+            ..Default::default()
+        })
+        .await;
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    alice
+        .send(C_APPLY_INVEN_POCKET_SORT {
+            Items: vec![
+                InventorySortEntry { DbId: 100, Slot: 0 },
+                InventorySortEntry { DbId: 101, Slot: 1 },
+            ],
+            ..Default::default()
+        })
+        .await;
+    let bag = alice.receive::<S_ITEMLIST>().await;
+    assert_eq!(
+        bag.Items.iter().map(|item| item.DbId).collect::<Vec<_>>(),
+        [100, 101]
+    );
+
+    alice
+        .send(C_USE_ITEM {
+            OwnerId: actor.GameId,
+            ItemId: 299001,
+            DbId: 100,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_EQUIP_ITEM>().await.ItemDbId, 100);
+    assert_eq!(alice.receive::<S_INVEN_USERDATA>().await.ItemLevel, 54.0);
+    alice.expect(opcode::S_ITEMLIST).await;
+    let gear = alice.receive::<S_ITEMLIST>().await;
+    assert_eq!((gear.Container, gear.Items[0].Slot), (14, 1));
+    assert_eq!(
+        alice.receive::<S_USER_ITEMLEVEL_INFO>().await.ItemLevel,
+        54.0
+    );
+    let appearance = alice.receive::<S_USER_EXTERNAL_CHANGE>().await;
+    assert_eq!(appearance.Weapon, 299001);
+    assert_eq!(appearance, boris.receive::<S_USER_EXTERNAL_CHANGE>().await);
+
+    alice
+        .send(C_UNEQUIP_ITEM {
+            GameId: actor.GameId,
+            ProfileSlot: 1,
+            InvenSlot: u32::MAX,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_UNEQUIP_ITEM>().await.ItemDbId, 100);
+    alice.expect(opcode::S_INVEN_USERDATA).await;
+    assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Slot, 0);
+    assert!(alice.receive::<S_ITEMLIST>().await.Items.is_empty());
+    assert_eq!(
+        alice.receive::<S_USER_ITEMLEVEL_INFO>().await.ItemLevel,
+        0.0
+    );
+    assert_eq!(alice.receive::<S_USER_EXTERNAL_CHANGE>().await.Weapon, 0);
+    assert_eq!(boris.receive::<S_USER_EXTERNAL_CHANGE>().await.Weapon, 0);
+
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 26,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_REQUEST_CONTRACT>().await.Type, 26);
+    assert!(alice.receive::<S_VIEW_WARE_EX>().await.Items.is_empty());
+    alice
+        .send(C_PUT_WARE_ITEM {
+            GameId: actor.GameId,
+            FromSlot: 0,
+            DbId: 100,
+            Offset: 7,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].DbId, 101);
+    let vault = alice.receive::<S_VIEW_WARE_EX>().await;
+    assert_eq!(
+        (vault.Container, vault.Offset, vault.Items[0].DbId),
+        (100, 7, 100)
+    );
+
+    alice
+        .send(C_DEL_ITEM {
+            GameId: actor.GameId,
+            Slot: 1,
+            Amount: 2,
+            ..Default::default()
+        })
+        .await;
+    alice.expect(opcode::S_INVEN_USERDATA).await;
+    assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Amount, 2);
+    alice.expect(opcode::S_ITEMLIST).await;
+    drop(alice);
+    boris.expect(opcode::S_DESPAWN_USER).await;
+
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    boris.expect(opcode::S_SPAWN_USER).await;
+    alice
+        .send(C_GET_WARE_ITEM {
+            GameId: actor.GameId,
+            FromSlot: 0,
+            DbId: 100,
+            ..Default::default()
+        })
+        .await;
+    let bag = alice.receive::<S_ITEMLIST>().await;
+    assert_eq!((bag.Items[0].DbId, bag.Items[1].Amount), (100, 2));
+    assert!(alice.receive::<S_VIEW_WARE_EX>().await.Items.is_empty());
+    drop(alice);
+    boris.expect(opcode::S_DESPAWN_USER).await;
+    drop(boris);
+    server.await.unwrap();
+}

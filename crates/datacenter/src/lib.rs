@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod cache;
+mod items;
+mod runtime_extraction;
 use aes::{
     Aes128,
     cipher::{BlockEncrypt, KeyInit},
 };
+pub use cache::RuntimeCatalog;
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
+pub use items::ItemCatalog;
 use std::{
     io::{self, Read, Write},
     ops::Range,

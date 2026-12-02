@@ -3,13 +3,47 @@
 use std::io;
 
 use tera_protocol::{
-    packets::{S_DESPAWN_USER, S_USER_LOCATION},
+    packets::{S_DESPAWN_USER, S_USER_EXTERNAL_CHANGE, S_USER_LOCATION},
     wire::Packet,
 };
 
 use crate::status::Online;
 
 impl Online {
+    pub fn equipment(&mut self, actor: i32, change: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
+        if let Some(player) = self.players.get_mut(&actor) {
+            let avatar = std::sync::Arc::make_mut(&mut player.avatar);
+            macro_rules! copy_fields {
+                ($($field:ident),* $(,)?) => { $(avatar.$field = change.$field;)* };
+            }
+            copy_fields!(
+                Weapon,
+                Body,
+                Hand,
+                Feet,
+                Underwear,
+                Head,
+                Face,
+                WeaponEnchant,
+                StyleHead,
+                StyleFace,
+                StyleBack,
+                StyleWeapon,
+                StyleBody,
+                StyleFootprint,
+            );
+        }
+        let frame = change.encode()?;
+        for peer in self
+            .players
+            .values()
+            .filter(|peer| peer.displayed.contains(&actor))
+        {
+            let _ = peer.mailbox.try_send(frame.clone());
+        }
+        Ok(frame)
+    }
+
     pub fn reconcile(&mut self, player: i32, rebuild_receiver: bool) -> io::Result<()> {
         let Some(viewer) = self.players.get(&player) else {
             return Ok(());

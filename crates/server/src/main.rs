@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod inventory;
+mod journal;
 mod lobby;
 mod party;
 mod peers;
@@ -14,6 +16,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tera_crypto::Session;
+use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{OpcodeMap, field_u16, frame, invalid, opcode};
 use tera_protocol::{packets::*, wire::Packet};
 use tokio::{
@@ -79,6 +82,7 @@ async fn serve(
     players: status::Players,
     parties: party::Parties,
     opcodes: &OpcodeMap,
+    catalog: Arc<RuntimeCatalog>,
 ) -> io::Result<()> {
     let mut crypto =
         tokio::time::timeout(Duration::from_secs(10), accept_keys(&mut stream)).await??;
@@ -140,6 +144,8 @@ async fn serve(
                     && !replies.is_empty()
                     && let Some(owner) = account.as_ref()
                 {
+                    replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
+                    replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
                     replies.extend(v.load_settings(owner.clone()).await?);
                     replies.push(
                         social::initial_block_list(db.clone(), players.clone(), v.character().Id)
@@ -150,6 +156,29 @@ async fn serve(
                     visit.take();
                 }
                 for reply in replies {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
+        }
+        if inventory::handles(code) {
+            if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
+                let mut update =
+                    inventory::dispatch(db.clone(), catalog.clone(), active, code, packet).await?;
+                if let Some(appearance) = update.appearance {
+                    update.frames.push(active.publish_equipment(appearance)?);
+                }
+                for reply in update.frames {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
+        }
+        if journal::handles(code) {
+            if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
+                for reply in
+                    journal::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
+                {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
             }
@@ -207,6 +236,16 @@ async fn serve(
         }
         if party::handles(code) {
             if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
+                if code == opcode::C_REQUEST_CONTRACT
+                    && let Some(replies) =
+                        inventory::open_warehouse(db.clone(), catalog.clone(), active, &packet)
+                            .await?
+                {
+                    for reply in replies {
+                        send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                    }
+                    continue;
+                }
                 for reply in party::dispatch(
                     db.clone(),
                     &players,
@@ -347,6 +386,13 @@ async fn main() -> io::Result<()> {
         .collect::<Result<_, _>>()
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     let parties = party::Parties::default();
+    let cache_path = env::var_os("TERA_GAME_DATA_PATH").unwrap_or_else(|| "data/game_data".into());
+    let dc_path = env::var_os("TERA_DATACENTER_PATH")
+        .unwrap_or_else(|| "client/S1Game/S1Data/DataCenter_Final_EUR.dat".into());
+    let catalog = Arc::new(RuntimeCatalog::load(
+        std::path::Path::new(&cache_path),
+        std::path::Path::new(&dc_path),
+    )?);
     let router = status::router(name.clone(), players.clone());
     let status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
     eprintln!("Rust game server listening on {}", listener.local_addr()?);
@@ -369,9 +415,10 @@ async fn main() -> io::Result<()> {
         let parties = parties.clone();
         let mut signal = closing.subscribe();
         let opcodes = opcodes.clone();
+        let catalog = catalog.clone();
         sessions.spawn(async move {
             let result = tokio::select! {
-                result = serve(stream, &name, db,players,parties,&opcodes) => result,
+                result = serve(stream, &name, db,players,parties,&opcodes,catalog) => result,
                 _ = signal.changed() => Ok(()),
             };
             if let Err(err) = result

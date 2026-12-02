@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod contacts;
+mod inventory;
+mod journal;
 mod settings;
 pub use contacts::{Contact, ContactList};
+pub use inventory::{Container, Item, ItemSlot, MoveItem};
 use rusqlite::{Connection, Result, params};
 pub use settings::SettingsOwner;
 use std::{collections::HashSet, path::Path};

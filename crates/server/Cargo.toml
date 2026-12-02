@@ -9,7 +9,12 @@ rust-version.workspace = true
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 tera-database = {path="../database"}
+tera-datacenter = {path="../datacenter"}
 getrandom = "0.3"
 tera-crypto = {path="../crypto"}
 tera-protocol = {path="../protocol"}
 tokio = {version="1",features=["rt-multi-thread","macros","net","io-util","signal","sync","time"]}
+
+[dev-dependencies]
+rusqlite = "0.37"
+tempfile = "3"

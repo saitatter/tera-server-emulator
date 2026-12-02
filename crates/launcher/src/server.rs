@@ -31,7 +31,8 @@ impl LocalServer {
             .create(true)
             .append(true)
             .open(data.join("rust_server.log"))?;
-        let child = Command::new(exe)
+        let mut command = Command::new(exe);
+        command
             .current_dir(&settings.root)
             .arg("--managed")
             .env("TERA_PORT", settings.port.to_string())
@@ -39,8 +40,22 @@ impl LocalServer {
             .stdin(Stdio::piped())
             .stdout(output.try_clone()?)
             .stderr(output)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()?;
+            .creation_flags(CREATE_NO_WINDOW);
+        if env::var_os("TERA_DATACENTER_PATH").is_none()
+            && let Some(root) = settings
+                .client_exe_path
+                .parent()
+                .and_then(std::path::Path::parent)
+        {
+            let datacenter = settings
+                .root
+                .join(root)
+                .join("S1Game/S1Data/DataCenter_Final_EUR.dat");
+            if datacenter.is_file() {
+                command.env("TERA_DATACENTER_PATH", datacenter.canonicalize()?);
+            }
+        }
+        let child = command.spawn()?;
         Ok(Self(child))
     }
 

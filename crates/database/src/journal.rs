@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use rusqlite::{Result, TransactionBehavior, params};
+
+use crate::Store;
+
+pub struct SavedQuest {
+    pub id: i32,
+    pub step: i32,
+    pub progress: i32,
+    pub completed: bool,
+}
+
+impl Store {
+    pub fn quest_journal(&self, owner: i32) -> Result<Vec<SavedQuest>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT quest_id, step, progress, completed FROM character_quests
+             WHERE character_id=?1 ORDER BY quest_id",
+        )?;
+        query
+            .query_map([owner], |row| {
+                Ok(SavedQuest {
+                    id: row.get(0)?,
+                    step: row.get(1)?,
+                    progress: row.get(2)?,
+                    completed: row.get(3)?,
+                })
+            })?
+            .collect()
+    }
+
+    pub fn quest_objectives(
+        &self,
+        owner: i32,
+        quest: i32,
+        step: i32,
+        counts: &mut [i32],
+    ) -> Result<()> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT objective_index, progress FROM quest_objective_progress
+             WHERE character_id=?1 AND quest_id=?2 AND task_id=?3",
+        )?;
+        let mut rows = query.query(params![owner, quest, step])?;
+        while let Some(row) = rows.next()? {
+            if let Some(count) = counts.get_mut(row.get::<_, i32>(0)? as usize) {
+                *count = row.get(1)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn abandon_quests(&mut self, owner: i32, quests: &[i32]) -> Result<Vec<i32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut abandoned = Vec::new();
+        for &quest in quests {
+            if tx.execute(
+                "DELETE FROM character_quests WHERE character_id=?1 AND quest_id=?2 AND completed=0",
+                params![owner, quest],
+            )? != 0 {
+                tx.execute(
+                    "DELETE FROM quest_objective_progress WHERE character_id=?1 AND quest_id=?2",
+                    params![owner, quest],
+                )?;
+                abandoned.push(quest);
+            }
+        }
+        tx.commit()?;
+        Ok(abandoned)
+    }
+
+    pub fn learned_skills(&self, owner: i32) -> Result<Vec<u64>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT skill_id FROM character_learned_skills WHERE character_id=?1 ORDER BY skill_id",
+        )?;
+        query.query_map([owner], |row| row.get(0))?.collect()
+    }
+}

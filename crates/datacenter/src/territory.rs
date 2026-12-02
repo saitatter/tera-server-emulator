@@ -20,6 +20,22 @@ struct Vertex {
 }
 
 impl QuestArea {
+    pub fn new(
+        zone_id: i32,
+        territory_id: i32,
+        fence: Vec<(f32, f32)>,
+        min_z: f32,
+        max_z: f32,
+    ) -> Self {
+        Self {
+            zone_id,
+            territory_id,
+            fence: fence.into_iter().map(|(x, y)| Vertex { x, y }).collect(),
+            min_z,
+            max_z,
+        }
+    }
+
     pub fn contains(&self, (zone, [x, y, z]): (i32, [f32; 3])) -> bool {
         if zone != self.zone_id || !(self.min_z..=self.max_z).contains(&z) || self.fence.len() < 3 {
             return false;

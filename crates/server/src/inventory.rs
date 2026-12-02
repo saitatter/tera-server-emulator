@@ -298,6 +298,28 @@ impl Inventory<'_> {
         if request.GameId != self.game_id || request.FromPocket != 0 || request.ToPocket != 0 {
             return Ok(Update::default());
         }
+        let destination_slot = if to == Container::Equipment && request.ToSlot == 0 {
+            let Some(item) = self
+                .db
+                .items(self.owner, from)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .find(|item| item.position.slot == request.FromSlot)
+            else {
+                return Ok(Update::default());
+            };
+            let Some(slot) = self
+                .catalog
+                .items
+                .category(item.template)
+                .and_then(equipment_slot)
+            else {
+                return Ok(Update::default());
+            };
+            slot
+        } else {
+            request.ToSlot
+        };
         let moved = self
             .db
             .move_item(
@@ -308,7 +330,7 @@ impl Inventory<'_> {
                         slot: request.FromSlot,
                     },
                     to,
-                    destination: Some(request.ToSlot),
+                    destination: Some(destination_slot),
                     swap: true,
                     expected_id: None,
                 },

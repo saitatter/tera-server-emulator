@@ -679,6 +679,48 @@ impl RuntimeCatalog {
             work_effects: Vec<WorldWorkEffect>,
             #[serde(default)]
             teleports: Vec<WorldTeleport>,
+            #[serde(default)]
+            instance_quests: Vec<WorldInstanceQuest>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldInstanceQuest {
+            quest_id: i32,
+            #[serde(default)]
+            required_quest_id: i32,
+            #[serde(default)]
+            start_area: Option<WorldArea>,
+            #[serde(default)]
+            stages: Vec<WorldInstanceStage>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldInstanceStage {
+            task_id: i32,
+            #[serde(default)]
+            area: Option<WorldArea>,
+            #[serde(default)]
+            movie_id: u32,
+            #[serde(default)]
+            destination: Option<WorldPos>,
+            #[serde(default)]
+            arrival_heading: Option<i16>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldArea {
+            zone_id: i32,
+            territory_id: i32,
+            #[serde(default)]
+            fence: Vec<WorldFenceVertex>,
+            min_z: f32,
+            max_z: f32,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldFenceVertex {
+            x: f32,
+            y: f32,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -776,6 +818,99 @@ impl RuntimeCatalog {
                     }
                 }
             }
+        }
+        let mut territory_dirty = false;
+        for instance in content.instance_quests {
+            let Some(quest) = self.quests.get_mut(&instance.quest_id) else {
+                continue;
+            };
+            if instance.required_quest_id > 0 {
+                quest.required_quest_id = instance.required_quest_id;
+            }
+            if let Some(area) = instance.start_area {
+                quest.requires_explicit_start = false;
+                quest.start_area = Some(QuestArea::new(
+                    area.zone_id,
+                    area.territory_id,
+                    area.fence.into_iter().map(|v| (v.x, v.y)).collect(),
+                    area.min_z,
+                    area.max_z,
+                ));
+                territory_dirty = true;
+            }
+            for stage in instance.stages {
+                let Some(task) = quest.tasks.iter_mut().find(|t| t.id == stage.task_id) else {
+                    continue;
+                };
+                if let Some(area) = stage.area {
+                    let territory_id = area.territory_id;
+                    task.kind = 8;
+                    task.area = Some(QuestArea::new(
+                        area.zone_id,
+                        territory_id,
+                        area.fence.into_iter().map(|v| (v.x, v.y)).collect(),
+                        area.min_z,
+                        area.max_z,
+                    ));
+                    if task.objectives.is_empty() {
+                        task.objectives.push(JournalObjective {
+                            targets: Vec::new(),
+                            required_count: 1,
+                            work_object_id: 0,
+                            collection_id: 0,
+                            item_id: 0,
+                            territory_id,
+                        });
+                    } else {
+                        for obj in &mut task.objectives {
+                            if obj.territory_id == 0 {
+                                obj.territory_id = territory_id;
+                            }
+                            if obj.required_count <= 0 {
+                                obj.required_count = 1;
+                            }
+                        }
+                    }
+                    territory_dirty = true;
+                }
+                if stage.movie_id > 0 {
+                    task.kind = 9;
+                    task.movie_id = stage.movie_id;
+                }
+                if let Some(dest) = stage.destination {
+                    task.kind = 10;
+                    task.destination = Some(QuestPosition {
+                        zone_id: dest.zone_id,
+                        x: dest.x,
+                        y: dest.y,
+                        z: dest.z,
+                    });
+                    if stage.arrival_heading.is_some() {
+                        task.arrival_heading = stage.arrival_heading;
+                    }
+                }
+            }
+        }
+        if territory_dirty {
+            let mut quests_by_territory: HashMap<i32, Vec<i32>> = HashMap::new();
+            for quest in self.quests.values() {
+                let zones: std::collections::BTreeSet<_> = quest
+                    .start_area
+                    .iter()
+                    .chain(quest.tasks.iter().filter_map(JournalTask::reach_area))
+                    .map(|area| area.zone_id)
+                    .collect();
+                for zone in zones {
+                    quests_by_territory
+                        .entry(zone)
+                        .or_default()
+                        .push(quest.quest_id);
+                }
+            }
+            for ids in quests_by_territory.values_mut() {
+                ids.sort_unstable();
+            }
+            self.quests_by_territory = quests_by_territory;
         }
         Ok(())
     }

@@ -450,7 +450,7 @@ pub async fn tick(
                 let (next_step, next_count) = next_task
                     .map(|t| (t.id, t.target_count().unwrap_or(0)))
                     .unwrap_or((0, 0));
-                let complete = next_task.is_none() && quest.auto_complete;
+                let complete = next_task.is_none() && (quest.auto_complete || dest.is_some());
                 let items: Vec<QuestItemChange> = grant_items
                     .iter()
                     .filter(|i| i.item_id != 0 && i.amount > 0)

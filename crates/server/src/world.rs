@@ -248,7 +248,12 @@ impl Visit {
     pub fn load(&self) -> io::Result<Vec<Vec<u8>>> {
         let c = &self.state.character;
         let mut equipped = [0; 28];
-        for (dest, index) in equipped.chunks_exact_mut(4).zip([0, 3, 4, 5, 9, 10, 11]) {
+        for (dest, index) in equipped
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip([0, 3, 4, 5, 9, 10, 11])
+        {
             dest.copy_from_slice(&c.Equipment[index * 4..index * 4 + 4]);
         }
         let [x, y, z] = self.state.xyz;

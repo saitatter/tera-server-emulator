@@ -69,8 +69,8 @@ pub fn account(bytes: &[u8]) -> io::Result<String> {
     let length = usize::from(field_u16(bytes, 8)?);
     bytes.get(ticket..ticket + length).ok_or_else(invalid)?;
     let mut name = Vec::new();
-    for pair in bytes.get(offset..).ok_or_else(invalid)?.chunks_exact(2) {
-        let word = u16::from_le_bytes(pair.try_into().unwrap());
+    for pair in bytes.get(offset..).ok_or_else(invalid)?.as_chunks::<2>().0 {
+        let word = u16::from_le_bytes(*pair);
         if word == 0 {
             return String::from_utf16(&name).map_err(|_| invalid());
         }

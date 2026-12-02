@@ -3,17 +3,16 @@ pub type Key = [u8; 128];
 
 fn sha0(data: &[u8]) -> [u32; 5] {
     let mut state: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
-    let mut blocks = data.chunks_exact(64);
-    for block in &mut blocks {
+    let (blocks, rest) = data.as_chunks::<64>();
+    for block in blocks {
         compress(&mut state, block);
     }
-    let rest = blocks.remainder();
     let mut tail = [0; 128];
     let length = if rest.len() < 56 { 64 } else { 128 };
     tail[..rest.len()].copy_from_slice(rest);
     tail[rest.len()] = 0x80;
     tail[length - 8..length].copy_from_slice(&(data.len() as u64 * 8).to_be_bytes());
-    for block in tail[..length].chunks_exact(64) {
+    for block in tail[..length].as_chunks::<64>().0 {
         compress(&mut state, block);
     }
     state
@@ -21,8 +20,8 @@ fn sha0(data: &[u8]) -> [u32; 5] {
 
 fn compress(state: &mut [u32; 5], block: &[u8]) {
     let mut words = [0; 80];
-    for (word, bytes) in words.iter_mut().zip(block.chunks_exact(4)) {
-        *word = u32::from_be_bytes(bytes.try_into().unwrap());
+    for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
+        *word = u32::from_be_bytes(*bytes);
     }
     for i in 16..80 {
         words[i] = words[i - 3] ^ words[i - 8] ^ words[i - 14] ^ words[i - 16];
@@ -60,8 +59,11 @@ impl Register {
     fn new(bytes: &[u8], second: usize) -> Self {
         Self {
             words: bytes
-                .chunks_exact(4)
-                .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(u32::from_le_bytes)
                 .collect(),
             first: 0,
             second,

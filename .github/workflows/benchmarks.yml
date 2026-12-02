@@ -4,6 +4,12 @@ on:
     paths:
       - 'benchmarks/**'
       - 'crates/crypto/**'
+      - 'crates/server/**'
+      - 'crates/protocol/**'
+      - 'crates/database/**'
+      - 'src/Tera.Protocol/**'
+      - 'src/Tera.Database/**'
+      - 'schemas/**'
       - 'src/Tera.Crypto/**'
       - '.github/workflows/benchmarks.yml'
   workflow_dispatch:
@@ -27,3 +33,24 @@ jobs:
         with:
           name: benchmark-results
           path: benchmark-results.txt
+
+  server:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: pwsh
+        run: |
+          python benchmarks/server.py | Tee-Object -FilePath server-results.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content server-results.txt | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-benchmark-results
+          path: server-results.txt

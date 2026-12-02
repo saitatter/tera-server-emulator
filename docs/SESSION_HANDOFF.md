@@ -1,5 +1,9 @@
 # Session Handoff
 
+## Rust quest progression persistence and enchanting (2026-12-02)
+
+Ported transactional quest acceptance, bounded objective credit, expected-step advancement, item consume/grant/restore effects, progression and travel persistence, final completion with follow-ups, and completion timestamps. Added database tests for stale and foreign objective events, reward rollback, and one-time completion. Enchanting now has an atomic exact-item database operation with configured material and gold costs, stale enchantment rejection, and cap validation. The network triggers, catalog rules, NPC dialogs and combat events are not wired to these operations yet. New tests are pending CI; no live-client verification is claimed.
+
 ## Rust inventory services and potions (2026-12-02)
 
 Implemented atomic SQLite inventory/currency exchange, exact-stack sales, companion registration, and per-character gathering cooldowns with reward rollback. The Rust session now routes the two baseline health and mana potion IDs, validates stack ownership, saves HP/MP atomically with consumption, emits cooldown and vitals packets, and refreshes the inventory. Party vitals and visible peer HP are updated. Potion cooldowns use the baseline ten-second fallback and are session-local; catalog-derived cooldowns, other item effects, and merchant/gathering/companion network handlers remain pending.

@@ -44,6 +44,7 @@ pub struct Visit {
     pub dialogs: Dialogs,
     pub combat: CombatState,
     pub work_objects: WorkObjects,
+    pub fallback_usage: Arc<crate::fallbacks::Usage>,
     pub visible_npcs: HashSet<u64>,
     pub mount_id: u32,
     abnormalities: HashMap<u32, tokio::time::Instant>,
@@ -94,6 +95,7 @@ impl Visit {
         db: Database,
         online: Players,
         parties: Parties,
+        fallback_usage: Arc<crate::fallbacks::Usage>,
         account: String,
         packet: &[u8],
     ) -> io::Result<Option<Self>> {
@@ -138,6 +140,7 @@ impl Visit {
                 dialogs: Dialogs::default(),
                 combat: CombatState::default(),
                 work_objects: WorkObjects::default(),
+                fallback_usage,
                 visible_npcs: HashSet::new(),
                 mount_id: 0,
                 abnormalities: HashMap::new(),

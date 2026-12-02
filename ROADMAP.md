@@ -44,7 +44,9 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Port the optional world-content overlay importer and verify its local configuration output.
 - [x] Validate catalog compatibility, hashes and record integrity in Rust. Audit the full extraction and report unresolved catalog references.
 - [x] Generate coverage reports for quest interpretation and missing skill references, compare extracted sheet contents across revisions, and exercise the CLI pipeline with synthetic DataCenter images in CI.
-- [ ] Expand interpretation reporting to individual fields and mechanics, record runtime fallback usage, and add repeatable extraction and catalog loading benchmarks. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
+- [x] Record runtime fallback usage for player skills, NPC attacks and quest travel. Verify the Stepstone doll teleport over encrypted loopback.
+- [x] Benchmark full DataCenter extraction, catalog generation and catalog loading on GF revision `387463`.
+- [ ] Expand interpretation reporting to individual fields and mechanics. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*

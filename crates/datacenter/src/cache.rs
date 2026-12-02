@@ -170,6 +170,8 @@ pub struct QuestWorkObject {
     pub teleport_heading: Option<i16>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub grant_items: Vec<QuestItemAmount>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub teleport_id: i32,
 }
 
 #[derive(Deserialize)]
@@ -824,12 +826,15 @@ impl RuntimeCatalog {
                 if effect.departure_script_id > 0 {
                     work.departure_script_id = effect.departure_script_id;
                 }
-                if effect.teleport_id > 0
-                    && let Some(&(dest, heading)) = teleports.get(&effect.teleport_id)
-                {
-                    work.destination = Some(dest);
-                    if heading.is_some() {
-                        work.teleport_heading = heading;
+                if effect.teleport_id > 0 {
+                    if let Some(&(dest, heading)) = teleports.get(&effect.teleport_id) {
+                        work.teleport_id = effect.teleport_id;
+                        work.destination = Some(dest);
+                        if heading.is_some() {
+                            work.teleport_heading = heading;
+                        }
+                    } else if work.destination.is_none() {
+                        work.teleport_id = effect.teleport_id;
                     }
                 }
             }

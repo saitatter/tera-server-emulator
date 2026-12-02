@@ -19,6 +19,7 @@ use tokio::{
 };
 
 mod combat;
+mod fallback_usage;
 mod inventory;
 mod journal;
 mod merchant;
@@ -168,6 +169,20 @@ async fn host_test_world(
     solo_zone: Option<i32>,
     connections: usize,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let (address, server, _) = host_test_world_observed(db, catalog, solo_zone, connections).await;
+    (address, server)
+}
+
+async fn host_test_world_observed(
+    db: persistence::Database,
+    catalog: Arc<RuntimeCatalog>,
+    solo_zone: Option<i32>,
+    connections: usize,
+) -> (
+    std::net::SocketAddr,
+    tokio::task::JoinHandle<()>,
+    Arc<fallbacks::Usage>,
+) {
     let opcodes = Arc::new(OpcodeMap::load(None).unwrap());
     let players = online::Players::default();
     players.lock().unwrap().solo_zones.extend(solo_zone);
@@ -175,14 +190,17 @@ async fn host_test_world(
     let world_npcs = npcs::WorldNpcs::default();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
+    let report = Arc::new(fallbacks::Usage::default());
+    let fallback_usage = report.clone();
     let server = tokio::spawn(async move {
         let sim_npcs = world_npcs.clone();
         let sim_players = players.clone();
+        let sim_fallbacks = fallback_usage.clone();
         let sim = tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_millis(80));
             loop {
                 interval.tick().await;
-                sim_npcs.lock().unwrap().tick(&sim_players);
+                sim_npcs.lock().unwrap().tick(&sim_players, &sim_fallbacks);
             }
         });
         let mut sessions = JoinSet::new();
@@ -196,6 +214,7 @@ async fn host_test_world(
                 npcs: world_npcs.clone(),
                 opcodes: opcodes.clone(),
                 catalog: catalog.clone(),
+                fallback_usage: fallback_usage.clone(),
                 status_port: 7802,
             };
             sessions.spawn(async move { serve(socket, ctx).await });
@@ -212,7 +231,7 @@ async fn host_test_world(
         }
         sim.abort();
     });
-    (address, server)
+    (address, server, report)
 }
 
 #[tokio::test]

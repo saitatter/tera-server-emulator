@@ -17,7 +17,9 @@ use tera_protocol::{
 };
 
 use crate::{
-    dialog, inventory,
+    dialog,
+    fallbacks::{Fallback, PlayerReason},
+    inventory,
     npcs::{GOLD_ITEM_ID, WorldNpcs, npc_key_exp, npc_quest_key},
     persistence::{Database, with_database},
     quests::journal,
@@ -955,6 +957,20 @@ async fn play_skill(
         frames.push(stance);
     }
 
+    let record_fallback = |reason| {
+        visit.fallback_usage.record(Fallback::PlayerSkill {
+            template_id,
+            skill_id: player_skill_id,
+            reason,
+        });
+    };
+    match &skill_info {
+        None => record_fallback(PlayerReason::MissingDefinition),
+        Some(info) if info.stage_durations_ms.is_empty() => {
+            record_fallback(PlayerReason::MissingStageDurations)
+        }
+        _ => {}
+    }
     let invincible_ms = skill_info.as_ref().map_or(0, |s| s.invincible_ms.max(0));
     let stage_durations = skill_info
         .as_ref()
@@ -969,6 +985,7 @@ async fn play_skill(
     let moves_caster = skill_info.as_ref().is_some_and(|s| s.moves_caster);
     let mut root_motion_distance = skill_info.as_ref().map_or(0.0, |s| s.root_motion_distance);
     if moves_caster && root_motion_distance.abs() < 10.0 {
+        record_fallback(PlayerReason::EstimatedEvadeDistance);
         let evade_dist = skill_info
             .as_ref()
             .filter(|s| s.attack_range > 0.0)
@@ -1039,6 +1056,11 @@ async fn play_skill(
             if s.attack_range > 0.0 {
                 s.attack_range
             } else {
+                visit.fallback_usage.record(Fallback::PlayerSkill {
+                    template_id,
+                    skill_id: player_skill_id,
+                    reason: PlayerReason::MissingAttackRange,
+                });
                 240.0
             }
         });

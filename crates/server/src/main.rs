@@ -5,6 +5,7 @@ mod companions;
 mod consumables;
 mod dialog;
 mod enchanting;
+mod fallbacks;
 mod gathering;
 mod handlers;
 mod http;
@@ -89,6 +90,11 @@ async fn main() -> io::Result<()> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     let parties = party::Parties::default();
     let world_npcs = npcs::WorldNpcs::default();
+    let fallback_usage = Arc::new(fallbacks::Usage::default());
+    let fallback_path = std::path::PathBuf::from(
+        env::var_os("TERA_FALLBACK_USAGE_PATH")
+            .unwrap_or_else(|| "data/fallback_usage.json".into()),
+    );
     let cache_path = env::var_os("TERA_GAME_DATA_PATH").unwrap_or_else(|| "data/game_data".into());
     let dc_path = env::var_os("TERA_DATACENTER_PATH")
         .unwrap_or_else(|| "client/S1Game/S1Data/DataCenter_Final_EUR.dat".into());
@@ -117,6 +123,7 @@ async fn main() -> io::Result<()> {
     let (closing, _) = watch::channel(false);
     let sim_npcs = world_npcs.clone();
     let sim_players = players.clone();
+    let sim_fallbacks = fallback_usage.clone();
     let mut sim_close = closing.subscribe();
     let sim_task = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_millis(200));
@@ -126,12 +133,25 @@ async fn main() -> io::Result<()> {
                 _ = interval.tick() => {
                     ticks = ticks.wrapping_add(1);
                     let mut npcs = sim_npcs.lock().unwrap();
-                    npcs.tick(&sim_players);
+                    npcs.tick(&sim_players, &sim_fallbacks);
                     if ticks.is_multiple_of(10) {
                         npcs.regenerate_vitals(&sim_players);
                     }
                 }
                 _ = sim_close.changed() => break,
+            }
+        }
+    });
+    let report_path = fallback_path.clone();
+    let report_usage = fallback_usage.clone();
+    let mut report_close = closing.subscribe();
+    let report_task = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = report_close.changed() => break,
+                _ = interval.tick() => fallbacks::save(report_path.clone(), report_usage.clone()).await,
             }
         }
     });
@@ -155,6 +175,7 @@ async fn main() -> io::Result<()> {
             npcs: world_npcs.clone(),
             opcodes: opcodes.clone(),
             catalog: catalog.clone(),
+            fallback_usage: fallback_usage.clone(),
             status_port,
         };
         let mut signal = closing.subscribe();
@@ -176,6 +197,8 @@ async fn main() -> io::Result<()> {
     closing.send_replace(true);
     let _ = sim_task.await;
     while sessions.join_next().await.is_some() {}
+    let _ = report_task.await;
+    fallbacks::save(fallback_path, fallback_usage).await;
     status_task.abort();
     Ok(())
 }

@@ -15,7 +15,10 @@ use tera_database::SavedQuest;
 use tera_datacenter::{NpcAttackSkill, NpcTemplate, QuestNpc, RuntimeCatalog};
 use tera_protocol::{packets::*, wire::Packet};
 
-use crate::online::{Online, Players, game_id};
+use crate::{
+    fallbacks::{Fallback, NpcReason, Usage},
+    online::{Online, Players, game_id},
+};
 
 pub const GOLD_ITEM_ID: u32 = 20_000_000;
 const HEALTH_POTION_ID: u32 = 6550;
@@ -576,7 +579,7 @@ impl NpcRegistry {
         }
     }
 
-    pub fn tick(&mut self, players: &Players) {
+    pub fn tick(&mut self, players: &Players, fallback_usage: &Usage) {
         let now = Instant::now();
         let mut online = players.lock().unwrap();
 
@@ -978,6 +981,21 @@ impl NpcRegistry {
                     .find(|s| s.attack_range <= 0.0 || dist <= s.attack_range.max(attack_range))
                     .or_else(|| npc.attack_skills.first());
                 let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
+                let record_fallback = |reason| {
+                    fallback_usage.record(Fallback::NpcAttack {
+                        hunting_zone_id: npc.template.key.hunting_zone_id,
+                        template_id: npc.template.key.template_id,
+                        skill_id: raw_skill_id,
+                        reason,
+                    })
+                };
+                match chosen_skill {
+                    None => record_fallback(NpcReason::MissingAttackDefinition),
+                    Some(skill) if skill.hit_delay_ms == 0 => {
+                        record_fallback(NpcReason::MissingHitDelay)
+                    }
+                    _ => {}
+                }
                 let duration_ms = chosen_skill
                     .map_or(1_400, |s| s.duration_ms)
                     .clamp(600, 5_000);
@@ -1000,6 +1018,7 @@ impl NpcRegistry {
                 let base_damage = if npc.template.behavior.attack_damage > 0 {
                     npc.template.behavior.attack_damage
                 } else {
+                    record_fallback(NpcReason::EstimatedDamage);
                     (i64::from(npc.template.level) * 18 + 25).max(15)
                 };
                 let damage = ((base_damage as f32) * mult).round().max(10.0) as i64;

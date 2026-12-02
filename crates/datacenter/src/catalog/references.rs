@@ -527,14 +527,6 @@ struct Objective {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Work {
-    #[serde(flatten)]
-    row: QuestWorkObject,
-    teleport_id: i32,
-}
-
-#[derive(Deserialize)]
 struct UnsupportedTask {
     quest_id: i32,
     task_id: i32,
@@ -567,14 +559,14 @@ fn quests(
         name: "work_objects.json",
         expected: manifest.work_objects,
     };
-    let works = work.json::<Work>()?;
+    let works = work.json::<QuestWorkObject>()?;
     count(
         "work object locations",
         manifest.work_object_locations,
-        works.iter().map(|entry| entry.row.locations.len()).sum(),
+        works.iter().map(|entry| entry.locations.len()).sum(),
     )?;
     for entry in &works {
-        work.unique(&mut index.work, id(entry.row.template_id))?;
+        work.unique(&mut index.work, id(entry.template_id))?;
     }
     let table = Table {
         directory,
@@ -717,13 +709,13 @@ fn quests(
         ));
     }
     for entry in works {
-        let key = id(entry.row.template_id);
+        let key = id(entry.template_id);
         reference(
             findings,
             (work.name, key, "QuestId"),
-            (table.name, id(entry.row.quest_id), &index.quests),
+            (table.name, id(entry.quest_id), &index.quests),
         );
-        if let Some(npc) = entry.row.visual_npc {
+        if let Some(npc) = entry.visual_npc {
             reference(
                 findings,
                 (work.name, key, "VisualNpc"),
@@ -737,7 +729,7 @@ fn quests(
                 ("teleports.json", id(entry.teleport_id), &index.teleports),
             );
         }
-        for item in entry.row.grant_items {
+        for item in entry.grant_items {
             reference(
                 findings,
                 (work.name, key, "GrantItems"),

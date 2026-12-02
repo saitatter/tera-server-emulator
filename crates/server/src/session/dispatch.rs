@@ -29,6 +29,7 @@ pub(crate) struct ServerContext {
     pub(crate) npcs: npcs::WorldNpcs,
     pub(crate) opcodes: Arc<OpcodeMap>,
     pub(crate) catalog: Arc<RuntimeCatalog>,
+    pub(crate) fallback_usage: Arc<crate::fallbacks::Usage>,
     pub(crate) status_port: u16,
 }
 
@@ -41,6 +42,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         npcs,
         opcodes,
         catalog,
+        fallback_usage,
         status_port,
     } = ctx;
     let name = name.as_ref();
@@ -131,6 +133,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     db.clone(),
                     players.clone(),
                     parties.clone(),
+                    fallback_usage.clone(),
                     owner.clone(),
                     &packet,
                 )

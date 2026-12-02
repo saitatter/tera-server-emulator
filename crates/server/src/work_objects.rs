@@ -16,7 +16,9 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
 use crate::{
-    dialog, inventory,
+    dialog,
+    fallbacks::{Fallback, TravelReason},
+    inventory,
     persistence::{Database, with_database},
     quests::journal,
     world::Visit,
@@ -42,6 +44,7 @@ pub struct WorkObjects {
     visible: Vec<VisibleWork>,
     active: Option<ActivePrepare>,
     playing_movies: HashSet<(i32, i32)>,
+    blocked_teleports: HashSet<(i32, i32)>,
 }
 
 impl WorkObjects {
@@ -53,6 +56,7 @@ impl WorkObjects {
         self.visible.clear();
         self.active = None;
         self.playing_movies.clear();
+        self.blocked_teleports.clear();
     }
 }
 
@@ -82,6 +86,17 @@ pub async fn sync(
             continue;
         }
         let Some(dest) = task.destination else {
+            if visit
+                .work_objects
+                .blocked_teleports
+                .insert((row.id, task.id))
+            {
+                visit.fallback_usage.record(Fallback::QuestTeleport {
+                    quest_id: row.id,
+                    task_id: task.id,
+                    reason: TravelReason::MissingDestination,
+                });
+            }
             continue;
         };
         let next_task = task
@@ -118,6 +133,13 @@ pub async fn sync(
         })
         .await?;
         if advanced.is_some() {
+            if task.arrival_heading.is_none() {
+                visit.fallback_usage.record(Fallback::QuestTeleport {
+                    quest_id,
+                    task_id: expected_step,
+                    reason: TravelReason::RetainedHeading,
+                });
+            }
             frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
             frames.extend(visit.teleport_to(dest.zone_id, [dest.x, dest.y, dest.z], heading)?);
             teleported = true;
@@ -490,6 +512,19 @@ pub async fn tick(
             frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
         }
         if changed {
+            let reason = match (dest, template.teleport_heading) {
+                (Some(_), None) => Some(TravelReason::RetainedHeading),
+                (None, _) if template.teleport_id > 0 => Some(TravelReason::MissingDestination),
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                visit.fallback_usage.record(Fallback::WorkObjectTeleport {
+                    quest_id: template.quest_id,
+                    work_object_id: work_id,
+                    teleport_id: template.teleport_id,
+                    reason,
+                });
+            }
             frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
             frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
             if let Some(dest) = dest {

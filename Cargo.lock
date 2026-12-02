@@ -4674,6 +4674,7 @@ dependencies = [
  "getrandom 0.3.4",
  "rusqlite",
  "serde",
+ "serde_json",
  "tempfile",
  "tera-crypto",
  "tera-database",

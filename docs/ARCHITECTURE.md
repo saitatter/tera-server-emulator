@@ -79,6 +79,16 @@ The export also includes villager dialogue keys and service classifications, ach
 
 The Windows CI job runs the CLI pipeline on two generated synthetic DataCenter revisions. It checks full and selective extraction, catalog generation, validation, audit, coverage, and sheet changes.
 
+### DataCenter benchmark
+
+The `tera-datacenter` benchmark example measures wall-clock time for reading, decrypting, decompressing and parsing the DataCenter, writing a full export, generating the catalog with manifest hashes, and loading the runtime catalog. It runs each sample in its own temporary directory under `--scratch`, removes the directory after the sample, checks that the revision stays consistent and prints sample and median times in milliseconds. Subsequent samples can benefit from the operating system's file cache.
+
+### Runtime fallback reporting
+
+The Rust server aggregates fallback usage by DataCenter IDs and reason across sessions. It records player skill definition, timing, range and evade defaults, NPC attack definition, hit timing and damage defaults, and quest and work-object travel with missing destinations or retained headings. A blocked automatic quest destination is counted once per task per topology visit.
+
+The server replaces the JSON report at startup, every 30 seconds and at graceful shutdown. Format 1 contains `entries` with numeric IDs and use counts. The server keeps up to 4,096 distinct entries per process and includes additional uses of untracked keys in `events_without_entry`. The report contains no player or account identifiers. The catalog audit describes unresolved references across the full projection. The runtime report measures fallback branches reached during the observed sessions.
+
 ## Solution Layout
 
 ```text

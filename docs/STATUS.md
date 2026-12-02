@@ -24,6 +24,10 @@ The GF `387463` coverage report counted 4,272 supported quest task projections, 
 
 ## Rust port verification
 
+Two Release samples against GF revision `387463` produced median times of **0.434 s** to read, unpack and parse the image, **51.1 s** to write the full export, **5.43 s** to generate and hash the catalog and **0.428 s** to load it. Both samples used the same local input and scratch location. [Benchmark method](ARCHITECTURE.md#datacenter-benchmark)
+
+Encrypted regression tests verify aggregation of player skill defaults, timing defaults for an NPC attack and a blocked quest teleport counted once per topology visit. An isolated encrypted Stepstone checkpoint with the verified GF catalog and repository world configuration advanced quest `59902` from task 9 to task 10, entered zone `9827` and retained heading `1234`. The report recorded one `retained_heading` use for work object `81813` and teleport `5990200`. The same client provoked NPC `827:5017` and observed its skill `1106` in `S_ACTION_STAGE`. The report recorded one `estimated_damage` use for that skill. [Report format](ARCHITECTURE.md#runtime-fallback-reporting)
+
 The Shadetree relog log identifies Argon Predator (`828:5000`) as the source of repeated 115 HP hits. NPC visibility now reaches the combat simulation after spawn frames have been written to the session. A desktop relog is still needed to verify rendering.
 
 The session and HTTP reorganization passed 43 Rust tests. Coverage includes fragmented encrypted input during peer delivery, ordered quest item effects and catalog-independent onboarding. A headless HTTP check exercised status, shop HTML, catalog, invalid purchase and GM announcement responses.

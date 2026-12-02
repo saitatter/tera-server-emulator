@@ -1,12 +1,20 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 runtime fallback reporting and benchmark (2026-12-03)
+
+The Rust server writes `data/fallback_usage.json` by default. It records player skill, NPC attack and quest travel defaults with the relevant catalog IDs. Encrypted tests cover aggregation, NPC timing and deduplication of blocked quest teleports. The isolated GF Stepstone checkpoint persisted task 10 of quest `59902` and entered zone `9827` with the previous heading. Its report recorded the retained heading for work object `81813` and estimated damage for NPC `827:5017` using attack `1106`. Desktop verification remains separate. [Verification details](STATUS.md#rust-port-verification)
+
+The benchmark example completed two Release samples against GF revision `387463`. The median was 0.434 s for unpacking and parsing, 51.1 s for full export, 5.43 s for catalog generation and hashing, and 0.428 s for runtime loading. Regeneration after the work-object ID change reproduced all 29 catalog files and the reference audit byte for byte. All 55 Rust tests and 71 .NET tests passed. Rust formatting, builds and Clippy with warnings denied passed, and the .NET solution built without warnings.
+
+Continue with the optional Rust world-content overlay importer and compare its output with the .NET tool. Use the fallback report when investigating field-level interpretation, starting with Stepstone travel headings and NPC combat formulas. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+
 ## Gameplay Fidelity v3: coverage reporting, sheet diff and CI (2026-12-02)
 
 `tera-datacenter coverage` reports raw extraction, quest interpretation, unidentified raw type candidates and unresolved player skill references. GF revision `387463` produced 4,272 supported task projections, 2,822 unsupported tasks and 222 unresolved player skill references. `diff` compares the ordered content of named sheets across full or selective extractions. GF self-comparison verified 651 sheet names in 11.0 seconds. A full versus selective comparison verified both item sheets in 4.5 seconds. The source available for these runs was revision `387463`. [Validation details](ARCHITECTURE.md#catalog-validation)
 
 Windows CI now has a DataCenter test step with an encrypted synthetic fixture for two revisions. The test goes through extraction, generation, validation, audit, coverage and diff. All 53 Rust tests and 71 .NET tests passed locally. Formatting, Rust workspace build, Clippy with warnings denied and the .NET build passed.
 
-Continue with runtime fallback instrumentation and repeatable extraction and loading benchmarks. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3) for the remaining milestones.
 
 ## Gameplay Fidelity v3: catalog validation and reference audit (2026-12-02)
 

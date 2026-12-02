@@ -163,6 +163,8 @@ Each packet uses the standard 4-byte framing header (`uint16 length`, `uint16 op
 
 GF DataCenter `387463` supplies 14 placements for Sticky Grass collection `402`. Quest `59902` requires item `81251`, recipe `801` uses that grass and Damaged Zo-Zo `81255`, and the delivery consumes Patched Zo-Zo `81253`. Work object `81813` teleports the player to the task 10 destination in zone `9827`. The emulator uses a three-second collection timer and restores missing prerequisite items at the gathering step for saves created by earlier builds. The GF desktop completed `59902` and entered zone `9827`.
 
+A Rust encrypted loopback checkpoint from saved task 9 verified `S_LOAD_TOPO` for zone `9827`, task 10 in SQLite and the retained heading in `S_SPAWN_ME`. The runtime report ties that heading to work-object teleport `5990200`. [Verification details](STATUS.md#rust-port-verification)
+
 The GF definitions for `59903` and `59904` specify untimed solo kill credit against templates `827:5017` and `827:5019`. The emulator gives this credit to the player who killed the target. For `59904`, GF defines the fence of territory `82700501`; the server checks world position inside that fence and vertical bounds and applies the next task. GF task `59903:3` has an X coordinate outside the gameplay range, so the tracker uses the catalog NPC spawn.
 
 ### Gameplay fidelity evidence

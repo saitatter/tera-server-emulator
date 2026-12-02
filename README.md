@@ -76,6 +76,12 @@ cargo run -p tera-datacenter --release --locked -- coverage --input data/extract
 cargo run -p tera-datacenter --release --locked -- diff --old data/extracted-100 --new data/extracted-115 --sheet SkillData
 ```
 
+Measure full extraction, catalog generation and catalog loading with three repeated runs. Allow about 10 GB of free space in the scratch directory for the GF image.
+
+```powershell
+cargo run -p tera-datacenter --release --locked --example benchmark -- --input "<client-DataCenter-path>" --scratch data --runs 3
+```
+
 Format Rust files with the official `cargo fmt --all`. CI checks the result with stable Rust.
 
 ## Supported Client
@@ -213,6 +219,7 @@ dotnet run --project src/Tera.Portal
 | :--- | :--- |
 | `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
 | `TERA_GAME_DATA_PATH` | Directory containing an explicitly selected normalized catalog. Use this with original quest and combat definitions. |
+| `TERA_FALLBACK_USAGE_PATH` | Rust runtime fallback report path. Defaults to `data/fallback_usage.json` and refreshes every 30 seconds and at graceful shutdown. |
 | `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings, and teleport destinations. |
 | `TERA_GAMEPLAY_RULES_PATH` | JSON file with local XP thresholds, NPC behavior, loot, gathering, recipes, merchants, companions, upgrades, revive points, and navigation blockers. |
 

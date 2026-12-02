@@ -16,14 +16,6 @@ use super::{fields, first_child, quests, read_position, rows, sheets};
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub(crate) struct WorkObject {
-    #[serde(flatten)]
-    work: QuestWorkObject,
-    teleport_id: i32,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "PascalCase")]
 pub(crate) struct Teleport {
     id: i32,
     zone_id: i32,
@@ -32,7 +24,7 @@ pub(crate) struct Teleport {
 }
 
 pub(crate) struct QuestObjects {
-    pub(crate) work_objects: Vec<WorkObject>,
+    pub(crate) work_objects: Vec<QuestWorkObject>,
     pub(crate) collections: Vec<QuestCollectionEntry>,
     pub(crate) teleports: Vec<Teleport>,
 }
@@ -50,7 +42,7 @@ impl QuestObjects {
     pub(crate) fn work_locations(&self) -> usize {
         self.work_objects
             .iter()
-            .map(|record| record.work.locations.len())
+            .map(|record| record.locations.len())
             .sum()
     }
 }
@@ -129,7 +121,7 @@ fn work_objects(
     doc: &Document,
     quests: &BTreeMap<i32, quests::Quest>,
     teleports: &BTreeMap<i32, Teleport>,
-) -> io::Result<Vec<WorkObject>> {
+) -> io::Result<Vec<QuestWorkObject>> {
     let positions = object_positions(doc, "StrSheet_WorkObjectLoc")?;
     let mut work_objects = BTreeMap::new();
     for sheet in sheets(doc, "WorkObjectData")? {
@@ -199,24 +191,22 @@ fn work_objects(
             });
             work_objects.insert(
                 template_id,
-                WorkObject {
+                QuestWorkObject {
                     teleport_id,
-                    work: QuestWorkObject {
-                        template_id,
-                        quest_id,
-                        first_task,
-                        last_task,
-                        prepare_ms: attrs.integer("prepareDuration", 0).max(0) as u64,
-                        locations: locations.clone(),
-                        social_motion_id: attrs.integer("socialMotionId", 0),
-                        visual_npc: None,
-                        start_script_id: script.integer("start", 0).max(0) as u32,
-                        end_script_id: script.integer("end", 0).max(0) as u32,
-                        departure_script_id,
-                        destination,
-                        teleport_heading: record.and_then(|teleport| teleport.heading),
-                        grant_items,
-                    },
+                    template_id,
+                    quest_id,
+                    first_task,
+                    last_task,
+                    prepare_ms: attrs.integer("prepareDuration", 0).max(0) as u64,
+                    locations: locations.clone(),
+                    social_motion_id: attrs.integer("socialMotionId", 0),
+                    visual_npc: None,
+                    start_script_id: script.integer("start", 0).max(0) as u32,
+                    end_script_id: script.integer("end", 0).max(0) as u32,
+                    departure_script_id,
+                    destination,
+                    teleport_heading: record.and_then(|teleport| teleport.heading),
+                    grant_items,
                 },
             );
         }

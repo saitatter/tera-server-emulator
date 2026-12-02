@@ -4,6 +4,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 
 ## Rust migration
 
+- [ ] Consolidate the four quest item-effect conversions, then group HTTP handlers and extract session transport in independent changes. See the [module layout and regression checks](docs/ARCHITECTURE.md#proposed-server-module-layout).
+
 - [x] Extract online player state, shared progression rules, SQLite parcel persistence and GPUI views. [Verification and desktop follow-up](docs/SESSION_HANDOFF.md#rust-modularity-implementation-2026-12-02).
 
 - [x] Compile the GF opcode registry and typed codecs from the shared schemas, verify against the C# encoders, port SHA-0 and Pike, and exercise encrypted arbiter login.

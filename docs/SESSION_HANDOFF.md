@@ -1,5 +1,9 @@
 # Session Handoff
 
+## Rust directory and dependency review (2026-12-02)
+
+The [architecture review](ARCHITECTURE.md#proposed-server-module-layout) proposes incremental quest, HTTP and session directories. Start with the four copies of quest task item conversion. The review also identifies shared SQLite access owned by the lobby module, a starter-equipment heuristic and launcher changelog ownership. This investigation updated documentation only.
+
 ## Rust modularity implementation (2026-12-02)
 
 Gameplay and HTTP now share online player state through `server::online`. HTTP snapshots copy only the six public player fields. Combat and quest rewards share `server::progression`. The database parcel module owns mailbox persistence and uses one row decoder for list and detail queries. Launcher state owns polling and processes, while GPUI components, tabs and panels live under `launcher/src/views`.

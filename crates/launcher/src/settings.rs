@@ -13,6 +13,10 @@ pub struct Settings {
     pub port: u16,
     pub language: String,
     pub account: String,
+    #[serde(skip)]
+    pub root: PathBuf,
+    #[serde(skip)]
+    pub status_port: u16,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -22,6 +26,8 @@ impl Default for Settings {
             port: 7801,
             language: "EUR".into(),
             account: "dev".into(),
+            root: PathBuf::new(),
+            status_port: 7802,
         }
     }
 }
@@ -30,13 +36,19 @@ impl Settings {
         let cwd = env::current_dir()?;
         let root = cwd
             .ancestors()
-            .find(|p| p.join("TeraServerEmulator.sln").is_file())
+            .find(|p| p.join("crates/launcher/Cargo.toml").is_file())
             .unwrap_or(&cwd);
         let mut settings: Self = match fs::read(root.join("data/launcher_config.json")) {
             Ok(raw) => serde_json::from_slice(&raw)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Self::default(),
             Err(e) => return Err(e),
         };
+        settings.root = root.to_path_buf();
+        if let Ok(value) = env::var("TERA_STATUS_PORT") {
+            settings.status_port = value.parse().ok().filter(|&p| p != 0).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "Invalid TERA_STATUS_PORT")
+            })?;
+        }
         if let Some(path) = env::var_os("TERA_CLIENT_EXE") {
             settings.client_exe_path = path.into();
         }
@@ -60,6 +72,43 @@ impl Settings {
                 _ => return Err(invalid()),
             }
         }
+        if settings.client_exe_path.is_relative() {
+            settings.client_exe_path = root.join(settings.client_exe_path);
+        }
         Ok(settings)
+    }
+
+    pub fn set_client(&mut self, client: PathBuf) -> io::Result<()> {
+        let client = client.canonicalize()?;
+        if !client.is_file()
+            || !client
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Select a Windows executable",
+            ));
+        }
+        let data = self.root.join("data");
+        fs::create_dir_all(&data)?;
+        let path = data.join("launcher_config.json");
+        let mut config: serde_json::Value = match fs::read(&path) {
+            Ok(raw) => serde_json::from_slice(&raw)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => serde_json::json!({}),
+            Err(e) => return Err(e),
+        };
+        let fields = config.as_object_mut().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Launcher settings must be a JSON object",
+            )
+        })?;
+        fields.insert("ClientExePath".into(), serde_json::to_value(&client)?);
+        let temporary = path.with_extension("tmp");
+        fs::write(&temporary, serde_json::to_vec_pretty(&config)?)?;
+        fs::rename(temporary, path)?;
+        self.client_exe_path = client;
+        Ok(())
     }
 }

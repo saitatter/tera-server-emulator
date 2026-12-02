@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod settings;
 use rusqlite::{Connection, Result, params};
+pub use settings::SettingsOwner;
 use std::path::Path;
 use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};
 
-pub struct Store(Connection);
+pub struct Store(Connection, std::collections::HashSet<i32>);
+pub struct Selected {
+    pub character: LobbyEntry,
+    pub exp: i64,
+    pub zone: i32,
+    pub xyz: [f32; 3],
+    pub heading: i16,
+}
 pub const CHARACTER_LIMIT: i32 = 8;
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
@@ -11,7 +20,7 @@ impl Store {
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         db.execute_batch(include_str!("../schema.sql"))?;
-        Ok(Self(db))
+        Ok(Self(db, Default::default()))
     }
     pub fn can_create(&self, account: &str) -> Result<bool> {
         self.0.query_row(
@@ -33,6 +42,9 @@ impl Store {
         params![account,c.Name,c.Gender,c.Race,c.Class,c.Details,c.Shape,c.Appearance,c.Appearance2,CHARACTER_LIMIT])?==1)
     }
     pub fn delete(&self, account: &str, id: i32) -> Result<bool> {
+        if self.1.contains(&id) {
+            return Ok(false);
+        }
         Ok(self.0.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2",
             params![account, id],
@@ -47,6 +59,36 @@ impl Store {
             )?;
         }
         tx.commit()
+    }
+    pub fn select(&mut self, account: &str, id: i32) -> Result<Option<Selected>> {
+        if self.1.contains(&id) {
+            return Ok(None);
+        }
+        let Some(character) = self.list(account)?.into_iter().find(|c| c.Id == id) else {
+            return Ok(None);
+        };
+        let state = self.0.query_row(
+            "SELECT exp,zone_id,x,y,z,heading FROM characters WHERE id=?1",
+            [id],
+            |r| {
+                Ok(Selected {
+                    character,
+                    exp: r.get(0)?,
+                    zone: r.get(1)?,
+                    xyz: [r.get(2)?, r.get(3)?, r.get(4)?],
+                    heading: r.get(5)?,
+                })
+            },
+        )?;
+        self.1.insert(id);
+        Ok(Some(state))
+    }
+    pub fn release(&mut self, id: i32) {
+        self.1.remove(&id);
+    }
+    pub fn save_location(&self, id: i32, xyz: [f32; 3], heading: i16) -> Result<()> {
+        self.0.execute("UPDATE characters SET x=?2,y=?3,z=?4,heading=?5,last_logout_time=unixepoch() WHERE id=?1",params![id,xyz[0],xyz[1],xyz[2],heading])?;
+        Ok(())
     }
     pub fn list(&self, account: &str) -> Result<Vec<LobbyEntry>> {
         let mut stmt=self.0.prepare("SELECT c.id,name,gender,race,class,level,hp,mp,world_id,guard_id,section_id,
@@ -148,6 +190,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(db.list("one").unwrap()[0].Slot, 1);
+        assert!(db.select("two", first.Id).unwrap().is_none());
+        assert!(db.select("one", first.Id).unwrap().is_some());
+        assert!(db.select("one", first.Id).unwrap().is_none());
+        assert!(!db.delete("one", first.Id).unwrap());
+        let location = [123.0, -220.0, 0.0];
+        db.save_location(first.Id, location, 75).unwrap();
+        db.release(first.Id);
+        let selected = db.select("one", first.Id).unwrap().unwrap();
+        assert_eq!((selected.xyz, selected.heading), (location, 75));
+        db.release(first.Id);
         assert!(db.delete("one", first.Id).unwrap());
         assert!(db.can_create("one").unwrap());
     }

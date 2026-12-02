@@ -6,7 +6,9 @@ Run the unmodified `TERA.exe` client locally or over LAN with native Bluehole/Pi
 
 ## Rust workspace
 
-On Windows with Rust 1.93 or later, run `cargo build --workspace --locked` and `cargo test --workspace --locked`. The Rust server currently supports encrypted login and character management. Use the .NET server for gameplay during the port. The GPUI launcher accepts `cargo run -p tera-launcher -- --client <path-to-TERA.exe>` from an interactive desktop. Run `cargo run -p tera-portal` for the HTTP portal.
+On Windows with Rust 1.93 or later, run `cargo build --workspace --locked` and `cargo test --workspace --locked`. The Rust server currently supports encrypted login, character management, a basic world visit and movement persistence. Use the .NET server for gameplay. From an interactive Windows desktop, run `cargo run -p tera-launcher -- --client <path-to-TERA.exe>`. The launcher can start the sibling `tera-server.exe`, save the client path, and query online status on localhost. Use `TERA_SERVER_EXE` to select the server executable and `TERA_STATUS_PORT` to override port 7802. Managed server output is recorded in `data/rust_server.log`.
+
+Run `cargo run -p tera-portal` for the standalone HTTP portal. For read-only DataCenter inspection, run `cargo run -p tera-datacenter -- --help`.
 
 ## Supported Client
 

@@ -86,6 +86,10 @@ Variable-length fields use absolute `uint16` offsets from byte 0 of the packet:
 | Items and equipment | Local `ItemData` exposes item category, requirements, stack limits, and `linkEquipmentId`. The existing local equipment route uses slot 1. Category-to-slot rules, linked stats, persistent shop transactions, and peer appearance updates require additional data and client evidence. |
 | Social contracts | `C_REQUEST_CONTRACT.1` includes a type, target name, and opaque data, and `S_REQUEST_CONTRACT.2` adds participants, a contract ID, and timing fields. Party membership currently has a local GM entry point. Native invitations still need confirmation of the party type, acceptance/cancellation packets, and expiry rules. [Request](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/C_REQUEST_CONTRACT.1.def) · [Server contract](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_REQUEST_CONTRACT.2.def) |
 
+## Rust interoperability
+
+A C# headless client exercised the Rust server on isolated ports and a disposable SQLite database. The test matched the encoded responses for version negotiation, arbiter login, populated lobby, character selection, login identity, topology, spawn and channel. It also checked the restored coordinates and heading, both scoped settings blobs, the visited-section list, and first-visit flags. Runtime opcode overlays translate the header at the transport boundary while typed codecs use the built-in opcode values.
+
 ## 8. Live First-Login Findings
 
 The original GF `115.02` client completed version check, login, topology loading, movement, and NPC contact. The trace shows `C_DIALOG_EVENT` immediately after the dialog response and the old server's corresponding `S_DIALOG_CLOSE`. It also confirms 21-byte `C_SHOW_ITEMLIST` requests and separate requests for coupon and claimable-item lists. The updated schemas, local behavior, and retest checklist are in [First Login and Client Panels](CLIENT_UI.md).

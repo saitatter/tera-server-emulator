@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use crate::Store;
+use rusqlite::{OptionalExtension, Result, params};
+use tera_protocol::packets::VisitedSectionEntry;
+
+pub enum SettingsOwner<'a> {
+    Account(&'a str),
+    Character(i32),
+}
+
+impl Store {
+    pub fn client_settings(&self, owner: SettingsOwner<'_>) -> Result<Option<Vec<u8>>> {
+        let value = match owner {
+            SettingsOwner::Account(name) => self.0.query_row(
+                "SELECT settings_blob FROM account_client_settings WHERE account_name=?1",
+                [name],
+                |row| row.get(0),
+            ),
+            SettingsOwner::Character(id) => self.0.query_row(
+                "SELECT settings_blob FROM character_client_settings WHERE character_id=?1",
+                [id],
+                |row| row.get(0),
+            ),
+        };
+        value.optional()
+    }
+
+    pub fn save_client_settings(&self, owner: SettingsOwner<'_>, data: &[u8]) -> Result<()> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        match owner {
+            SettingsOwner::Account(name) => self.0.execute(
+                "INSERT INTO account_client_settings(account_name,settings_blob) VALUES (?1,?2)
+                 ON CONFLICT(account_name) DO UPDATE SET settings_blob=excluded.settings_blob",
+                params![name, data],
+            )?,
+            SettingsOwner::Character(id) => self.0.execute(
+                "INSERT INTO character_client_settings(character_id,settings_blob) VALUES (?1,?2)
+                 ON CONFLICT(character_id) DO UPDATE SET settings_blob=excluded.settings_blob",
+                params![id, data],
+            )?,
+        };
+        Ok(())
+    }
+
+    pub fn visit_section(&self, id: i32, section: &VisitedSectionEntry) -> Result<bool> {
+        let changed = self.0.execute(
+            "INSERT INTO character_visited_sections(character_id,map_id,guard_id,section_id)
+             VALUES (?1,?2,?3,?4) ON CONFLICT(character_id,map_id,guard_id,section_id) DO NOTHING",
+            params![id, section.MapId, section.GuardId, section.SectionId],
+        )?;
+        Ok(changed != 0)
+    }
+
+    pub fn visited_sections(&self, id: i32) -> Result<Vec<VisitedSectionEntry>> {
+        let mut stmt = self.0.prepare(
+            "SELECT map_id,guard_id,section_id FROM character_visited_sections
+             WHERE character_id=?1 ORDER BY map_id,guard_id,section_id",
+        )?;
+        stmt.query_map([id], |row| {
+            Ok(VisitedSectionEntry {
+                MapId: row.get(0)?,
+                GuardId: row.get(1)?,
+                SectionId: row.get(2)?,
+            })
+        })?
+        .collect()
+    }
+}

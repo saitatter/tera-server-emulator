@@ -111,6 +111,8 @@ pub fn generate(target: &Path) {
     paths.sort();
     println!("cargo:rerun-if-changed=lobby.prot");
     paths.push("lobby.prot".into());
+    println!("cargo:rerun-if-changed=world.prot");
+    paths.push("world.prot".into());
     let mut out = String::new();
     let mut cases = String::new();
     for path in paths

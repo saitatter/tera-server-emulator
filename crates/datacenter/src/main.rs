@@ -1,28 +1,183 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use std::{collections::BTreeSet, env, fs, io};
-use tera_datacenter::{Document, GF_IV, GF_KEY, unpack};
-fn main() -> io::Result<()> {
-    let path = env::args_os()
-        .nth(1)
-        .or_else(|| env::var_os("TERA_DATACENTER_PATH"))
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "expected a DataCenter file path",
-            )
-        })?;
-    let document = Document::parse(unpack(fs::read(path)?, &GF_KEY, &GF_IV)?)?;
-    let sheets = document
-        .children(document.root()?)?
-        .map(|e| document.name(e))
-        .collect::<io::Result<BTreeSet<_>>>()?;
-    println!(
-        "Revision {}, {} sheet names",
-        document.version,
-        sheets.len()
-    );
-    for name in sheets {
-        println!("{name}");
+use std::{collections::BTreeSet, env, ffi::OsString, fs, io, path::PathBuf};
+use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, unpack};
+
+struct Options {
+    path: PathBuf,
+    sheet: Option<String>,
+    filter: Option<(String, String)>,
+    depth: usize,
+    limit: usize,
+}
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+impl Options {
+    fn parse(args: impl IntoIterator<Item = OsString>) -> io::Result<Self> {
+        let mut path = None;
+        let mut options = Self {
+            path: PathBuf::new(),
+            sheet: None,
+            filter: None,
+            depth: 2,
+            limit: 5,
+        };
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            if !arg.to_string_lossy().starts_with("--") {
+                if path.replace(arg).is_some() {
+                    return Err(invalid("Expected one DataCenter file"));
+                }
+                continue;
+            }
+            let value = args
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or_else(|| invalid(format!("Missing value for {}", arg.to_string_lossy())))?;
+            match arg.to_str() {
+                Some("--sheet") => options.sheet = Some(value),
+                Some("--where") => {
+                    let (key, value) = value
+                        .split_once('=')
+                        .filter(|(key, _)| !key.is_empty())
+                        .ok_or_else(|| invalid("Use --where field=value"))?;
+                    options.filter = Some((key.into(), value.into()));
+                }
+                Some("--depth") => {
+                    options.depth = value
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|depth| *depth <= 16)
+                        .ok_or_else(|| invalid("Depth must be between 0 and 16"))?
+                }
+                Some("--limit") => {
+                    options.limit = value
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|limit| (1..=1000).contains(limit))
+                        .ok_or_else(|| invalid("Limit must be between 1 and 1000"))?
+                }
+                _ => return Err(invalid(format!("Unknown option {}", arg.to_string_lossy()))),
+            }
+        }
+        if options.filter.is_some() && options.sheet.is_none() {
+            return Err(invalid("--where requires --sheet"));
+        }
+        options.path = path
+            .or_else(|| env::var_os("TERA_DATACENTER_PATH"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("client/S1Game/S1Data/DataCenter_Final_EUR.dat"));
+        Ok(options)
+    }
+}
+
+fn matches(doc: &Document, row: Element<'_>, key: &str, expected: &str) -> io::Result<bool> {
+    Ok(doc.attributes(row)?.into_iter().any(|(name, value)| {
+        name == key
+            && match value {
+                Value::Text(value) => value == expected,
+                Value::Integer(value) => expected.parse() == Ok(value),
+                Value::Float(value) => expected.parse() == Ok(value),
+                Value::Bool(value) => expected.parse() == Ok(value),
+            }
+    }))
+}
+
+fn dump(
+    out: &mut impl io::Write,
+    doc: &Document,
+    row: Element<'_>,
+    depth: usize,
+    max_depth: usize,
+    remaining: &mut usize,
+) -> io::Result<()> {
+    if *remaining == 0 {
+        return Ok(());
+    }
+    *remaining -= 1;
+    writeln!(
+        out,
+        "{:indent$}{} {:?}",
+        "",
+        doc.name(row)?,
+        doc.attributes(row)?,
+        indent = depth * 2
+    )?;
+    if depth < max_depth {
+        for child in doc.children(row)? {
+            if *remaining == 0 {
+                break;
+            }
+            dump(out, doc, child, depth + 1, max_depth, remaining)?;
+        }
     }
     Ok(())
+}
+
+fn inspect(out: &mut impl io::Write, doc: &Document, options: &Options) -> io::Result<()> {
+    let roots = doc.children(doc.root()?)?;
+    let Some(sheet) = &options.sheet else {
+        let sheets = roots
+            .map(|row| doc.name(row))
+            .collect::<io::Result<BTreeSet<_>>>()?;
+        writeln!(
+            out,
+            "Revision {}, {} sheet names",
+            doc.version,
+            sheets.len()
+        )?;
+        for name in sheets {
+            writeln!(out, "{name}")?;
+        }
+        return Ok(());
+    };
+
+    let mut matched = 0;
+    for root in roots {
+        if doc.name(root)? != *sheet {
+            continue;
+        }
+        let mut pending = vec![(root, 0)];
+        while let Some((row, depth)) = pending.pop() {
+            if options
+                .filter
+                .as_ref()
+                .map(|(key, value)| matches(doc, row, key, value))
+                .transpose()?
+                .unwrap_or(true)
+            {
+                let mut remaining = 1000;
+                dump(out, doc, row, 0, options.depth, &mut remaining)?;
+                matched += 1;
+                if matched == options.limit {
+                    return Ok(());
+                }
+            } else if depth < 32 {
+                let children: Vec<_> = doc.children(row)?.collect();
+                pending.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
+            }
+        }
+    }
+    if matched == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "No elements matched",
+        ));
+    }
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.iter().any(|arg| arg == "--help") {
+        println!(
+            "tera-datacenter [FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]"
+        );
+        return Ok(());
+    }
+    let options = Options::parse(args)?;
+    let document = Document::parse(unpack(fs::read(&options.path)?, &GF_KEY, &GF_IV)?)?;
+    inspect(&mut io::stdout().lock(), &document, &options)
 }

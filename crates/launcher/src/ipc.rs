@@ -150,7 +150,9 @@ impl Broker {
                 ptr::null(),
             );
             if hwnd.is_null() {
-                return Err(io::Error::last_os_error());
+                let error = io::Error::last_os_error();
+                UnregisterClassW(name, instance);
+                return Err(error);
             }
             Ok(Self(hwnd))
         }
@@ -174,6 +176,27 @@ impl Broker {
             );
         });
         Ok(id)
+    }
+
+    pub fn running(&self) -> usize {
+        CLIENTS.with_borrow_mut(|clients| {
+            clients.retain(|_, client| !matches!(client.process.try_wait(), Ok(Some(_))));
+            clients.len()
+        })
+    }
+
+    pub fn stop_clients(&self) -> io::Result<()> {
+        CLIENTS.with_borrow_mut(|clients| {
+            let mut last_error = None;
+            for client in clients.values_mut() {
+                if let Err(error) = client.process.kill()
+                    && !matches!(client.process.try_wait(), Ok(Some(_)))
+                {
+                    last_error = Some(error);
+                }
+            }
+            last_error.map_or(Ok(()), Err)
+        })
     }
 }
 impl Drop for Broker {

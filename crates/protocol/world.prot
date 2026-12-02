@@ -1,0 +1,66 @@
+packet S_LOGIN {
+    pad<4> Servants;
+    string Name;
+    blob Details;
+    blob Shape;
+    uint32 TemplateId;
+    uint64 GameId;
+    int32 ServerId = 2800;
+    int32 DbId;
+    int32 ActionMode;
+    bool Alive = true;
+    int32 Status;
+    int32 WalkSpeed = 50;
+    int32 RunSpeed = 150;
+    fixedbytes<8> Appearance;
+    bool Visible = true;
+    bool Second;
+    int16 Level;
+    pad<30> AwakeningGatheringAndPvp;
+    int64 Exp;
+    int64 LevelExp;
+    int64 NextLevelExp = 500;
+    pad<32> EpAndRest;
+    float ExpBonus = 1.0f;
+    float DropBonus = 1.0f;
+    fixedbytes<28> Equipped;
+    uint64 ServerTime;
+    pad<61> PvpBanTitleModelsAndDyes;
+    uint32 WeaponEnchant;
+    pad<5> TargetAndInfamy;
+    bool ShowFace = true;
+    fixedbytes<24> Styles;
+    int32 BodyDye;
+    bool ShowStyle = true;
+    int64 TitleCount;
+    int32 Appearance2;
+    float Scale = 1.0f;
+    int32 GuildLogo;
+}
+packet S_SELECT_USER {
+    byte Unknown1 = 1;
+    uint16 Unknown2;
+    uint64 Unknown3;
+}
+packet S_LOAD_TOPO {
+    int32 Zone;
+    float X;
+    float Y;
+    float Z;
+    bool DisableLoadingScreen;
+}
+packet S_SPAWN_ME {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    bool Alive = true;
+    bool Lord;
+}
+packet S_CURRENT_CHANNEL {
+    int32 Zone;
+    int32 Channel = 1;
+    int32 Density = 1;
+    int32 Type = 1;
+}

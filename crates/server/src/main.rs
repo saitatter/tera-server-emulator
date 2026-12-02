@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod lobby;
+mod status;
+mod world;
 use std::{
     env, io,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tera_crypto::Session;
-use tera_protocol::{field_u16, frame, invalid, opcode};
+use tera_protocol::{OpcodeMap, field_u16, frame, invalid, opcode};
+use tera_protocol::{packets::*, wire::Packet};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
+    sync::watch,
+    task::JoinSet,
 };
 
 async fn accept_keys(stream: &mut TcpStream) -> io::Result<Session> {
@@ -43,19 +48,134 @@ async fn read_frame(stream: &mut TcpStream, cipher: &mut tera_crypto::Pike) -> i
     cipher.apply(&mut bytes[4..]);
     Ok(bytes)
 }
-async fn serve(mut stream: TcpStream, name: &str, db: lobby::Database) -> io::Result<()> {
-    let mut crypto = accept_keys(&mut stream).await?;
+async fn send_frame(
+    stream: &mut TcpStream,
+    cipher: &mut tera_crypto::Pike,
+    opcodes: &OpcodeMap,
+    mut frame: Vec<u8>,
+) -> io::Result<()> {
+    let code = opcodes
+        .outgoing(field_u16(&frame, 2)?)
+        .ok_or_else(invalid)?;
+    frame[2..4].copy_from_slice(&code.to_le_bytes());
+    cipher.apply(&mut frame);
+    stream.write_all(&frame).await
+}
+
+async fn serve(
+    mut stream: TcpStream,
+    name: &str,
+    db: lobby::Database,
+    players: status::Players,
+    opcodes: &OpcodeMap,
+) -> io::Result<()> {
+    let mut crypto =
+        tokio::time::timeout(Duration::from_secs(10), accept_keys(&mut stream)).await??;
     let mut account: Option<String> = None;
+    let mut visit: Option<world::Visit> = None;
     loop {
-        let packet = read_frame(&mut stream, &mut crypto.inbound).await?;
-        let code = field_u16(&packet, 2)?;
+        let mut packet = read_frame(&mut stream, &mut crypto.inbound).await?;
+        let Some(code) = opcodes.incoming(field_u16(&packet, 2)?) else {
+            continue;
+        };
+        packet[2..4].copy_from_slice(&code.to_le_bytes());
+        if code == opcode::C_SELECT_USER && visit.is_none() {
+            if let Some(owner) = &account {
+                visit = world::Visit::select(db.clone(), players.clone(), owner.clone(), &packet)
+                    .await?;
+                if let Some(v) = &visit {
+                    for reply in v.load()? {
+                        send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+                    }
+                }
+            }
+            continue;
+        }
+        if matches!(
+            code,
+            opcode::C_LOAD_TOPO_FIN | opcode::C_PLAYER_LOCATION | opcode::C_RETURN_TO_LOBBY
+        ) {
+            if let Some(v) = &mut visit {
+                let mut replies = v.handle(code, &packet)?;
+                if code == opcode::C_LOAD_TOPO_FIN
+                    && !replies.is_empty()
+                    && let Some(owner) = account.as_ref()
+                {
+                    replies.extend(v.load_settings(owner.clone()).await?);
+                }
+                if code == opcode::C_RETURN_TO_LOBBY {
+                    visit.take();
+                }
+                for reply in replies {
+                    send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
+        }
+        match code {
+            opcode::C_SAVE_CLIENT_ACCOUNT_SETTING => {
+                if let Some(owner) = account.clone() {
+                    let request = C_SAVE_CLIENT_ACCOUNT_SETTING::decode(&packet)?;
+                    lobby::with_database(db.clone(), move |db| {
+                        db.save_client_settings(
+                            tera_database::SettingsOwner::Account(&owner),
+                            &request.Data,
+                        )
+                        .map_err(io::Error::other)
+                    })
+                    .await?;
+                }
+                continue;
+            }
+            opcode::C_SAVE_CLIENT_USER_SETTING => {
+                if let Some(v) = &visit {
+                    v.save_settings(&packet).await?;
+                }
+                continue;
+            }
+            opcode::C_VISIT_NEW_SECTION => {
+                if let Some(v) = &visit
+                    && v.entered()
+                {
+                    let reply = v.visit_section(&packet).await?;
+                    send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let system_replies = match code {
+            opcode::C_EXIT => {
+                visit.take();
+                vec![
+                    S_PREPARE_EXIT::default().encode()?,
+                    S_EXIT::default().encode()?,
+                ]
+            }
+            opcode::C_CANCEL_EXIT => vec![S_CANCEL_EXIT::default().encode()?],
+            opcode::C_CANCEL_RETURN_TO_LOBBY if visit.is_some() => {
+                vec![S_CANCEL_RETURN_TO_LOBBY::default().encode()?]
+            }
+            _ => Vec::new(),
+        };
+        if !system_replies.is_empty() {
+            for reply in system_replies {
+                send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+            }
+            if code == opcode::C_EXIT {
+                return Ok(());
+            }
+            continue;
+        }
         if lobby::handles(code) {
+            if visit.is_some() {
+                continue;
+            }
             if let Some(owner) = account.as_ref()
-                && let Some(mut reply) =
+                && let Some(reply) =
                     lobby::dispatch(db.clone(), owner.clone(), code, packet).await?
             {
-                crypto.outbound.apply(&mut reply);
-                stream.write_all(&reply).await?;
+                send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
             }
             continue;
         }
@@ -92,10 +212,23 @@ async fn serve(mut stream: TcpStream, name: &str, db: lobby::Database) -> io::Re
             _ => continue,
         };
         for (opcode, body) in replies {
-            let mut reply = frame(opcode, &body)?;
-            crypto.outbound.apply(&mut reply);
-            stream.write_all(&reply).await?;
+            let reply = frame(opcode, &body)?;
+            send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
         }
+    }
+}
+
+async fn shutdown(managed: bool) {
+    if managed {
+        // A pipe owned by the launcher closes on Stop or when the launcher exits.
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            let _ = sender.send(());
+        });
+        tokio::select! { _ = receiver => {}, _ = tokio::signal::ctrl_c() => {} }
+    } else {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }
 
@@ -110,6 +243,11 @@ async fn main() -> io::Result<()> {
         .unwrap_or_else(|_| "TeraEmu-115.02".into())
         .into();
     let listener = TcpListener::bind((host.as_str(), port)).await?;
+    let status_port = env::var("TERA_STATUS_PORT")
+        .ok()
+        .and_then(|v| v.parse::<u16>().ok())
+        .unwrap_or(7802);
+    let status_listener = TcpListener::bind(("127.0.0.1", status_port)).await?;
     let path = std::path::PathBuf::from(
         env::var_os("TERA_DB_PATH").unwrap_or_else(|| "data/tera.db".into()),
     );
@@ -119,17 +257,44 @@ async fn main() -> io::Result<()> {
     let db = Arc::new(std::sync::Mutex::new(
         tera_database::Store::open(&path).map_err(io::Error::other)?,
     ));
+    let path = env::var_os("TERA_OPCODE_MAP").map(std::path::PathBuf::from);
+    let opcodes = Arc::new(OpcodeMap::load(path.as_deref())?);
+    let players = status::Players::default();
+    let router = status::router(name.clone(), players.clone());
+    let status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
     eprintln!("Rust game server listening on {}", listener.local_addr()?);
+    let (closing, _) = watch::channel(false);
+    let shutdown = shutdown(env::args_os().any(|arg| arg == "--managed"));
+    tokio::pin!(shutdown);
+    let mut sessions = JoinSet::new();
     loop {
-        let (stream, _) = listener.accept().await?;
+        let (stream, _) = tokio::select! {
+            result = listener.accept() => result?,
+            _ = &mut shutdown => break,
+            Some(result) = sessions.join_next() => {
+                if let Err(e) = result { eprintln!("Session task ended: {e}"); }
+                continue;
+            }
+        };
         let name = Arc::clone(&name);
         let db = Arc::clone(&db);
-        tokio::spawn(async move {
-            if let Err(err) = serve(stream, &name, db).await
+        let players = players.clone();
+        let mut signal = closing.subscribe();
+        let opcodes = opcodes.clone();
+        sessions.spawn(async move {
+            let result = tokio::select! {
+                result = serve(stream, &name, db,players,&opcodes) => result,
+                _ = signal.changed() => Ok(()),
+            };
+            if let Err(err) = result
                 && err.kind() != io::ErrorKind::UnexpectedEof
             {
                 eprintln!("Session ended: {err}");
             }
         });
     }
+    closing.send_replace(true);
+    while sessions.join_next().await.is_some() {}
+    status_task.abort();
+    Ok(())
 }

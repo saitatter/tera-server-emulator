@@ -6,6 +6,8 @@
 
 The Cargo workspace under `crates/` has separate crates for transport crypto, generated protocol types, SQLite persistence, the DataCenter image, the game server, the HTTP portal and the GPUI launcher. The launcher owns the hidden Win32 message window on the GPUI thread and associates IPC replies with the client PID. Cargo generates protocol code into its build directory using the tracked opcode TSV and schemas.
 
+The Rust world visit owns an exclusive character reservation. Acknowledging topology registers its presence in a localhost-only status endpoint. The visit releases the reservation and saves position on lobby return, socket disconnect or managed shutdown. The launcher closes its child process's stdin pipe to request shutdown and polls the status endpoint independently of the visible window.
+
 ## Solution Layout
 
 ```text

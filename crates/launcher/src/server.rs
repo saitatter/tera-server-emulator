@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use crate::settings::Settings;
+use serde::Deserialize;
+use std::{
+    env,
+    fs::{self, File},
+    io,
+    os::windows::process::CommandExt,
+    process::{Child, Command, ExitStatus, Stdio},
+    time::Duration,
+};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub struct LocalServer(Child);
+
+impl LocalServer {
+    pub fn start(settings: &Settings) -> io::Result<Self> {
+        let exe = env::var_os("TERA_SERVER_EXE")
+            .map_or_else(
+                || env::current_exe().map(|exe| exe.with_file_name("tera-server.exe")),
+                |path| Ok(path.into()),
+            )?
+            .canonicalize()
+            .map_err(|e| {
+                io::Error::new(e.kind(), format!("Could not find tera-server.exe: {e}"))
+            })?;
+        let data = settings.root.join("data");
+        fs::create_dir_all(&data)?;
+        let output = File::options()
+            .create(true)
+            .append(true)
+            .open(data.join("rust_server.log"))?;
+        let child = Command::new(exe)
+            .current_dir(&settings.root)
+            .arg("--managed")
+            .env("TERA_PORT", settings.port.to_string())
+            .env("TERA_STATUS_PORT", settings.status_port.to_string())
+            .stdin(Stdio::piped())
+            .stdout(output.try_clone()?)
+            .stderr(output)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()?;
+        Ok(Self(child))
+    }
+
+    pub fn stop(&mut self) {
+        drop(self.0.stdin.take());
+    }
+
+    pub fn exit_status(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.0.try_wait()
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Status {
+    pub server: String,
+    pub online: usize,
+}
+
+pub fn status(port: u16) -> io::Result<Status> {
+    reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(2))
+        .build()
+        .and_then(|client| {
+            client
+                .get(format!("http://127.0.0.1:{port}/api/status"))
+                .send()?
+                .error_for_status()?
+                .json()
+        })
+        .map_err(io::Error::other)
+}

@@ -7,6 +7,20 @@ use tera_database::Store;
 use tera_protocol::{frame, invalid, opcode, packets::*, wire::Packet};
 
 pub type Database = Arc<Mutex<Store>>;
+
+pub async fn with_database<T: Send + 'static>(
+    db: Database,
+    action: impl FnOnce(&mut Store) -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    tokio::task::spawn_blocking(move || {
+        let mut db = db
+            .lock()
+            .map_err(|_| io::Error::other("database lock poisoned"))?;
+        action(&mut db)
+    })
+    .await
+    .map_err(io::Error::other)?
+}
 pub fn handles(code: u16) -> bool {
     matches!(
         code,
@@ -26,10 +40,7 @@ pub async fn dispatch(
     code: u16,
     packet: Vec<u8>,
 ) -> io::Result<Option<Vec<u8>>> {
-    tokio::task::spawn_blocking(move || {
-        let mut db = db
-            .lock()
-            .map_err(|_| io::Error::other("database lock poisoned"))?;
+    with_database(db, move |db| {
         let valid =
             |name: &str| !name.trim().is_empty() && (2..=16).contains(&name.encode_utf16().count());
         let reply = match code {
@@ -82,5 +93,4 @@ pub async fn dispatch(
         Ok(Some(reply))
     })
     .await
-    .map_err(io::Error::other)?
 }

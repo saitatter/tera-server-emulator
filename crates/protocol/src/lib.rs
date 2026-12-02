@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::io::{self, ErrorKind};
+mod map;
+pub use map::OpcodeMap;
 include!(concat!(env!("OUT_DIR"), "/opcode.rs"));
 pub mod wire;
 #[allow(non_camel_case_types, non_snake_case, unused_variables, clippy::all)]

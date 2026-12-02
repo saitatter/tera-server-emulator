@@ -4646,6 +4646,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-sys 0.61.2",
+ "zed-reqwest",
 ]
 
 [[package]]
@@ -4665,7 +4666,9 @@ version = "0.1.0"
 name = "tera-server"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "getrandom 0.3.4",
+ "serde",
  "tera-crypto",
  "tera-database",
  "tera-protocol",
@@ -4787,6 +4790,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",
@@ -5906,6 +5910,7 @@ dependencies = [
  "base64",
  "bytes",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "h2",

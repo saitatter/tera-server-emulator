@@ -134,7 +134,7 @@ pub struct JournalQuest {
     pub auto_complete: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestPosition {
     pub zone_id: i32,

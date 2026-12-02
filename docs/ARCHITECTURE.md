@@ -41,7 +41,7 @@ A full export also writes `image.dat`, the byte-exact unpacked image. This retai
 
 `tera-datacenter catalog` reads `image.dat` from a full extraction after checking its size and revision against `extraction_summary.json`. It writes deterministic `item_metadata.json`, `class_skills.json`, `player_skills.json`, `npc_skills.json` and `skills.tsv` into a new directory, then writes `catalog_manifest.json` with the format version, source revision and record counts. The item file includes category, level and cooldown maps. It includes the authored item level for entries with a cooldown and no equipment template.
 
-The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing the client image for those fields. For regular gameplay, copy them into a local copy of the complete normalized cache for the same DataCenter revision. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`. NPC templates, spawns, quests and other gameplay tables still come from the complete cache.
+The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing the client image for those fields. For regular gameplay, copy them into a local copy of the complete normalized cache for the same DataCenter revision. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`. Quests and other gameplay tables still come from the complete cache.
 
 | SkillData source | Projected fields |
 |---|---|
@@ -52,6 +52,10 @@ The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing
 | `Bullet` | Flight time, launch delay and visual skill for the Fireball category. The collision geometry remains the existing emulator estimate. |
 
 NPC attack groups retain unique eligible attacks in source order without the former eight-entry limit. The current NPC attack selector uses the configured reach and the first listed attack. The catalog retains additional impact geometry, projectile metadata, animation and chain fields for future runtime work.
+
+The catalog also writes `npcs.tsv`, `spawns.tsv` and `ambient_npcs.json`. The NPC table combines `NpcData` stats, shapes and quest phase fields with localized names from `StrSheet_Npc`. Standard spawn coordinates come from `StrSheet_NpcLoc` and `StrSheet_NpcLocManual`. The manifest counts standard spawns whose NPC template is missing.
+
+Ambient placement follows the existing territory projection. A compact, terrain-relative triangular fence supplies the spawn center, a nearby standard spawn identifies the continent and the NPC's authored direction supplies the packed heading. Patrol points use binary32 fused interpolation to match the verified .NET baseline. The Rust runtime loads ambient positions and headings. Patrol movement is a separate runtime milestone. [Reference interpolation](https://github.com/dotnet/runtime/blob/v9.0.10/src/libraries/System.Private.CoreLib/src/System/Runtime/Intrinsics/VectorMath.cs#L704-L709)
 
 ## Solution Layout
 

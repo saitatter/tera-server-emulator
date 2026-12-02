@@ -1,12 +1,20 @@
 # Session Handoff
 
+## Gameplay Fidelity v3: native NPC templates and spawns (2026-12-02)
+
+The Rust catalog now generates `npcs.tsv`, `spawns.tsv` and `ambient_npcs.json`. Verified revision `387463` matches the local schema 31 cache for 25,979 NPC templates, 42,002 standard spawns and 494 ambient placements. The ambient comparison includes headings and binary32 patrol coordinates. The manifest found zero standard spawns without a matching template. [Verification counts](STATUS.md#rust-datacenter-extraction)
+
+Rust formatting, workspace build, Clippy with warnings denied and all 49 Rust tests passed. The .NET solution built without warnings and all 71 tests passed. A disposable headless Rust server loaded the nine generated files with the remaining schema 31 tables and returned HTTP 200 on `/api/status` with the client image absent. Desktop verification remains open.
+
+Continue with native generation of quests, work objects and quest collections. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+
 ## Gameplay Fidelity v3: native player and NPC skill catalog (2026-12-02)
 
 The Rust catalog now generates `player_skills.json`, `npc_skills.json` and `skills.tsv`. Local GF revision `387463` matches the schema 31 cache field by field for the 46,660 player definitions and the 35,193 previously cached NPC attacks. The Rust output preserves 34,989 additional eligible NPC attacks after removing the eight-entry cap. A synthetic regression checks order, deduplication and retention of a ninth attack. Runtime support for additional attack selection, impact geometry and projectiles remains a separate milestone. [Verification counts](STATUS.md#rust-datacenter-extraction)
 
 Rust formatting, workspace build, Clippy with warnings denied and all 48 Rust tests passed. The .NET solution built without warnings and all 71 tests passed. A disposable headless Rust server loaded the six generated files with the remaining schema 31 tables and returned HTTP 200 on `/api/status` with the client image absent. Desktop verification remains open.
 
-Continue with native generation of NPC templates and spawns. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3) for the remaining milestones.
 
 ## Gameplay Fidelity v3: native item and class skill catalog (2026-12-02)
 

@@ -5,9 +5,10 @@ use std::{
     io,
 };
 
-use crate::{Document, ItemCatalog, Value, cache::SkillGrant};
+use crate::{Document, Element, ItemCatalog, Value, cache::SkillGrant};
 
 pub(crate) mod combat_skills;
+pub(crate) mod world_npcs;
 
 struct Attributes(Vec<(String, Value)>);
 
@@ -42,14 +43,61 @@ impl Attributes {
             _ => false,
         }
     }
+
+    fn integer(&self, name: &str, fallback: i32) -> i32 {
+        match self.value(name) {
+            Some(Value::Integer(value)) => *value as i32,
+            Some(Value::Text(text)) => text.trim().parse().unwrap_or(fallback),
+            _ => fallback,
+        }
+    }
+
+    fn float(&self, name: &str, fallback: f32) -> f32 {
+        match self.value(name) {
+            Some(Value::Float(value)) => *value,
+            Some(Value::Integer(value)) => *value as f32,
+            _ => fallback,
+        }
+    }
+}
+
+fn fields(doc: &Document, row: Option<Element<'_>>) -> io::Result<Attributes> {
+    Ok(Attributes(
+        row.map(|row| doc.attributes(row))
+            .transpose()?
+            .unwrap_or_default(),
+    ))
+}
+
+fn first_child<'a>(
+    doc: &'a Document,
+    parent: Option<Element<'a>>,
+    name: &str,
+) -> io::Result<Option<Element<'a>>> {
+    if let Some(parent) = parent {
+        for child in doc.children(parent)? {
+            if doc.name(child)? == name {
+                return Ok(Some(child));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn sheets<'a>(doc: &'a Document, name: &str) -> io::Result<Vec<Element<'a>>> {
+    let mut matching = Vec::new();
+    for sheet in doc.children(doc.root()?)? {
+        if doc.name(sheet)? == name {
+            matching.push(sheet);
+        }
+    }
+    Ok(matching)
 }
 
 fn rows(doc: &Document, sheet_name: &str, mut visit: impl FnMut(Attributes)) -> io::Result<()> {
-    for sheet in doc.children(doc.root()?)? {
-        if doc.name(sheet)? == sheet_name {
-            for entry in doc.children(sheet)? {
-                visit(Attributes(doc.attributes(entry)?));
-            }
+    for sheet in sheets(doc, sheet_name)? {
+        for entry in doc.children(sheet)? {
+            visit(fields(doc, Some(entry))?);
         }
     }
     Ok(())

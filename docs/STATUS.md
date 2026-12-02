@@ -10,6 +10,8 @@ The Rust catalog generated from revision `387463` matches all 94,724 item level 
 
 The combat projection matches all 46,660 player skill definitions, the base-rank index for 99 player templates and all 35,193 previously cached NPC attacks across 6,541 groups. The player comparison uses binary32 equality for floating-point values and treats absent and empty stage arrays equivalently, as the Rust loader does. Each prior NPC attack list matches the start of its corresponding Rust list. The Rust output retains another 34,989 eligible NPC attacks across 2,436 groups. Two runs produced byte-identical copies of all six catalog files. [Skill fields](ARCHITECTURE.md#runtime-catalog-generation)
 
+The NPC projection of revision `387463` matches all 25,979 NPC template rows and 42,002 standard spawn rows in the local schema 31 cache, including order and serialized TSV values. All standard spawns reference exported templates. All 494 ambient entries match, including their packed headings and binary32 coordinates. The 56 ambient entries with patrol paths have matching patrol coordinates. Two runs produced byte-identical copies of all nine catalog files. [NPC projection](ARCHITECTURE.md#runtime-catalog-generation)
+
 ## Rust port verification
 
 The Shadetree relog log identifies Argon Predator (`828:5000`) as the source of repeated 115 HP hits. NPC visibility now reaches the combat simulation after spawn frames have been written to the session. A desktop relog is still needed to verify rendering.

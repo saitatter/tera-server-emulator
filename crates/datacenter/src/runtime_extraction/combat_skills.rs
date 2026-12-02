@@ -7,10 +7,10 @@ use std::{
 
 use crate::{
     Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SkillAnimSeq, SkillArea,
-    SkillImpact, Value, combat::NpcSkillGroup,
+    SkillImpact, combat::NpcSkillGroup,
 };
 
-use super::Attributes;
+use super::{Attributes, fields, first_child, sheets};
 
 pub(crate) struct CombatSkills {
     pub(crate) players: Vec<PlayerSkill>,
@@ -21,10 +21,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
     let mut players = BTreeMap::new();
     let mut npcs = BTreeMap::<_, NpcSkillGroup>::new();
     let mut seen_attacks = HashSet::new();
-    for sheet in doc.children(doc.root()?)? {
-        if doc.name(sheet)? != "SkillData" {
-            continue;
-        }
+    for sheet in sheets(doc, "SkillData")? {
         let zone = fields(doc, Some(sheet))?.integer("huntingZoneId", 0);
         let zone = u16::try_from(zone.max(0))
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
@@ -63,31 +60,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
     })
 }
 
-fn fields(doc: &Document, row: Option<Element<'_>>) -> io::Result<Attributes> {
-    Ok(Attributes(
-        row.map(|row| doc.attributes(row))
-            .transpose()?
-            .unwrap_or_default(),
-    ))
-}
-
 impl Attributes {
-    fn integer(&self, name: &str, fallback: i32) -> i32 {
-        match self.value(name) {
-            Some(Value::Integer(value)) => *value as i32,
-            Some(Value::Text(text)) => text.trim().parse().unwrap_or(fallback),
-            _ => fallback,
-        }
-    }
-
-    fn float(&self, name: &str, fallback: f32) -> f32 {
-        match self.value(name) {
-            Some(Value::Float(value)) => *value,
-            Some(Value::Integer(value)) => *value as f32,
-            _ => fallback,
-        }
-    }
-
     fn float_or_text(&self, name: &str) -> f32 {
         let value = self.float(name, 0.0);
         if value <= 0.0 {
@@ -96,21 +69,6 @@ impl Attributes {
             value
         }
     }
-}
-
-fn first_child<'a>(
-    doc: &'a Document,
-    parent: Option<Element<'a>>,
-    name: &str,
-) -> io::Result<Option<Element<'a>>> {
-    if let Some(parent) = parent {
-        for child in doc.children(parent)? {
-            if doc.name(child)? == name {
-                return Ok(Some(child));
-            }
-        }
-    }
-    Ok(None)
 }
 
 fn time_rate(attrs: &Attributes, minimum: f32) -> f32 {

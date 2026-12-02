@@ -25,6 +25,8 @@ struct Manifest {
     player_template_skill_sets: usize,
     npc_skill_groups: usize,
     npc_attack_skills: usize,
+    #[serde(flatten)]
+    world_npcs: runtime_extraction::world_npcs::Counts,
 }
 
 fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usize> {
@@ -51,6 +53,7 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     runtime_extraction::items(&document, &mut items)?;
     let skills: BTreeMap<_, _> = runtime_extraction::skills(&document)?.into_iter().collect();
     let combat_skills = runtime_extraction::combat_skills::read(&document)?;
+    let world_npcs = runtime_extraction::world_npcs::WorldNpcs::read(&document)?;
 
     fs::create_dir(output)?;
     export::write_json(&output.join(ITEM_METADATA_FILE), &items)?;
@@ -59,10 +62,11 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     export::write_json(&output.join("npc_skills.json"), &combat_skills.npcs)?;
     let template_skill_sets =
         write_template_skills(&output.join("skills.tsv"), &combat_skills.players)?;
+    let world_npcs = world_npcs.write(output)?;
     export::write_json(
         &output.join("catalog_manifest.json"),
         &Manifest {
-            catalog_format_version: 2,
+            catalog_format_version: 3,
             extraction_format_version: source.format_version,
             datacenter_revision: source.datacenter_revision,
             equipment_levels: items.equipment.len(),
@@ -78,6 +82,7 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
                 .iter()
                 .map(|group| group.skills.len())
                 .sum(),
+            world_npcs,
         },
     )
 }

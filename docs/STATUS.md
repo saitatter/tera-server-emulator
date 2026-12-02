@@ -22,6 +22,8 @@ The format 7 GF catalog verified all 28 table checksums and the unpacked extract
 
 The GF `387463` coverage report counted 4,272 supported quest task projections, 2,822 unsupported tasks and 222 missing player skill references. The full export compared with itself in 11.0 seconds and reported all 651 sheet names unchanged. Comparing the selective item and equipment export against the full image took 4.5 seconds and found both sheets identical. Coverage reporting took 1.1 seconds. These are single local Release run measurements. The two-revision synthetic test exercises sheet addition, removal, value changes and string address relocation. [Catalog validation](ARCHITECTURE.md#catalog-validation)
 
+The Stepstone source audit verified the three configured work windows, teleport zones and client presentation scripts, and matched 24 configured NPC phase templates against GF revision `387463`. The raw work records omit their effect groups and the raw teleport rows omit coordinates and headings. Quest `59902` supplies the exact configured arrival coordinates in its next task. The corresponding `59910` tracker position differs from its configured arrival coordinates. The audited NPC rows omit the configured phase bounds and detection and leash values. Runtime rules stayed unchanged. [Stepstone source audit](PROTOCOL.md#stepstone-world-content-source-audit)
+
 ## Rust port verification
 
 Two Release samples against GF revision `387463` produced median times of **0.434 s** to read, unpack and parse the image, **51.1 s** to write the full export, **5.43 s** to generate and hash the catalog and **0.428 s** to load it. Both samples used the same local input and scratch location. [Benchmark method](ARCHITECTURE.md#datacenter-benchmark)

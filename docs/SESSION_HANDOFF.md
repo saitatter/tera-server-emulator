@@ -1,12 +1,18 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 Stepstone world-content source audit (2026-12-03)
+
+The installed DataCenter hash matched the verified GF `115.02` file. Selective extracts of revision `387463` confirmed the three configured work-object windows and teleport zones. The work records lack `WorkGroup` effects. The teleport rows lack positions and headings. Quest `59902` task 10 matches the configured arrival coordinates exactly. Quest `59910` task 3 supplies a different tracker position. The client also holds the relevant presentation scripts and the Shadetree movie group, while the inspected task and work bodies omit their server-side assignments. [Field-level evidence](PROTOCOL.md#stepstone-world-content-source-audit)
+
+The client contains all 24 configured phase templates and all five perception templates. The audited template rows lack phase fields and the five perception records have empty `Aggro` nodes. Keep the existing rules until authorized version-matched data or a desktop trace establishes the missing values. Use the existing encrypted Stepstone checkpoint to compare server packets and persisted quest state when checking additional evidence. The optional importer port remains on the roadmap.
+
 ## Gameplay Fidelity v3 runtime fallback reporting and benchmark (2026-12-03)
 
 The Rust server writes `data/fallback_usage.json` by default. It records player skill, NPC attack and quest travel defaults with the relevant catalog IDs. Encrypted tests cover aggregation, NPC timing and deduplication of blocked quest teleports. The isolated GF Stepstone checkpoint persisted task 10 of quest `59902` and entered zone `9827` with the previous heading. Its report recorded the retained heading for work object `81813` and estimated damage for NPC `827:5017` using attack `1106`. Desktop verification remains separate. [Verification details](STATUS.md#rust-port-verification)
 
 The benchmark example completed two Release samples against GF revision `387463`. The median was 0.434 s for unpacking and parsing, 51.1 s for full export, 5.43 s for catalog generation and hashing, and 0.428 s for runtime loading. Regeneration after the work-object ID change reproduced all 29 catalog files and the reference audit byte for byte. All 55 Rust tests and 71 .NET tests passed. Rust formatting, builds and Clippy with warnings denied passed, and the .NET solution built without warnings.
 
-Continue with the optional Rust world-content overlay importer and compare its output with the .NET tool. Use the fallback report when investigating field-level interpretation, starting with Stepstone travel headings and NPC combat formulas. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+Use the fallback report when investigating field-level interpretation. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
 
 ## Gameplay Fidelity v3: coverage reporting, sheet diff and CI (2026-12-02)
 

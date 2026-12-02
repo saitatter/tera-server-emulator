@@ -47,11 +47,12 @@ with tempfile.TemporaryDirectory() as temp:
     project = "benchmarks/csharp/CryptoBench.csproj"
     subprocess.check_call(["dotnet", "build", project, "-c", "Release", "--nologo"], cwd=root)
     cs = parse(run("dotnet", "benchmarks/csharp/bin/Release/net9.0/CryptoBench.dll"))
-    print("| Workload | Bytes | Variant | Median ns/op | C# / Rust |")
+    variants["C# .NET 10"] = parse(run("dotnet", "benchmarks/csharp/bin/Release/net10.0/CryptoBench.dll"))
+    print("| Workload | Bytes | Variant | Median ns/op | .NET 9 / variant |")
     print("|---|---:|---|---:|---:|")
     for key in cs:
         c = statistics.median(cs[key])
-        print(f"| {key[0]} | {key[1]} | C# | {c*1e9:.1f} | 1.00x |")
+        print(f"| {key[0]} | {key[1]} | C# .NET 9 | {c*1e9:.1f} | 1.00x |")
         for name, results in variants.items():
             r = statistics.median(results[key])
             print(f"| {key[0]} | {key[1]} | {name} | {r*1e9:.1f} | {c/r:.2f}x |")

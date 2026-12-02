@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
     ActorTemplate, CombatCatalog, ConfiguredNpcRule, Document, GF_IV, GF_KEY, GatheringNode,
@@ -28,6 +28,30 @@ pub struct RuntimeCatalog {
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
     quest_actors: Vec<QuestActor>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
+    shop_items: Vec<ShopCatalogItem>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ShopCatalogItem {
+    #[serde(alias = "templateId")]
+    pub template_id: u32,
+    #[serde(alias = "name", default)]
+    pub name: String,
+    #[serde(alias = "shopCategory", default)]
+    pub shop_category: String,
+    #[serde(alias = "rawCategory", default)]
+    pub raw_category: String,
+    #[serde(alias = "source", default)]
+    pub source: String,
+    #[serde(alias = "price", default)]
+    pub price: u32,
+    #[serde(alias = "amount", default = "default_shop_amount")]
+    pub amount: u32,
+}
+
+fn default_shop_amount() -> u32 {
+    1
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -422,6 +446,7 @@ impl RuntimeCatalog {
                 .into_iter()
                 .map(|work| (work.template_id, work))
                 .collect();
+        let shop_items: Vec<ShopCatalogItem> = read_json(&directory.join("shop_items.json"))?;
         let mut quests_by_territory: HashMap<_, Vec<_>> = HashMap::new();
         for quest in quests.values() {
             let zones: std::collections::BTreeSet<_> = quest
@@ -463,6 +488,7 @@ impl RuntimeCatalog {
             companion_items: HashMap::new(),
             gathering_nodes: HashMap::new(),
             quest_actors: Vec::new(),
+            shop_items,
         })
     }
 
@@ -550,6 +576,10 @@ impl RuntimeCatalog {
 
     pub fn work_object(&self, template_id: i32) -> Option<&QuestWorkObject> {
         self.work_objects.get(&template_id)
+    }
+
+    pub fn shop_items(&self) -> &[ShopCatalogItem] {
+        &self.shop_items
     }
 
     pub fn quests_for_npc(&self, npc: QuestNpc) -> impl Iterator<Item = &JournalQuest> {

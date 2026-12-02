@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::{collections::BTreeSet, env, ffi::OsString, fs, io, path::PathBuf};
-use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, unpack};
+use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, patcher, unpack};
 
 struct Options {
     path: PathBuf,
@@ -169,13 +169,69 @@ fn inspect(out: &mut impl io::Write, doc: &Document, options: &Options) -> io::R
     Ok(())
 }
 
+fn default_datacenter() -> PathBuf {
+    env::var_os("TERA_DATACENTER_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("client/S1Game/S1Data/DataCenter_Final_EUR.dat"))
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.iter().any(|arg| arg == "--help") {
         println!(
-            "tera-datacenter [FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]"
+            "tera-datacenter [FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]\n\
+             tera-datacenter find-string <NEEDLE> [DATACENTER_FILE]\n\
+             tera-datacenter patch-datacenter <PATCH_JSON> [DATACENTER_FILE]\n\
+             tera-datacenter restore-datacenter [DATACENTER_FILE]"
         );
         return Ok(());
+    }
+    if let Some(cmd) = args.first().and_then(|s| s.to_str()) {
+        match cmd {
+            "find-string" => {
+                let needle = args
+                    .get(1)
+                    .and_then(|s| s.to_str())
+                    .ok_or_else(|| invalid("Usage: find-string <NEEDLE> [DATACENTER_FILE]"))?;
+                let path = args
+                    .get(2)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(default_datacenter);
+                let raw = unpack(fs::read(&path)?, &GF_KEY, &GF_IV)?;
+                let offsets = patcher::find_utf16le(&raw, needle);
+                println!("Found {} occurrence(s) of {:?}", offsets.len(), needle);
+                for offset in offsets {
+                    println!("  0x{offset:08X}");
+                }
+                return Ok(());
+            }
+            "patch-datacenter" => {
+                let patch_json = args.get(1).map(PathBuf::from).ok_or_else(|| {
+                    invalid("Usage: patch-datacenter <PATCH_JSON> [DATACENTER_FILE]")
+                })?;
+                let path = args
+                    .get(2)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(default_datacenter);
+                let patches = patcher::load_patches(&patch_json)?;
+                let count = patcher::patch_file(&path, &patches)?;
+                println!(
+                    "Applied {count} string replacement(s) to {}",
+                    path.display()
+                );
+                return Ok(());
+            }
+            "restore-datacenter" => {
+                let path = args
+                    .get(1)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(default_datacenter);
+                patcher::restore_file(&path)?;
+                println!("Restored {} from backup.", path.display());
+                return Ok(());
+            }
+            _ => {}
+        }
     }
     let options = Options::parse(args)?;
     let document = Document::parse(unpack(fs::read(&options.path)?, &GF_KEY, &GF_IV)?)?;

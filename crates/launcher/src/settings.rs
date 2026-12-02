@@ -13,6 +13,7 @@ pub struct Settings {
     pub port: u16,
     pub language: String,
     pub account: String,
+    pub client_count: usize,
     #[serde(skip)]
     pub root: PathBuf,
     #[serde(skip)]
@@ -27,6 +28,7 @@ impl Default for Settings {
             port: 7801,
             language: "EUR".into(),
             account: "dev".into(),
+            client_count: 1,
             root: PathBuf::new(),
             status_port: 7802,
         }
@@ -71,13 +73,26 @@ impl Settings {
                     settings.port = value.parse().ok().filter(|&p| p != 0).ok_or_else(invalid)?
                 }
                 "--lang" => settings.language = value,
+                "--clients" => {
+                    settings.client_count = value
+                        .parse()
+                        .ok()
+                        .filter(|&n| (1..=4).contains(&n))
+                        .ok_or_else(invalid)?
+                }
                 _ => return Err(invalid()),
             }
         }
+        settings.client_count = settings.client_count.clamp(1, 4);
         if settings.client_exe_path.is_relative() {
             settings.client_exe_path = root.join(settings.client_exe_path);
         }
         Ok(settings)
+    }
+
+    pub fn set_client_count(&mut self, count: usize) -> io::Result<()> {
+        self.client_count = count.clamp(1, 4);
+        self.save_field("ClientCount", serde_json::to_value(self.client_count)?)
     }
 
     pub fn set_client(&mut self, client: PathBuf) -> io::Result<()> {
@@ -92,6 +107,12 @@ impl Settings {
                 "Select a Windows executable",
             ));
         }
+        self.save_field("ClientExePath", serde_json::to_value(&client)?)?;
+        self.client_exe_path = client;
+        Ok(())
+    }
+
+    fn save_field(&self, key: &str, value: serde_json::Value) -> io::Result<()> {
         let data = self.root.join("data");
         fs::create_dir_all(&data)?;
         let path = data.join("launcher_config.json");
@@ -106,11 +127,10 @@ impl Settings {
                 "Launcher settings must be a JSON object",
             )
         })?;
-        fields.insert("ClientExePath".into(), serde_json::to_value(&client)?);
+        fields.insert(key.into(), value);
         let temporary = path.with_extension("tmp");
         fs::write(&temporary, serde_json::to_vec_pretty(&config)?)?;
         fs::rename(temporary, path)?;
-        self.client_exe_path = client;
         Ok(())
     }
 }

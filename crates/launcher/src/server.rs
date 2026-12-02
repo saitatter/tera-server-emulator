@@ -68,10 +68,24 @@ impl LocalServer {
     }
 }
 
+#[derive(Clone, Deserialize)]
+pub struct OnlinePlayer {
+    pub name: String,
+    pub level: i32,
+    pub zone: i32,
+}
+
 #[derive(Deserialize)]
 pub struct Status {
     pub server: String,
     pub online: usize,
+    #[serde(default)]
+    pub players: Vec<OnlinePlayer>,
+}
+
+#[derive(Deserialize)]
+struct GmReply {
+    message: String,
 }
 
 pub fn status(port: u16) -> io::Result<Status> {
@@ -88,4 +102,30 @@ pub fn status(port: u16) -> io::Result<Status> {
                 .json()
         })
         .map_err(io::Error::other)
+}
+
+pub fn send_gm_command(port: u16, player: &str, command: &str) -> io::Result<String> {
+    let reply: GmReply = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(3))
+        .build()
+        .and_then(|client| {
+            client
+                .post(format!("http://127.0.0.1:{port}/api/gm/command"))
+                .json(&serde_json::json!({ "player": player, "command": command }))
+                .send()?
+                .json()
+        })
+        .map_err(io::Error::other)?;
+    Ok(reply.message)
+}
+
+pub fn tail_log(root: &std::path::Path, max_lines: usize) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(root.join("data/rust_server.log")) else {
+        return Vec::new();
+    };
+    let lines: Vec<String> = text.lines().map(ToOwned::to_owned).collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].to_vec()
 }

@@ -3,6 +3,7 @@ mod cache;
 mod combat;
 mod interactions;
 mod items;
+pub mod patcher;
 mod runtime_extraction;
 mod storefront;
 mod territory;
@@ -12,7 +13,7 @@ use aes::{
 };
 pub use cache::{
     JournalQuest, JournalTask, QuestNpc, QuestPosition, QuestReward, QuestRewardItem,
-    QuestWorkObject, RuntimeCatalog,
+    QuestWorkObject, RuntimeCatalog, ShopCatalogItem,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, LootRule, NpcBehaviorRule, NpcSpawn,

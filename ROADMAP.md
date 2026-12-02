@@ -22,8 +22,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Wire configured gathering routes, companion summoning and merchant opening through NPC dialogue.
 - [x] Wire quest acceptance by territory and reach objectives with transactional item effects and configured automatic completion.
 - [x] Port NPC quest dialogue and turn-in, quest marker reconciliation, work objects, movies, quest teleports, combat, NPC simulation, kill quests, loot drops, player death/revive, skill learning, mounts, abnormalities, and vitals regeneration.
-- [ ] Complete launcher settings, server management, multibox and admin UI in GPUI. Verify IPC and world entry on the Windows desktop before cutover.
-- [ ] Port the remaining maintenance tools and replace .NET entry points after parity verification.
+- [x] Port glyphs/crests, native mail/parcel UI, unstuck, local `/shop` HTTP UI & `/api/gm/command` bridge, GPUI launcher multiboxing/GM console/log viewer, and DataCenter UTF-16LE string patcher CLI (`find-string`, `patch-datacenter`, `restore-datacenter`).
+- [ ] Verify IPC, GPUI launcher, and full world gameplay on the Windows desktop with unmodified `TERA.exe` before retiring the .NET entry points.
 
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*
 - [x] .NET 9 solution scaffold under AGPL-3.0 (`Tera.Crypto`, `Tera.Protocol`, `Tera.Server`, `Tera.Portal`, `Tera.Launcher`)

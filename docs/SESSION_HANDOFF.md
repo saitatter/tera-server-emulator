@@ -1,5 +1,15 @@
 # Session Handoff
 
+## Rust migration completion: services, local /shop + GM bridge, GPUI launcher parity, and DataCenter CLI patcher (2026-12-02)
+
+Completed the remaining Rust migration items across server, database, GPUI launcher, and DataCenter CLI:
+- **Glyphs/Crests, Native Mail/Parcel & Unstuck**: Added `character_parcels` to SQLite (`crates/database/schema.sql`), transactional crest & parcel persistence in `crates/database/src/services.rs`, and `crates/server/src/services.rs` routing `C_CREST_APPLY`, `C_CREST_APPLY_LIST`, `C_CREST_DISAPPLY_ALL`, `C_LIST_PARCEL`, `C_SHOW_PARCEL_MESSAGE`, `C_RECV_PARCEL`, `C_DELETE_PARCEL`, `C_SHOW_AWESOMIUMWEB_SHOP`, `C_REQUEST_COUPON_LIST`, and `C_TELEPORT_TO_VILLAGE`.
+- **Local `/shop` HTTP UI & GM Bridge**: Loaded `shop_items.json` into `RuntimeCatalog` and extended `crates/server/src/status.rs` with `GET /shop`, `GET /api/shop/catalog`, `POST /api/shop/buy` (live inventory delivery + system chat), and `POST /api/gm/command` (`!item`, `!gold`, `!mail`, `!announce`).
+- **GPUI Launcher Parity (`crates/launcher`)**: Added persistent 1–4 client multiboxing (`--clients` / `ClientCount`, per-PID `WM_COPYDATA` accounts), live online player roster, GM Console quick actions wired to `/api/gm/command`, and a live `data/rust_server.log` viewer.
+- **DataCenter Maintenance CLI (`crates/datacenter`)**: Ported UTF-16LE in-place string patcher with `.orig.bak` backup and structural parse verification (`find-string`, `patch-datacenter`, `restore-datacenter`).
+- **Verification**: `cargo fmt --all -- --check`, `cargo build --workspace --locked`, `cargo test --workspace --locked` (**34 Rust tests**, including 19 encrypted server tests and UTF-16LE patcher unit tests), and `cargo clippy --workspace --all-targets -- -D warnings` all passed with zero warnings.
+- **Next step**: Live Windows desktop verification of `tera-launcher` + `tera-server` with unmodified `TERA.exe` (GF `115.02`) before retiring the .NET baseline.
+
 ## Rust combat, NPC simulation, quest markers, work objects, and timed effects (2026-12-02)
 
 Rust now covers the core gameplay loop end-to-end with encrypted headless verification:

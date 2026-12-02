@@ -163,7 +163,21 @@ impl Broker {
         }
     }
 
-    pub fn launch(&self, settings: &Settings) -> io::Result<u32> {
+    pub fn launch_multibox(&self, settings: &Settings) -> io::Result<Vec<u32>> {
+        let count = settings.client_count.clamp(1, 4);
+        let mut ids = Vec::with_capacity(count);
+        for index in 0..count {
+            let account = if index == 0 {
+                settings.account.clone()
+            } else {
+                format!("{}{}", settings.account, index + 1)
+            };
+            ids.push(self.launch_with_account(settings, account)?);
+        }
+        Ok(ids)
+    }
+
+    pub fn launch_with_account(&self, settings: &Settings, account: String) -> io::Result<u32> {
         let exe = settings.client_exe_path.canonicalize()?;
         let process = Command::new(&exe)
             .current_dir(exe.parent().unwrap())
@@ -176,7 +190,7 @@ impl Broker {
                 id,
                 Client {
                     process,
-                    account: settings.account.clone(),
+                    account,
                     servers: server_list(settings),
                 },
             );

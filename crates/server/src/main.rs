@@ -14,6 +14,7 @@ mod merchant;
 mod npcs;
 mod party;
 mod peers;
+mod services;
 mod social;
 mod status;
 mod territory;
@@ -107,6 +108,7 @@ struct ServerContext {
     npcs: npcs::WorldNpcs,
     opcodes: Arc<OpcodeMap>,
     catalog: Arc<RuntimeCatalog>,
+    status_port: u16,
 }
 
 async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
@@ -118,6 +120,7 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
         npcs,
         opcodes,
         catalog,
+        status_port,
     } = ctx;
     let name = name.as_ref();
     let opcodes = opcodes.as_ref();
@@ -368,6 +371,23 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                     {
                         send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                     }
+                }
+            }
+            continue;
+        }
+        if handlers::Registry::has(code, handlers::Handler::Services) {
+            if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
+                for reply in services::dispatch(
+                    db.clone(),
+                    catalog.clone(),
+                    active,
+                    status_port,
+                    code,
+                    &packet,
+                )
+                .await?
+                {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
             }
             continue;
@@ -638,7 +658,12 @@ async fn main() -> io::Result<()> {
         catalog.load_gameplay_rules(std::path::Path::new(&path))?;
     }
     let catalog = Arc::new(catalog);
-    let router = status::router(name.clone(), players.clone());
+    let router = status::router(status::HttpState {
+        server: name.clone(),
+        players: players.clone(),
+        db: db.clone(),
+        catalog: catalog.clone(),
+    });
     let status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
     eprintln!("Rust game server listening on {}", listener.local_addr()?);
     let (closing, _) = watch::channel(false);
@@ -682,6 +707,7 @@ async fn main() -> io::Result<()> {
             npcs: world_npcs.clone(),
             opcodes: opcodes.clone(),
             catalog: catalog.clone(),
+            status_port,
         };
         let mut signal = closing.subscribe();
         sessions.spawn(async move {

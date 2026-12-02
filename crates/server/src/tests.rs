@@ -170,6 +170,7 @@ async fn host_test_world(
                 npcs: world_npcs.clone(),
                 opcodes: opcodes.clone(),
                 catalog: catalog.clone(),
+                status_port: 7802,
             };
             sessions.spawn(async move { serve(socket, ctx).await });
         }

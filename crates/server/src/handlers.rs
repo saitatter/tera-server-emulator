@@ -41,6 +41,7 @@ type GameStatPingPacket = RawPacket<{ opcode::C_REQUEST_GAMESTAT_PING }>;
 type GuardPolicyPacket = RawPacket<{ opcode::C_GUARD_PK_POLICY }>;
 type ServerTimePacket = RawPacket<{ opcode::C_SERVER_TIME }>;
 type DashLocationPacket = RawPacket<{ opcode::C_NOTIFY_LOCATION_IN_DASH }>;
+type WebShopPacket = RawPacket<{ opcode::C_SHOW_AWESOMIUMWEB_SHOP }>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
@@ -55,6 +56,7 @@ pub enum Handler {
     Merchant,
     Inventory,
     Journal,
+    Services,
     AccountSettings,
     UserSettings,
     SectionVisit,
@@ -138,6 +140,16 @@ impl Registry {
             C_CANCEL_QUEST => C_CANCEL_QUEST => Journal,
             C_TOGGLE_TASK_INFO_WINDOW => C_TOGGLE_TASK_INFO_WINDOW => Journal,
             C_SKILL_LEARN_REQUEST => C_SKILL_LEARN_REQUEST => Journal,
+            C_CREST_APPLY => C_CREST_APPLY => Services,
+            C_CREST_APPLY_LIST => C_CREST_APPLY_LIST => Services,
+            C_CREST_DISAPPLY_ALL => C_CREST_DISAPPLY_ALL => Services,
+            C_LIST_PARCEL => C_LIST_PARCEL => Services,
+            C_SHOW_PARCEL_MESSAGE => C_SHOW_PARCEL_MESSAGE => Services,
+            C_RECV_PARCEL => C_RECV_PARCEL => Services,
+            C_DELETE_PARCEL => C_DELETE_PARCEL => Services,
+            C_SHOW_AWESOMIUMWEB_SHOP => WebShopPacket => Services,
+            C_REQUEST_COUPON_LIST => C_REQUEST_COUPON_LIST => Services,
+            C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Services,
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,

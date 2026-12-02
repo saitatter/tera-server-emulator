@@ -316,6 +316,75 @@ impl Visit {
             .equipment(self.character().Id, appearance)
     }
 
+    pub fn build_stat_update(&self, item_level: f32) -> S_PLAYER_STAT_UPDATE {
+        let vitals = self.vitals();
+        let level = self.character().Level.max(1);
+        let power = 50 + level * 2;
+        let endurance = 50 + level * 2;
+        let atk_min = 80 + level * 25;
+        let atk_max = 120 + level * 35;
+        let def = 80 + level * 15;
+        S_PLAYER_STAT_UPDATE {
+            Hp: vitals.hp,
+            Mp: vitals.mp,
+            MaxHp: vitals.max_hp,
+            MaxMp: vitals.max_mp,
+            Power: power,
+            Endurance: endurance,
+            TotalAttack: atk_max,
+            TotalDefense: def,
+            AttackMin: atk_min,
+            AttackMax: atk_max,
+            AttackPhysicalMin: atk_min,
+            AttackPhysicalMax: atk_max,
+            AttackMagicalMin: atk_min,
+            AttackMagicalMax: atk_max,
+            Defense: def,
+            DefensePhysical: def,
+            DefenseMagical: def,
+            RunSpeedBonus: if self.mount_id != 0 { 130 } else { 0 },
+            Level: level as u16,
+            TrueLevel: level,
+            Alive: vitals.hp > 0,
+            Condition: 120,
+            ConditionMax: 120,
+            Stamina: 1000,
+            StaminaMax: 1000,
+            ItemLevel: item_level,
+            ItemLevelInventory: item_level,
+            AdventureCoins: 1000,
+            AdventureCoinsMax: 1000,
+            ..Default::default()
+        }
+    }
+
+    pub fn initial_vitals_packets(&self, item_level: f32) -> io::Result<Vec<Vec<u8>>> {
+        let vitals = self.vitals();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        Ok(vec![
+            frame(opcode::S_SERVER_TIME, &now.to_le_bytes())?,
+            frame(opcode::S_GUARD_PK_POLICY, &[1])?,
+            self.build_stat_update(item_level).encode()?,
+            S_PLAYER_CHANGE_STAMINA {
+                Current: 1000,
+                Max: 1000,
+                ..Default::default()
+            }
+            .encode()?,
+            S_PLAYER_CHANGE_MP {
+                Current: vitals.mp,
+                Max: vitals.max_mp,
+                Diff: 0,
+                Type: 0,
+                Target: self.game_id(),
+                Source: self.game_id(),
+            }
+            .encode()?,
+        ])
+    }
+
     pub fn vitals(&self) -> Vitals {
         let c = self.character();
         if self.entered

@@ -69,6 +69,11 @@ impl TestClient {
             .await;
         client.expect(opcode::S_SPAWN_ME).await;
         client.expect(opcode::S_CURRENT_CHANNEL).await;
+        client.expect(opcode::S_SERVER_TIME).await;
+        client.expect(opcode::S_GUARD_PK_POLICY).await;
+        client.expect(opcode::S_PLAYER_STAT_UPDATE).await;
+        client.expect(opcode::S_PLAYER_CHANGE_STAMINA).await;
+        client.expect(opcode::S_PLAYER_CHANGE_MP).await;
         client.expect(opcode::S_INVEN_USERDATA).await;
         client.expect(opcode::S_ITEMLIST).await;
         client.expect(opcode::S_ITEMLIST).await;
@@ -81,6 +86,7 @@ impl TestClient {
         client.completed = client.receive().await;
         client.journal = client.receive().await;
         client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
+        client.expect(opcode::S_CREST_INFO).await;
         client.expect(opcode::S_VISITED_SECTION_LIST).await;
         client.expect(opcode::S_USER_BLOCK_LIST).await;
         client

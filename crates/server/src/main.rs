@@ -222,9 +222,17 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                     && !replies.is_empty()
                     && let Some(owner) = account.as_ref()
                 {
+                    let item_level = inventory::current_item_level(
+                        db.clone(),
+                        catalog.clone(),
+                        v.character().Id,
+                    )
+                    .await?;
+                    replies.extend(v.initial_vitals_packets(item_level)?);
                     territory::apply(db.clone(), catalog.clone(), v, None).await?;
                     replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
                     replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
+                    replies.push(services::crest_info(db.clone(), v.character().Id).await?);
                     replies.extend(v.load_settings(owner.clone()).await?);
                     replies.push(
                         social::initial_block_list(db.clone(), players.clone(), v.character().Id)

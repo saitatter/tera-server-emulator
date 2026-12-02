@@ -522,6 +522,24 @@ fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
     }
 }
 
+pub async fn current_item_level(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    owner: i32,
+) -> io::Result<f32> {
+    with_database(db, move |db| {
+        let inventory = Inventory {
+            db,
+            catalog,
+            owner,
+            game_id: 0,
+            owner_name: String::new(),
+        };
+        Ok(inventory.item_level(&inventory.equipment()?))
+    })
+    .await
+}
+
 pub async fn initial(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

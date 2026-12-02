@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::online::{Players, find_player};
+use crate::{lobby::Database, npcs::GOLD_ITEM_ID, social::system_chat};
 use axum::{
     Json, Router,
     extract::{Query, State},
@@ -7,100 +9,31 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 use tera_datacenter::{RuntimeCatalog, ShopCatalogItem};
-use tera_protocol::packets::{S_SPAWN_NPC, S_SPAWN_USER};
-use tokio::sync::mpsc;
-
-use crate::{lobby::Database, npcs::GOLD_ITEM_ID, social::system_chat};
-
-#[derive(Clone, Serialize)]
-pub struct Player {
-    #[serde(skip)]
-    pub id: i32,
-    pub name: String,
-    pub zone: i32,
-    pub level: i32,
-    #[serde(serialize_with = "rounded")]
-    pub x: f32,
-    #[serde(serialize_with = "rounded")]
-    pub y: f32,
-    #[serde(serialize_with = "rounded")]
-    pub z: f32,
-    #[serde(skip)]
-    pub class: i32,
-    #[serde(skip)]
-    pub race: i32,
-    #[serde(skip)]
-    pub gender: i32,
-    #[serde(skip)]
-    pub hp: i64,
-    #[serde(skip)]
-    pub mp: i32,
-    #[serde(skip)]
-    pub max_hp: i64,
-    #[serde(skip)]
-    pub max_mp: i32,
-    #[serde(skip)]
-    pub mailbox: mpsc::Sender<Vec<u8>>,
-    #[serde(skip)]
-    pub avatar: Arc<S_SPAWN_USER>,
-    #[serde(skip)]
-    pub heading: i16,
-    #[serde(skip)]
-    pub displayed: BTreeSet<i32>,
-    #[serde(skip)]
-    pub companion: Option<S_SPAWN_NPC>,
-    #[serde(skip)]
-    pub displayed_companions: BTreeMap<i32, u64>,
-}
-
-fn rounded<S: serde::Serializer>(value: &f32, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_f32((value * 10.0).round_ties_even() / 10.0)
-}
-
-impl Player {
-    pub fn game_id(&self) -> u64 {
-        game_id(self.id)
-    }
-}
-
-pub fn game_id(id: i32) -> u64 {
-    0x0000_8000_0000_0000 | u64::from(id as u32)
-}
-
-#[derive(Default)]
-pub struct Online {
-    pub players: BTreeMap<i32, Player>,
-    pub solo_zones: BTreeSet<i32>,
-}
-
-impl Online {
-    pub fn same_space(&self, first: &Player, second: &Player) -> bool {
-        first.zone == second.zone && !self.solo_zones.contains(&first.zone)
-    }
-}
-
-pub type Players = Arc<Mutex<Online>>;
-
-pub fn find_player(players: &Players, name: &str) -> Option<Player> {
-    players
-        .lock()
-        .unwrap()
-        .players
-        .values()
-        .find(|player| player.name.eq_ignore_ascii_case(name))
-        .cloned()
-}
 
 #[derive(Serialize)]
 struct Status {
     server: String,
     online: usize,
-    players: Vec<Player>,
+    players: Vec<PlayerStatus>,
+}
+
+#[derive(Serialize)]
+struct PlayerStatus {
+    name: String,
+    zone: i32,
+    level: i32,
+    #[serde(serialize_with = "rounded")]
+    x: f32,
+    #[serde(serialize_with = "rounded")]
+    y: f32,
+    #[serde(serialize_with = "rounded")]
+    z: f32,
+}
+
+fn rounded<S: serde::Serializer>(value: &f32, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_f32((value * 10.0).round_ties_even() / 10.0)
 }
 
 #[derive(Clone)]
@@ -160,7 +93,14 @@ async fn status(State(state): State<HttpState>) -> Json<Status> {
         .unwrap()
         .players
         .values()
-        .cloned()
+        .map(|player| PlayerStatus {
+            name: player.name.clone(),
+            zone: player.zone,
+            level: player.level,
+            x: player.x,
+            y: player.y,
+            z: player.z,
+        })
         .collect();
     Json(Status {
         server: state.server.to_string(),
@@ -485,3 +425,28 @@ function load(){
 load();
 </script>
 </body></html>"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::to_bytes, response::IntoResponse};
+
+    #[tokio::test]
+    async fn status_json_preserves_public_fields_and_coordinate_rounding() {
+        let response = Json(Status {
+            server: "LAN".into(),
+            online: 1,
+            players: vec![PlayerStatus {
+                name: "Alice".into(),
+                zone: 5,
+                level: 2,
+                x: 1.25,
+                y: -3.75,
+                z: 2.06,
+            }],
+        })
+        .into_response();
+        let body = to_bytes(response.into_body(), 1024).await.unwrap();
+        assert_eq!(&body[..], br#"{"server":"LAN","online":1,"players":[{"name":"Alice","zone":5,"level":2,"x":1.2,"y":-3.8,"z":2.1}]}"#);
+    }
+}

@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Rust modularity implementation (2026-12-02)
+
+Gameplay and HTTP now share online player state through `server::online`. HTTP snapshots copy only the six public player fields. Combat and quest rewards share `server::progression`. The database parcel module owns mailbox persistence and uses one row decoder for list and detail queries. Launcher state owns polling and processes, while GPUI components, tabs and panels live under `launcher/src/views`.
+
+All 40 Rust tests and 71 .NET tests passed. Rust formatting, workspace build, Clippy with warnings denied and the .NET build passed. The Rust build used a separate output directory because the running server and launcher held the default executables open. Desktop verification of tab switching, pagination and session controls is pending.
+
 ## Rust new-character onboarding fixes: lobby starter gear, full initial vitals, and opening quest 59901 (2026-12-02)
 
 Fixed four Rust onboarding regressions surfaced during live desktop testing on GF `115.02`:

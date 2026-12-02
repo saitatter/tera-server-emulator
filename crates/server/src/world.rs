@@ -8,8 +8,8 @@ use crate::{
     gathering::Gathering,
     lobby::{Database, with_database},
     npcs::{WorldSpace, broadcast_space_except},
+    online::{Player, Players, game_id},
     party::Parties,
-    status::{Player, Players, game_id},
     vitals::Vitals,
     work_objects::WorkObjects,
 };

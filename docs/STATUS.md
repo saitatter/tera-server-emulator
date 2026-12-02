@@ -2,6 +2,8 @@
 
 ## Rust port verification
 
+The modularity refactor passed all 40 Rust tests. New regression coverage checks the status JSON fields and coordinate rounding, exact and multiple level thresholds, and parcel rollback and single payout after retry. The extracted GPUI views compile on Windows. Interactive verification of those views is pending.
+
 The Rust storefront handler verified native type 9 contracts, mixed purchase and sale baskets, server pricing, no extra charge when repeating a commit against an empty basket, and rollback for stale sale slots, insufficient funds or a full inventory. It closes the contract when the character leaves the configured range. The checks use encrypted headless clients and disposable SQLite state.
 
 Quest progression and enchanting persistence pass transactional regression tests. Configured enchanting, catalog-driven health/mana potions, and companion registration through item use pass encrypted-client tests.

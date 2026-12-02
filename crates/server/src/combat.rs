@@ -1108,7 +1108,7 @@ async fn on_monster_killed(
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, "character progression missing")
             })?;
-        let next = dialog::calculate_progression(current, gained_exp, 0, class);
+        let next = crate::progression::calculate_progression(current, gained_exp, 0, class);
         store
             .save_progression(owner, next)
             .map_err(io::Error::other)?;
@@ -1204,7 +1204,7 @@ async fn credit_kill_objectives(
                         .ok_or_else(|| {
                             io::Error::new(io::ErrorKind::NotFound, "character progression missing")
                         })?;
-                    Some(dialog::calculate_progression(
+                    Some(crate::progression::calculate_progression(
                         current,
                         reward.exp,
                         reward.money,

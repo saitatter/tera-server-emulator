@@ -261,9 +261,9 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     assert_eq!((aggro.Target, aggro.Status), (wolf.GameId, 1));
     client.expect(opcode::S_ACTION_STAGE).await;
     let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
-    assert_eq!((hit.Source, hit.Target), (wolf.GameId, status::game_id(1)));
+    assert_eq!((hit.Source, hit.Target), (wolf.GameId, online::game_id(1)));
     let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
-    assert_eq!((hp.Target, hp.CurHp), (status::game_id(1), 0));
+    assert_eq!((hp.Target, hp.CurHp), (online::game_id(1), 0));
     client.expect(opcode::S_ACTION_END).await;
     let dead = client.receive::<S_CREATURE_LIFE>().await;
     assert!(!dead.Alive);
@@ -318,7 +318,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
         })
         .await;
     let mounted = client.receive::<S_MOUNT_VEHICLE>().await;
-    assert_eq!((mounted.GameId, mounted.Id), (status::game_id(1), 214));
+    assert_eq!((mounted.GameId, mounted.Id), (online::game_id(1), 214));
     client
         .send(C_START_SKILL {
             SkillId: (1u64 << 28) | 10100,
@@ -333,7 +333,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
         .await;
     assert_eq!(
         client.receive::<S_UNMOUNT_VEHICLE>().await.GameId,
-        status::game_id(1)
+        online::game_id(1)
     );
     client.expect(opcode::S_USER_STATUS).await;
     client.expect(opcode::S_ACTION_STAGE).await;
@@ -357,7 +357,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     let refresh = client.receive::<S_ABNORMALITY_REFRESH>().await;
     assert_eq!(refresh.Id, 98270001);
     let ended = client.receive::<S_ABNORMALITY_END>().await;
-    assert_eq!((ended.Target, ended.Id), (status::game_id(1), 98270001));
+    assert_eq!((ended.Target, ended.Id), (online::game_id(1), 98270001));
 
     drop(client);
     server.await.unwrap();

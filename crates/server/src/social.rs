@@ -7,8 +7,8 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     lobby::{Database, with_database},
+    online::{Players, find_player},
     party::Parties,
-    status::{Players, find_player},
     world::Visit,
 };
 

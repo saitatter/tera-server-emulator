@@ -7,7 +7,7 @@ use tera_protocol::{
     wire::Packet,
 };
 
-use crate::status::Online;
+use crate::online::Online;
 
 impl Online {
     pub fn equipment(&mut self, actor: i32, change: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
@@ -136,7 +136,7 @@ impl Online {
         let viewer = self.players.get_mut(&viewer).unwrap();
         if viewer.displayed.contains(&actor) {
             let packet = S_DESPAWN_USER {
-                GameId: crate::status::game_id(actor),
+                GameId: crate::online::game_id(actor),
                 ..Default::default()
             };
             if viewer.mailbox.try_send(packet.encode()?).is_ok() {
@@ -160,7 +160,7 @@ impl Online {
         for viewer in self.players.values_mut() {
             if viewer.displayed.remove(&actor) {
                 let packet = S_DESPAWN_USER {
-                    GameId: crate::status::game_id(actor),
+                    GameId: crate::online::game_id(actor),
                     ..Default::default()
                 };
                 if let Ok(frame) = packet.encode() {

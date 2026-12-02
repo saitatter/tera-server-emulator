@@ -2,17 +2,19 @@
 mod contacts;
 mod inventory;
 mod journal;
+mod parcels;
 mod quest_progress;
 mod services;
 mod settings;
 pub use contacts::{Contact, ContactList};
 pub use inventory::{Container, Item, ItemSlot, MoveItem};
 pub use journal::SavedQuest;
+pub use parcels::Parcel;
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestItemChange, QuestStart, QuestTransition, QuestTravel,
 };
 use rusqlite::{Connection, Result, params};
-pub use services::{Parcel, SaleStack};
+pub use services::SaleStack;
 pub use settings::SettingsOwner;
 use std::{collections::HashSet, path::Path};
 use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};

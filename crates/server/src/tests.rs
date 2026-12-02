@@ -149,7 +149,7 @@ async fn host_test_world(
     connections: usize,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let opcodes = Arc::new(OpcodeMap::load(None).unwrap());
-    let players = status::Players::default();
+    let players = online::Players::default();
     players.lock().unwrap().solo_zones.extend(solo_zone);
     let parties = party::Parties::default();
     let world_npcs = npcs::WorldNpcs::default();

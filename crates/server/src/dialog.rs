@@ -13,9 +13,9 @@ use crate::{
     lobby::{Database, with_database},
     merchant,
     npcs::WorldNpcs,
+    progression::calculate_progression,
     social::system_chat,
     territory,
-    vitals::Vitals,
     world::Visit,
 };
 
@@ -1151,41 +1151,4 @@ fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
         }
     }
     changes
-}
-
-pub(crate) fn calculate_progression(
-    current: CharacterProgression,
-    gained_exp: i64,
-    money_delta: i64,
-    class: i32,
-) -> CharacterProgression {
-    let old_level = current.level;
-    let mut level = old_level;
-    let mut exp = current.exp;
-    if gained_exp > 0 && level < 70 {
-        exp = exp.saturating_add(gained_exp);
-        while level < 70 {
-            let threshold = (500.0 * f64::from(level.max(1)).powf(2.2)).round_ties_even() as i64;
-            if exp < threshold {
-                break;
-            }
-            exp -= threshold;
-            level += 1;
-        }
-        if level == 70 {
-            exp = 0;
-        }
-    }
-    let vitals = if level > old_level {
-        Vitals::from_saved(class, level, 0, i32::MAX)
-    } else {
-        Vitals::from_saved(class, level, current.hp, current.mp)
-    };
-    CharacterProgression {
-        level,
-        exp,
-        hp: vitals.hp,
-        mp: vitals.mp,
-        money: current.money.saturating_add(money_delta).max(0),
-    }
 }

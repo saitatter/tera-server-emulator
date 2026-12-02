@@ -9,8 +9,8 @@ use tokio::time::Instant;
 use crate::{
     actors,
     lobby::{Database, with_database},
+    online::Online,
     social::system_chat,
-    status::Online,
     world::Visit,
 };
 

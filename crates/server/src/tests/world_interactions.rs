@@ -71,7 +71,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     move_to(&mut client, 17300.0).await;
     assert_eq!(
         client.receive::<S_DIALOG_CLOSE>().await.Target,
-        status::game_id(1)
+        online::game_id(1)
     );
     client.send(contact.clone()).await;
     client.send(choice.clone()).await;
@@ -95,11 +95,11 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     client.expect(opcode::S_STORE_BASKET).await;
     assert_eq!(
         client.receive::<S_DIALOG_CLOSE>().await.Target,
-        status::game_id(1)
+        online::game_id(1)
     );
     client
         .send(C_STORE_BUY_ADD_BASKET {
-            GameId: status::game_id(1),
+            GameId: online::game_id(1),
             ContractId: contract.Id,
             ItemId: 500,
             Amount: 2,
@@ -140,7 +140,7 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     };
     alice.send(start.clone()).await;
     let started = alice.receive::<S_COLLECTION_PICKSTART>().await;
-    assert_eq!((started.User, started.Duration), (status::game_id(1), 350));
+    assert_eq!((started.User, started.Duration), (online::game_id(1), 350));
     alice
         .send(C_COLLECTION_PICKEND {
             Type: 0,
@@ -217,7 +217,7 @@ async fn learned_companion_follows_and_leaves_with_its_owner() {
     let companion = alice.receive::<S_SPAWN_NPC>().await;
     assert_eq!(
         (companion.Owner, companion.TemplateId),
-        (status::game_id(1), 92)
+        (online::game_id(1), 92)
     );
     assert!(alice.receive::<S_CHAT>().await.Message.contains("Summoned"));
     let mut boris = TestClient::connect(address, "second", 2).await;

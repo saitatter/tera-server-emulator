@@ -14,7 +14,7 @@ use std::{
 use tera_datacenter::{NpcTemplate, QuestNpc, RuntimeCatalog};
 use tera_protocol::{packets::*, wire::Packet};
 
-use crate::status::{Online, Players, game_id};
+use crate::online::{Online, Players, game_id};
 
 pub const GOLD_ITEM_ID: u32 = 20_000_000;
 const HEALTH_POTION_ID: u32 = 6550;

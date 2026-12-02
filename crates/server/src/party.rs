@@ -15,8 +15,8 @@ use tera_protocol::{
 
 use crate::{
     lobby::{Database, with_database},
+    online::{Player, Players, find_player},
     social::system_chat,
-    status::{Player, Players, find_player},
 };
 
 const INVITE_TYPE: i32 = 4;

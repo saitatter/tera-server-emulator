@@ -12,8 +12,10 @@ mod journal;
 mod lobby;
 mod merchant;
 mod npcs;
+mod online;
 mod party;
 mod peers;
+mod progression;
 mod services;
 mod social;
 mod status;
@@ -103,7 +105,7 @@ async fn send_frame(
 struct ServerContext {
     name: Arc<str>,
     db: lobby::Database,
-    players: status::Players,
+    players: online::Players,
     parties: party::Parties,
     npcs: npcs::WorldNpcs,
     opcodes: Arc<OpcodeMap>,
@@ -671,7 +673,7 @@ async fn main() -> io::Result<()> {
     ));
     let path = env::var_os("TERA_OPCODE_MAP").map(std::path::PathBuf::from);
     let opcodes = Arc::new(OpcodeMap::load(path.as_deref())?);
-    let players = status::Players::default();
+    let players = online::Players::default();
     players.lock().unwrap().solo_zones = env::var("TERA_SOLO_ZONES")
         .unwrap_or_default()
         .split(',')

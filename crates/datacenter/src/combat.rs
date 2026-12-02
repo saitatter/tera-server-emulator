@@ -11,6 +11,15 @@ use crate::{
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "PascalCase")]
+pub struct SkillImpact {
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub delay_ms: i32,
+    #[serde(default = "default_one_f32")]
+    pub damage_multiplier: f32,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct SkillAnimSeq {
     #[serde(default, deserialize_with = "null_to_default")]
     pub duration_ms: u32,
@@ -59,10 +68,22 @@ pub struct PlayerSkill {
     pub root_motion_distance: f32,
     #[serde(default = "default_one_f32")]
     pub damage_multiplier: f32,
+    #[serde(default = "default_one_f32")]
+    pub physical_factor: f32,
+    #[serde(default = "default_one_f32")]
+    pub magical_factor: f32,
+    #[serde(default = "default_crit_bp")]
+    pub critical_chance_basis_points: u32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub impacts: Vec<SkillImpact>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub stage_durations_ms: Vec<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+}
+
+fn default_crit_bp() -> u32 {
+    2500
 }
 
 fn default_one() -> i32 {

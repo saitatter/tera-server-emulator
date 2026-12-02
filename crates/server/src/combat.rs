@@ -31,10 +31,23 @@ pub struct CombatState {
     skill_cooldowns: HashMap<u32, VecDeque<Instant>>,
     shared_cooldowns: HashMap<i32, Instant>,
     active_skill: Option<ActiveSkill>,
+    pending_hits: Vec<PendingHit>,
     in_combat: bool,
     last_combat_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,
+}
+
+#[derive(Clone, Copy)]
+struct PendingHit {
+    due_at: tokio::time::Instant,
+    action_id: u32,
+    skill_id: u64,
+    range: f32,
+    angle: f32,
+    multiplier: f32,
+    crit_bp: u32,
+    target: u64,
 }
 
 #[derive(Clone)]
@@ -58,15 +71,13 @@ struct ActiveSkill {
 impl CombatState {
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         let action = self.active_skill.as_ref().map(|a| a.next_stage_at);
+        let hit = self.pending_hits.iter().map(|h| h.due_at).min();
         let stance = if self.in_combat && self.active_skill.is_none() {
             self.last_combat_at.map(|t| t + Duration::from_secs(5))
         } else {
             None
         };
-        match (action, stance) {
-            (Some(a), Some(s)) => Some(a.min(s)),
-            (a, s) => a.or(s),
-        }
+        [action, hit, stance].into_iter().flatten().min()
     }
 }
 
@@ -104,9 +115,54 @@ fn stage_delay_ms(stage_durations: &[i32], stage_index: usize, invincible_ms: i3
     effective.clamp(150, 4000) as u64
 }
 
-pub fn tick(visit: &mut Visit, npcs: &WorldNpcs) -> io::Result<Vec<Vec<u8>>> {
+pub async fn tick(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
     let now = tokio::time::Instant::now();
     let mut frames = Vec::new();
+
+    // 1. Resolve any delayed skill impacts whose windup time has elapsed.
+    if visit.combat.pending_hits.iter().any(|h| h.due_at <= now) {
+        let mut remaining = Vec::new();
+        let mut due = Vec::new();
+        for hit in visit.combat.pending_hits.drain(..) {
+            if hit.due_at <= now {
+                due.push(hit);
+            } else {
+                remaining.push(hit);
+            }
+        }
+        visit.combat.pending_hits = remaining;
+        let active_id = visit.combat.active_skill.as_ref().map(|a| a.action_id);
+        for hit in due {
+            if visit.vitals().hp <= 0 || active_id != Some(hit.action_id) {
+                continue;
+            }
+            let (_, xyz) = visit.location();
+            let heading = visit.heading();
+            frames.extend(
+                resolve_skill_hits(
+                    db.clone(),
+                    catalog.clone(),
+                    npcs.clone(),
+                    visit,
+                    hit.skill_id,
+                    xyz,
+                    heading,
+                    hit.range,
+                    hit.angle,
+                    hit.multiplier,
+                    hit.crit_bp,
+                    hit.target,
+                )
+                .await?,
+            );
+        }
+    }
+
     if let Some(active) = visit.combat.active_skill.as_mut()
         && now >= active.next_stage_at
     {
@@ -456,7 +512,6 @@ async fn handle_release_press_skill(
         .player_skill(template_id, player_skill_id)
         .cloned();
     let mut frames = Vec::new();
-    let mut kills = Vec::new();
     if let Some(info) = skill_info
         .as_ref()
         .filter(|s| s.hit_on_release && !s.is_non_damaging)
@@ -466,96 +521,32 @@ async fn handle_release_press_skill(
         } else {
             240.0
         };
-        let angle = info.attack_angle;
-        let mult = if info.damage_multiplier > 0.0 {
+        let skill_factor = info
+            .physical_factor
+            .max(info.magical_factor)
+            .clamp(0.5, 4.0);
+        let mult = (if info.damage_multiplier > 0.0 {
             info.damage_multiplier
         } else {
             1.0
-        };
-        let space = visit.world_space();
-        let char_id = visit.character().Id;
-        let base_damage =
-            ((i64::from(visit.character().Level.max(1)) * 45 + 120) as f32 * mult).round() as i64;
-        let targets = npcs
-            .lock()
-            .unwrap()
-            .find_targets(space, xyz, heading, range, angle, 0);
-        for target_id in targets {
-            let Some(outcome) =
-                npcs.lock()
-                    .unwrap()
-                    .apply_damage(space, target_id, char_id, base_damage)
-            else {
-                continue;
-            };
-            visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
-            let hit_id = visit.combat.next_hit_id;
-            let hit_pkt = S_EACH_SKILL_RESULT {
-                Source: visit.game_id(),
-                Target: outcome.npc_id,
-                TemplateId: template_id,
-                SkillId: finished.skill_id,
-                OriginSkill: finished.skill_id,
-                Id: hit_id,
-                Value: base_damage,
-                Type: 1,
-                ..Default::default()
-            }
-            .encode()?;
-            let hp_pkt = S_CREATURE_CHANGE_HP {
-                CurHp: outcome.hp,
-                MaxHp: outcome.max_hp,
-                Diff: -base_damage,
-                Type: 0,
-                Target: outcome.npc_id,
-                Source: visit.game_id(),
-                ..Default::default()
-            }
-            .encode()?;
-            let status_pkt = S_NPC_STATUS {
-                GameId: outcome.npc_id,
-                HpLevel: compute_hp_level(outcome.hp, outcome.max_hp),
-                Target: outcome.aggro_target_game_id,
-                Status: if outcome.killed {
-                    4
-                } else if outcome.aggro_target_game_id != 0 {
-                    2
-                } else {
-                    0
-                },
-                ..Default::default()
-            }
-            .encode()?;
-            let show_hp_pkt = S_SHOW_HP {
-                GameId: outcome.npc_id,
-                CurHp: outcome.hp,
-                MaxHp: outcome.max_hp,
-                Enemy: !outcome.passive,
-                ..Default::default()
-            }
-            .encode()?;
-            visit.broadcast_space_except(&hit_pkt);
-            visit.broadcast_space_except(&hp_pkt);
-            visit.broadcast_space_except(&status_pkt);
-            frames.push(hit_pkt);
-            frames.push(hp_pkt);
-            frames.push(status_pkt);
-            frames.push(show_hp_pkt);
-            if outcome.killed {
-                let despawn = S_DESPAWN_NPC {
-                    GameId: outcome.npc_id,
-                    X: outcome.xyz[0],
-                    Y: outcome.xyz[1],
-                    Z: outcome.xyz[2],
-                    Type: 5,
-                    ..Default::default()
-                }
-                .encode()?;
-                visit.broadcast_space_except(&despawn);
-                frames.push(despawn);
-                kills.push(outcome);
-            }
-        }
+        }) * skill_factor;
+        frames.extend(
+            resolve_skill_hits(
+                db.clone(),
+                catalog.clone(),
+                npcs.clone(),
+                visit,
+                finished.skill_id,
+                xyz,
+                heading,
+                range,
+                info.attack_angle,
+                mult,
+                info.critical_chance_basis_points,
+                0,
+            )
+            .await?,
+        );
     }
     let end = S_ACTION_END {
         GameId: visit.game_id(),
@@ -571,20 +562,6 @@ async fn handle_release_press_skill(
     .encode()?;
     visit.broadcast_space_except(&end);
     frames.push(end);
-    for kill in kills {
-        frames.extend(
-            on_monster_killed(
-                db.clone(),
-                catalog.clone(),
-                npcs.clone(),
-                visit,
-                kill.npc_id,
-                kill.xyz,
-                &kill.template,
-            )
-            .await?,
-        );
-    }
     Ok(frames)
 }
 
@@ -600,6 +577,10 @@ fn handle_cancel_skill(visit: &mut Visit, packet: &[u8]) -> io::Result<Vec<Vec<u
         return Ok(Vec::new());
     }
     let active = visit.combat.active_skill.take().unwrap();
+    visit
+        .combat
+        .pending_hits
+        .retain(|h| h.action_id != active.action_id);
     let (_, [x, y, z]) = visit.location();
     let end = S_ACTION_END {
         GameId: visit.game_id(),
@@ -998,7 +979,6 @@ async fn play_skill(
 
     let non_damaging = skill_info.as_ref().is_some_and(|s| s.is_non_damaging)
         || (cast.held_input && skill_info.as_ref().is_some_and(|s| s.hit_on_release));
-    let mut kills = Vec::new();
     if !non_damaging {
         let range = skill_info.as_ref().map_or(240.0, |s| {
             if s.attack_range > 0.0 {
@@ -1008,122 +988,208 @@ async fn play_skill(
             }
         });
         let angle = skill_info.as_ref().map_or(180.0, |s| s.attack_angle);
-        let mult = skill_info.as_ref().map_or(1.0, |s| {
+        let skill_factor = skill_info.as_ref().map_or(1.0, |s| {
+            s.physical_factor.max(s.magical_factor).clamp(0.5, 4.0)
+        });
+        let base_mult = skill_info.as_ref().map_or(1.0, |s| {
             if s.damage_multiplier > 0.0 {
                 s.damage_multiplier
             } else {
                 1.0
             }
-        });
-        let space = visit.world_space();
-        let char_id = visit.character().Id;
-        let base_damage =
-            ((i64::from(visit.character().Level.max(1)) * 45 + 120) as f32 * mult).round() as i64;
-        let targets =
-            npcs.lock()
-                .unwrap()
-                .find_targets(space, xyz, heading, range, angle, cast.target);
-        for target_id in targets {
-            let outcome = npcs
-                .lock()
-                .unwrap()
-                .apply_damage(space, target_id, char_id, base_damage);
-            let Some(outcome) = outcome else {
-                continue;
-            };
-            visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
-            let hit_id = visit.combat.next_hit_id;
-            let hit_pkt = S_EACH_SKILL_RESULT {
-                Source: visit.game_id(),
-                Target: outcome.npc_id,
-                TemplateId: template_id,
-                SkillId: cast.skill_id,
-                OriginSkill: cast.skill_id,
-                Id: hit_id,
-                Value: base_damage,
-                Type: 1,
-                ..Default::default()
-            }
-            .encode()?;
-            let hp_pkt = S_CREATURE_CHANGE_HP {
-                CurHp: outcome.hp,
-                MaxHp: outcome.max_hp,
-                Diff: -base_damage,
-                Type: 0,
-                Target: outcome.npc_id,
-                Source: visit.game_id(),
-                ..Default::default()
-            }
-            .encode()?;
-            let status_pkt = S_NPC_STATUS {
-                GameId: outcome.npc_id,
-                HpLevel: compute_hp_level(outcome.hp, outcome.max_hp),
-                Target: outcome.aggro_target_game_id,
-                Status: if outcome.killed {
-                    4
-                } else if outcome.aggro_target_game_id != 0 {
-                    2
-                } else {
-                    0
-                },
-                ..Default::default()
-            }
-            .encode()?;
-            let show_hp_pkt = S_SHOW_HP {
-                GameId: outcome.npc_id,
-                CurHp: outcome.hp,
-                MaxHp: outcome.max_hp,
-                Enemy: !outcome.passive,
-                ..Default::default()
-            }
-            .encode()?;
-            visit.broadcast_space_except(&hit_pkt);
-            visit.broadcast_space_except(&hp_pkt);
-            visit.broadcast_space_except(&status_pkt);
-            frames.push(hit_pkt);
-            frames.push(hp_pkt);
-            frames.push(status_pkt);
-            frames.push(show_hp_pkt);
-            if outcome.template.is_boss {
-                let boss_pkt = S_BOSS_GAGE_INFO {
-                    GameId: outcome.npc_id,
-                    HuntingZoneId: u32::from(outcome.template.key.hunting_zone_id),
-                    TemplateId: outcome.template.key.template_id,
-                    Target: visit.game_id(),
-                    CurHp: outcome.hp,
-                    MaxHp: outcome.max_hp,
-                    ..Default::default()
-                }
-                .encode()?;
-                visit.broadcast_space_except(&boss_pkt);
-                frames.push(boss_pkt);
-            }
-            if outcome.newly_aggroed {
-                frames.push(
-                    S_NPC_TARGET_USER {
-                        Target: outcome.npc_id,
-                        Status: 1,
-                    }
-                    .encode()?,
+        }) * skill_factor;
+        let crit_bp = skill_info
+            .as_ref()
+            .map_or(2500, |s| s.critical_chance_basis_points);
+        let impacts: Vec<(i32, f32)> = match skill_info.as_ref() {
+            Some(s) if !s.impacts.is_empty() => s
+                .impacts
+                .iter()
+                .map(|i| {
+                    let m = if i.damage_multiplier > 0.0 {
+                        i.damage_multiplier
+                    } else {
+                        1.0
+                    };
+                    (i.delay_ms.max(0), m)
+                })
+                .collect(),
+            Some(s) => vec![(s.hit_delay_ms.max(0), 1.0)],
+            None => vec![(0, 1.0)],
+        };
+        let now_tokio = tokio::time::Instant::now();
+        for (delay_ms, impact_mult) in impacts {
+            let mult = base_mult * impact_mult;
+            if delay_ms > 0 {
+                visit.combat.pending_hits.push(PendingHit {
+                    due_at: now_tokio + Duration::from_millis(delay_ms as u64),
+                    action_id,
+                    skill_id: cast.skill_id,
+                    range,
+                    angle,
+                    multiplier: mult,
+                    crit_bp,
+                    target: cast.target,
+                });
+            } else {
+                frames.extend(
+                    resolve_skill_hits(
+                        db.clone(),
+                        catalog.clone(),
+                        npcs.clone(),
+                        visit,
+                        cast.skill_id,
+                        xyz,
+                        heading,
+                        range,
+                        angle,
+                        mult,
+                        crit_bp,
+                        cast.target,
+                    )
+                    .await?,
                 );
-            }
-            if outcome.killed {
-                let despawn = S_DESPAWN_NPC {
-                    GameId: outcome.npc_id,
-                    X: outcome.xyz[0],
-                    Y: outcome.xyz[1],
-                    Z: outcome.xyz[2],
-                    Type: 5,
-                    ..Default::default()
-                }
-                .encode()?;
-                visit.broadcast_space_except(&despawn);
-                frames.push(despawn);
-                kills.push(outcome);
             }
         }
     }
 
+    Ok(frames)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn resolve_skill_hits(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    skill_id: u64,
+    xyz: [f32; 3],
+    heading: i16,
+    range: f32,
+    angle: f32,
+    multiplier: f32,
+    crit_bp: u32,
+    explicit_target: u64,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    let mut kills = Vec::new();
+    let space = visit.world_space();
+    let char_id = visit.character().Id;
+    let template_id = visit.template_id();
+    let level = i64::from(visit.character().Level.max(1));
+    let targets =
+        npcs.lock()
+            .unwrap()
+            .find_targets(space, xyz, heading, range, angle, explicit_target);
+    for target_id in targets {
+        visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
+        let hit_id = visit.combat.next_hit_id;
+        // Deterministic-spread crit & variance roll seeded by hit_id.
+        let roll = hit_id.wrapping_mul(2_654_435_761) % 10_000;
+        let is_crit = roll < crit_bp;
+        let variance = i64::from(hit_id.wrapping_mul(224_682_251) % (80 + level as u32 * 15));
+        let raw_base = 150 + level * 85 + variance;
+        let damage = ((raw_base as f32 * multiplier) * if is_crit { 2.0 } else { 1.0 })
+            .round()
+            .max(1.0) as i64;
+        let Some(outcome) = npcs
+            .lock()
+            .unwrap()
+            .apply_damage(space, target_id, char_id, damage)
+        else {
+            continue;
+        };
+        let hit_pkt = S_EACH_SKILL_RESULT {
+            Source: visit.game_id(),
+            Target: outcome.npc_id,
+            TemplateId: template_id,
+            SkillId: skill_id,
+            OriginSkill: skill_id,
+            Id: hit_id,
+            Value: damage,
+            Type: 1,
+            Crit: is_crit,
+            ..Default::default()
+        }
+        .encode()?;
+        let hp_pkt = S_CREATURE_CHANGE_HP {
+            CurHp: outcome.hp,
+            MaxHp: outcome.max_hp,
+            Diff: -damage,
+            Type: 0,
+            Target: outcome.npc_id,
+            Source: visit.game_id(),
+            Crit: is_crit,
+            ..Default::default()
+        }
+        .encode()?;
+        let status_pkt = S_NPC_STATUS {
+            GameId: outcome.npc_id,
+            HpLevel: compute_hp_level(outcome.hp, outcome.max_hp),
+            Target: outcome.aggro_target_game_id,
+            Status: if outcome.killed {
+                4
+            } else if outcome.aggro_target_game_id != 0 {
+                2
+            } else {
+                0
+            },
+            ..Default::default()
+        }
+        .encode()?;
+        let show_hp_pkt = S_SHOW_HP {
+            GameId: outcome.npc_id,
+            CurHp: outcome.hp,
+            MaxHp: outcome.max_hp,
+            Enemy: !outcome.template.is_villager,
+            ..Default::default()
+        }
+        .encode()?;
+        visit.broadcast_space_except(&hit_pkt);
+        visit.broadcast_space_except(&hp_pkt);
+        visit.broadcast_space_except(&status_pkt);
+        frames.push(hit_pkt);
+        frames.push(hp_pkt);
+        frames.push(status_pkt);
+        frames.push(show_hp_pkt);
+        if outcome.template.is_boss {
+            let boss_pkt = S_BOSS_GAGE_INFO {
+                GameId: outcome.npc_id,
+                HuntingZoneId: u32::from(outcome.template.key.hunting_zone_id),
+                TemplateId: outcome.template.key.template_id,
+                Target: visit.game_id(),
+                CurHp: outcome.hp,
+                MaxHp: outcome.max_hp,
+                ..Default::default()
+            }
+            .encode()?;
+            visit.broadcast_space_except(&boss_pkt);
+            frames.push(boss_pkt);
+        }
+        if outcome.newly_aggroed {
+            frames.push(
+                S_NPC_TARGET_USER {
+                    Target: outcome.npc_id,
+                    Status: 1,
+                }
+                .encode()?,
+            );
+        }
+        if outcome.killed {
+            let despawn = S_DESPAWN_NPC {
+                GameId: outcome.npc_id,
+                X: outcome.xyz[0],
+                Y: outcome.xyz[1],
+                Z: outcome.xyz[2],
+                Type: 5,
+                ..Default::default()
+            }
+            .encode()?;
+            visit.broadcast_space_except(&despawn);
+            frames.push(despawn);
+            kills.push(outcome);
+        }
+    }
     for kill in kills {
         frames.extend(
             on_monster_killed(
@@ -1138,7 +1204,6 @@ async fn play_skill(
             .await?,
         );
     }
-
     Ok(frames)
 }
 

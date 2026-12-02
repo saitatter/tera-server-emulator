@@ -163,6 +163,9 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                             }
                             if active.entered() {
+                                for reply in dialog::refresh_markers(db.clone(), catalog.clone(), active).await? {
+                                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                                }
                                 for reply in gathering::sync_quest_collections(db.clone(), catalog.clone(), active).await? {
                                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                                 }
@@ -172,7 +175,7 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                             }
                         }
                         _ = gathering::wait(active.combat.deadline()) => {
-                            for reply in combat::tick(active, &npcs)? {
+                            for reply in combat::tick(db.clone(), catalog.clone(), npcs.clone(), active).await? {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                             }
                         }
@@ -365,6 +368,22 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
         {
             for reply in replies {
                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+            }
+            if active.entered() {
+                for reply in work_objects::sync(db.clone(), catalog.clone(), active).await? {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+                for reply in
+                    gathering::sync_quest_collections(db.clone(), catalog.clone(), active).await?
+                {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+                for reply in
+                    dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), active)
+                        .await?
+                {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
             }
             continue;
         }

@@ -122,7 +122,6 @@ pub struct DamageResult {
     pub max_hp: i64,
     pub killed: bool,
     pub newly_aggroed: bool,
-    pub passive: bool,
     pub aggro_target_game_id: u64,
 }
 
@@ -366,7 +365,6 @@ impl NpcRegistry {
             max_hp: npc.max_hp,
             killed,
             newly_aggroed,
-            passive: npc.passive,
             aggro_target_game_id,
         })
     }

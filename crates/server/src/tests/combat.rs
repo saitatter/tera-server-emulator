@@ -591,12 +591,12 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
     let mole_hp = client.receive::<S_SHOW_HP>().await;
     assert_eq!(
         (mole_hp.GameId, mole_hp.CurHp, mole_hp.Enemy),
-        (mole_id, 0, false)
+        (mole_id, 0, true)
     );
     client.expect(opcode::S_DESPAWN_NPC).await;
-    client.expect(opcode::S_ACTION_END).await;
     client.expect(opcode::S_PLAYER_CHANGE_EXP).await;
     client.expect(opcode::S_SPAWN_DROPITEM).await;
+    client.expect(opcode::S_ACTION_END).await;
 
     // Return to lobby, then send C_SAVE_CLIENT_USER_SETTING (as GF client does on logout).
     client
@@ -707,6 +707,121 @@ async fn world_content_phases_filter_npcs_and_quest_collections_spawn_sticky_gra
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;
     client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    {
+        let mut store = db.lock().unwrap();
+        store
+            .accept_quest(
+                1,
+                QuestStart {
+                    id: 59902,
+                    step: 7,
+                    target_count: 1,
+                },
+            )
+            .unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
+             VALUES (1, 81251, 0, 0, 1), (1, 81255, 0, 1, 1), (1, 81252, 0, 2, 1);",
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         599\t122\t400020\t1\t5000\t1.0\t1\tAnyaCrying\n\
+         599\t116\t400020\t1\t5000\t1.0\t1\tAnyaAfterDoll\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t599\t122\t16280.0\t1253.0\t-4410.0\n\
+         5\t599\t116\t16290.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId": 59902,
+            "IsMission": true,
+            "Tasks": [
+                {
+                    "Id": 7,
+                    "NextId": 8,
+                    "Kind": 6,
+                    "Objectives": [{"ItemId": 81252, "RequiredCount": 1}],
+                    "ConsumedItems": [{"ItemId": 81251, "Amount": 1}, {"ItemId": 81255, "Amount": 1}],
+                    "GrantedItems": [{"ItemId": 81253, "Amount": 1}]
+                },
+                {
+                    "Id": 8,
+                    "Kind": 7,
+                    "Objectives": [{"Targets": [{"HuntingZoneId": 599, "TemplateId": 116}], "ItemId": 81253, "RequiredCount": 1}]
+                }
+            ]
+        }]"#,
+    )
+    .unwrap();
+    let world_content = temp.path().join("world_content.json");
+    std::fs::write(
+        &world_content,
+        r#"{
+            "npcPhases": [
+                {"npc": {"huntingZoneId": 599, "templateId": 116}, "shapeId": 400020, "appear": {"questId": 59902, "taskId": 8}, "hide": {"questId": 59902, "taskId": 10}},
+                {"npc": {"huntingZoneId": 599, "templateId": 122}, "shapeId": 400020, "hide": {"questId": 59902, "taskId": 8}}
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_world_content(&world_content).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Initially only AnyaCrying (122) is visible.
+    let crying = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!(crying.TemplateId, 122);
+
+    // Use Needle and Thread (81252) -> advances 59902 to step 8, grants Patched Zo-Zo (81253),
+    // despawns AnyaCrying (122), and spawns AnyaAfterDoll (116) with active quest marker!
+    client
+        .send(C_USE_ITEM {
+            OwnerId: online::game_id(1),
+            ItemId: 81252,
+            ..Default::default()
+        })
+        .await;
+    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
+    client
+        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+        .await;
+    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+    let journal = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!((journal.Quests[0].Id, journal.Quests[0].Step), (59902, 8));
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = client.receive::<S_ITEMLIST>().await;
+    assert!(bag.Items.iter().any(|i| i.Id == 81253));
+    assert!(!bag.Items.iter().any(|i| i.Id == 81251 || i.Id == 81255));
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    let despawned = client.receive::<S_DESPAWN_NPC>().await;
+    assert_eq!(despawned.GameId, crying.GameId);
+    let after_doll = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!((after_doll.TemplateId, after_doll.QuestInfo), (116, 11));
 
     drop(client);
     server.await.unwrap();

@@ -163,8 +163,23 @@ impl Dialogs {
     ) -> io::Result<Vec<Vec<u8>>> {
         let markers = compute_markers(catalog, &self.actors, rows);
         let mut frames = Vec::new();
+        let mut any_changed = false;
+        let mut world_villagers = Vec::new();
         for actor in &self.actors {
             let marker = markers.get(&actor.npc).copied().unwrap_or(0);
+            if marker != 0
+                && let ActorSource::WorldNpc { zone, xyz } = actor.source
+            {
+                world_villagers.push(WorldQuestVillagerEntry {
+                    Template: actor.npc.template_id as i32,
+                    HuntingZone: i32::from(actor.npc.hunting_zone_id),
+                    X: xyz[0],
+                    Y: xyz[1],
+                    Z: xyz[2],
+                    Zone: zone,
+                    ..Default::default()
+                });
+            }
             let previous = self
                 .visible_markers
                 .get(&actor.game_id)
@@ -173,6 +188,7 @@ impl Dialogs {
             if previous == marker {
                 continue;
             }
+            any_changed = true;
             if marker == 0 {
                 self.visible_markers.remove(&actor.game_id);
             } else {
@@ -186,6 +202,22 @@ impl Dialogs {
                 }
                 .encode()?,
             );
+        }
+        if any_changed
+            && self
+                .actors
+                .iter()
+                .any(|a| matches!(a.source, ActorSource::WorldNpc { .. }))
+        {
+            frames.push(S_CLEAR_WORLD_QUEST_VILLAGER_INFO::default().encode()?);
+            if !world_villagers.is_empty() {
+                frames.push(
+                    S_WORLD_QUEST_VILLAGER_INFO {
+                        Npcs: world_villagers,
+                    }
+                    .encode()?,
+                );
+            }
         }
         Ok(frames)
     }

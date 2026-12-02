@@ -215,6 +215,8 @@ struct JournalObjective {
     #[serde(default, deserialize_with = "null_to_default")]
     collection_id: i32,
     #[serde(default, deserialize_with = "null_to_default")]
+    item_id: u32,
+    #[serde(default, deserialize_with = "null_to_default")]
     territory_id: i32,
 }
 
@@ -430,6 +432,29 @@ impl JournalTask {
             .filter(|(_, goal)| goal.collection_id == collection_id && goal.required_count > 0)
             .map(|(index, _)| (index as i32, 1))
             .collect()
+    }
+
+    pub fn use_item_credits(&self, item_id: u32) -> Vec<(i32, i32)> {
+        if self.kind != 6 || item_id == 0 {
+            return Vec::new();
+        }
+        let matches_ingredient = self.consumed_items.iter().any(|c| c.item_id == item_id);
+        let matches_objective = self.objectives.iter().any(|goal| goal.item_id == item_id);
+        if !matches_objective && !matches_ingredient {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| {
+                goal.required_count > 0 && (matches_ingredient || goal.item_id == item_id)
+            })
+            .map(|(index, _)| (index as i32, 1))
+            .collect()
+    }
+
+    pub fn matches_deliver_item(&self, item_id: u32) -> bool {
+        self.kind == 7 && item_id != 0 && self.objectives.iter().any(|goal| goal.item_id == item_id)
     }
 }
 

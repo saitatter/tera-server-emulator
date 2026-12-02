@@ -328,7 +328,9 @@ pub async fn sync_world_npcs(
         npcs.lock()
             .unwrap()
             .spawn_near(space, &catalog, origin, &mut visit.visible_npcs, &known);
-    visit.sync_online_visible_npcs();
+    if !despawned.is_empty() {
+        visit.revoke_hidden_npcs();
+    }
     let mut frames = Vec::with_capacity(newly_visible.len() + despawned.len());
     for (game_id, [x, y, z]) in despawned {
         visit

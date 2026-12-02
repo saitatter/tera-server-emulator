@@ -231,8 +231,26 @@ impl Visit {
             .unwrap()
             .players
             .get_mut(&self.state.character.Id)
+            && player.visible_npcs != self.visible_npcs
         {
-            player.visible_npcs = self.visible_npcs.clone();
+            for id in self.visible_npcs.difference(&player.visible_npcs) {
+                eprintln!("[NpcSpawn] Sent gid={id:#x} to character {}", player.id);
+            }
+            player.visible_npcs.clone_from(&self.visible_npcs);
+        }
+    }
+
+    pub fn revoke_hidden_npcs(&self) {
+        if let Some(player) = self
+            .online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.state.character.Id)
+        {
+            player
+                .visible_npcs
+                .retain(|id| self.visible_npcs.contains(id));
         }
     }
 

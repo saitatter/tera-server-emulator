@@ -1,5 +1,9 @@
 # Session Handoff
 
+## Argon Predator visibility after relog
+
+The local Rust log records repeated 115 HP hits from Argon Predator (`828:5000`) in the Shadetree encounter. That run does not include matching spawn diagnostics, so it establishes the damage source without establishing what the client rendered. Source review found that NPC visibility was shared with the simulation before the session wrote its spawn frames. The session now publishes new visibility after the writes and withdraws hidden NPCs before sending despawns. The new `[NpcSpawn] Sent` diagnostic associates the game ID with the receiving character. Recheck a desktop relog during quest `59906`, task 5, and compare the spawn and hit lines for the same game ID.
+
 ## Rust server directory refactor
 
 Implemented the quest, HTTP and session module layout, shared blocking database access, catalog-independent starter seeding and launcher changelog extraction. The existing encrypted two-client test delivered a whisper between the halves of a frame header and decoded the next request. Onboarding passed with zero and twelve NPC templates. A disposable headless instance served all five HTTP routes. See the [architecture](ARCHITECTURE.md#server-module-layout). Desktop client validation remains pending.

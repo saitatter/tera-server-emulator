@@ -54,6 +54,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
     let mut last_character_id: Option<i32> = None;
     let mut packet = Vec::with_capacity(4096);
     loop {
+        // The simulation can target this player from newly visible NPCs after
+        // the previous dispatch writes the spawn frames to this connection.
+        if let Some(active) = &visit {
+            active.sync_online_visible_npcs();
+        }
         // Keep the frame read alive while sending peer messages. Dropping a partial
         // read here would misalign both TCP framing and the inbound cipher.
         {
@@ -75,6 +80,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 for reply in dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), active).await? {
                                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                                 }
+                                active.sync_online_visible_npcs();
                             }
                         }
                         _ = wait_until(active.work_objects.deadline()) => {
@@ -91,6 +97,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 for reply in dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), active).await? {
                                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                                 }
+                                active.sync_online_visible_npcs();
                             }
                         }
                         _ = wait_until(active.combat.deadline()) => {

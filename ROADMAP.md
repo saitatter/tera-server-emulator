@@ -4,6 +4,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 
 ## Rust migration
 
+- [ ] Verify on the desktop that Argon Predator (`828:5000`) appears before dealing damage after relogging during quest `59906`, task 5.
+
 - [x] Consolidate quest inventory effects, group HTTP handlers, extract session transport and remove NPC-count gating from starter inventory. See the [server module layout](docs/ARCHITECTURE.md#server-module-layout).
 
 - [x] Extract online player state, shared progression rules, SQLite parcel persistence and GPUI views. [Verification and desktop follow-up](docs/SESSION_HANDOFF.md#rust-modularity-implementation-2026-12-02).

@@ -2,6 +2,8 @@
 
 ## Rust port verification
 
+The Shadetree relog log identifies Argon Predator (`828:5000`) as the source of repeated 115 HP hits. NPC visibility now reaches the combat simulation after spawn frames have been written to the session. A desktop relog is still needed to verify rendering.
+
 The session and HTTP reorganization passed 43 Rust tests. Coverage includes fragmented encrypted input during peer delivery, ordered quest item effects and catalog-independent onboarding. A headless HTTP check exercised status, shop HTML, catalog, invalid purchase and GM announcement responses.
 
 The modularity refactor passed all 40 Rust tests. New regression coverage checks the status JSON fields and coordinate rounding, exact and multiple level thresholds, and parcel rollback and single payout after retry. The extracted GPUI views compile on Windows. Interactive verification of those views is pending.

@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 field coverage for quest events and combat (2026-12-03)
+
+Format 2 of `world_field_coverage.json` adds movement, movie and teleport task fields plus aggregate player skill and NPC attack coverage. GF revision `387463` has 443 movement tasks with authored territory IDs and one native movement projection, 89 movie tasks without an authored movie ID, and 67 teleport tasks without an authored destination or heading. The report counts 4,210 fallback NPC first-hit delays, 420 fallback NPC ranges and 165 projected player projectiles whose range and radius are estimated. Independent scans matched the quest event, NPC first-hit fallback and projectile counts. Two Release reports were byte-identical, and regeneration reproduced all 29 catalog files byte for byte. Formatting, Rust workspace build, Clippy, all 59 Rust tests, the .NET build and all 71 .NET tests passed.
+
+Continue with native movement task territory resolution. Start with `목표지역` pairs and verify the referenced territory's world zone and fence before enabling a task. Keep the desktop Stepstone pass on the gameplay roadmap. [Field coverage format](ARCHITECTURE.md#catalog-validation)
+
 ## Gameplay Fidelity v3 field coverage for world content (2026-12-03)
 
 The Rust `coverage` command now writes `world_field_coverage.json`. It counts raw source availability separately from catalog population and includes field statuses by work-object and teleport IDs. The GF `387463` scan confirmed that the phase fields are absent from all 25,979 NPC template rows, coordinates and headings are absent from all 1,078 eligible teleport rows, and work effect groups are absent from all 168 quest-owned work-object rows. A separate raw extraction scan produced the same counts. [Field coverage format](ARCHITECTURE.md#catalog-validation)

@@ -184,6 +184,6 @@ fn write_markdown(
     }
     writeln!(
         out,
-        "\n[World field coverage](world_field_coverage.json) describes NPC phases, work-object effects and teleport payloads.\n\n## Runtime verification\n\nThis report measures extraction and interpretation. The project status tracks encrypted tests and desktop observations independently."
+        "\n[World field coverage](world_field_coverage.json) describes NPC phases, work-object effects, teleport payloads, quest events and combat fields.\n\n## Runtime verification\n\nThis report measures extraction and interpretation. The project status tracks encrypted tests and desktop observations independently."
     )
 }

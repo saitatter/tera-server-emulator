@@ -15,20 +15,20 @@ use crate::{
 use super::{fields, first_child, read_position, sheets};
 
 #[derive(Clone, Copy)]
-struct Node<'a> {
+pub(super) struct Node<'a> {
     doc: &'a Document,
     element: Option<Element<'a>>,
 }
 
 impl<'a> Node<'a> {
-    fn new(doc: &'a Document, element: Element<'a>) -> Self {
+    pub(super) fn new(doc: &'a Document, element: Element<'a>) -> Self {
         Self {
             doc,
             element: Some(element),
         }
     }
 
-    fn child(self, name: &str) -> io::Result<Self> {
+    pub(super) fn child(self, name: &str) -> io::Result<Self> {
         Ok(Self {
             element: first_child(self.doc, self.element, name)?,
             ..self
@@ -46,7 +46,7 @@ impl<'a> Node<'a> {
             .map(move |element| Self::new(self.doc, element)))
     }
 
-    fn named_children(self, name: &str) -> io::Result<Vec<Self>> {
+    pub(super) fn named_children(self, name: &str) -> io::Result<Vec<Self>> {
         let mut rows = Vec::new();
         for child in self.children()? {
             if child.name()? == name {
@@ -74,16 +74,20 @@ impl<'a> Node<'a> {
         })
     }
 
-    fn number<T: std::str::FromStr>(self, key: &str) -> io::Result<Option<T>> {
+    pub(super) fn number<T: std::str::FromStr>(self, key: &str) -> io::Result<Option<T>> {
         Ok(self.value(key)?.trim().parse().ok())
     }
 
-    fn text(self, child: &str) -> io::Result<String> {
+    pub(super) fn text(self, child: &str) -> io::Result<String> {
         self.child(child)?.value("__value__")
     }
 
-    fn number_at(self, child: &str) -> io::Result<i32> {
+    pub(super) fn number_at(self, child: &str) -> io::Result<i32> {
         Ok(self.child(child)?.number("__value__")?.unwrap_or(0))
+    }
+
+    pub(super) fn has_child(self, name: &str) -> io::Result<bool> {
+        Ok(self.child(name)?.element.is_some())
     }
 
     fn npc(self, child: &str) -> io::Result<Option<QuestNpc>> {
@@ -91,7 +95,7 @@ impl<'a> Node<'a> {
     }
 }
 
-fn pair<A: std::str::FromStr, B: std::str::FromStr>(value: &str) -> Option<(A, B)> {
+pub(super) fn pair<A: std::str::FromStr, B: std::str::FromStr>(value: &str) -> Option<(A, B)> {
     let (a, b) = value.split_once(',')?;
     Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
 }
@@ -104,7 +108,7 @@ fn npc_pair(value: &str) -> Option<QuestNpc> {
     })
 }
 
-fn position(zone_id: i32, text: &str) -> Option<QuestPosition> {
+pub(super) fn position(zone_id: i32, text: &str) -> Option<QuestPosition> {
     let mut parts = text.split(',');
     let xyz @ [x, y, z] = read_position(&mut parts)?;
     (parts.next().is_none()

@@ -51,7 +51,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Record runtime fallback usage for player skills, NPC attacks and quest travel. Verify the Stepstone doll teleport over encrypted loopback.
 - [x] Benchmark full DataCenter extraction, catalog generation and catalog loading on GF revision `387463`.
 - [x] Report native field availability and catalog population for NPC phases, work-object effects and teleport payloads.
-- [ ] Extend field-level coverage to quest event payloads, player skills and NPC attacks.
+- [x] Extend field-level coverage to quest event payloads, player skill timing and projectile fields, and NPC attack timing and range.
+- [ ] Resolve movement task territory references against the native client geography and report unresolved territories.
 - [ ] Evaluate XML export, compact catalogs, parallel processing and incremental builds.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 

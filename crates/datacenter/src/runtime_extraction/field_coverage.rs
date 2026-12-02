@@ -8,6 +8,9 @@ use crate::{Document, QuestPosition, QuestWorkObject, cache::read_json, combat::
 
 use super::{Attributes, fields, quest_objects, sheets};
 
+mod quest_events;
+mod skills;
+
 #[derive(Clone, Copy, Default)]
 enum Source {
     #[default]
@@ -43,6 +46,10 @@ enum Status {
     SourceOnly,
     CatalogOnly,
     Derived,
+    Partial,
+    Fallback,
+    Estimated,
+    NotApplicable,
     SourceAbsent,
     SourceUnusable,
     SourceRowMissing,
@@ -109,17 +116,17 @@ impl<K: Ord, const N: usize> Records<K, N> {
 }
 
 #[derive(Serialize)]
-struct Section {
+struct Section<K: Ord = i32> {
     unique_source_records: usize,
     duplicate_source_records: usize,
     catalog_records: usize,
     source_fields: BTreeMap<&'static str, SourceCounts>,
     fields: FieldCounts,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    records: BTreeMap<i32, BTreeMap<&'static str, Status>>,
+    records: BTreeMap<K, BTreeMap<&'static str, Status>>,
 }
 
-impl Section {
+impl<K: Ord> Section<K> {
     fn new<const N: usize>(
         source: &Records<impl Ord, N>,
         catalog_records: usize,
@@ -139,7 +146,7 @@ impl Section {
         }
     }
 
-    fn observe<const N: usize>(&mut self, key: Option<i32>, values: [(&'static str, Status); N]) {
+    fn observe<const N: usize>(&mut self, key: Option<K>, values: [(&'static str, Status); N]) {
         for (field, state) in values {
             *self
                 .fields
@@ -162,19 +169,26 @@ pub(crate) struct Report {
     npc_phases: Section,
     teleports: Section,
     work_objects: Section,
+    quest_events: quest_events::Report,
+    player_skills: Section,
+    npc_attacks: Section,
 }
 
 pub(crate) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
     let teleport_source = teleport_fields(doc)?;
     let teleports = teleport_report(directory, &teleport_source)?;
     let work_objects = work_report(doc, directory, &teleport_source)?;
+    let (player_skills, npc_attacks) = skills::report(doc, directory)?;
     Ok(Report {
-        format_version: 1,
+        format_version: 2,
         datacenter_revision: doc.version,
         scope: "Raw source availability and native catalog population before overlays or runtime defaults",
         npc_phases: npc_report(doc, directory)?,
         teleports,
         work_objects,
+        quest_events: quest_events::report(doc, directory)?,
+        player_skills,
+        npc_attacks,
     })
 }
 

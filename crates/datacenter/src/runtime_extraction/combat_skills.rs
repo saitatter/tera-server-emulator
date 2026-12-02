@@ -61,7 +61,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
 }
 
 impl Attributes {
-    fn float_or_text(&self, name: &str) -> f32 {
+    pub(super) fn float_or_text(&self, name: &str) -> f32 {
         let value = self.float(name, 0.0);
         if value <= 0.0 {
             self.text(name).trim().parse().unwrap_or(value)
@@ -71,7 +71,7 @@ impl Attributes {
     }
 }
 
-fn time_rate(attrs: &Attributes, minimum: f32) -> f32 {
+pub(super) fn time_rate(attrs: &Attributes, minimum: f32) -> f32 {
     let time_rate = attrs.float("timeRate", 1.0);
     if time_rate > minimum && time_rate.is_finite() {
         time_rate
@@ -89,9 +89,11 @@ fn round_ms(value: f32) -> i32 {
 }
 
 #[derive(Default)]
-struct Stages {
-    durations_ms: Vec<i32>,
+pub(super) struct Stages {
+    pub(super) durations_ms: Vec<i32>,
     animations: Vec<Vec<SkillAnimSeq>>,
+    pub(super) authored_durations: usize,
+    pub(super) has_duration_fields: bool,
 }
 
 impl Stages {
@@ -106,7 +108,11 @@ impl Stages {
     }
 }
 
-fn read_stages(doc: &Document, action: Option<Element<'_>>, rate: f32) -> io::Result<Stages> {
+pub(super) fn read_stages(
+    doc: &Document,
+    action: Option<Element<'_>>,
+    rate: f32,
+) -> io::Result<Stages> {
     let mut result = Stages::default();
     let Some(list) = first_child(doc, action, "StageList")? else {
         return Ok(result);
@@ -125,6 +131,8 @@ fn read_stages(doc: &Document, action: Option<Element<'_>>, rate: f32) -> io::Re
             let attrs = fields(doc, Some(seq))?;
             let duration = attrs.integer("duration", 0);
             let read_only = attrs.float_or_text("readOnlyDuration");
+            result.has_duration_fields |=
+                attrs.value("duration").is_some() || attrs.value("readOnlyDuration").is_some();
             sum_explicit = sum_explicit.saturating_add(duration.max(0));
             max_read_only = max_read_only.max(round_ms(read_only));
             let seq_ms = if duration > 0 {
@@ -159,6 +167,7 @@ fn read_stages(doc: &Document, action: Option<Element<'_>>, rate: f32) -> io::Re
             max_read_only
         };
         let duration = if raw_ms > 0 {
+            result.authored_durations += 1;
             round_ms(raw_ms as f32 / rate).clamp(250, 4000)
         } else {
             650
@@ -167,6 +176,10 @@ fn read_stages(doc: &Document, action: Option<Element<'_>>, rate: f32) -> io::Re
         result.animations.push(animations);
     }
     Ok(result)
+}
+
+pub(super) fn valid_radius(radius: f32) -> bool {
+    radius.is_finite() && radius > 0.0 && radius <= 10_000.0
 }
 
 fn read_impacts(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<Vec<SkillImpact>> {
@@ -189,7 +202,7 @@ fn read_impacts(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<Vec
             }
             let attrs = fields(doc, Some(area))?;
             let radius = attrs.float("maxRadius", 0.0);
-            if !radius.is_finite() || radius <= 0.0 || radius > 10_000.0 {
+            if !valid_radius(radius) {
                 continue;
             }
             let angle = attrs.float("rangeAngle", 360.0);
@@ -325,21 +338,24 @@ fn projectile(
     Ok(None)
 }
 
+pub(super) fn is_npc_attack(attrs: &Attributes) -> bool {
+    matches!(
+        attrs.text("type"),
+        "normal" | "movingSkill" | "dash" | "combo" | "combo_instance"
+    ) && !attrs
+        .text("totalAtk")
+        .trim()
+        .parse::<f32>()
+        .is_ok_and(|attack| attack <= 0.0)
+}
+
 fn npc(
     doc: &Document,
     skill: Element<'_>,
     attrs: &Attributes,
     skill_id: u32,
 ) -> io::Result<Option<NpcAttackSkill>> {
-    if !matches!(
-        attrs.text("type"),
-        "normal" | "movingSkill" | "dash" | "combo" | "combo_instance"
-    ) || attrs
-        .text("totalAtk")
-        .trim()
-        .parse::<f32>()
-        .is_ok_and(|attack| attack <= 0.0)
-    {
+    if !is_npc_attack(attrs) {
         return Ok(None);
     }
     let action = first_child(doc, Some(skill), "Action")?;
@@ -481,6 +497,17 @@ mod tests {
                 .collect::<Vec<_>>(),
             (1..=9).collect::<Vec<_>>()
         );
+
+        let directory = tempfile::tempdir().unwrap();
+        crate::export::write_json(&directory.path().join("npc_skills.json"), &result.npcs).unwrap();
+        let coverage = super::super::field_coverage::report(&doc, directory.path()).unwrap();
+        let coverage = serde_json::to_value(coverage).unwrap();
+        let npc = &coverage["npc_attacks"];
+        assert_eq!(npc["catalog_records"], 9);
+        assert_eq!(npc["duplicate_source_records"], 1);
+        assert_eq!(npc["fields"]["duration_ms"]["source_and_catalog"], 9);
+        assert_eq!(npc["fields"]["hit_delay_ms"]["fallback"], 9);
+        assert_eq!(npc["fields"]["attack_range"]["fallback"], 9);
         assert_eq!(group.skills[8].duration_ms, 720);
         assert_eq!(group.skills[8].anim_seqs[0].duration_ms, 720);
     }

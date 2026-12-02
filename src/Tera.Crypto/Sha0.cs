@@ -110,32 +110,39 @@ public static class Sha0
         uint d = state[3];
         uint e = state[4];
 
-        for (int t = 0; t < 80; t++)
+        for (int t = 0; t < 20; t++)
         {
-            uint f;
-            uint k;
-            if (t < 20)
-            {
-                f = (b & c) | ((~b) & d);
-                k = 0x5A827999;
-            }
-            else if (t < 40)
-            {
-                f = b ^ c ^ d;
-                k = 0x6ED9EBA1;
-            }
-            else if (t < 60)
-            {
-                f = (b & c) | (b & d) | (c & d);
-                k = 0x8F1BBCDC;
-            }
-            else
-            {
-                f = b ^ c ^ d;
-                k = 0xCA62C1D6;
-            }
+            uint temp = unchecked(BitOperations.RotateLeft(a, 5) + (d ^ (b & (c ^ d))) + e + 0x5A827999u + w[t]);
+            e = d;
+            d = c;
+            c = BitOperations.RotateLeft(b, 30);
+            b = a;
+            a = temp;
+        }
 
-            uint temp = unchecked(BitOperations.RotateLeft(a, 5) + f + e + k + w[t]);
+        for (int t = 20; t < 40; t++)
+        {
+            uint temp = unchecked(BitOperations.RotateLeft(a, 5) + (b ^ c ^ d) + e + 0x6ED9EBA1u + w[t]);
+            e = d;
+            d = c;
+            c = BitOperations.RotateLeft(b, 30);
+            b = a;
+            a = temp;
+        }
+
+        for (int t = 40; t < 60; t++)
+        {
+            uint temp = unchecked(BitOperations.RotateLeft(a, 5) + ((b & c) | (d & (b | c))) + e + 0x8F1BBCDCu + w[t]);
+            e = d;
+            d = c;
+            c = BitOperations.RotateLeft(b, 30);
+            b = a;
+            a = temp;
+        }
+
+        for (int t = 60; t < 80; t++)
+        {
+            uint temp = unchecked(BitOperations.RotateLeft(a, 5) + (b ^ c ^ d) + e + 0xCA62C1D6u + w[t]);
             e = d;
             d = c;
             c = BitOperations.RotateLeft(b, 30);

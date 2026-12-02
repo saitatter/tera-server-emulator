@@ -500,7 +500,7 @@ impl RuntimeCatalog {
         if (missing_items || missing_skills) && datacenter.is_file() {
             let document = Document::parse(unpack(fs::read(datacenter)?, &GF_KEY, &GF_IV)?)?;
             if missing_items {
-                runtime_extraction::items(&document, &mut catalog.items)?;
+                runtime_extraction::item_data::populate_items(&document, &mut catalog.items)?;
             }
             if missing_skills {
                 catalog.class_skills = runtime_extraction::skills(&document)?;

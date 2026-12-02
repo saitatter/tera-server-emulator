@@ -17,6 +17,7 @@ struct Manifest {
     extraction_format_version: u32,
     datacenter_revision: u32,
     equipment_levels: usize,
+    equipment_stats: usize,
     item_categories: usize,
     item_cooldowns: usize,
     class_skill_groups: usize,
@@ -35,6 +36,7 @@ struct Manifest {
     quest_collections: usize,
     quest_collection_locations: usize,
     teleports: usize,
+    shop_items: usize,
 }
 
 fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usize> {
@@ -58,7 +60,7 @@ fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usi
 pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     let (source, document) = export::read_image(input)?;
     let mut items = ItemCatalog::default();
-    runtime_extraction::items(&document, &mut items)?;
+    let item_tables = runtime_extraction::item_data::ItemTables::read(&document, &mut items)?;
     let skills: BTreeMap<_, _> = runtime_extraction::skills(&document)?.into_iter().collect();
     let combat_skills = runtime_extraction::combat_skills::read(&document)?;
     let world_npcs = runtime_extraction::world_npcs::WorldNpcs::read(&document)?;
@@ -68,6 +70,8 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
 
     fs::create_dir(output)?;
     export::write_json(&output.join(ITEM_METADATA_FILE), &items)?;
+    export::write_json(&output.join("equipment_stats.json"), &item_tables.equipment)?;
+    export::write_json(&output.join("shop_items.json"), &item_tables.shop)?;
     export::write_json(&output.join("class_skills.json"), &skills)?;
     export::write_json(&output.join("player_skills.json"), &combat_skills.players)?;
     export::write_json(&output.join("npc_skills.json"), &combat_skills.npcs)?;
@@ -83,10 +87,11 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     export::write_json(
         &output.join("catalog_manifest.json"),
         &Manifest {
-            catalog_format_version: 4,
+            catalog_format_version: 5,
             extraction_format_version: source.format_version,
             datacenter_revision: source.datacenter_revision,
             equipment_levels: items.equipment.len(),
+            equipment_stats: item_tables.equipment.len(),
             item_categories: items.categories.len(),
             item_cooldowns: items.cooldowns.len(),
             class_skill_groups: skills.len(),
@@ -112,6 +117,7 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
                 .map(|row| row.locations.len())
                 .sum(),
             teleports: objects.teleports.len(),
+            shop_items: item_tables.shop.len(),
         },
     )
 }

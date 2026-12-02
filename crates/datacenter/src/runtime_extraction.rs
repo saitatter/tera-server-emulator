@@ -5,9 +5,10 @@ use std::{
     io,
 };
 
-use crate::{Document, Element, ItemCatalog, Value, cache::SkillGrant};
+use crate::{Document, Element, Value, cache::SkillGrant};
 
 pub(crate) mod combat_skills;
+pub(crate) mod item_data;
 pub(crate) mod quest_objects;
 pub(crate) mod quests;
 pub(crate) mod world_npcs;
@@ -115,43 +116,6 @@ fn read_position<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Option<[f32; 
         *coordinate = value;
     }
     Some(position)
-}
-
-pub(crate) fn items(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
-    let mut levels = HashMap::new();
-    rows(doc, "EquipmentData", |row| {
-        let id = row.number("equipmentId");
-        if id > 0 {
-            levels.insert(id, row.number("level") as i32);
-        }
-    })?;
-    rows(doc, "ItemData", |row| {
-        let id = row.number("id");
-        if id == 0 {
-            return;
-        }
-        let cooldown = row.number("coolTime") as i32;
-        if cooldown > 0 {
-            items.cooldowns.entry(id).or_insert(cooldown);
-        }
-        let category = row.text("category");
-        if !category.is_empty() {
-            items
-                .categories
-                .entry(id)
-                .or_insert_with(|| category.to_owned());
-        }
-        let equipment_level = levels
-            .get(&row.number("linkEquipmentId"))
-            .or_else(|| levels.get(&id))
-            .copied();
-        if equipment_level.is_some() || cooldown > 0 {
-            let level = equipment_level
-                .filter(|&level| level > 0)
-                .unwrap_or_else(|| row.number("level") as i32);
-            items.equipment.entry(id).or_insert(level);
-        }
-    })
 }
 
 fn class_index(class: &str) -> Option<i32> {

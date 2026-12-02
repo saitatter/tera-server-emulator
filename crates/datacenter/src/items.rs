@@ -10,13 +10,25 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::cache::read_json;
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Default, Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct Equipment {
-    item_id: u32,
-    item_level: i32,
+pub(crate) struct EquipmentCombatStats {
+    pub(crate) min_atk: i32,
+    pub(crate) max_atk: i32,
+    pub(crate) defense: i32,
+    pub(crate) impact: i32,
+    pub(crate) balance: i32,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct EquipmentStats {
+    pub(crate) item_id: u32,
+    #[serde(flatten, skip_deserializing)]
+    pub(crate) combat: EquipmentCombatStats,
+    pub(crate) item_level: i32,
     #[serde(default)]
-    cool_time_sec: i32,
+    pub(crate) cool_time_sec: i32,
 }
 
 #[derive(Deserialize)]
@@ -50,7 +62,7 @@ impl ItemCatalog {
         if let Some(items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
             return Ok(items);
         }
-        let equipment = read_json::<Vec<Equipment>>(&directory.join("equipment_stats.json"))?;
+        let equipment = read_json::<Vec<EquipmentStats>>(&directory.join("equipment_stats.json"))?;
         Ok(Self {
             cooldowns: equipment
                 .iter()

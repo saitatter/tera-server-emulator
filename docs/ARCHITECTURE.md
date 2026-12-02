@@ -41,7 +41,11 @@ A full export also writes `image.dat`, the byte-exact unpacked image. This retai
 
 `tera-datacenter catalog` reads `image.dat` from a full extraction after checking its size and revision against `extraction_summary.json`. It writes deterministic `item_metadata.json`, `class_skills.json`, `player_skills.json`, `npc_skills.json` and `skills.tsv` into a new directory, then writes `catalog_manifest.json` with the format version, source revision and record counts. The item file includes category, level and cooldown maps. It includes the authored item level for entries with a cooldown and no equipment template.
 
-The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing the client image for those fields. For regular gameplay, copy them into a local copy of the complete normalized cache for the same DataCenter revision. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`. Remaining gameplay tables such as the shop catalog still come from the complete cache.
+The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing the client image for those fields. A local copy of the complete normalized cache for the same DataCenter revision can supply remaining tables. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`.
+
+`equipment_stats.json` joins `EquipmentData` with `ItemData` and exports minimum and maximum attack, defense, impact, balance, item level and cooldown. The item level and cooldown already feed the Rust inventory and consumable routes. Integration of the exported combat stats into Rust damage calculation is a separate milestone.
+
+`shop_items.json` joins `VIPShop` and `StyleShopItemList` offers with `ItemData` and `StrSheet_Item`. The catalog keeps source order, prefers the first offer for each item ID and retains normalized names, categories, rarity, icons, tooltips, prices and quantities. The Rust `/api/shop/catalog` endpoint serves the fields used by the local shop.
 
 | SkillData source | Projected fields |
 |---|---|

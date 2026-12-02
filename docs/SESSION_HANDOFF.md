@@ -1,12 +1,20 @@
 # Session Handoff
 
+## Gameplay Fidelity v3: native equipment and shop catalog (2026-12-02)
+
+The Rust catalog now generates `equipment_stats.json` and `shop_items.json`. GF revision `387463` matches the local schema 31 cache for all 94,724 equipment records and 1,337 product records, including prices, quantities, tooltip text and product order. Existing native item metadata matched the previous Rust catalog. Repeating generation produced byte-identical output. A disposable headless Rust server used the generated directory directly and served the complete shop list, category and ID filters, and shop HTML. [Verification counts](STATUS.md#rust-datacenter-extraction)
+
+Rust formatting, workspace build, Clippy with warnings denied and all 51 Rust tests passed. The .NET solution built without warnings and all 71 tests passed. A synthetic tooltip regression covers case-insensitive control tokens and UTF-16 truncation.
+
+Continue with the remaining world content and service tables. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+
 ## Gameplay Fidelity v3: native quest and work-object catalog (2026-12-02)
 
 The Rust catalog now generates `quests.json`, `work_objects.json`, `quest_collections.json`, `teleports.json` and `unsupported_quests.json`. GF revision `387463` matches the local schema 31 cache for all four gameplay tables after normalizing omitted defaults. The separate report inventories 2,822 unsupported tasks by quest ID, task ID and source task name. Repeating generation produced byte-identical output. [Verification counts](STATUS.md#rust-datacenter-extraction)
 
 The Rust build, formatting, Clippy with warnings denied and all 50 Rust tests passed. The .NET solution built without warnings and all 71 tests passed. A disposable headless Rust server used the generated catalog directory directly and answered HTTP 200 on `/api/status`. An encrypted client accepted the opening journal snapshot, contacted the guide and completed work object `81809`. SQLite retained quest `59901` at task 3. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)
 
-Continue with native generation of equipment statistics and shop tables. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3) for the remaining milestones.
 
 ## Gameplay Fidelity v3: native NPC templates and spawns (2026-12-02)
 

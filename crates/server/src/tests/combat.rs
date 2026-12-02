@@ -273,16 +273,17 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     assert_eq!((aggro.Target, aggro.Status), (wolf.GameId, 1));
     let mob_stage = client.receive::<S_ACTION_STAGE>().await;
     assert_eq!(mob_stage.SkillId & 0xFFFF, 1106);
+    assert_eq!(mob_stage.Speed, 1.0);
     let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
     assert_eq!((hit.Source, hit.Target), (wolf.GameId, online::game_id(1)));
     let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
     assert_eq!((hp.Target, hp.CurHp), (online::game_id(1), 0));
-    client.expect(opcode::S_ACTION_END).await;
     let dead = client.receive::<S_CREATURE_LIFE>().await;
     assert!(!dead.Alive);
     client.expect(opcode::S_SHOW_REVIVE_UI).await;
     let clear = client.receive::<S_NPC_TARGET_USER>().await;
     assert_eq!((clear.Target, clear.Status), (wolf.GameId, 0));
+    client.expect(opcode::S_ACTION_END).await;
 
     // Revive restores full HP and MP.
     client.send(C_REVIVE_NOW { Type: 0, Id: 0 }).await;

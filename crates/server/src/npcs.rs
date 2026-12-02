@@ -59,6 +59,18 @@ impl WorldSpace {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct ActiveNpcAttack {
+    pub target_id: i32,
+    pub skill_id: u64,
+    pub action_id: u32,
+    pub hit_range: f32,
+    pub damage: i64,
+    pub hit_at: Instant,
+    pub hit_applied: bool,
+    pub ends_at: Instant,
+}
+
 pub struct SpawnedNpc {
     pub game_id: u64,
     pub space: WorldSpace,
@@ -74,6 +86,7 @@ pub struct SpawnedNpc {
     pub passive: bool,
     pub alert_target: Option<i32>,
     pub aggro_target: Option<i32>,
+    pub active_attack: Option<ActiveNpcAttack>,
     pub next_attack_at: Option<Instant>,
     pub respawn_at: Option<Instant>,
 }
@@ -232,6 +245,7 @@ impl NpcRegistry {
                     passive: spawn.passive,
                     alert_target: None,
                     aggro_target: None,
+                    active_attack: None,
                     next_attack_at: None,
                     respawn_at: None,
                 },
@@ -355,6 +369,7 @@ impl NpcRegistry {
         if killed {
             npc.alive = false;
             npc.aggro_target = None;
+            npc.active_attack = None;
             npc.next_attack_at = None;
             let respawn_ms = npc.template.behavior.respawn_ms.max(100);
             npc.respawn_at = Some(Instant::now() + Duration::from_millis(respawn_ms));
@@ -561,6 +576,7 @@ impl NpcRegistry {
                     npc.heading = npc.spawn_heading;
                     npc.alert_target = None;
                     npc.aggro_target = None;
+                    npc.active_attack = None;
                     npc.next_attack_at = None;
                     npc.respawn_at = None;
                     if let Ok(frame) = npc.spawn_packet().encode() {
@@ -719,6 +735,121 @@ impl NpcRegistry {
                 }
             }
 
+            // Resolve an in-flight NPC attack animation (delayed impact + delayed S_ACTION_END).
+            if let Some(mut attack) = npc.active_attack {
+                let space = npc.space;
+                let npc_gid = npc.game_id;
+                let npc_xyz = npc.xyz;
+                let npc_heading = npc.heading;
+                let npc_template_id = npc.template.key.template_id;
+                let mut target_died = false;
+
+                if !attack.hit_applied && now >= attack.hit_at {
+                    attack.hit_applied = true;
+                    let hit_range_sq = attack.hit_range * attack.hit_range;
+                    if let Some(target) = online.players.get_mut(&attack.target_id)
+                        && space.contains_player(target.id, target.zone)
+                        && target.hp > 0
+                        && dist_sq_3d(npc_xyz, [target.x, target.y, target.z]) <= hit_range_sq
+                    {
+                        self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
+                        let hit_id = self.next_hit_id;
+                        let target_gid = target.game_id();
+                        let target_xyz = [target.x, target.y, target.z];
+                        let before_hp = target.hp;
+                        target.hp = (target.hp - attack.damage).max(0);
+                        let new_hp = target.hp;
+                        let max_hp = target.max_hp;
+                        let applied = before_hp - new_hp;
+                        let died = new_hp == 0 && before_hp > 0;
+                        let target_mailbox = target.mailbox.clone();
+                        target_died = died;
+
+                        if applied > 0 {
+                            if let Ok(result) = (S_EACH_SKILL_RESULT {
+                                Source: npc_gid,
+                                Target: target_gid,
+                                TemplateId: npc_template_id,
+                                SkillId: attack.skill_id,
+                                OriginSkill: attack.skill_id,
+                                Id: hit_id,
+                                Value: applied,
+                                Type: 1,
+                                DamageType: 1,
+                                ..Default::default()
+                            })
+                            .encode()
+                            {
+                                broadcast_space(&online, space, &result);
+                            }
+                            if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
+                                CurHp: new_hp,
+                                MaxHp: max_hp,
+                                Diff: -applied,
+                                Type: 0,
+                                Target: target_gid,
+                                Source: npc_gid,
+                                ..Default::default()
+                            })
+                            .encode()
+                            {
+                                broadcast_space(&online, space, &hp_pkt);
+                            }
+                        }
+                        if died {
+                            if let Ok(life) = (S_CREATURE_LIFE {
+                                GameId: target_gid,
+                                X: target_xyz[0],
+                                Y: target_xyz[1],
+                                Z: target_xyz[2],
+                                Alive: false,
+                                Res: false,
+                            })
+                            .encode()
+                            {
+                                broadcast_space(&online, space, &life);
+                            }
+                            if let Ok(revive_ui) = S_SHOW_REVIVE_UI::default().encode() {
+                                let _ = target_mailbox.try_send(revive_ui);
+                            }
+                            if let Ok(clear_aggro) = (S_NPC_TARGET_USER {
+                                Target: npc_gid,
+                                Status: 0,
+                            })
+                            .encode()
+                            {
+                                let _ = target_mailbox.try_send(clear_aggro);
+                            }
+                        }
+                    }
+                }
+
+                let finished = now >= attack.ends_at;
+                if let Some(npc) = self.npcs.get_mut(&npc_id) {
+                    if target_died {
+                        npc.aggro_target = None;
+                    }
+                    npc.active_attack = if finished { None } else { Some(attack) };
+                }
+                if finished
+                    && let Ok(end) = (S_ACTION_END {
+                        GameId: npc_gid,
+                        X: npc_xyz[0],
+                        Y: npc_xyz[1],
+                        Z: npc_xyz[2],
+                        Heading: npc_heading,
+                        TemplateId: npc_template_id,
+                        SkillId: attack.skill_id,
+                        ActionId: attack.action_id,
+                        ..Default::default()
+                    })
+                    .encode()
+                {
+                    broadcast_space(&online, space, &end);
+                }
+                continue;
+            }
+
             let Some(target_id) = npc.aggro_target else {
                 continue;
             };
@@ -733,6 +864,7 @@ impl NpcRegistry {
             else {
                 // Lost target or exceeded leash: clear aggro and return to spawn.
                 npc.aggro_target = None;
+                npc.active_attack = None;
                 npc.next_attack_at = None;
                 if let Some(old) = online.players.get(&target_id)
                     && let Ok(frame) = (S_NPC_TARGET_USER {
@@ -774,43 +906,62 @@ impl NpcRegistry {
                 if npc.next_attack_at.is_some_and(|at| now < at) {
                     continue;
                 }
-                let cooldown =
-                    Duration::from_millis(npc.template.behavior.attack_cooldown_ms.max(500));
-                npc.next_attack_at = Some(now + cooldown);
-                let damage = if npc.template.behavior.attack_damage > 0 {
+                let chosen_skill = npc
+                    .attack_skills
+                    .iter()
+                    .find(|s| s.attack_range <= 0.0 || dist <= s.attack_range.max(attack_range))
+                    .or_else(|| npc.attack_skills.first());
+                let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
+                let duration_ms = chosen_skill
+                    .map_or(1_400, |s| s.duration_ms)
+                    .clamp(600, 5_000);
+                let hit_delay_ms = chosen_skill
+                    .map_or(500, |s| {
+                        if s.hit_delay_ms > 0 {
+                            s.hit_delay_ms
+                        } else {
+                            400
+                        }
+                    })
+                    .clamp(150, duration_ms.saturating_sub(100).max(150));
+                let skill_range =
+                    chosen_skill.map_or(attack_range, |s| s.attack_range.max(attack_range));
+                let hit_range = (skill_range + 90.0).max(180.0);
+                let mult = chosen_skill.map_or(1.0, |s| s.damage_multiplier.clamp(0.25, 4.0));
+                let cooldown = Duration::from_millis(
+                    npc.template.behavior.attack_cooldown_ms.max(duration_ms),
+                );
+                let base_damage = if npc.template.behavior.attack_damage > 0 {
                     npc.template.behavior.attack_damage
                 } else {
                     (i64::from(npc.template.level) * 18 + 25).max(15)
                 };
+                let damage = ((base_damage as f32) * mult).round().max(10.0) as i64;
                 let space = npc.space;
                 let npc_gid = npc.game_id;
                 let npc_xyz = npc.xyz;
                 let npc_heading = npc.heading;
                 let npc_template_id = npc.template.key.template_id;
                 let npc_hz = u64::from(npc.template.key.hunting_zone_id);
-                let raw_skill_id = npc.attack_skills.first().map_or(1101u32, |s| s.skill_id);
                 let skill_id = (1u64 << 32)
                     | (1u64 << 28)
                     | ((npc_hz & 0xFFF) << 16)
                     | (u64::from(raw_skill_id) & 0xFFFF);
+                let target_gid = game_id(target_id);
+                npc.next_attack_at = Some(now + cooldown);
                 self.next_action_id = self.next_action_id.wrapping_add(1).max(1);
                 let action_id = self.next_action_id;
-                self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
-                let hit_id = self.next_hit_id;
-
-                let Some(target) = online.players.get_mut(&target_id) else {
-                    continue;
-                };
-                let target_gid = target.game_id();
-                let target_xyz = [target.x, target.y, target.z];
-                let before_hp = target.hp;
-                target.hp = (target.hp - damage).max(0);
-                let new_hp = target.hp;
-                let max_hp = target.max_hp;
-                let died = new_hp == 0 && before_hp > 0;
-                let target_mailbox = target.mailbox.clone();
-                if died && let Some(npc) = self.npcs.get_mut(&npc_id) {
-                    npc.aggro_target = None;
+                if let Some(npc) = self.npcs.get_mut(&npc_id) {
+                    npc.active_attack = Some(ActiveNpcAttack {
+                        target_id,
+                        skill_id,
+                        action_id,
+                        hit_range,
+                        damage,
+                        hit_at: now + Duration::from_millis(hit_delay_ms),
+                        hit_applied: false,
+                        ends_at: now + Duration::from_millis(duration_ms),
+                    });
                 }
 
                 if let Ok(stage) = (S_ACTION_STAGE {
@@ -821,7 +972,10 @@ impl NpcRegistry {
                     Heading: npc_heading,
                     TemplateId: npc_template_id,
                     SkillId: skill_id,
+                    Speed: 1.0,
+                    ProjectileSpeed: 1.0,
                     ActionId: action_id,
+                    EffectScale: 1.0,
                     DestX: target_xyz[0],
                     DestY: target_xyz[1],
                     DestZ: target_xyz[2],
@@ -831,74 +985,6 @@ impl NpcRegistry {
                 .encode()
                 {
                     broadcast_space(&online, space, &stage);
-                }
-                if let Ok(result) = (S_EACH_SKILL_RESULT {
-                    Source: npc_gid,
-                    Target: target_gid,
-                    TemplateId: npc_template_id,
-                    SkillId: skill_id,
-                    OriginSkill: skill_id,
-                    Id: hit_id,
-                    Value: damage,
-                    Type: 1,
-                    ..Default::default()
-                })
-                .encode()
-                {
-                    broadcast_space(&online, space, &result);
-                }
-                if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
-                    CurHp: new_hp,
-                    MaxHp: max_hp,
-                    Diff: new_hp - before_hp,
-                    Type: 0,
-                    Target: target_gid,
-                    Source: npc_gid,
-                    ..Default::default()
-                })
-                .encode()
-                {
-                    broadcast_space(&online, space, &hp_pkt);
-                }
-                if let Ok(end) = (S_ACTION_END {
-                    GameId: npc_gid,
-                    X: npc_xyz[0],
-                    Y: npc_xyz[1],
-                    Z: npc_xyz[2],
-                    Heading: npc_heading,
-                    TemplateId: npc_template_id,
-                    SkillId: skill_id,
-                    ActionId: action_id,
-                    ..Default::default()
-                })
-                .encode()
-                {
-                    broadcast_space(&online, space, &end);
-                }
-                if died {
-                    if let Ok(life) = (S_CREATURE_LIFE {
-                        GameId: target_gid,
-                        X: target_xyz[0],
-                        Y: target_xyz[1],
-                        Z: target_xyz[2],
-                        Alive: false,
-                        Res: false,
-                    })
-                    .encode()
-                    {
-                        broadcast_space(&online, space, &life);
-                    }
-                    if let Ok(revive_ui) = S_SHOW_REVIVE_UI::default().encode() {
-                        let _ = target_mailbox.try_send(revive_ui);
-                    }
-                    if let Ok(clear_aggro) = (S_NPC_TARGET_USER {
-                        Target: npc_gid,
-                        Status: 0,
-                    })
-                    .encode()
-                    {
-                        let _ = target_mailbox.try_send(clear_aggro);
-                    }
                 }
             } else {
                 // Chase step toward target.

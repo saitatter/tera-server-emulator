@@ -11,7 +11,7 @@ use std::{
 };
 
 use tera_database::{QuestEffects, QuestItemChange, QuestTransition, QuestTravel};
-use tera_datacenter::{QuestNpc, QuestPosition, QuestWorkObject, RuntimeCatalog};
+use tera_datacenter::{QuestNpc, QuestPosition, QuestWorkObject, RuntimeCatalog, WorkOutcome};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
@@ -19,6 +19,8 @@ use crate::{
     dialog,
     fallbacks::{Fallback, TravelReason},
     inventory,
+    npcs::{WorldNpcs, dist_sq_2d},
+    online::WorkEvent,
     persistence::{Database, with_database},
     quests::journal,
     world::Visit,
@@ -402,6 +404,7 @@ pub async fn dispatch(
 pub async fn tick(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
+    npcs: &WorldNpcs,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let Some(active) = visit.work_objects.active.take() else {
@@ -448,14 +451,19 @@ pub async fn tick(
         let owner = visit.character().Id;
         let rules = catalog.clone();
         let work_id = template.template_id;
+        let quest_id = template.quest_id;
         let grant_items = template.grant_items.clone();
         let dest = template.destination;
         let heading = template.teleport_heading.unwrap_or(visit.heading());
-        let (changed, inventory_changed) = with_database(db.clone(), move |store| {
+        let (changed, inventory_changed, travelled) = with_database(db.clone(), move |store| {
             let rows = store.quest_journal(owner).map_err(io::Error::other)?;
             let mut changed = false;
             let mut inv_changed = false;
-            for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
+            let mut travelled = false;
+            for row in rows
+                .into_iter()
+                .filter(|r| r.id == quest_id && !r.completed && r.step > 0)
+            {
                 let Some(quest) = rules.quest(row.id) else {
                     continue;
                 };
@@ -503,18 +511,20 @@ pub async fn tick(
                 {
                     changed = true;
                     inv_changed |= saved.step != task.id && !transition.effects.items.is_empty();
+                    travelled |= saved.step != task.id && dest.is_some();
                 }
             }
-            Ok((changed, inv_changed))
+            Ok((changed, inv_changed, travelled))
         })
         .await?;
         if inventory_changed {
             frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
         }
         if changed {
-            let reason = match (dest, template.teleport_heading) {
-                (Some(_), None) => Some(TravelReason::RetainedHeading),
-                (None, _) if template.teleport_id > 0 => Some(TravelReason::MissingDestination),
+            frames.extend(apply_outcome(&catalog, npcs, visit, &template, position)?);
+            let reason = match (dest, template.teleport_heading, travelled) {
+                (Some(_), None, true) => Some(TravelReason::RetainedHeading),
+                (None, _, _) if template.teleport_id > 0 => Some(TravelReason::MissingDestination),
                 _ => None,
             };
             if let Some(reason) = reason {
@@ -527,7 +537,7 @@ pub async fn tick(
             }
             frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
             frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
-            if let Some(dest) = dest {
+            if travelled && let Some(dest) = dest {
                 if template.departure_script_id > 0 {
                     frames.push(
                         S_START_ACTION_SCRIPT {
@@ -565,6 +575,77 @@ pub async fn tick(
     Ok(frames)
 }
 
+fn select_outcome(outcomes: &[WorkOutcome], mut roll: f32) -> Option<&WorkOutcome> {
+    let total = outcomes.iter().try_fold(0.0, |sum, outcome| {
+        let weight = outcome.probability;
+        (weight > 0.0 && weight <= 1.0).then_some(sum + weight)
+    })?;
+    if total > 1.00001 {
+        return None;
+    }
+    outcomes.iter().find(|outcome| {
+        roll -= outcome.probability;
+        roll < 0.0
+    })
+}
+
+fn apply_outcome(
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    template: &QuestWorkObject,
+    position: QuestPosition,
+) -> io::Result<Vec<Vec<u8>>> {
+    if template.outcomes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let origin = [position.x, position.y, position.z];
+    let space = visit.world_space();
+    let mut registry = npcs.lock().unwrap();
+    let roll = getrandom::u32().map_or_else(
+        |_| registry.unit_roll(),
+        |bits| (bits >> 8) as f32 / 16_777_216.0,
+    );
+    let Some(outcome) = select_outcome(&template.outcomes, roll) else {
+        return Ok(Vec::new());
+    };
+    let added = registry.spawn_work(
+        space,
+        catalog,
+        (template.template_id, origin),
+        visit.heading(),
+        &outcome.spawns,
+    );
+    drop(registry);
+    if added {
+        visit.notify_work_peers(|_| Some(WorkEvent::RefreshNpcs));
+    }
+    let mut frames = Vec::new();
+    for abnormality in &outcome.abnormalities {
+        let radius = abnormality.radius;
+        let Some(duration_ms) = catalog
+            .abnormality_duration(abnormality.id)
+            .filter(|_| radius.is_finite() && radius > 0.0)
+        else {
+            continue;
+        };
+        let id = abnormality.id;
+        if visit.vitals().hp > 0 && dist_sq_2d(visit.location().1, origin) <= radius * radius {
+            frames.extend(visit.apply_abnormality(id, duration_ms)?);
+        }
+        visit.notify_work_peers(|peer| {
+            (peer.hp > 0 && dist_sq_2d([peer.x, peer.y, peer.z], origin) <= radius * radius)
+                .then_some(WorkEvent::Abnormality {
+                    origin,
+                    radius,
+                    id,
+                    duration_ms,
+                })
+        });
+    }
+    Ok(frames)
+}
+
 fn in_range(zone: i32, xyz: [f32; 3], pos: QuestPosition) -> bool {
     if zone != pos.zone_id {
         return false;
@@ -573,4 +654,21 @@ fn in_range(zone: i32, xyz: [f32; 3], pos: QuestPosition) -> bool {
     let dy = xyz[1] - pos.y;
     let dz = xyz[2] - pos.z;
     dx * dx + dy * dy + dz * dz <= WORK_RANGE_SQ
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_outcome_weights_leave_unassigned_probability() {
+        let outcomes = [0.25, 0.5].map(|probability| WorkOutcome {
+            probability,
+            spawns: Vec::new(),
+            abnormalities: Vec::new(),
+        });
+        assert_eq!(select_outcome(&outcomes, 0.0).unwrap().probability, 0.25);
+        assert_eq!(select_outcome(&outcomes, 0.25).unwrap().probability, 0.5);
+        assert!(select_outcome(&outcomes, 0.75).is_none());
+    }
 }

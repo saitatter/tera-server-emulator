@@ -23,6 +23,7 @@ mod fallback_usage;
 mod inventory;
 mod journal;
 mod merchant;
+mod work_outcomes;
 mod world_interactions;
 
 struct TestClient {

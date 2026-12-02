@@ -12,7 +12,9 @@ use std::{
 };
 
 use tera_database::SavedQuest;
-use tera_datacenter::{NpcAttackSkill, NpcTemplate, QuestNpc, RuntimeCatalog};
+use tera_datacenter::{
+    NpcAttackSkill, NpcSpawn, NpcTemplate, QuestNpc, RuntimeCatalog, WorkNpcSpawn,
+};
 use tera_protocol::{packets::*, wire::Packet};
 
 use crate::{
@@ -93,6 +95,7 @@ pub struct SpawnedNpc {
     pub active_attack: Option<ActiveNpcAttack>,
     pub next_attack_at: Option<Instant>,
     pub respawn_at: Option<Instant>,
+    work_origin: Option<(i32, [f32; 3])>,
 }
 
 impl SpawnedNpc {
@@ -226,35 +229,111 @@ impl NpcRegistry {
             return;
         }
         for spawn in catalog.combat.spawns(space.zone_id()) {
-            let Some(template) = catalog.combat.npc(spawn.npc).cloned() else {
-                continue;
-            };
-            let id = NEXT_WORLD_NPC_ID.fetch_add(1, Ordering::Relaxed);
-            let max_hp = template.max_hp.max(1);
-            let attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
-            self.npcs.insert(
-                id,
-                SpawnedNpc {
-                    game_id: id,
-                    space,
-                    template,
-                    attack_skills,
-                    spawn_xyz: spawn.xyz,
-                    spawn_heading: spawn.heading,
-                    xyz: spawn.xyz,
-                    heading: spawn.heading,
-                    hp: max_hp,
-                    max_hp,
-                    alive: true,
-                    passive: spawn.passive,
-                    alert_target: None,
-                    aggro_target: None,
-                    active_attack: None,
-                    next_attack_at: None,
-                    respawn_at: None,
-                },
-            );
+            self.insert_spawn(space, catalog, spawn, None);
         }
+    }
+
+    fn insert_spawn(
+        &mut self,
+        space: WorldSpace,
+        catalog: &RuntimeCatalog,
+        spawn: &NpcSpawn,
+        work_origin: Option<(i32, [f32; 3])>,
+    ) {
+        let Some(template) = catalog.combat.npc(spawn.npc).cloned() else {
+            return;
+        };
+        let id = NEXT_WORLD_NPC_ID.fetch_add(1, Ordering::Relaxed);
+        let max_hp = template.max_hp.max(1);
+        let attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
+        self.npcs.insert(
+            id,
+            SpawnedNpc {
+                game_id: id,
+                space,
+                template,
+                attack_skills,
+                spawn_xyz: spawn.xyz,
+                spawn_heading: spawn.heading,
+                xyz: spawn.xyz,
+                heading: spawn.heading,
+                hp: max_hp,
+                max_hp,
+                alive: true,
+                passive: spawn.passive,
+                alert_target: None,
+                aggro_target: None,
+                active_attack: None,
+                next_attack_at: None,
+                respawn_at: None,
+                work_origin,
+            },
+        );
+    }
+
+    pub fn unit_roll(&mut self) -> f32 {
+        (self.next_rand() >> 40) as f32 / 16_777_216.0
+    }
+
+    pub fn spawn_work(
+        &mut self,
+        space: WorldSpace,
+        catalog: &RuntimeCatalog,
+        work_origin: (i32, [f32; 3]),
+        heading: i16,
+        spawns: &[WorkNpcSpawn],
+    ) -> bool {
+        let mut added = false;
+        let [x, y, z] = work_origin.1;
+        for spawn in spawns {
+            let (min, max) = (spawn.min_distance, spawn.max_distance);
+            if !(1..=64).contains(&spawn.count)
+                || !(0.0..=max).contains(&min)
+                || !max.is_finite()
+                || catalog.combat.npc(spawn.npc).is_none()
+            {
+                continue;
+            }
+            let existing = self
+                .npcs
+                .values()
+                .filter(|npc| {
+                    npc.space == space
+                        && npc.alive
+                        && npc.template.key == spawn.npc
+                        && npc.work_origin == Some(work_origin)
+                })
+                .count();
+            for _ in existing..spawn.count as usize {
+                let position = (0..8).find_map(|_| {
+                    let angle = self.unit_roll() * std::f32::consts::TAU;
+                    let radius = min + self.unit_roll() * (max - min);
+                    let xyz = [x + angle.cos() * radius, y + angle.sin() * radius, z];
+                    xyz.iter().all(|v| v.abs() <= 1_000_000.0).then_some(xyz)
+                });
+                let Some(xyz) = position else { break };
+                self.insert_spawn(
+                    space,
+                    catalog,
+                    &NpcSpawn {
+                        zone_id: space.zone_id(),
+                        npc: spawn.npc,
+                        xyz,
+                        heading,
+                        passive: false,
+                    },
+                    Some(work_origin),
+                );
+                added = true;
+            }
+        }
+        added
+    }
+
+    pub fn has_work_npcs(&self, space: WorldSpace) -> bool {
+        self.npcs
+            .values()
+            .any(|npc| npc.space == space && npc.work_origin.is_some())
     }
 
     pub fn spawn_near(
@@ -412,7 +491,7 @@ impl NpcRegistry {
             npc.aggro_target = Some(attacker_char_id);
         }
         let aggro_target_game_id = npc.aggro_target.map_or(0, game_id);
-        Some(DamageResult {
+        let result = DamageResult {
             npc_id,
             template: npc.template.clone(),
             xyz: npc.xyz,
@@ -421,7 +500,11 @@ impl NpcRegistry {
             killed,
             newly_aggroed,
             aggro_target_game_id,
-        })
+        };
+        if killed && npc.work_origin.is_some() {
+            self.npcs.remove(&npc_id);
+        }
+        Some(result)
     }
 
     pub fn spawn_loot(
@@ -1118,7 +1201,7 @@ pub fn broadcast_space_except(online: &Online, space: WorldSpace, exclude_char: 
     }
 }
 
-fn dist_sq_2d(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub(crate) fn dist_sq_2d(a: [f32; 3], b: [f32; 3]) -> f32 {
     let dx = a[0] - b[0];
     let dy = a[1] - b[1];
     dx * dx + dy * dy

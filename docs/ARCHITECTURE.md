@@ -158,7 +158,11 @@ The Rust importer extends the checked-in defaults with compatible entries from a
 cargo run -p tera-datacenter --release --locked -- import-world-content --input "<local-datasheet-directory>" --catalog data/catalog-115 --output data/world_content.local.json
 ```
 
-The importer atomically replaces the requested JSON file and prints counts and sorted IDs for incompatible work templates, remapped task windows and unsupported work effects. The generated camel-case overlay loads in the Rust server. The Rust runtime applies teleports and fixed item grants. The output preserves weighted NPC and abnormality outcomes for the .NET runtime, and Rust execution of those outcomes remains open.
+The importer atomically replaces the requested JSON file and prints counts and sorted IDs for incompatible work templates, remapped task windows and unsupported work effects. The generated camel-case overlay loads in the Rust server, including teleports, fixed item grants and weighted outcomes.
+
+After an interaction credits its work objective, Rust selects at most one outcome in the declared order. Any remaining probability produces no effect. NPCs use the catalog template and appear at a sampled offset from the work object in its world instance. Living NPCs already created by the same object placement count toward the requested total. Defeated work NPCs are removed and can appear on a later successful interaction. Placement currently uses the work object's height, pending terrain and collision validation.
+
+An area abnormality applies to living characters within its horizontal radius in the same world instance. Recipients recheck their position before applying it, and topology changes discard queued effects from the previous visit. The current Rust abnormality lifecycle sends begin, refresh and end packets using the catalog duration. Stat modifiers and periodic effects remain separate runtime work.
 
 In an original normalized catalog, `work_objects.json` can still declare `StartScriptId`, `EndScriptId`, and an explicit `Destination`. Authors can provide the visual actor's position in `spawns.tsv` and its phase independently in `npcs.tsv` or the server configuration.
 

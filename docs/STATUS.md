@@ -28,6 +28,10 @@ The native Rust world-content importer and the .NET baseline produced equivalent
 
 ## Rust port verification
 
+Encrypted Rust tests exercised weighted work outcomes in shared and solo worlds. Repeated credits reuse living work NPCs at the same placement. The observer received the spawn and timed effect in the shared world, moved out of range and received no local refresh. Separate solo instances remained isolated. The selected no-effect probability was verified at its boundary. [Protocol evidence](PROTOCOL.md#npc-phases-and-work-object-effects)
+
+Disposable encrypted runs used the GF `387463` catalog and an imported overlay. Work object `5` spawned NPC `16:1003` and advanced quest `1511`. Repeated isolated runs of work object `50616` observed NPC `182:6100` and abnormality `603101` as separate outcomes. Each trial persisted one credit toward the ten required by quest `51050`.
+
 Two Release samples against GF revision `387463` produced median times of **0.434 s** to read, unpack and parse the image, **51.1 s** to write the full export, **5.43 s** to generate and hash the catalog and **0.428 s** to load it. Both samples used the same local input and scratch location. [Benchmark method](ARCHITECTURE.md#datacenter-benchmark)
 
 Encrypted regression tests verify aggregation of player skill defaults, timing defaults for an NPC attack and a blocked quest teleport counted once per topology visit. An isolated encrypted Stepstone checkpoint with the verified GF catalog and repository world configuration advanced quest `59902` from task 9 to task 10, entered zone `9827` and retained heading `1234`. The report recorded one `retained_heading` use for work object `81813` and teleport `5990200`. The same client provoked NPC `827:5017` and observed its skill `1106` in `S_ACTION_STAGE`. The report recorded one `estimated_damage` use for that skill. [Report format](ARCHITECTURE.md#runtime-fallback-reporting)

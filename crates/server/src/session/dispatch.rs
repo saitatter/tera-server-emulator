@@ -76,6 +76,24 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         Some(message) = active.inbox.recv() => {
                             send_frame(&mut writer, &mut crypto.outbound, opcodes, message).await?;
                         }
+                        Some(event) = active.work_inbox.recv(), if active.entered() => {
+                            let frames = match event {
+                                online::WorkEvent::RefreshNpcs => {
+                                    dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), active).await?
+                                }
+                                online::WorkEvent::Abnormality { origin, radius, id, duration_ms }
+                                    if active.vitals().hp > 0
+                                        && npcs::dist_sq_2d(active.location().1, origin) <= radius * radius =>
+                                {
+                                    active.apply_abnormality(id, duration_ms)?
+                                }
+                                _ => Vec::new(),
+                            };
+                            for reply in frames {
+                                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                            }
+                            active.sync_online_visible_npcs();
+                        }
                         _ = wait_until(active.gathering.deadline()) => {
                             for reply in gathering::tick(db.clone(), catalog.clone(), active).await? {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
@@ -88,7 +106,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             }
                         }
                         _ = wait_until(active.work_objects.deadline()) => {
-                            let replies = work_objects::tick(db.clone(), catalog.clone(), active).await?;
+                            let replies = work_objects::tick(db.clone(), catalog.clone(), &npcs, active).await?;
                             send_work_frames(&mut writer, &mut crypto.outbound, opcodes, replies, trace_work_travel, active.game_id()).await?;
                             if active.entered() {
                                 for reply in dialog::refresh_markers(db.clone(), catalog.clone(), active).await? {

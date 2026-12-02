@@ -1,8 +1,14 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 weighted work effects (2026-12-03)
+
+Rust now executes imported weighted work outcomes after authoritative objective credit. It reuses living NPCs from the same work-object placement and scopes NPC and area effects to the current world instance. Area effects use catalog durations and expire through the existing abnormality lifecycle. Work credit honors the objective's configured count. Quest teleports wait for the persisted task transition. Encrypted tests cover repeated interactions, radius checks, solo isolation and unassigned probability. Disposable GF catalog runs observed the NPC from work object `5` and both configured alternatives from work object `50616`. [Protocol evidence](PROTOCOL.md#npc-phases-and-work-object-effects)
+
+Formatting, workspace build, Clippy, all 59 Rust tests, the .NET build and all 71 .NET tests passed. Terrain placement and abnormality stat modifiers remain separate fidelity work. Continue with field-level interpretation reporting or the pending desktop regression pass.
+
 ## Gameplay Fidelity v3 native world-content import (2026-12-03)
 
-The Rust DataCenter CLI can generate a world-content overlay directly from local XML and a normalized catalog. On the GF `387463` catalog, all seven output sections and import decisions matched the .NET baseline. Both added 809 NPC phases, 6,959 perception profiles and 30 work effects. Two Rust runs produced byte-identical output. The disposable Rust server loaded the generated overlay and passed the encrypted doll checkpoint. Rust applies the imported fixed grants and teleports and preserves weighted outcomes in the file. Runtime execution of the weighted NPC and abnormality outcomes is a separate roadmap item. [Verified results](STATUS.md#rust-datacenter-extraction)
+The Rust DataCenter CLI can generate a world-content overlay directly from local XML and a normalized catalog. On the GF `387463` catalog, all seven output sections and import decisions matched the .NET baseline. Both added 809 NPC phases, 6,959 perception profiles and 30 work effects. Two Rust runs produced byte-identical output. The disposable Rust server loaded the generated overlay and passed the encrypted doll checkpoint. [Verified results](STATUS.md#rust-datacenter-extraction)
 
 Formatting, Rust workspace build, Clippy, all 56 Rust tests, the .NET build and all 71 .NET tests passed. Continue with the field-level interpretation report or the weighted work effects. The Stepstone desktop playback check remains open.
 

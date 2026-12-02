@@ -16,7 +16,7 @@ use aes::{
 };
 pub use cache::{
     JournalQuest, JournalTask, QuestNpc, QuestPosition, QuestReward, QuestRewardItem,
-    QuestWorkObject, RuntimeCatalog, ShopCatalogItem,
+    QuestWorkObject, RuntimeCatalog, ShopCatalogItem, WorkNpcSpawn, WorkOutcome,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, LootRule, NpcAttackSkill, NpcBehaviorRule,

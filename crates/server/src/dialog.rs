@@ -315,7 +315,10 @@ pub async fn sync_world_npcs(
 ) -> io::Result<Vec<Vec<u8>>> {
     let (zone, origin) = visit.location();
     let space = visit.world_space();
-    if catalog.combat.spawns(zone).is_empty() && visit.visible_npcs.is_empty() {
+    if catalog.combat.spawns(zone).is_empty()
+        && visit.visible_npcs.is_empty()
+        && !npcs.lock().unwrap().has_work_npcs(space)
+    {
         return Ok(Vec::new());
     }
     let owner = visit.character().Id;

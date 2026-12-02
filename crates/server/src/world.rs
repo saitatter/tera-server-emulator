@@ -7,7 +7,7 @@ use crate::{
     dialog::Dialogs,
     gathering::Gathering,
     npcs::{WorldSpace, broadcast_space_except},
-    online::{Player, Players, game_id},
+    online::{Player, Players, WorkEvent, game_id},
     party::Parties,
     persistence::{Database, with_database},
     vitals::Vitals,
@@ -36,6 +36,8 @@ pub struct Visit {
     has_moved: bool,
     mailbox: mpsc::Sender<Vec<u8>>,
     pub inbox: mpsc::Receiver<Vec<u8>>,
+    work_mailbox: mpsc::Sender<WorkEvent>,
+    pub work_inbox: mpsc::Receiver<WorkEvent>,
     pub hidden_tracked_quests: HashSet<i32>,
     item_cooldowns: HashMap<u32, Instant>,
     pub enchant_contract: Option<(i32, u64)>,
@@ -123,6 +125,7 @@ impl Visit {
                 }
             }
             let (mailbox, inbox) = mpsc::channel(64);
+            let (work_mailbox, work_inbox) = mpsc::channel(64);
             Ok(state.map(|state| Self {
                 db,
                 online,
@@ -132,6 +135,8 @@ impl Visit {
                 has_moved: false,
                 mailbox,
                 inbox,
+                work_mailbox,
+                work_inbox,
                 hidden_tracked_quests,
                 item_cooldowns: HashMap::new(),
                 enchant_contract: None,
@@ -216,6 +221,7 @@ impl Visit {
                 max_hp: vitals.max_hp,
                 max_mp: vitals.max_mp,
                 mailbox: self.mailbox.clone(),
+                work_mailbox: self.work_mailbox.clone(),
                 avatar: Arc::new(avatar),
                 heading: self.state.heading,
                 displayed: Default::default(),
@@ -485,6 +491,21 @@ impl Visit {
         broadcast_space_except(&online, space, self.character().Id, frame);
     }
 
+    pub fn notify_work_peers(&self, event: impl Fn(&Player) -> Option<WorkEvent>) {
+        let online = self.online.lock().unwrap();
+        let Some(player) = online.players.get(&self.character().Id) else {
+            return;
+        };
+        for peer in online.players.values() {
+            if peer.id != player.id
+                && online.same_space(peer, player)
+                && let Some(message) = event(peer)
+            {
+                let _ = peer.work_mailbox.try_send(message);
+            }
+        }
+    }
+
     pub fn set_action_position(&mut self, xyz: [f32; 3], heading: i16) {
         self.state.xyz = xyz;
         self.state.heading = heading;
@@ -512,6 +533,7 @@ impl Visit {
             self.online.lock().unwrap().remove(self.character().Id);
         }
         self.entered = false;
+        (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
         self.has_moved = false;
         self.state.zone = zone;
         self.state.xyz = xyz;
@@ -558,7 +580,11 @@ impl Visit {
         if id == 0 || duration_ms == 0 {
             return Ok(Vec::new());
         }
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(duration_ms);
+        let Some(deadline) =
+            tokio::time::Instant::now().checked_add(Duration::from_millis(duration_ms))
+        else {
+            return Ok(Vec::new());
+        };
         let refreshed = self.abnormalities.insert(id, deadline).is_some();
         let frame = if refreshed {
             S_ABNORMALITY_REFRESH {

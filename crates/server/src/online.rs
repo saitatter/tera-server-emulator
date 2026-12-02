@@ -23,12 +23,23 @@ pub struct Player {
     pub max_hp: i64,
     pub max_mp: i32,
     pub mailbox: mpsc::Sender<Vec<u8>>,
+    pub work_mailbox: mpsc::Sender<WorkEvent>,
     pub avatar: Arc<S_SPAWN_USER>,
     pub heading: i16,
     pub displayed: BTreeSet<i32>,
     pub companion: Option<S_SPAWN_NPC>,
     pub displayed_companions: BTreeMap<i32, u64>,
     pub visible_npcs: HashSet<u64>,
+}
+
+pub enum WorkEvent {
+    RefreshNpcs,
+    Abnormality {
+        origin: [f32; 3],
+        radius: f32,
+        id: u32,
+        duration_ms: u64,
+    },
 }
 
 impl Player {

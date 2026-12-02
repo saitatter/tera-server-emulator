@@ -207,6 +207,7 @@ fn work_objects(
                     destination,
                     teleport_heading: record.and_then(|teleport| teleport.heading),
                     grant_items,
+                    outcomes: Vec::new(),
                 },
             );
         }

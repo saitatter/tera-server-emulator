@@ -38,6 +38,7 @@ pub struct RuntimeCatalog {
     quest_actors: Vec<QuestActor>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
     shop_items: Vec<ShopCatalogItem>,
+    abnormality_durations: HashMap<u32, u64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -105,7 +106,9 @@ struct CompanionRegistration {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestNpc {
+    #[serde(alias = "huntingZoneId")]
     pub hunting_zone_id: u16,
+    #[serde(alias = "templateId")]
     pub template_id: u32,
 }
 
@@ -172,6 +175,53 @@ pub struct QuestWorkObject {
     pub grant_items: Vec<QuestItemAmount>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub teleport_id: i32,
+    #[serde(
+        default,
+        deserialize_with = "null_to_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub outcomes: Vec<WorkOutcome>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WorkOutcome {
+    #[serde(alias = "probability")]
+    pub probability: f32,
+    #[serde(default, alias = "spawns")]
+    pub spawns: Vec<WorkNpcSpawn>,
+    #[serde(default, alias = "abnormalities")]
+    pub abnormalities: Vec<WorkAreaAbnormality>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WorkNpcSpawn {
+    #[serde(alias = "npc")]
+    pub npc: QuestNpc,
+    #[serde(alias = "count")]
+    pub count: u32,
+    #[serde(alias = "minDistance")]
+    pub min_distance: f32,
+    #[serde(alias = "maxDistance")]
+    pub max_distance: f32,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WorkAreaAbnormality {
+    #[serde(alias = "id")]
+    pub id: u32,
+    #[serde(alias = "radius")]
+    pub radius: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct AbnormalityDuration {
+    id: u32,
+    #[serde(default)]
+    duration_ms: i64,
 }
 
 #[derive(Deserialize)]
@@ -419,7 +469,7 @@ impl JournalTask {
             .filter(|(_, objective)| {
                 objective.work_object_id == work_object_id && objective.required_count > 0
             })
-            .map(|(index, _)| (index as i32, 1))
+            .map(|(index, objective)| (index as i32, objective.required_count))
             .collect()
     }
 
@@ -544,6 +594,12 @@ impl RuntimeCatalog {
                 .map(|entry| (entry.template_id, entry.locations))
                 .collect();
         let shop_items: Vec<ShopCatalogItem> = read_json(&directory.join("shop_items.json"))?;
+        let abnormality_durations =
+            read_json::<Vec<AbnormalityDuration>>(&directory.join("abnormalities.json"))?
+                .into_iter()
+                .filter(|entry| entry.id > 0 && entry.duration_ms > 0)
+                .map(|entry| (entry.id, entry.duration_ms as u64))
+                .collect();
         let mut quests_by_territory: HashMap<_, Vec<_>> = HashMap::new();
         for quest in quests.values() {
             let zones: std::collections::BTreeSet<_> = quest
@@ -587,6 +643,7 @@ impl RuntimeCatalog {
             gathering_nodes: HashMap::new(),
             quest_actors: Vec::new(),
             shop_items,
+            abnormality_durations,
         })
     }
 
@@ -674,6 +731,10 @@ impl RuntimeCatalog {
 
     pub fn work_object(&self, template_id: i32) -> Option<&QuestWorkObject> {
         self.work_objects.get(&template_id)
+    }
+
+    pub fn abnormality_duration(&self, id: u32) -> Option<u64> {
+        self.abnormality_durations.get(&id).copied()
     }
 
     pub fn quest_collection(&self, template_id: i32) -> &[QuestPosition] {
@@ -769,6 +830,8 @@ impl RuntimeCatalog {
             departure_script_id: u32,
             #[serde(default, deserialize_with = "null_to_default")]
             grant_items: Vec<QuestItemAmount>,
+            #[serde(default, deserialize_with = "null_to_default")]
+            outcomes: Vec<WorkOutcome>,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -832,6 +895,9 @@ impl RuntimeCatalog {
                 }
                 if work.grant_items.is_empty() {
                     work.grant_items = effect.grant_items;
+                }
+                if work.outcomes.is_empty() {
+                    work.outcomes = effect.outcomes;
                 }
                 if effect.teleport_id > 0 {
                     if let Some(&(dest, heading)) = teleports.get(&effect.teleport_id) {

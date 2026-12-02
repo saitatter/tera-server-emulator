@@ -6,7 +6,6 @@ use std::{
     path::Path,
 };
 
-
 struct Field<'a> {
     name: &'a str,
     ty: &'a str,

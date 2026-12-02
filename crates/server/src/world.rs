@@ -218,9 +218,22 @@ impl Visit {
                 displayed: Default::default(),
                 companion: None,
                 displayed_companions: Default::default(),
+                visible_npcs: Default::default(),
             },
         );
         online.reconcile(character.Id, false)
+    }
+
+    pub fn sync_online_visible_npcs(&self) {
+        if let Some(player) = self
+            .online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.state.character.Id)
+        {
+            player.visible_npcs = self.visible_npcs.clone();
+        }
     }
 
     pub fn game_id(&self) -> u64 {

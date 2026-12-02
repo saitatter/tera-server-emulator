@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::{Arc, Mutex},
 };
 use tera_protocol::packets::{S_SPAWN_NPC, S_SPAWN_USER};
@@ -28,6 +28,7 @@ pub struct Player {
     pub displayed: BTreeSet<i32>,
     pub companion: Option<S_SPAWN_NPC>,
     pub displayed_companions: BTreeMap<i32, u64>,
+    pub visible_npcs: HashSet<u64>,
 }
 
 impl Player {

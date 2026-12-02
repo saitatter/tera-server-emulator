@@ -302,9 +302,11 @@ impl NpcRegistry {
         (npc.space == space && npc.alive).then_some((npc.hp, npc.max_hp, npc.can_be_attacked()))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn find_targets(
         &self,
         space: WorldSpace,
+        visible: &HashSet<u64>,
         origin: [f32; 3],
         heading: i16,
         range: f32,
@@ -314,6 +316,7 @@ impl NpcRegistry {
         let range = if range > 0.0 { range } else { 220.0 };
         let range_sq = range * range;
         if explicit_target != 0
+            && visible.contains(&explicit_target)
             && let Some(npc) = self.npcs.get(&explicit_target)
             && npc.space == space
             && npc.alive
@@ -332,7 +335,12 @@ impl NpcRegistry {
         let mut hits: Vec<(f32, u64)> = self
             .npcs
             .values()
-            .filter(|npc| npc.space == space && npc.alive && npc.can_be_attacked())
+            .filter(|npc| {
+                npc.space == space
+                    && npc.alive
+                    && npc.can_be_attacked()
+                    && visible.contains(&npc.game_id)
+            })
             .filter_map(|npc| {
                 let dx = npc.xyz[0] - origin[0];
                 let dy = npc.xyz[1] - origin[1];
@@ -583,7 +591,13 @@ impl NpcRegistry {
                     npc.next_attack_at = None;
                     npc.respawn_at = None;
                     if let Ok(frame) = npc.spawn_packet().encode() {
-                        broadcast_space(&online, npc.space, &frame);
+                        for player in online.players.values() {
+                            if npc.space.contains_player(player.id, player.zone)
+                                && player.visible_npcs.contains(&npc.game_id)
+                            {
+                                let _ = player.mailbox.try_send(frame.clone());
+                            }
+                        }
                     }
                 }
                 continue;
@@ -607,7 +621,11 @@ impl NpcRegistry {
                     && let Some(spot) = online
                         .players
                         .values()
-                        .filter(|p| npc.space.contains_player(p.id, p.zone) && p.hp > 0)
+                        .filter(|p| {
+                            npc.space.contains_player(p.id, p.zone)
+                                && p.hp > 0
+                                && p.visible_npcs.contains(&npc.game_id)
+                        })
                         .filter(|p| dist_sq_3d(npc.xyz, [p.x, p.y, p.z]) <= aggro_sq)
                         .min_by(|a, b| {
                             dist_sq_3d(npc.xyz, [a.x, a.y, a.z])
@@ -661,7 +679,11 @@ impl NpcRegistry {
                     if let Some(spot) = online
                         .players
                         .values()
-                        .filter(|p| npc.space.contains_player(p.id, p.zone) && p.hp > 0)
+                        .filter(|p| {
+                            npc.space.contains_player(p.id, p.zone)
+                                && p.hp > 0
+                                && p.visible_npcs.contains(&npc.game_id)
+                        })
                         .filter(|p| dist_sq_3d(npc.xyz, [p.x, p.y, p.z]) <= alert_sq)
                         .min_by(|a, b| {
                             dist_sq_3d(npc.xyz, [a.x, a.y, a.z])
@@ -753,6 +775,7 @@ impl NpcRegistry {
                     if let Some(target) = online.players.get_mut(&attack.target_id)
                         && space.contains_player(target.id, target.zone)
                         && target.hp > 0
+                        && target.visible_npcs.contains(&npc_gid)
                         && dist_sq_3d(npc_xyz, [target.x, target.y, target.z]) <= hit_range_sq
                     {
                         self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
@@ -860,7 +883,11 @@ impl NpcRegistry {
             let target_pos = online
                 .players
                 .get(&target_id)
-                .filter(|p| npc.space.contains_player(p.id, p.zone) && p.hp > 0)
+                .filter(|p| {
+                    npc.space.contains_player(p.id, p.zone)
+                        && p.hp > 0
+                        && p.visible_npcs.contains(&npc.game_id)
+                })
                 .map(|p| [p.x, p.y, p.z]);
             let Some(target_xyz) =
                 target_pos.filter(|&pos| dist_sq_3d(npc.spawn_xyz, pos) <= leash_sq)

@@ -1138,10 +1138,15 @@ async fn resolve_skill_hits(
     let char_id = visit.character().Id;
     let template_id = visit.template_id();
     let level = i64::from(visit.character().Level.max(1));
-    let targets =
-        npcs.lock()
-            .unwrap()
-            .find_targets(space, xyz, heading, range, angle, explicit_target);
+    let targets = npcs.lock().unwrap().find_targets(
+        space,
+        &visit.visible_npcs,
+        xyz,
+        heading,
+        range,
+        angle,
+        explicit_target,
+    );
     for target_id in targets {
         if let Some(aid) = action_id
             && let Some(active) = visit.combat.active_skill.as_mut()

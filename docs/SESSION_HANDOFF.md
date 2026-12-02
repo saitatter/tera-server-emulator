@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 native world-content import (2026-12-03)
+
+The Rust DataCenter CLI can generate a world-content overlay directly from local XML and a normalized catalog. On the GF `387463` catalog, all seven output sections and import decisions matched the .NET baseline. Both added 809 NPC phases, 6,959 perception profiles and 30 work effects. Two Rust runs produced byte-identical output. The disposable Rust server loaded the generated overlay and passed the encrypted doll checkpoint. Rust applies the imported fixed grants and teleports and preserves weighted outcomes in the file. Runtime execution of the weighted NPC and abnormality outcomes is a separate roadmap item. [Verified results](STATUS.md#rust-datacenter-extraction)
+
+Formatting, Rust workspace build, Clippy, all 56 Rust tests, the .NET build and all 71 .NET tests passed. Continue with the field-level interpretation report or the weighted work effects. The Stepstone desktop playback check remains open.
+
 ## Gameplay Fidelity v3 Stepstone loopback timing (2026-12-03)
 
 Set `TERA_TRACE_WORK_TRAVEL=1` before starting the GPUI launcher or the Rust server to log the interval between the two completed socket writes. Three encrypted runs on GF catalog revision `387463` measured 8–10 µs between the server writes and 10–14 µs between the client reads for the doll's script `5990001` and the load of zone `9827`. Each run started from saved task 9 with a disposable database, persisted task 10 and spawned in the destination with the retained heading. Rust and .NET builds and all 55 Rust and 71 .NET tests passed. Rust formatting and Clippy passed as well.

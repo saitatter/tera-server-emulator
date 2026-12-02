@@ -9,6 +9,7 @@ pub mod patcher;
 mod runtime_extraction;
 mod storefront;
 mod territory;
+pub mod world_content_import;
 use aes::{
     Aes128,
     cipher::{BlockEncrypt, KeyInit},

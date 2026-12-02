@@ -115,7 +115,7 @@ pub struct JournalQuest {
     pub quest_id: i32,
     pub is_mission: bool,
     #[serde(default, deserialize_with = "null_to_default")]
-    tasks: Vec<JournalTask>,
+    pub(crate) tasks: Vec<JournalTask>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub title: String,
     #[serde(default)]
@@ -248,7 +248,9 @@ pub struct QuestRewardItem {
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestItemAmount {
+    #[serde(alias = "itemId")]
     pub item_id: u32,
+    #[serde(alias = "amount")]
     pub amount: i32,
 }
 
@@ -765,6 +767,8 @@ impl RuntimeCatalog {
             teleport_id: i32,
             #[serde(default)]
             departure_script_id: u32,
+            #[serde(default, deserialize_with = "null_to_default")]
+            grant_items: Vec<QuestItemAmount>,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -825,6 +829,9 @@ impl RuntimeCatalog {
                 }
                 if effect.departure_script_id > 0 {
                     work.departure_script_id = effect.departure_script_id;
+                }
+                if work.grant_items.is_empty() {
+                    work.grant_items = effect.grant_items;
                 }
                 if effect.teleport_id > 0 {
                     if let Some(&(dest, heading)) = teleports.get(&effect.teleport_id) {

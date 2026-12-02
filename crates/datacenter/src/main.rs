@@ -314,6 +314,7 @@ fn main() -> io::Result<()> {
             "tera-datacenter inspect [--input FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]\n\
              tera-datacenter extract [--input FILE] --output NEW_DIRECTORY [--sheet NAME]...\n\
              tera-datacenter catalog --input EXTRACTED_DIRECTORY --output NEW_DIRECTORY\n\
+             tera-datacenter import-world-content --input DATASHEET_DIRECTORY --catalog CATALOG_DIRECTORY --output CONFIG_JSON\n\
              tera-datacenter validate --catalog CATALOG_DIRECTORY\n\
              tera-datacenter audit --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY [--output REPORT_JSON]\n\
              tera-datacenter coverage --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY --output NEW_DIRECTORY\n\
@@ -343,6 +344,7 @@ fn main() -> io::Result<()> {
                     .ok_or_else(|| invalid("Missing --input directory"))?;
                 return catalog::generate(&input, &options.output);
             }
+            "import-world-content" => return import_world_content(&args[1..]),
             "validate" => return check_catalog(&args[1..], CatalogCheck::Validate),
             "audit" => return check_catalog(&args[1..], CatalogCheck::Audit),
             "coverage" => return check_catalog(&args[1..], CatalogCheck::Coverage),
@@ -395,4 +397,33 @@ fn main() -> io::Result<()> {
     let options = Options::parse(args)?;
     let document = load_document(&options.path)?;
     inspect(&mut io::stdout().lock(), &document, &options)
+}
+
+fn import_world_content(args: &[OsString]) -> io::Result<()> {
+    let mut args = args.iter();
+    let (mut input, mut catalog, mut output) = (None, None, None);
+    while let Some(flag) = args.next() {
+        let slot = match flag.to_str() {
+            Some("--input") if input.is_none() => &mut input,
+            Some("--catalog") if catalog.is_none() => &mut catalog,
+            Some("--output") if output.is_none() => &mut output,
+            _ => {
+                return Err(invalid(format!(
+                    "Unexpected option {}",
+                    flag.to_string_lossy()
+                )));
+            }
+        };
+        let value = args
+            .next()
+            .ok_or_else(|| invalid(format!("Missing value for {}", flag.to_string_lossy())))?;
+        *slot = Some(PathBuf::from(value));
+    }
+    let input = input.ok_or_else(|| invalid("Missing --input datasheet directory"))?;
+    let catalog = catalog.ok_or_else(|| invalid("Missing --catalog directory"))?;
+    let output = output.ok_or_else(|| invalid("Missing --output JSON path"))?;
+    let report = tera_datacenter::world_content_import::import(&input, &catalog, &output)?;
+    let mut stdout = io::stdout().lock();
+    serde_json::to_writer_pretty(&mut stdout, &report)?;
+    std::io::Write::write_all(&mut stdout, b"\n")
 }

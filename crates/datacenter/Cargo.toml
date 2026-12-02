@@ -11,6 +11,5 @@ serde_json = "1"
 aes="0.8"
 flate2="1"
 sha2 = "0.10.9"
-
-[dev-dependencies]
+roxmltree = "0.20"
 tempfile = "3"

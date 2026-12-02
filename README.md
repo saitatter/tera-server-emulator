@@ -69,6 +69,8 @@ cargo run -p tera-datacenter --release --locked -- catalog --input data/extracte
 
 Set `TERA_GAME_DATA_PATH` to `data/catalog-115` to run the Rust server with the generated catalog. See [runtime catalog generation](docs/ARCHITECTURE.md#runtime-catalog-generation).
 
+Use the optional world-content importer to validate local XML rules against that catalog and generate the server overlay. [World-content import](docs/ARCHITECTURE.md#world-content-import)
+
 ```powershell
 cargo run -p tera-datacenter --release --locked -- validate --catalog data/catalog-115
 cargo run -p tera-datacenter --release --locked -- audit --input data/extracted-115 --catalog data/catalog-115 --output data/unresolved_references.json

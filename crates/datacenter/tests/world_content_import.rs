@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use serde_json::Value;
+use std::{fs, path::Path, process::Command};
+use tera_datacenter::RuntimeCatalog;
+
+fn write(path: &Path, name: &str, content: &str) {
+    fs::write(path.join(name), content).unwrap();
+}
+
+#[test]
+fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let catalog = temp.path().join("catalog");
+    fs::create_dir_all(source.join("QuestData")).unwrap();
+    fs::create_dir_all(&catalog).unwrap();
+    write(
+        &catalog,
+        "npcs.tsv",
+        concat!(
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n",
+            "77\t1\t31\t1\t100\t1\t0\tActor\n",
+            "77\t2\t32\t1\t100\t1\t0\tTarget\n",
+            "77\t3\t33\t1\t100\t1\t0\tConflicting\n",
+        ),
+    );
+    write(
+        &catalog,
+        "quests.json",
+        r#"[{
+        "QuestId":700,"IsMission":false,"StartNpc":{"HuntingZoneId":77,"TemplateId":2},
+        "Tasks":[{"Id":5,"Kind":3,"Objectives":[{"WorkObjectId":9101}]}]
+    }]"#,
+    );
+    write(
+        &catalog,
+        "work_objects.json",
+        r#"[
+        {"TemplateId":9101,"QuestId":700,"FirstTask":5,"LastTask":5},
+        {"TemplateId":9102,"QuestId":700,"FirstTask":5,"LastTask":5},
+        {"TemplateId":9103,"QuestId":700,"FirstTask":5,"LastTask":5},
+        {"TemplateId":9104,"QuestId":700,"FirstTask":5,"LastTask":5}
+    ]"#,
+    );
+    write(
+        &catalog,
+        "teleports.json",
+        r#"[{"Id":900,"ZoneId":20},{"Id":901,"ZoneId":20}]"#,
+    );
+    write(&catalog, "abnormalities.json", r#"[{"Id":600}]"#);
+    write(
+        &source,
+        "NpcData_77.xml",
+        r#"<NpcData>
+        <Template id="1" shapeId="31" appearQuestId="700" appearQuestTaskId="5" hideQuestId="700" hideQuestTaskId="5"/>
+        <Template id="2" shapeId="32" appearQuestId="700" appearQuestTaskId="5"/>
+        <Template id="3" shapeId="33"/>
+    </NpcData>"#,
+    );
+    write(
+        &source,
+        "QuestData/000700.quest",
+        r#"<Quest><Task><Header><Id>8</Id></Header>
+        <Body><오브젝트Id>9101</오브젝트Id></Body></Task></Quest>"#,
+    );
+    write(
+        &source,
+        "TerritoryData_77.xml",
+        r#"<TerritoryData>
+        <Territory id="456"><Npc npcTemplateId="1" spawnCount="1" alertRadius="200" returnDistance="99999999"/>
+        <Npc npcTemplateId="1" spawnCount="2" alertRadius="200" returnDistance="100000000"/>
+        <Npc npcTemplateId="3" spawnCount="1" alertRadius="200" returnDistance="500"/>
+        <Npc npcTemplateId="3" spawnCount="1" alertRadius="300" returnDistance="500"/></Territory>
+    </TerritoryData>"#,
+    );
+    write(
+        &source,
+        "TeleportData.xml",
+        r#"<TeleportData>
+        <Teleport uniqueId="900" continentId="20" pos="1,2,3" dir="180"/>
+        <Teleport uniqueId="901" continentId="21" pos="1,2,3"/>
+    </TeleportData>"#,
+    );
+    write(
+        &source,
+        "WorkObjectData.xml",
+        r#"<WorkObjectData>
+        <WorkObject templateId="9101" isForQuestId="700" firstTaskId="8" lastTaskId="8">
+            <WorkGroup><Work type="teleport" teleportId="900" pcDespawnScriptId="7"/>
+            <Work type="item" itemId="88" amountMin="2" amountMax="2"/></WorkGroup>
+        </WorkObject>
+        <WorkObject templateId="9102" isForQuestId="700" firstTaskId="5" lastTaskId="5">
+            <WorkGroup prob="0.5"><Work type="npc" huntingZoneId="77" territoryId="456" distMin="2" distMax="5"/></WorkGroup>
+            <WorkGroup prob="0.5"><Work type="abnormality" abnormalityId="600" maxRadius="15"/></WorkGroup>
+        </WorkObject>
+        <WorkObject templateId="9103" isForQuestId="700" firstTaskId="5" lastTaskId="5">
+            <WorkGroup><Work type="teleport" teleportId="901"/></WorkGroup>
+        </WorkObject>
+        <WorkObject templateId="9104" isForQuestId="700" firstTaskId="5" lastTaskId="5">
+            <WorkGroup><Work type="item" itemId="88" amountMin="1" amountMax="2"/></WorkGroup>
+        </WorkObject>
+    </WorkObjectData>"#,
+    );
+
+    let output_path = temp.path().join("output/world.json");
+    let import = || {
+        Command::new(env!("CARGO_BIN_EXE_tera-datacenter"))
+            .arg("import-world-content")
+            .arg("--input")
+            .arg(&source)
+            .arg("--catalog")
+            .arg(&catalog)
+            .arg("--output")
+            .arg(&output_path)
+            .output()
+            .unwrap()
+    };
+    let result = import();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        report,
+        serde_json::json!({
+            "added_npc_phases":1,"added_perception_profiles":1,"added_work_effects":2,
+            "skipped_npc_phases":1,"incompatible_work_templates":[9103],
+            "remapped_work_windows":[9101],"unsupported_work_effects":[9104]
+        })
+    );
+    let output = fs::read(&output_path).unwrap();
+    let content: Value = serde_json::from_slice(&output).unwrap();
+    let phase = content["npcPhases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["npc"]["huntingZoneId"] == 77)
+        .unwrap();
+    assert_eq!(phase["hideAfterTask"], true);
+    let weighted = content["workEffects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["templateId"] == 9102)
+        .unwrap();
+    assert_eq!(weighted["outcomes"][0]["spawns"][0]["count"], 3);
+    assert_eq!(weighted["outcomes"][1]["abnormalities"][0]["id"], 600);
+    let mut runtime = RuntimeCatalog::from_cache(&catalog).unwrap();
+    runtime.load_world_content(&output_path).unwrap();
+    let work = runtime.work_object(9101).unwrap();
+    assert_eq!(
+        (work.teleport_id, work.teleport_heading),
+        (900, Some(i16::MIN))
+    );
+    assert_eq!(
+        (work.grant_items[0].item_id, work.grant_items[0].amount),
+        (88, 2)
+    );
+    assert!(import().status.success());
+    assert_eq!(fs::read(&output_path).unwrap(), output);
+    write(&source, "WorkObjectData.xml", "<unclosed>");
+    assert!(!import().status.success());
+    assert_eq!(fs::read(&output_path).unwrap(), output);
+}

@@ -1,0 +1,622 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map::Entry},
+    fs,
+    io::{self, BufWriter, Write},
+    path::{Path, PathBuf},
+};
+
+use roxmltree::{Document, Node};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::{QuestNpc, QuestWorkObject, RuntimeCatalog, cache::read_json};
+
+type NpcKey = (i32, i32);
+type TerritorySpawns = HashMap<NpcKey, Option<Vec<(i32, i64)>>>;
+const DEFAULTS: &str = include_str!("../../../config/world_content.json");
+
+#[derive(Default, Serialize)]
+pub struct Report {
+    added_npc_phases: usize,
+    added_perception_profiles: usize,
+    added_work_effects: usize,
+    skipped_npc_phases: usize,
+    incompatible_work_templates: BTreeSet<i32>,
+    remapped_work_windows: BTreeSet<i32>,
+    unsupported_work_effects: BTreeSet<i32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct NativeTeleport {
+    id: i32,
+    zone_id: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Abnormality {
+    id: i32,
+}
+
+pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result<Report> {
+    let catalog = RuntimeCatalog::from_cache(catalog_dir)?;
+    let native_zones: HashMap<_, _> =
+        read_json::<Vec<NativeTeleport>>(&catalog_dir.join("teleports.json"))?
+            .into_iter()
+            .map(|entry| (entry.id, entry.zone_id))
+            .collect();
+    let abnormalities: HashSet<_> =
+        read_json::<Vec<Abnormality>>(&catalog_dir.join("abnormalities.json"))?
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+    let mut defaults: Value = serde_json::from_str(DEFAULTS)?;
+    let mut phases = index(&mut defaults, "npcPhases", npc_key);
+    let mut perceptions = index(&mut defaults, "npcPerceptions", npc_key);
+    let mut effects = index(&mut defaults, "workEffects", |row| {
+        json_id(&row["templateId"])
+    });
+    let mut teleports = index(&mut defaults, "teleports", |row| json_id(&row["id"]));
+    let mut report = Report::default();
+    let shapes = import_phases(directory, &catalog, &mut phases, &mut report)?;
+    let before = perceptions.len();
+    let territories = import_territories(directory, &catalog, &shapes, &mut perceptions)?;
+    report.added_perception_profiles = perceptions.len() - before;
+
+    let teleport_text = xml_text(&directory.join("TeleportData.xml"))?;
+    let teleport_doc = xml(&teleport_text, &directory.join("TeleportData.xml"))?;
+    let mut destinations = HashMap::new();
+    for row in teleport_doc
+        .descendants()
+        .filter(|row| row.has_tag_name("Teleport"))
+    {
+        let id = integer(row, "uniqueId");
+        destinations
+            .entry(id)
+            .and_modify(|row| *row = None)
+            .or_insert(Some(row));
+    }
+
+    let work_path = directory.join("WorkObjectData.xml");
+    let work_text = xml_text(&work_path)?;
+    let work_doc = xml(&work_text, &work_path)?;
+    for row in work_doc
+        .descendants()
+        .filter(|row| row.has_tag_name("WorkObject"))
+    {
+        let id = integer(row, "templateId");
+        let Some(work) = catalog
+            .work_object(id)
+            .filter(|_| !effects.contains_key(&id))
+        else {
+            continue;
+        };
+        let groups: Vec<_> = children(row, "WorkGroup").collect();
+        if !groups
+            .iter()
+            .any(|&group| children(group, "Work").next().is_some())
+        {
+            continue;
+        }
+        if work.quest_id != integer(row, "isForQuestId") {
+            report.incompatible_work_templates.insert(id);
+            continue;
+        }
+        let window = (integer(row, "firstTaskId"), integer(row, "lastTaskId"));
+        if window != (work.first_task, work.last_task) {
+            if !matches_renumbering(directory, &catalog, work, window)? {
+                report.incompatible_work_templates.insert(id);
+                continue;
+            }
+            report.remapped_work_windows.insert(id);
+        }
+        let Some((effect, teleport)) = read_effect(
+            work,
+            &groups,
+            &abnormalities,
+            &territories,
+            &shapes,
+            &catalog,
+        ) else {
+            report.unsupported_work_effects.insert(id);
+            continue;
+        };
+        if teleport > 0 && !teleports.contains_key(&teleport) {
+            let Some(destination) = destinations
+                .get(&teleport)
+                .and_then(|row| *row)
+                .and_then(|row| read_teleport(row, &native_zones))
+            else {
+                report.incompatible_work_templates.insert(id);
+                continue;
+            };
+            teleports.insert(teleport, destination);
+        }
+        effects.insert(id, effect);
+        report.added_work_effects += 1;
+    }
+
+    defaults["npcPhases"] = Value::Array(phases.into_values().collect());
+    defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
+    defaults["workEffects"] = Value::Array(effects.into_values().collect());
+    defaults["teleports"] = Value::Array(teleports.into_values().collect());
+
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    {
+        let mut writer = BufWriter::new(temp.as_file_mut());
+        serde_json::to_writer_pretty(&mut writer, &defaults)?;
+        writeln!(writer)?;
+        writer.flush()?;
+    }
+    temp.persist(output).map_err(|error| error.error)?;
+    Ok(report)
+}
+
+fn index<K: Ord>(
+    defaults: &mut Value,
+    field: &str,
+    key: impl Fn(&Value) -> K,
+) -> BTreeMap<K, Value> {
+    defaults[field]
+        .take()
+        .as_array_mut()
+        .expect("world content defaults")
+        .drain(..)
+        .map(|row| (key(&row), row))
+        .collect()
+}
+
+fn json_id(value: &Value) -> i32 {
+    value.as_i64().expect("ID in world content defaults") as i32
+}
+
+fn npc_key(row: &Value) -> NpcKey {
+    (
+        json_id(&row["npc"]["huntingZoneId"]),
+        json_id(&row["npc"]["templateId"]),
+    )
+}
+
+fn npc_json((zone, id): NpcKey) -> Value {
+    json!({ "huntingZoneId": zone, "templateId": id })
+}
+
+fn files(directory: &Path, prefix: &str) -> io::Result<Vec<(i32, PathBuf)>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let path = entry?.path();
+        let Some(zone) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix(prefix))
+            .and_then(|name| name.strip_suffix(".xml"))
+            .and_then(|id| id.parse().ok())
+        else {
+            continue;
+        };
+        paths.push((zone, path));
+    }
+    paths.sort_by(|(_, a), (_, b)| a.cmp(b));
+    Ok(paths)
+}
+
+fn xml_text(path: &Path) -> io::Result<String> {
+    let bytes = fs::read(path)?;
+    let text = if let Some(data) = bytes
+        .strip_prefix(&[0xff, 0xfe])
+        .or_else(|| bytes.strip_prefix(&[0xfe, 0xff]))
+    {
+        if !data.len().is_multiple_of(2) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Incomplete UTF-16 in {}", path.display()),
+            ));
+        }
+        let decode = if bytes[0] == 0xff {
+            u16::from_le_bytes
+        } else {
+            u16::from_be_bytes
+        };
+        let units: Vec<_> = data
+            .chunks_exact(2)
+            .map(|pair| decode([pair[0], pair[1]]))
+            .collect();
+        String::from_utf16(&units).map_err(io::Error::other)?
+    } else {
+        let data = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
+        String::from_utf8(data.to_vec()).map_err(io::Error::other)?
+    };
+    Ok(text)
+}
+
+fn xml<'a>(text: &'a str, path: &Path) -> io::Result<Document<'a>> {
+    Document::parse(text).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{}: {error}", path.display()),
+        )
+    })
+}
+
+fn children<'a, 'input>(
+    node: Node<'a, 'input>,
+    name: &'static str,
+) -> impl Iterator<Item = Node<'a, 'input>> {
+    node.children()
+        .filter(move |child| child.has_tag_name(name))
+}
+
+fn integer(row: Node, name: &str) -> i32 {
+    row.attribute(name)
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn number(text: Option<&str>) -> Option<f32> {
+    text?.trim().parse::<f32>().ok().filter(|n| n.is_finite())
+}
+
+fn certain(row: Node) -> bool {
+    row.attribute("prob")
+        .is_none_or(|prob| number(Some(prob)) == Some(1.0))
+}
+
+fn npc((zone, id): NpcKey) -> Option<QuestNpc> {
+    Some(QuestNpc {
+        hunting_zone_id: zone.try_into().ok()?,
+        template_id: id.try_into().ok()?,
+    })
+}
+
+fn phase_matches(
+    catalog: &RuntimeCatalog,
+    npc: QuestNpc,
+    point: (i32, i32),
+    appear: bool,
+    inclusive: bool,
+) -> bool {
+    let (quest, task) = point;
+    if quest <= 0 {
+        return true;
+    }
+    let Some(quest) = catalog.quest(quest) else {
+        return false;
+    };
+    if task != 0 && !quest.tasks.iter().any(|entry| entry.id == task) {
+        return false;
+    }
+    if appear && quest.start_npc == Some(npc) {
+        return false;
+    }
+    !quest.tasks.iter().any(|entry| {
+        let excluded = if appear {
+            task == 0 || entry.id < task
+        } else {
+            task > 0 && (entry.id > task || entry.id == task && !inclusive)
+        };
+        excluded && entry.target_npcs().any(|target| target == npc)
+    })
+}
+
+fn import_phases(
+    directory: &Path,
+    catalog: &RuntimeCatalog,
+    phases: &mut BTreeMap<NpcKey, Value>,
+    report: &mut Report,
+) -> io::Result<HashMap<NpcKey, i32>> {
+    let mut shapes = HashMap::new();
+    for (zone, path) in files(directory, "NpcData_")? {
+        let source = xml_text(&path)?;
+        for row in children(xml(&source, &path)?.root_element(), "Template") {
+            let key = (zone, integer(row, "id"));
+            let shape = integer(row, "shapeId");
+            shapes.entry(key).or_insert(shape);
+            let appear = (
+                integer(row, "appearQuestId"),
+                integer(row, "appearQuestTaskId"),
+            );
+            let hide = (integer(row, "hideQuestId"), integer(row, "hideQuestTaskId"));
+            if phases.contains_key(&key) || appear.0 <= 0 && hide.0 <= 0 {
+                continue;
+            }
+            let inclusive = appear.0 > 0 && appear == hide;
+            if shape <= 0
+                || !npc(key).is_some_and(|npc| {
+                    catalog
+                        .combat
+                        .npc(npc)
+                        .is_some_and(|template| template.shape_id == shape as u32)
+                        && phase_matches(catalog, npc, appear, true, inclusive)
+                        && phase_matches(catalog, npc, hide, false, inclusive)
+                })
+            {
+                report.skipped_npc_phases += 1;
+                continue;
+            }
+            let mut phase = json!({"npc": npc_json(key), "shapeId": shape});
+            for (name, (quest, task)) in [("appear", appear), ("hide", hide)] {
+                if quest > 0 {
+                    phase[name] = json!({"questId": quest, "taskId": task});
+                }
+            }
+            if inclusive {
+                phase["hideAfterTask"] = json!(true);
+            }
+            phases.insert(key, phase);
+            report.added_npc_phases += 1;
+        }
+    }
+    Ok(shapes)
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Perception {
+    alert_radius: i64,
+    alert_angle: i64,
+    view_radius: i64,
+    view_angle: i64,
+    aggressive: bool,
+    leash_range: i64,
+}
+
+fn import_territories(
+    directory: &Path,
+    catalog: &RuntimeCatalog,
+    shapes: &HashMap<NpcKey, i32>,
+    perceptions: &mut BTreeMap<NpcKey, Value>,
+) -> io::Result<TerritorySpawns> {
+    let mut territories = HashMap::new();
+    let mut profiles = HashMap::<_, HashSet<Perception>>::new();
+    for (zone, path) in files(directory, "TerritoryData_")? {
+        let source = xml_text(&path)?;
+        let doc = xml(&source, &path)?;
+        for row in doc.descendants().filter(|row| row.has_tag_name("Npc")) {
+            let key = (zone, integer(row, "npcTemplateId"));
+            if perceptions.contains_key(&key)
+                || !npc(key)
+                    .and_then(|npc| catalog.combat.npc(npc))
+                    .is_some_and(|template| {
+                        !template.is_villager
+                            && template.shape_id > 0
+                            && shapes.get(&key).is_some_and(|&shape| {
+                                i64::from(shape) == i64::from(template.shape_id)
+                            })
+                    })
+            {
+                continue;
+            }
+            // Perception uses binary32 at runtime. Compare the rounded integers
+            // before deciding whether placements agree on one profile.
+            let rounded = |field| integer(row, field) as f32 as i64;
+            profiles.entry(key).or_default().insert(Perception {
+                alert_radius: rounded("alertRadius"),
+                alert_angle: rounded("alertAngle"),
+                view_radius: rounded("viewRadius"),
+                view_angle: rounded("viewAngle"),
+                aggressive: row
+                    .attribute("isAggressiveMonster")
+                    .is_some_and(|value| value.eq_ignore_ascii_case("true")),
+                leash_range: rounded("returnDistance"),
+            });
+        }
+        for row in doc
+            .descendants()
+            .filter(|row| row.has_tag_name("Territory"))
+        {
+            match territories.entry((zone, integer(row, "id"))) {
+                Entry::Occupied(mut entry) => {
+                    entry.insert(None);
+                }
+                Entry::Vacant(entry) => {
+                    let mut counts = Vec::<(i32, i64)>::new();
+                    for child in row.descendants().filter(|child| child.has_tag_name("Npc")) {
+                        let id = integer(child, "npcTemplateId");
+                        let count = i64::from(integer(child, "spawnCount"));
+                        if let Some((_, total)) = counts.iter_mut().find(|(other, _)| *other == id)
+                        {
+                            *total += count;
+                        } else {
+                            counts.push((id, count));
+                        }
+                    }
+                    entry.insert(Some(counts));
+                }
+            }
+        }
+    }
+    for (key, profiles) in profiles {
+        if profiles.len() == 1
+            && let Some(profile) = profiles.into_iter().next()
+            && profile.leash_range > 0
+            && (profile.alert_radius > 0 || profile.aggressive && profile.view_radius > 0)
+        {
+            perceptions.insert(
+                key,
+                json!({"npc": npc_json(key), "shapeId": shapes[&key], "perception": profile}),
+            );
+        }
+    }
+    Ok(territories)
+}
+
+fn matches_renumbering(
+    directory: &Path,
+    catalog: &RuntimeCatalog,
+    work: &QuestWorkObject,
+    (first, last): (i32, i32),
+) -> io::Result<bool> {
+    if first <= 0 || last.checked_sub(first) != work.last_task.checked_sub(work.first_task) {
+        return Ok(false);
+    }
+    let Some(quest) = catalog.quest(work.quest_id) else {
+        return Ok(false);
+    };
+    let mut targets = quest
+        .tasks
+        .iter()
+        .filter(|task| task.work_object_ids().any(|id| id == work.template_id));
+    let Some(target) = targets.next() else {
+        return Ok(false);
+    };
+    if targets.next().is_some() || !(work.first_task..=work.last_task).contains(&target.id) {
+        return Ok(false);
+    }
+    let path = directory
+        .join("QuestData")
+        .join(format!("{:06}.quest", work.quest_id));
+    let text = match xml_text(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let reference = work.template_id.to_string();
+    let parsed = xml(&text, &path)?;
+    let mut tasks = parsed.descendants().filter(|row| {
+        row.has_tag_name("Task")
+            && row
+                .descendants()
+                .any(|id| id.has_tag_name("오브젝트Id") && id.text() == Some(&reference))
+    });
+    let local_id = tasks
+        .next()
+        .and_then(|row| children(row, "Header").next())
+        .and_then(|header| children(header, "Id").next())
+        .and_then(|id| id.text())
+        .and_then(|id| id.trim().parse::<i32>().ok());
+    Ok(tasks.next().is_none()
+        && local_id.is_some_and(|id| {
+            (first..=last).contains(&id) && id - first == target.id - work.first_task
+        }))
+}
+
+fn read_effect(
+    work: &QuestWorkObject,
+    groups: &[Node],
+    abnormalities: &HashSet<i32>,
+    territories: &TerritorySpawns,
+    shapes: &HashMap<NpcKey, i32>,
+    catalog: &RuntimeCatalog,
+) -> Option<(Value, i32)> {
+    let mut effect = json!({
+        "templateId": work.template_id, "questId": work.quest_id,
+        "firstTask": work.first_task, "lastTask": work.last_task,
+    });
+    let mut teleport = 0;
+    let mut items = Vec::new();
+    let mut outcomes = Vec::new();
+    let mut total = 0.0;
+    let deterministic = groups.len() == 1 && certain(groups[0]);
+    for &group in groups {
+        let weight = match group.attribute("prob") {
+            Some(prob) => number(Some(prob))?,
+            None => 1.0,
+        };
+        if weight <= 0.0 || weight > 1.0 {
+            return None;
+        }
+        let mut spawns = Vec::new();
+        let mut area = Vec::new();
+        for row in children(group, "Work") {
+            if !certain(row) {
+                return None;
+            }
+            match row.attribute("type") {
+                Some("teleport")
+                    if deterministic && teleport == 0 && integer(row, "teleportId") > 0 =>
+                {
+                    teleport = integer(row, "teleportId");
+                    effect["teleportId"] = json!(teleport);
+                    let script = integer(row, "pcDespawnScriptId");
+                    if script > 0 {
+                        effect["departureScriptId"] = json!(script);
+                    }
+                }
+                Some("item") if deterministic => {
+                    let id = integer(row, "itemId");
+                    let amount = integer(row, "amountMin");
+                    if id <= 0 || amount <= 0 || amount != integer(row, "amountMax") {
+                        return None;
+                    }
+                    items.push(json!({"itemId": id, "amount": amount}));
+                }
+                Some("npc") => spawns.extend(read_spawns(row, territories, shapes, catalog)?),
+                Some("abnormality") => {
+                    let id = integer(row, "abnormalityId");
+                    let radius = number(row.attribute("maxRadius"))?;
+                    if id <= 0 || !abnormalities.contains(&id) || radius <= 0.0 {
+                        return None;
+                    }
+                    area.push(json!({"id": id, "radius": radius}));
+                }
+                _ => return None,
+            }
+        }
+        if !spawns.is_empty() || !area.is_empty() {
+            total += weight;
+            outcomes.push(json!({"probability": weight, "spawns": spawns, "abnormalities": area}));
+        }
+    }
+    if total > 1.00001 || teleport == 0 && items.is_empty() && outcomes.is_empty() {
+        return None;
+    }
+    effect["grantItems"] = json!(items);
+    effect["outcomes"] = json!(outcomes);
+    Some((effect, teleport))
+}
+
+fn read_spawns(
+    row: Node,
+    territories: &TerritorySpawns,
+    shapes: &HashMap<NpcKey, i32>,
+    catalog: &RuntimeCatalog,
+) -> Option<Vec<Value>> {
+    let (zone, territory) = (integer(row, "huntingZoneId"), integer(row, "territoryId"));
+    let (min, max) = (
+        number(row.attribute("distMin"))?,
+        number(row.attribute("distMax"))?,
+    );
+    if zone <= 0 || territory <= 0 || min < 0.0 || max < min {
+        return None;
+    }
+    let counts = territories.get(&(zone, territory))?.as_ref()?;
+    if counts.is_empty() {
+        return None;
+    }
+    counts.iter().map(|&(id, count)| {
+        let key = (zone, id);
+        let template = catalog.combat.npc(npc(key)?)?;
+        if !(1..=64).contains(&count) || i64::from(*shapes.get(&key)?) != i64::from(template.shape_id) { return None }
+        Some(json!({"npc": npc_json(key), "count": count, "minDistance": min, "maxDistance": max}))
+    }).collect()
+}
+
+fn read_teleport(row: Node, native_zones: &HashMap<i32, i32>) -> Option<Value> {
+    let (id, zone) = (integer(row, "uniqueId"), integer(row, "continentId"));
+    if zone <= 0 || native_zones.get(&id).is_some_and(|native| *native != zone) {
+        return None;
+    }
+    let mut position = row.attribute("pos")?.split(',');
+    let (x, y, z) = (
+        number(position.next())?,
+        number(position.next())?,
+        number(position.next())?,
+    );
+    if position.next().is_some() {
+        return None;
+    }
+    let mut teleport =
+        json!({"id": id, "zoneId": zone, "destination": {"zoneId": zone, "x": x, "y": y, "z": z}});
+    if let Some(degrees) = number(row.attribute("dir")) {
+        teleport["heading"] = json!(((degrees % 360.0 * (65536.0 / 360.0)) as i32) as i16);
+    }
+    Some(teleport)
+}

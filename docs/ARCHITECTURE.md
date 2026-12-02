@@ -150,11 +150,15 @@ The GF server loads [`config/world_content.json`](../config/world_content.json) 
 | `InstanceQuests` | A quest, its prerequisite, solo entrance and start territory, plus task-specific movement areas, encounter spawns, movies and exit destinations. The server restores eligible quests and phases at world entry. |
 | `NpcPerceptions` | An optional shape guard and the alert and view radii and angles, aggression flag, and leash. Imports apply a template profile when its matching placements agree. |
 
-Use the local importer to extend the defaults with compatible entries from a local datasheet directory. It compares NPC shapes and quest references, validates work template ownership and task windows, and writes the combined configuration to the ignored `data/world_content.local.json`.
+### World-content import
+
+The Rust importer extends the checked-in defaults with compatible entries from a local XML datasheet directory. Pass the normalized Rust catalog used by the server to check NPC shapes and quest references, work template ownership and task windows, teleport zones, perception profiles and area abnormality IDs.
 
 ```powershell
-dotnet run --project tools/Tera.Codegen -- import-world-content "<local-datasheet-directory>" "<client-DataCenter-path>"
+cargo run -p tera-datacenter --release --locked -- import-world-content --input "<local-datasheet-directory>" --catalog data/catalog-115 --output data/world_content.local.json
 ```
+
+The importer atomically replaces the requested JSON file and prints counts and sorted IDs for incompatible work templates, remapped task windows and unsupported work effects. The generated camel-case overlay loads in the Rust server. The Rust runtime applies teleports and fixed item grants. The output preserves weighted NPC and abnormality outcomes for the .NET runtime, and Rust execution of those outcomes remains open.
 
 In an original normalized catalog, `work_objects.json` can still declare `StartScriptId`, `EndScriptId`, and an explicit `Destination`. Authors can provide the visual actor's position in `spawns.tsv` and its phase independently in `npcs.tsv` or the server configuration.
 

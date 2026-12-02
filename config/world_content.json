@@ -20,6 +20,9 @@
     { "npc": { "huntingZoneId": 827, "templateId": 233 }, "shapeId": 531037, "hide": { "questId": 59905, "taskId": 2 } },
     { "npc": { "huntingZoneId": 827, "templateId": 236 }, "shapeId": 531037, "appear": { "questId": 59905 } },
     { "npc": { "huntingZoneId": 828, "templateId": 101 }, "shapeId": 531110, "appear": { "questId": 59906, "taskId": 1 }, "hide": { "questId": 59906, "taskId": 2 }, "hideAfterTask": true },
+    { "npc": { "huntingZoneId": 828, "templateId": 5006 }, "shapeId": 301750, "appear": { "questId": 59906, "taskId": 3 }, "hide": { "questId": 59906, "taskId": 4 } },
+    { "npc": { "huntingZoneId": 828, "templateId": 5011 }, "shapeId": 300740, "appear": { "questId": 59906, "taskId": 3 }, "hide": { "questId": 59906, "taskId": 4 } },
+    { "npc": { "huntingZoneId": 828, "templateId": 5000 }, "shapeId": 300722, "appear": { "questId": 59906, "taskId": 5 }, "hide": { "questId": 59906, "taskId": 6 } },
     { "npc": { "huntingZoneId": 599, "templateId": 132 }, "shapeId": 530960, "appear": { "questId": 59906, "taskId": 8 } }
   ],
   "npcPlacements": [

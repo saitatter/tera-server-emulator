@@ -12,10 +12,31 @@ use crate::{
     world::Visit,
 };
 
+fn find_npc_marker(
+    catalog: &RuntimeCatalog,
+    npc: tera_datacenter::QuestNpc,
+    zone: i32,
+    origin: [f32; 3],
+) -> Option<(i32, [f32; 3])> {
+    catalog
+        .combat
+        .spawns(zone)
+        .iter()
+        .filter(|spawn| spawn.npc == npc)
+        .min_by(|a, b| {
+            let da = (a.xyz[0] - origin[0]).powi(2) + (a.xyz[1] - origin[1]).powi(2);
+            let db = (b.xyz[0] - origin[0]).powi(2) + (b.xyz[1] - origin[1]).powi(2);
+            da.total_cmp(&db)
+        })
+        .map(|spawn| (spawn.zone_id, spawn.xyz))
+}
+
 fn snapshot(
     db: &Store,
     catalog: &RuntimeCatalog,
     owner: i32,
+    zone: i32,
+    origin: [f32; 3],
     hidden: &HashSet<i32>,
 ) -> io::Result<Vec<Vec<u8>>> {
     let rows = db.quest_journal(owner).map_err(io::Error::other)?;
@@ -48,7 +69,79 @@ fn snapshot(
                 .quest_objectives(owner, row.id, task.id, multiple)
                 .map_err(io::Error::other)?,
         }
+        let mut dialogs = Vec::new();
+        let targets: Vec<_> = if row.step == 0 {
+            quest.turn_in_npc().into_iter().collect()
+        } else {
+            task.incomplete_target_npcs(&counts)
+                .into_iter()
+                .take(8)
+                .collect()
+        };
+        for target in targets {
+            let marker = if row.step != 0 && task.kind() == 1 {
+                task.position
+                    .map(|p| (p.zone_id, [p.x, p.y, p.z]))
+                    .or_else(|| find_npc_marker(catalog, target, zone, origin))
+            } else {
+                find_npc_marker(catalog, target, zone, origin)
+                    .or_else(|| task.position.map(|p| (p.zone_id, [p.x, p.y, p.z])))
+            };
+            if let Some((marker_zone, [x, y, z])) = marker {
+                dialogs.push(QuestDialogEntry {
+                    X: x,
+                    Y: y,
+                    Z: z,
+                    Zone: marker_zone,
+                    HuntingZoneId: i32::from(target.hunting_zone_id),
+                    TemplateId: target.template_id as i32,
+                });
+            }
+        }
+        if row.step != 0
+            && matches!(task.kind(), 5 | 8)
+            && let Some(pos) = task.position
+        {
+            dialogs.push(QuestDialogEntry {
+                X: pos.x,
+                Y: pos.y,
+                Z: pos.z,
+                Zone: pos.zone_id,
+                ..Default::default()
+            });
+        }
+        if row.step != 0 && task.kind() == 3 {
+            let mut best: Option<(bool, f32, tera_datacenter::QuestPosition)> = None;
+            for work_id in task.work_object_ids() {
+                if let Some(work) = catalog.work_object(work_id) {
+                    for &pos in &work.locations {
+                        let same_zone = pos.zone_id == zone;
+                        let dist = (pos.x - origin[0]).powi(2) + (pos.y - origin[1]).powi(2);
+                        let better = match best {
+                            None => true,
+                            Some((best_same, best_dist, _)) => {
+                                (same_zone && !best_same)
+                                    || (same_zone == best_same && dist < best_dist)
+                            }
+                        };
+                        if better {
+                            best = Some((same_zone, dist, pos));
+                        }
+                    }
+                }
+            }
+            if let Some((_, _, pos)) = best {
+                dialogs.push(QuestDialogEntry {
+                    X: pos.x,
+                    Y: pos.y,
+                    Z: pos.z,
+                    Zone: pos.zone_id,
+                    ..Default::default()
+                });
+            }
+        }
         quests.push(QuestInfoEntry {
+            Dialogs: dialogs,
             Id: row.id,
             DbId: row.id,
             Step: task.id,
@@ -77,8 +170,12 @@ pub async fn refresh(
     visit: &Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
+    let (zone, origin) = visit.location();
     let hidden = visit.hidden_tracked_quests.clone();
-    with_database(db, move |db| snapshot(db, &catalog, owner, &hidden)).await
+    with_database(db, move |db| {
+        snapshot(db, &catalog, owner, zone, origin, &hidden)
+    })
+    .await
 }
 
 pub async fn initial(
@@ -88,7 +185,7 @@ pub async fn initial(
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = skills(db.clone(), catalog.clone(), visit).await?;
     let owner = visit.character().Id;
-    let zone = visit.location().0;
+    let (zone, origin) = visit.location();
     let hidden = visit.hidden_tracked_quests.clone();
     frames.extend(
         with_database(db, move |db| {
@@ -118,7 +215,7 @@ pub async fn initial(
             {
                 frames.push(S_PLAY_MOVIE { Movie: 3001 }.encode()?);
             }
-            frames.extend(snapshot(db, &catalog, owner, &hidden)?);
+            frames.extend(snapshot(db, &catalog, owner, zone, origin, &hidden)?);
             frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
             Ok(frames)
         })
@@ -237,13 +334,14 @@ pub async fn dispatch(
         .into_iter()
         .filter_map(|quest| i32::try_from(quest.QuestId).ok())
         .collect();
+    let (zone, origin) = visit.location();
     let hidden = visit.hidden_tracked_quests.clone();
     let (abandoned, frames) = with_database(db, move |db| {
         let abandoned = db.abandon_quests(owner, &ids).map_err(io::Error::other)?;
         let frames = if abandoned.is_empty() {
             Vec::new()
         } else {
-            snapshot(db, &catalog, owner, &hidden)?
+            snapshot(db, &catalog, owner, zone, origin, &hidden)?
         };
         Ok((abandoned, frames))
     })

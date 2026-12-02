@@ -1441,7 +1441,8 @@ async fn credit_kill_objectives(
     }
     if changed {
         frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
-        frames.extend(dialog::refresh_markers(db, catalog, visit).await?);
+        frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
+        frames.extend(crate::work_objects::sync(db, catalog, visit).await?);
     }
     Ok(frames)
 }

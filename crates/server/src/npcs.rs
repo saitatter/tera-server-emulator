@@ -264,13 +264,16 @@ impl NpcRegistry {
         self.ensure_space(space, catalog);
         let mut spawned = Vec::new();
         let mut despawned = Vec::new();
-        for npc in self.npcs.values() {
+        for npc in self.npcs.values_mut() {
             if npc.space != space || !npc.alive {
                 continue;
             }
             let visible_by_phase = is_npc_visible(&npc.template, known);
             if !visible_by_phase {
                 if already_visible.remove(&npc.game_id) {
+                    npc.alert_target = None;
+                    npc.aggro_target = None;
+                    npc.active_attack = None;
                     despawned.push((npc.game_id, npc.xyz));
                 }
                 continue;

@@ -194,6 +194,8 @@ pub struct JournalTask {
     #[serde(default, deserialize_with = "null_to_default")]
     pub movie_id: u32,
     #[serde(default)]
+    pub position: Option<QuestPosition>,
+    #[serde(default)]
     pub destination: Option<QuestPosition>,
     #[serde(default)]
     pub arrival_heading: Option<i16>,
@@ -340,6 +342,23 @@ impl JournalTask {
         self.objectives
             .iter()
             .flat_map(|objective| objective.targets.iter().copied())
+    }
+
+    pub fn incomplete_target_npcs(&self, counts: &[i32]) -> Vec<QuestNpc> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for (index, objective) in self.objectives.iter().enumerate() {
+            if self.kind == 2 && counts.get(index).copied().unwrap_or(0) >= objective.required_count
+            {
+                continue;
+            }
+            for &npc in &objective.targets {
+                if seen.insert(npc) {
+                    out.push(npc);
+                }
+            }
+        }
+        out
     }
 
     pub fn objectives(&self) -> usize {

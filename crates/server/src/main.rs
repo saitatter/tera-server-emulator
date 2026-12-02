@@ -152,10 +152,23 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                             for reply in gathering::tick(db.clone(), catalog.clone(), active).await? {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                             }
+                            if active.entered() {
+                                for reply in dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), active).await? {
+                                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                                }
+                            }
                         }
                         _ = gathering::wait(active.work_objects.deadline()) => {
                             for reply in work_objects::tick(db.clone(), catalog.clone(), active).await? {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                            }
+                            if active.entered() {
+                                for reply in gathering::sync_quest_collections(db.clone(), catalog.clone(), active).await? {
+                                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                                }
+                                for reply in dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), active).await? {
+                                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                                }
                             }
                         }
                         _ = gathering::wait(active.combat.deadline()) => {
@@ -260,6 +273,9 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                     )
                     .await?;
                     replies.extend(v.gathering.spawn_ready(tokio::time::Instant::now())?);
+                    replies.extend(
+                        gathering::sync_quest_collections(db.clone(), catalog.clone(), v).await?,
+                    );
                     replies.extend(dialog::spawn_initial(db.clone(), catalog.clone(), v).await?);
                     replies.extend(
                         dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), v)
@@ -304,6 +320,18 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                 }
                 if active.entered() {
                     for reply in work_objects::sync(db.clone(), catalog.clone(), active).await? {
+                        send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                    }
+                    for reply in
+                        gathering::sync_quest_collections(db.clone(), catalog.clone(), active)
+                            .await?
+                    {
+                        send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                    }
+                    for reply in
+                        dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), active)
+                            .await?
+                    {
                         send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                     }
                 }
@@ -691,6 +719,12 @@ async fn main() -> io::Result<()> {
         std::path::Path::new(&cache_path),
         std::path::Path::new(&dc_path),
     )?;
+    if let Some(path) = env::var_os("TERA_WORLD_CONTENT_PATH") {
+        catalog.load_world_content(std::path::Path::new(&path))?;
+    } else {
+        catalog.load_world_content(std::path::Path::new("config/world_content.json"))?;
+        catalog.load_world_content(std::path::Path::new("data/world_content.local.json"))?;
+    }
     if let Some(path) = env::var_os("TERA_GAMEPLAY_RULES_PATH") {
         catalog.load_gameplay_rules(std::path::Path::new(&path))?;
     }

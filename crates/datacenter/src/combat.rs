@@ -195,6 +195,11 @@ pub struct NpcTemplate {
     pub is_villager: bool,
     pub is_boss: bool,
     pub exp: i64,
+    pub appear_quest_id: i32,
+    pub appear_quest_task_id: i32,
+    pub hide_quest_id: i32,
+    pub hide_quest_task_id: i32,
+    pub hide_at_task_start: bool,
     pub behavior: NpcBehaviorRule,
     pub loot: Option<Vec<LootRule>>,
 }
@@ -205,6 +210,7 @@ pub struct NpcSpawn {
     pub npc: QuestNpc,
     pub xyz: [f32; 3],
     pub heading: i16,
+    pub passive: bool,
 }
 
 #[derive(Default)]
@@ -257,6 +263,11 @@ impl CombatCatalog {
                 is_villager: rule.is_villager,
                 is_boss: rule.is_boss,
                 exp: rule.exp.max(0),
+                appear_quest_id: 0,
+                appear_quest_task_id: 0,
+                hide_quest_id: 0,
+                hide_quest_task_id: 0,
+                hide_at_task_start: false,
                 behavior: rule.behavior.clone(),
                 loot: None,
             });
@@ -290,6 +301,7 @@ impl CombatCatalog {
                         npc: rule.npc,
                         xyz: [spawn.x, spawn.y, spawn.z],
                         heading: spawn.heading,
+                        passive: false,
                     });
             }
         }
@@ -341,11 +353,28 @@ fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemplate>> {
         let max_hp = parts[4].parse::<i64>().unwrap_or(1_000).max(1);
         let is_villager = parts[6] == "1";
         let name = parts[7].to_string();
+        let appear_quest_id = parts
+            .get(8)
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(0);
+        let appear_quest_task_id = parts
+            .get(9)
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(0);
+        let hide_quest_id = parts
+            .get(10)
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(0);
+        let hide_quest_task_id = parts
+            .get(11)
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(0);
         let exp = parts
             .get(12)
             .and_then(|s| s.parse::<i64>().ok())
             .unwrap_or(0)
             .max(0);
+        let hide_at_task_start = parts.get(13).is_some_and(|&s| s == "1");
         let key = QuestNpc {
             hunting_zone_id,
             template_id,
@@ -361,6 +390,11 @@ fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemplate>> {
                 is_villager,
                 is_boss: false,
                 exp,
+                appear_quest_id,
+                appear_quest_task_id,
+                hide_quest_id,
+                hide_quest_task_id,
+                hide_at_task_start,
                 behavior: NpcBehaviorRule::default(),
                 loot: None,
             },
@@ -399,6 +433,7 @@ fn load_spawns_tsv(path: &Path) -> io::Result<HashMap<i32, Vec<NpcSpawn>>> {
             },
             xyz: [x, y, z],
             heading: 0,
+            passive: false,
         });
     }
     Ok(spawns)
@@ -437,7 +472,110 @@ fn load_ambient_npcs(path: &Path, spawns: &mut HashMap<i32, Vec<NpcSpawn>>) -> i
                 },
                 xyz: [entry.spawn.x, entry.spawn.y, entry.spawn.z],
                 heading: entry.heading,
+                passive: true,
             });
     }
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldContentFile {
+    #[serde(default)]
+    npc_phases: Vec<WorldNpcPhase>,
+    #[serde(default)]
+    npc_placements: Vec<WorldNpcPlacement>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcPhase {
+    npc: WorldNpcKey,
+    #[serde(default)]
+    shape_id: u32,
+    #[serde(default)]
+    appear: Option<QuestPhaseRef>,
+    #[serde(default)]
+    hide: Option<QuestPhaseRef>,
+    #[serde(default)]
+    hide_after_task: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcKey {
+    hunting_zone_id: u16,
+    template_id: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuestPhaseRef {
+    #[serde(default)]
+    quest_id: i32,
+    #[serde(default)]
+    task_id: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcPlacement {
+    continent_id: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+    #[serde(default)]
+    heading: i16,
+}
+
+impl CombatCatalog {
+    pub fn apply_world_content(&mut self, path: &Path) -> io::Result<()> {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let content: WorldContentFile = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        for phase in content.npc_phases {
+            let key = QuestNpc {
+                hunting_zone_id: phase.npc.hunting_zone_id,
+                template_id: phase.npc.template_id,
+            };
+            let Some(npc) = self.npcs.get_mut(&key) else {
+                continue;
+            };
+            if phase.shape_id != 0 && npc.shape_id != 0 && npc.shape_id != phase.shape_id {
+                continue;
+            }
+            if let Some(appear) = phase.appear {
+                npc.appear_quest_id = appear.quest_id;
+                npc.appear_quest_task_id = appear.task_id;
+            }
+            if let Some(hide) = phase.hide {
+                npc.hide_quest_id = hide.quest_id;
+                npc.hide_quest_task_id = hide.task_id;
+                npc.hide_at_task_start = !phase.hide_after_task && hide.task_id > 0;
+            }
+        }
+        for placement in content.npc_placements {
+            let key = QuestNpc {
+                hunting_zone_id: placement.hunting_zone_id,
+                template_id: placement.template_id,
+            };
+            self.spawns_by_zone
+                .entry(placement.continent_id)
+                .or_default()
+                .push(NpcSpawn {
+                    zone_id: placement.continent_id,
+                    npc: key,
+                    xyz: [placement.x, placement.y, placement.z],
+                    heading: placement.heading,
+                    passive: false,
+                });
+        }
+        Ok(())
+    }
 }

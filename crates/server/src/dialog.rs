@@ -284,11 +284,7 @@ pub async fn sync_world_npcs(
 ) -> io::Result<Vec<Vec<u8>>> {
     let (zone, origin) = visit.location();
     let space = visit.world_space();
-    let newly_visible =
-        npcs.lock()
-            .unwrap()
-            .spawn_near(space, &catalog, origin, &mut visit.visible_npcs);
-    if newly_visible.is_empty() {
+    if catalog.combat.spawns(zone).is_empty() && visit.visible_npcs.is_empty() {
         return Ok(Vec::new());
     }
     let owner = visit.character().Id;
@@ -296,6 +292,33 @@ pub async fn sync_world_npcs(
         db.quest_journal(owner).map_err(io::Error::other)
     })
     .await?;
+    let known: HashMap<i32, &SavedQuest> = rows.iter().map(|row| (row.id, row)).collect();
+    let (newly_visible, despawned) =
+        npcs.lock()
+            .unwrap()
+            .spawn_near(space, &catalog, origin, &mut visit.visible_npcs, &known);
+    let mut frames = Vec::with_capacity(newly_visible.len() + despawned.len());
+    for (game_id, [x, y, z]) in despawned {
+        visit
+            .dialogs
+            .actors
+            .retain(|actor| actor.game_id != game_id);
+        visit.dialogs.visible_markers.remove(&game_id);
+        frames.push(
+            S_DESPAWN_NPC {
+                GameId: game_id,
+                X: x,
+                Y: y,
+                Z: z,
+                Type: 1,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+    }
+    if newly_visible.is_empty() {
+        return Ok(frames);
+    }
     for entry in &newly_visible {
         if (entry.is_villager || catalog.quests_for_npc(entry.npc).next().is_some())
             && !visit
@@ -315,7 +338,6 @@ pub async fn sync_world_npcs(
         }
     }
     let markers = compute_markers(&catalog, &visit.dialogs.actors, &rows);
-    let mut frames = Vec::with_capacity(newly_visible.len());
     let mut villagers = Vec::new();
     for mut entry in newly_visible {
         let marker = markers.get(&entry.npc).copied().unwrap_or(0);

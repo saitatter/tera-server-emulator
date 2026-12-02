@@ -27,6 +27,7 @@ pub struct RuntimeCatalog {
     pub combat: CombatCatalog,
     quests: HashMap<i32, JournalQuest>,
     work_objects: HashMap<i32, QuestWorkObject>,
+    quest_collections: HashMap<i32, Vec<QuestPosition>>,
     quests_by_territory: HashMap<i32, Vec<i32>>,
     class_skills: HashMap<i32, Vec<SkillGrant>>,
     template_skills: HashMap<u32, Vec<u64>>,
@@ -196,6 +197,14 @@ pub struct JournalTask {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
+struct QuestCollectionEntry {
+    template_id: i32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    locations: Vec<QuestPosition>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
 struct JournalObjective {
     #[serde(default, deserialize_with = "null_to_default")]
     targets: Vec<QuestNpc>,
@@ -203,6 +212,8 @@ struct JournalObjective {
     required_count: i32,
     #[serde(default, deserialize_with = "null_to_default")]
     work_object_id: i32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    collection_id: i32,
     #[serde(default, deserialize_with = "null_to_default")]
     territory_id: i32,
 }
@@ -396,6 +407,30 @@ impl JournalTask {
             .map(|(index, _)| (index as i32, 1))
             .collect()
     }
+
+    pub fn collection_ids(&self) -> impl Iterator<Item = i32> + '_ {
+        (self.kind == 5)
+            .then(|| {
+                self.objectives
+                    .iter()
+                    .map(|goal| goal.collection_id)
+                    .filter(|&id| id > 0)
+            })
+            .into_iter()
+            .flatten()
+    }
+
+    pub fn gather_credits(&self, collection_id: i32) -> Vec<(i32, i32)> {
+        if self.kind != 5 || collection_id <= 0 {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| goal.collection_id == collection_id && goal.required_count > 0)
+            .map(|(index, _)| (index as i32, 1))
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -455,6 +490,11 @@ impl RuntimeCatalog {
                 .into_iter()
                 .map(|work| (work.template_id, work))
                 .collect();
+        let quest_collections: HashMap<i32, Vec<QuestPosition>> =
+            read_json::<Vec<QuestCollectionEntry>>(&directory.join("quest_collections.json"))?
+                .into_iter()
+                .map(|entry| (entry.template_id, entry.locations))
+                .collect();
         let shop_items: Vec<ShopCatalogItem> = read_json(&directory.join("shop_items.json"))?;
         let mut quests_by_territory: HashMap<_, Vec<_>> = HashMap::new();
         for quest in quests.values() {
@@ -488,6 +528,7 @@ impl RuntimeCatalog {
             combat: CombatCatalog::from_cache(directory)?,
             quests,
             work_objects,
+            quest_collections,
             quests_by_territory,
             quests_by_npc,
             class_skills: read_json(&directory.join("class_skills.json"))?,
@@ -585,6 +626,16 @@ impl RuntimeCatalog {
 
     pub fn work_object(&self, template_id: i32) -> Option<&QuestWorkObject> {
         self.work_objects.get(&template_id)
+    }
+
+    pub fn quest_collection(&self, template_id: i32) -> &[QuestPosition] {
+        self.quest_collections
+            .get(&template_id)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub fn load_world_content(&mut self, path: &Path) -> io::Result<()> {
+        self.combat.apply_world_content(path)
     }
 
     pub fn shop_items(&self) -> &[ShopCatalogItem] {

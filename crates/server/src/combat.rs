@@ -211,6 +211,13 @@ fn encode_action_skill_id(skill_id: u32) -> u64 {
     (1u64 << 28) | u64::from(skill_id & SKILL_TEMPLATE_MASK as u32)
 }
 
+fn compute_hp_level(hp: i64, max_hp: i64) -> i32 {
+    if max_hp <= 0 || hp <= 0 {
+        return 0;
+    }
+    ((hp * 5 + max_hp - 1) / max_hp).clamp(1, 5) as i32
+}
+
 fn is_valid_coord(xyz: [f32; 3]) -> bool {
     xyz.iter().all(|v| v.is_finite() && v.abs() <= 1_000_000.0)
         && !(xyz[0].abs() < 1.0 && xyz[1].abs() < 1.0)
@@ -505,10 +512,35 @@ async fn handle_release_press_skill(
                 ..Default::default()
             }
             .encode()?;
+            let status_pkt = S_NPC_STATUS {
+                GameId: outcome.npc_id,
+                HpLevel: compute_hp_level(outcome.hp, outcome.max_hp),
+                Target: outcome.aggro_target_game_id,
+                Status: if outcome.killed {
+                    4
+                } else if outcome.aggro_target_game_id != 0 {
+                    2
+                } else {
+                    0
+                },
+                ..Default::default()
+            }
+            .encode()?;
+            let show_hp_pkt = S_SHOW_HP {
+                GameId: outcome.npc_id,
+                CurHp: outcome.hp,
+                MaxHp: outcome.max_hp,
+                Enemy: !outcome.passive,
+                ..Default::default()
+            }
+            .encode()?;
             visit.broadcast_space_except(&hit_pkt);
             visit.broadcast_space_except(&hp_pkt);
+            visit.broadcast_space_except(&status_pkt);
             frames.push(hit_pkt);
             frames.push(hp_pkt);
+            frames.push(status_pkt);
+            frames.push(show_hp_pkt);
             if outcome.killed {
                 let despawn = S_DESPAWN_NPC {
                     GameId: outcome.npc_id,
@@ -1023,10 +1055,35 @@ async fn play_skill(
                 ..Default::default()
             }
             .encode()?;
+            let status_pkt = S_NPC_STATUS {
+                GameId: outcome.npc_id,
+                HpLevel: compute_hp_level(outcome.hp, outcome.max_hp),
+                Target: outcome.aggro_target_game_id,
+                Status: if outcome.killed {
+                    4
+                } else if outcome.aggro_target_game_id != 0 {
+                    2
+                } else {
+                    0
+                },
+                ..Default::default()
+            }
+            .encode()?;
+            let show_hp_pkt = S_SHOW_HP {
+                GameId: outcome.npc_id,
+                CurHp: outcome.hp,
+                MaxHp: outcome.max_hp,
+                Enemy: !outcome.passive,
+                ..Default::default()
+            }
+            .encode()?;
             visit.broadcast_space_except(&hit_pkt);
             visit.broadcast_space_except(&hp_pkt);
+            visit.broadcast_space_except(&status_pkt);
             frames.push(hit_pkt);
             frames.push(hp_pkt);
+            frames.push(status_pkt);
+            frames.push(show_hp_pkt);
             if outcome.template.is_boss {
                 let boss_pkt = S_BOSS_GAGE_INFO {
                     GameId: outcome.npc_id,

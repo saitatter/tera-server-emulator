@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use tera_database::SavedQuest;
 use tera_datacenter::{NpcTemplate, QuestNpc, RuntimeCatalog};
 use tera_protocol::{packets::*, wire::Packet};
 
@@ -69,6 +70,7 @@ pub struct SpawnedNpc {
     pub hp: i64,
     pub max_hp: i64,
     pub alive: bool,
+    pub passive: bool,
     pub aggro_target: Option<i32>,
     pub next_attack_at: Option<Instant>,
     pub respawn_at: Option<Instant>,
@@ -120,6 +122,40 @@ pub struct DamageResult {
     pub max_hp: i64,
     pub killed: bool,
     pub newly_aggroed: bool,
+    pub passive: bool,
+    pub aggro_target_game_id: u64,
+}
+
+pub fn is_npc_visible(template: &NpcTemplate, known: &HashMap<i32, &SavedQuest>) -> bool {
+    if template.appear_quest_id > 0 {
+        let Some(appear) = known.get(&template.appear_quest_id) else {
+            return false;
+        };
+        let appeared = if template.appear_quest_task_id > 0 {
+            appear.completed || appear.step == 0 || appear.step >= template.appear_quest_task_id
+        } else {
+            appear.completed
+        };
+        if !appeared {
+            return false;
+        }
+    }
+    if template.hide_quest_id > 0
+        && let Some(hide) = known.get(&template.hide_quest_id)
+    {
+        let hidden = if template.hide_quest_task_id > 0 {
+            hide.completed
+                || hide.step == 0
+                || hide.step > template.hide_quest_task_id
+                || (template.hide_at_task_start && hide.step == template.hide_quest_task_id)
+        } else {
+            hide.completed
+        };
+        if hidden {
+            return false;
+        }
+    }
+    true
 }
 
 #[derive(Clone)]
@@ -190,6 +226,7 @@ impl NpcRegistry {
                     hp: max_hp,
                     max_hp,
                     alive: true,
+                    passive: spawn.passive,
                     aggro_target: None,
                     next_attack_at: None,
                     respawn_at: None,
@@ -204,15 +241,23 @@ impl NpcRegistry {
         catalog: &RuntimeCatalog,
         origin: [f32; 3],
         already_visible: &mut HashSet<u64>,
-    ) -> Vec<VisibleWorldNpc> {
+        known: &HashMap<i32, &SavedQuest>,
+    ) -> (Vec<VisibleWorldNpc>, Vec<(u64, [f32; 3])>) {
         self.ensure_space(space, catalog);
         let mut spawned = Vec::new();
+        let mut despawned = Vec::new();
         for npc in self.npcs.values() {
-            if npc.space == space
-                && npc.alive
-                && dist_sq_2d(npc.xyz, origin) <= AOI_RADIUS_SQ
-                && already_visible.insert(npc.game_id)
-            {
+            if npc.space != space || !npc.alive {
+                continue;
+            }
+            let visible_by_phase = is_npc_visible(&npc.template, known);
+            if !visible_by_phase {
+                if already_visible.remove(&npc.game_id) {
+                    despawned.push((npc.game_id, npc.xyz));
+                }
+                continue;
+            }
+            if dist_sq_2d(npc.xyz, origin) <= AOI_RADIUS_SQ && already_visible.insert(npc.game_id) {
                 spawned.push(VisibleWorldNpc {
                     game_id: npc.game_id,
                     npc: npc.template.key,
@@ -222,7 +267,7 @@ impl NpcRegistry {
                 });
             }
         }
-        spawned
+        (spawned, despawned)
     }
 
     pub fn has_aggro_on(&self, char_id: i32) -> bool {
@@ -302,16 +347,17 @@ impl NpcRegistry {
         let damage = damage.max(1);
         npc.hp = (npc.hp - damage).max(0);
         let killed = npc.hp == 0;
-        let newly_aggroed = !killed && npc.aggro_target != Some(attacker_char_id);
+        let newly_aggroed = !killed && !npc.passive && npc.aggro_target != Some(attacker_char_id);
         if killed {
             npc.alive = false;
             npc.aggro_target = None;
             npc.next_attack_at = None;
             let respawn_ms = npc.template.behavior.respawn_ms.max(100);
             npc.respawn_at = Some(Instant::now() + Duration::from_millis(respawn_ms));
-        } else {
+        } else if !npc.passive {
             npc.aggro_target = Some(attacker_char_id);
         }
+        let aggro_target_game_id = npc.aggro_target.map_or(0, game_id);
         Some(DamageResult {
             npc_id,
             template: npc.template.clone(),
@@ -320,6 +366,8 @@ impl NpcRegistry {
             max_hp: npc.max_hp,
             killed,
             newly_aggroed,
+            passive: npc.passive,
+            aggro_target_game_id,
         })
     }
 

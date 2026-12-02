@@ -137,6 +137,13 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert!(hit.Value >= 100);
     let mob_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
     assert_eq!((mob_hp.Target, mob_hp.CurHp), (mob.GameId, 0));
+    let status = client.receive::<S_NPC_STATUS>().await;
+    assert_eq!(
+        (status.GameId, status.HpLevel, status.Status),
+        (mob.GameId, 0, 4)
+    );
+    let show_hp = client.receive::<S_SHOW_HP>().await;
+    assert_eq!((show_hp.GameId, show_hp.CurHp), (mob.GameId, 0));
     let death = client.receive::<S_DESPAWN_NPC>().await;
     assert_eq!((death.GameId, death.Type), (mob.GameId, 5));
     let exp = client.receive::<S_PLAYER_CHANGE_EXP>().await;
@@ -580,6 +587,12 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
     let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
     assert_eq!(hit.Target, mole_id);
     client.expect(opcode::S_CREATURE_CHANGE_HP).await;
+    client.expect(opcode::S_NPC_STATUS).await;
+    let mole_hp = client.receive::<S_SHOW_HP>().await;
+    assert_eq!(
+        (mole_hp.GameId, mole_hp.CurHp, mole_hp.Enemy),
+        (mole_id, 0, false)
+    );
     client.expect(opcode::S_DESPAWN_NPC).await;
     client.expect(opcode::S_ACTION_END).await;
     client.expect(opcode::S_PLAYER_CHANGE_EXP).await;
@@ -610,4 +623,91 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
             .unwrap(),
         Some(vec![1, 2, 3, 4, 5])
     );
+}
+
+#[tokio::test]
+async fn world_content_phases_filter_npcs_and_quest_collections_spawn_sticky_grass() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    // Character 1 is on quest 59902 step 6 (Gather Sticky Grass #402).
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            QuestStart {
+                id: 59902,
+                step: 6,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         599\t122\t400020\t1\t5000\t1.0\t1\tAnyaCrying\n\
+         599\t116\t400020\t1\t5000\t1.0\t1\tAnyaAfterDoll\n\
+         599\t201\t905721\t1\t5000\t1.0\t1\tTornZoZo\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t599\t122\t16280.0\t1253.0\t-4410.0\n\
+         5\t599\t116\t16290.0\t1253.0\t-4410.0\n\
+         5\t599\t201\t16300.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId": 59902,
+            "IsMission": true,
+            "Tasks": [
+                {"Id": 6, "NextId": 7, "Kind": 5, "Objectives": [{"CollectionId": 402, "RequiredCount": 1}]},
+                {"Id": 7, "Kind": 1, "Objectives": [{"Targets": [{"HuntingZoneId": 599, "TemplateId": 122}], "RequiredCount": 1}]}
+            ]
+        }]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quest_collections.json"),
+        r#"[{"TemplateId": 402, "Locations": [{"ZoneId": 5, "X": 16310.0, "Y": 1253.0, "Z": -4410.0}]}]"#,
+    )
+    .unwrap();
+    let world_content = temp.path().join("world_content.json");
+    std::fs::write(
+        &world_content,
+        r#"{
+            "npcPhases": [
+                {"npc": {"huntingZoneId": 599, "templateId": 116}, "shapeId": 400020, "appear": {"questId": 59902, "taskId": 8}, "hide": {"questId": 59902, "taskId": 10}},
+                {"npc": {"huntingZoneId": 599, "templateId": 122}, "shapeId": 400020, "hide": {"questId": 59902, "taskId": 8}},
+                {"npc": {"huntingZoneId": 599, "templateId": 201}, "shapeId": 905721, "appear": {"questId": 59902, "taskId": 4}, "hide": {"questId": 59902, "taskId": 4}, "hideAfterTask": true}
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_world_content(&world_content).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Sticky Grass (402) spawns from quest_collections.json!
+    let col = client.receive::<S_SPAWN_COLLECTION>().await;
+    assert_eq!(col.TemplateId, 402);
+
+    // Only AnyaCrying (122) spawns; AnyaAfterDoll (116, task 8+) and TornZoZo (201, hidden after task 4) are filtered out!
+    let npc = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!(npc.TemplateId, 122);
+
+    // Confirm no extra NPCs spawned by pinging.
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+
+    drop(client);
+    server.await.unwrap();
 }

@@ -72,13 +72,11 @@ impl LocalServer {
 pub struct OnlinePlayer {
     pub name: String,
     pub level: i32,
-    pub zone: i32,
 }
 
 #[derive(Deserialize)]
 pub struct Status {
     pub server: String,
-    pub online: usize,
     #[serde(default)]
     pub players: Vec<OnlinePlayer>,
 }
@@ -128,4 +126,62 @@ pub fn tail_log(root: &std::path::Path, max_lines: usize) -> Vec<String> {
     let lines: Vec<String> = text.lines().map(ToOwned::to_owned).collect();
     let start = lines.len().saturating_sub(max_lines);
     lines[start..].to_vec()
+}
+
+pub fn probe_tcp(host: &str, port: u16) -> bool {
+    use std::net::{TcpStream, ToSocketAddrs};
+    let Ok(mut addrs) = (host, port).to_socket_addrs() else {
+        return false;
+    };
+    addrs
+        .next()
+        .is_some_and(|addr| TcpStream::connect_timeout(&addr, Duration::from_millis(600)).is_ok())
+}
+
+#[derive(Clone)]
+pub struct CommitEntry {
+    pub hash: String,
+    pub date: String,
+    pub subject: String,
+}
+
+pub fn load_changelog(root: &std::path::Path) -> (String, Vec<CommitEntry>) {
+    let branch = Command::new("git")
+        .current_dir(root)
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "main".into());
+
+    let output = Command::new("git")
+        .current_dir(root)
+        .args([
+            "log",
+            "-n",
+            "48",
+            "--date=short",
+            "--pretty=format:%h|%ad|%s",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    let commits = match output {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut parts = line.splitn(3, '|');
+                Some(CommitEntry {
+                    hash: parts.next()?.to_string(),
+                    date: parts.next()?.to_string(),
+                    subject: parts.next()?.to_string(),
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    (branch, commits)
 }

@@ -4,44 +4,47 @@ use std::{collections::HashMap, fs, io, path::Path};
 
 use serde::Deserialize;
 
-use crate::{QuestNpc, cache::read_json};
+use crate::{
+    QuestNpc,
+    cache::{null_to_default, read_json},
+};
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct PlayerSkill {
     pub template_id: u32,
     pub skill_id: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub mp_cost: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub cooldown_ms: i32,
     #[serde(default = "default_one")]
     pub max_stacks: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub cooldown_group: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub shared_cooldown_ms: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub invincible_ms: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub hit_delay_ms: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub attack_range: f32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub attack_angle: f32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub offset_distance: f32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub is_non_damaging: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub hit_on_release: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub moves_caster: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub root_motion_distance: f32,
     #[serde(default = "default_one_f32")]
     pub damage_multiplier: f32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub stage_durations_ms: Vec<i32>,
 }
 

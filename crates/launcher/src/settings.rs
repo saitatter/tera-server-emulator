@@ -95,6 +95,35 @@ impl Settings {
         self.save_field("ClientCount", serde_json::to_value(self.client_count)?)
     }
 
+    pub fn set_language(&mut self, language: &str) -> io::Result<()> {
+        self.language = language.to_string();
+        self.save_field("Language", serde_json::to_value(&self.language)?)
+    }
+
+    pub fn save_all(&self) -> io::Result<()> {
+        self.save_field(
+            "ClientExePath",
+            serde_json::to_value(&self.client_exe_path)?,
+        )?;
+        self.save_field("Host", serde_json::to_value(&self.host)?)?;
+        self.save_field("Port", serde_json::to_value(self.port)?)?;
+        self.save_field("Language", serde_json::to_value(&self.language)?)?;
+        self.save_field("Account", serde_json::to_value(&self.account)?)?;
+        self.save_field("ClientCount", serde_json::to_value(self.client_count)?)
+    }
+
+    pub fn multibox_accounts(&self) -> Vec<String> {
+        (0..self.client_count.clamp(1, 4))
+            .map(|i| {
+                if i == 0 {
+                    self.account.clone()
+                } else {
+                    format!("{}{}", self.account, i + 1)
+                }
+            })
+            .collect()
+    }
+
     pub fn set_client(&mut self, client: PathBuf) -> io::Result<()> {
         let client = client.canonicalize()?;
         if !client.is_file()

@@ -6,7 +6,15 @@ use std::{
     path::Path,
 };
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
+
+pub(crate) fn null_to_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
 
 use crate::{
     ActorTemplate, CombatCatalog, ConfiguredNpcRule, Document, GF_IV, GF_KEY, GatheringNode,
@@ -36,15 +44,15 @@ pub struct RuntimeCatalog {
 pub struct ShopCatalogItem {
     #[serde(alias = "templateId")]
     pub template_id: u32,
-    #[serde(alias = "name", default)]
+    #[serde(alias = "name", default, deserialize_with = "null_to_default")]
     pub name: String,
-    #[serde(alias = "shopCategory", default)]
+    #[serde(alias = "shopCategory", default, deserialize_with = "null_to_default")]
     pub shop_category: String,
-    #[serde(alias = "rawCategory", default)]
+    #[serde(alias = "rawCategory", default, deserialize_with = "null_to_default")]
     pub raw_category: String,
-    #[serde(alias = "source", default)]
+    #[serde(alias = "source", default, deserialize_with = "null_to_default")]
     pub source: String,
-    #[serde(alias = "price", default)]
+    #[serde(alias = "price", default, deserialize_with = "null_to_default")]
     pub price: u32,
     #[serde(alias = "amount", default = "default_shop_amount")]
     pub amount: u32,
@@ -105,22 +113,23 @@ pub struct QuestNpc {
 pub struct JournalQuest {
     pub quest_id: i32,
     pub is_mission: bool,
+    #[serde(default, deserialize_with = "null_to_default")]
     tasks: Vec<JournalTask>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub title: String,
     #[serde(default)]
     pub start_npc: Option<QuestNpc>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub offer_text_id: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub rewards: Vec<Option<QuestReward>>,
     #[serde(default)]
     pub start_area: Option<QuestArea>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub required_quest_id: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub requires_explicit_start: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub auto_complete: bool,
 }
 
@@ -140,21 +149,21 @@ pub struct QuestWorkObject {
     pub quest_id: i32,
     pub first_task: i32,
     pub last_task: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub prepare_ms: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub locations: Vec<QuestPosition>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub social_motion_id: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub start_script_id: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub end_script_id: u32,
     #[serde(default)]
     pub destination: Option<QuestPosition>,
     #[serde(default)]
     pub teleport_heading: Option<i16>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub grant_items: Vec<QuestItemAmount>,
 }
 
@@ -164,20 +173,20 @@ pub struct JournalTask {
     pub id: i32,
     pub next_id: Option<i32>,
     kind: u8,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     objectives: Vec<JournalObjective>,
     area: Option<QuestArea>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub consumed_items: Vec<QuestItemAmount>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub granted_items: Vec<QuestItemAmount>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub restored_items: Vec<QuestItemAmount>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub reward_group: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub dialog_text_id: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub movie_id: u32,
     #[serde(default)]
     pub destination: Option<QuestPosition>,
@@ -188,13 +197,13 @@ pub struct JournalTask {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct JournalObjective {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     targets: Vec<QuestNpc>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     required_count: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     work_object_id: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     territory_id: i32,
 }
 

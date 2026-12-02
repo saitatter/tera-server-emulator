@@ -255,6 +255,11 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
         }]}"#,
     )
     .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -266,7 +271,8 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     // Simulation tick spots player, marks aggro, attacks, and kills player.
     let aggro = client.receive::<S_NPC_TARGET_USER>().await;
     assert_eq!((aggro.Target, aggro.Status), (wolf.GameId, 1));
-    client.expect(opcode::S_ACTION_STAGE).await;
+    let mob_stage = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(mob_stage.SkillId & 0xFFFF, 1106);
     let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
     assert_eq!((hit.Source, hit.Target), (wolf.GameId, online::game_id(1)));
     let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;

@@ -234,10 +234,41 @@ pub struct NpcSpawn {
     pub passive: bool,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct NpcAttackSkill {
+    pub skill_id: u32,
+    #[serde(
+        default = "default_npc_duration_ms",
+        deserialize_with = "null_to_default"
+    )]
+    pub duration_ms: u64,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub hit_delay_ms: u64,
+    #[serde(default = "default_attack_range", deserialize_with = "null_to_default")]
+    pub attack_range: f32,
+    #[serde(default = "default_one_f32")]
+    pub damage_multiplier: f32,
+}
+
+fn default_npc_duration_ms() -> u64 {
+    1_400
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct NpcSkillGroup {
+    hunting_zone_id: u16,
+    template_id: u32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    skills: Vec<NpcAttackSkill>,
+}
+
 #[derive(Default)]
 pub struct CombatCatalog {
     player_skills: HashMap<(u32, u32), PlayerSkill>,
     cooldown_redirects: HashMap<(u32, u32), PlayerSkill>,
+    npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>>,
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
 }
@@ -262,12 +293,27 @@ impl CombatCatalog {
             .into_iter()
             .filter_map(|(key, mut group)| (group.len() == 1).then(|| (key, group.remove(0))))
             .collect();
+        let npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>> =
+            read_json::<Vec<NpcSkillGroup>>(&directory.join("npc_skills.json"))?
+                .into_iter()
+                .filter(|g| !g.skills.is_empty())
+                .map(|g| {
+                    (
+                        QuestNpc {
+                            hunting_zone_id: g.hunting_zone_id,
+                            template_id: g.template_id,
+                        },
+                        g.skills,
+                    )
+                })
+                .collect();
         let npcs = load_npcs_tsv(&directory.join("npcs.tsv"))?;
         let mut spawns_by_zone = load_spawns_tsv(&directory.join("spawns.tsv"))?;
         load_ambient_npcs(&directory.join("ambient_npcs.json"), &mut spawns_by_zone)?;
         Ok(Self {
             player_skills,
             cooldown_redirects,
+            npc_attack_skills,
             npcs,
             spawns_by_zone,
         })
@@ -340,6 +386,10 @@ impl CombatCatalog {
 
     pub fn npc(&self, key: QuestNpc) -> Option<&NpcTemplate> {
         self.npcs.get(&key)
+    }
+
+    pub fn npc_attack_skills(&self, key: QuestNpc) -> &[NpcAttackSkill] {
+        self.npc_attack_skills.get(&key).map_or(&[], Vec::as_slice)
     }
 
     pub fn npc_template_count(&self) -> usize {

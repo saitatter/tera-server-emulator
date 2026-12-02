@@ -12,7 +12,7 @@ use std::{
 };
 
 use tera_database::SavedQuest;
-use tera_datacenter::{NpcTemplate, QuestNpc, RuntimeCatalog};
+use tera_datacenter::{NpcAttackSkill, NpcTemplate, QuestNpc, RuntimeCatalog};
 use tera_protocol::{packets::*, wire::Packet};
 
 use crate::online::{Online, Players, game_id};
@@ -63,6 +63,7 @@ pub struct SpawnedNpc {
     pub game_id: u64,
     pub space: WorldSpace,
     pub template: NpcTemplate,
+    pub attack_skills: Vec<NpcAttackSkill>,
     pub spawn_xyz: [f32; 3],
     pub spawn_heading: i16,
     pub xyz: [f32; 3],
@@ -212,12 +213,14 @@ impl NpcRegistry {
             };
             let id = NEXT_WORLD_NPC_ID.fetch_add(1, Ordering::Relaxed);
             let max_hp = template.max_hp.max(1);
+            let attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
             self.npcs.insert(
                 id,
                 SpawnedNpc {
                     game_id: id,
                     space,
                     template,
+                    attack_skills,
                     spawn_xyz: spawn.xyz,
                     spawn_heading: spawn.heading,
                     xyz: spawn.xyz,
@@ -664,7 +667,11 @@ impl NpcRegistry {
                 let npc_heading = npc.heading;
                 let npc_template_id = npc.template.key.template_id;
                 let npc_hz = u64::from(npc.template.key.hunting_zone_id);
-                let skill_id = (1u64 << 32) | (1u64 << 28) | ((npc_hz & 0xFFF) << 16) | 1101;
+                let raw_skill_id = npc.attack_skills.first().map_or(1101u32, |s| s.skill_id);
+                let skill_id = (1u64 << 32)
+                    | (1u64 << 28)
+                    | ((npc_hz & 0xFFF) << 16)
+                    | (u64::from(raw_skill_id) & 0xFFFF);
                 self.next_action_id = self.next_action_id.wrapping_add(1).max(1);
                 let action_id = self.next_action_id;
                 self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);

@@ -64,6 +64,11 @@ impl Visit {
         let id = i32::read(packet, &mut 4)?;
         with_database(db.clone(), move |store| {
             let state = store.select(&account, id).map_err(io::Error::other)?;
+            let hidden_tracked_quests = if state.is_some() {
+                store.hidden_tracked_quests(id).map_err(io::Error::other)?
+            } else {
+                HashSet::new()
+            };
             let (mailbox, inbox) = mpsc::channel(64);
             Ok(state.map(|state| Self {
                 db,
@@ -74,7 +79,7 @@ impl Visit {
                 has_moved: false,
                 mailbox,
                 inbox,
-                hidden_tracked_quests: HashSet::new(),
+                hidden_tracked_quests,
             }))
         })
         .await

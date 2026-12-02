@@ -44,6 +44,7 @@ pub struct Visit {
     pub dialogs: Dialogs,
     pub combat: CombatState,
     pub work_objects: WorkObjects,
+    pub visible_npcs: HashSet<u64>,
     pub mount_id: u32,
     abnormalities: HashMap<u32, tokio::time::Instant>,
     pub companion_tick: Option<tokio::time::Instant>,
@@ -138,6 +139,7 @@ impl Visit {
                 dialogs: Dialogs::default(),
                 combat: CombatState::default(),
                 work_objects: WorkObjects::default(),
+                visible_npcs: HashSet::new(),
                 mount_id: 0,
                 abnormalities: HashMap::new(),
                 companion_tick: None,
@@ -482,6 +484,7 @@ impl Visit {
         self.state.xyz = xyz;
         self.state.heading = heading;
         self.work_objects.clear();
+        self.visible_npcs.clear();
         Ok(vec![
             S_LOAD_TOPO {
                 Zone: zone,
@@ -817,6 +820,9 @@ impl Visit {
     pub async fn save_settings(&self, packet: &[u8]) -> io::Result<()> {
         let id = self.state.character.Id;
         let req = C_SAVE_CLIENT_USER_SETTING::decode(packet)?;
+        if req.Data.is_empty() {
+            return Ok(());
+        }
         with_database(self.db.clone(), move |db| {
             db.save_client_settings(SettingsOwner::Character(id), &req.Data)
                 .map_err(io::Error::other)

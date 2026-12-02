@@ -32,6 +32,7 @@ pub struct CombatState {
     shared_cooldowns: HashMap<i32, Instant>,
     active_skill: Option<ActiveSkill>,
     in_combat: bool,
+    last_combat_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,
 }
@@ -55,8 +56,17 @@ struct ActiveSkill {
 }
 
 impl CombatState {
-    pub fn action_deadline(&self) -> Option<tokio::time::Instant> {
-        self.active_skill.as_ref().map(|a| a.next_stage_at)
+    pub fn deadline(&self) -> Option<tokio::time::Instant> {
+        let action = self.active_skill.as_ref().map(|a| a.next_stage_at);
+        let stance = if self.in_combat && self.active_skill.is_none() {
+            self.last_combat_at.map(|t| t + Duration::from_secs(5))
+        } else {
+            None
+        };
+        match (action, stance) {
+            (Some(a), Some(s)) => Some(a.min(s)),
+            (a, s) => a.or(s),
+        }
     }
 }
 
@@ -94,83 +104,107 @@ fn stage_delay_ms(stage_durations: &[i32], stage_index: usize, invincible_ms: i3
     effective.clamp(150, 4000) as u64
 }
 
-pub fn tick(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+pub fn tick(visit: &mut Visit, npcs: &WorldNpcs) -> io::Result<Vec<Vec<u8>>> {
     let now = tokio::time::Instant::now();
-    let Some(active) = visit.combat.active_skill.as_mut() else {
-        return Ok(Vec::new());
-    };
-    if now < active.next_stage_at {
-        return Ok(Vec::new());
-    }
-    let next_index = (active.stage as usize) + 1;
-    if next_index < active.stage_durations_ms.len() {
-        active.stage = next_index as u32;
-        let delay = stage_delay_ms(&active.stage_durations_ms, next_index, active.invincible_ms);
-        active.next_stage_at = now + Duration::from_millis(delay);
-        let anim_seq = to_wire_anim_seq(&active.stage_anim_seqs, next_index);
-        let skill_id = active.skill_id;
-        let stage = active.stage;
-        let action_id = active.action_id;
-        let moving = active.moving;
-        let dest = active.dest;
-        let target = active.target;
-        let (_, [x, y, z]) = visit.location();
-        let stage_pkt = S_ACTION_STAGE {
-            AnimSeq: anim_seq,
-            GameId: visit.game_id(),
-            X: x,
-            Y: y,
-            Z: z,
-            Heading: visit.heading(),
-            TemplateId: visit.template_id(),
-            SkillId: skill_id,
-            Stage: stage,
-            Speed: 1.0,
-            ProjectileSpeed: 1.0,
-            ActionId: action_id,
-            EffectScale: 1.0,
-            Moving: moving,
-            DestX: dest[0],
-            DestY: dest[1],
-            DestZ: dest[2],
-            Target: target,
+    let mut frames = Vec::new();
+    if let Some(active) = visit.combat.active_skill.as_mut()
+        && now >= active.next_stage_at
+    {
+        let next_index = (active.stage as usize) + 1;
+        if next_index < active.stage_durations_ms.len() && !active.pressed {
+            active.stage = next_index as u32;
+            let delay =
+                stage_delay_ms(&active.stage_durations_ms, next_index, active.invincible_ms);
+            active.next_stage_at = now + Duration::from_millis(delay);
+            let anim_seq = to_wire_anim_seq(&active.stage_anim_seqs, next_index);
+            let skill_id = active.skill_id;
+            let stage = active.stage;
+            let action_id = active.action_id;
+            let moving = active.moving;
+            let dest = active.dest;
+            let target = active.target;
+            let (_, [x, y, z]) = visit.location();
+            let stage_pkt = S_ACTION_STAGE {
+                AnimSeq: anim_seq,
+                GameId: visit.game_id(),
+                X: x,
+                Y: y,
+                Z: z,
+                Heading: visit.heading(),
+                TemplateId: visit.template_id(),
+                SkillId: skill_id,
+                Stage: stage,
+                Speed: 1.0,
+                ProjectileSpeed: 1.0,
+                ActionId: action_id,
+                EffectScale: 1.0,
+                Moving: moving,
+                DestX: dest[0],
+                DestY: dest[1],
+                DestZ: dest[2],
+                Target: target,
+            }
+            .encode()?;
+            visit.broadcast_space_except(&stage_pkt);
+            frames.push(stage_pkt);
+        } else {
+            let finished = visit.combat.active_skill.take().unwrap();
+            let (_, current_xyz) = visit.location();
+            if finished.moves_caster && dist_sq(finished.origin, current_xyz) < 25.0 {
+                let dest_dist_sq = dist_sq(finished.origin, finished.dest);
+                if (100.0..=800.0 * 800.0).contains(&dest_dist_sq) && is_valid_coord(finished.dest)
+                {
+                    visit.set_action_position(finished.dest, visit.heading());
+                } else if (10.0..=800.0).contains(&finished.root_motion_distance.abs()) {
+                    let rad = f32::from(visit.heading()) * (std::f32::consts::PI / 32768.0);
+                    let end_xyz = [
+                        current_xyz[0] + rad.cos() * finished.root_motion_distance,
+                        current_xyz[1] + rad.sin() * finished.root_motion_distance,
+                        current_xyz[2],
+                    ];
+                    visit.set_action_position(end_xyz, visit.heading());
+                }
+            }
+            let (_, [x, y, z]) = visit.location();
+            let end = S_ACTION_END {
+                GameId: visit.game_id(),
+                X: x,
+                Y: y,
+                Z: z,
+                Heading: visit.heading(),
+                TemplateId: visit.template_id(),
+                SkillId: finished.skill_id,
+                Type: 0,
+                ActionId: finished.action_id,
+            }
+            .encode()?;
+            visit.broadcast_space_except(&end);
+            frames.push(end);
         }
-        .encode()?;
-        visit.broadcast_space_except(&stage_pkt);
-        return Ok(vec![stage_pkt]);
     }
-
-    let finished = visit.combat.active_skill.take().unwrap();
-    let (_, current_xyz) = visit.location();
-    if finished.moves_caster && dist_sq(finished.origin, current_xyz) < 25.0 {
-        let dest_dist_sq = dist_sq(finished.origin, finished.dest);
-        if (100.0..=800.0 * 800.0).contains(&dest_dist_sq) && is_valid_coord(finished.dest) {
-            visit.set_action_position(finished.dest, visit.heading());
-        } else if (10.0..=800.0).contains(&finished.root_motion_distance.abs()) {
-            let rad = f32::from(visit.heading()) * (std::f32::consts::PI / 32768.0);
-            let end_xyz = [
-                current_xyz[0] + rad.cos() * finished.root_motion_distance,
-                current_xyz[1] + rad.sin() * finished.root_motion_distance,
-                current_xyz[2],
-            ];
-            visit.set_action_position(end_xyz, visit.heading());
+    if visit.combat.in_combat
+        && visit.combat.active_skill.is_none()
+        && visit
+            .combat
+            .last_combat_at
+            .is_some_and(|t| now >= t + Duration::from_secs(5))
+    {
+        if npcs.lock().unwrap().has_aggro_on(visit.character().Id) {
+            visit.combat.last_combat_at = Some(now);
+        } else {
+            visit.combat.in_combat = false;
+            visit.combat.last_combat_at = None;
+            let stance = S_USER_STATUS {
+                GameId: visit.game_id(),
+                Status: 0,
+                BySkill: false,
+            }
+            .encode()?;
+            visit.broadcast_space_except(&stance);
+            frames.push(stance);
         }
     }
-    let (_, [x, y, z]) = visit.location();
-    let end = S_ACTION_END {
-        GameId: visit.game_id(),
-        X: x,
-        Y: y,
-        Z: z,
-        Heading: visit.heading(),
-        TemplateId: visit.template_id(),
-        SkillId: finished.skill_id,
-        Type: 0,
-        ActionId: finished.action_id,
-    }
-    .encode()?;
-    visit.broadcast_space_except(&end);
-    Ok(vec![end])
+    Ok(frames)
 }
 
 fn encode_action_skill_id(skill_id: u32) -> u64 {
@@ -336,7 +370,7 @@ pub async fn dispatch(
             }
             let req = C_PRESS_SKILL::decode(packet)?;
             if !req.Press {
-                return handle_release_press_skill(visit, &req);
+                return handle_release_press_skill(db, catalog, npcs, visit, &req).await;
             }
             play_skill(
                 db,
@@ -384,7 +418,13 @@ pub async fn dispatch(
     }
 }
 
-fn handle_release_press_skill(visit: &mut Visit, req: &C_PRESS_SKILL) -> io::Result<Vec<Vec<u8>>> {
+async fn handle_release_press_skill(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    req: &C_PRESS_SKILL,
+) -> io::Result<Vec<Vec<u8>>> {
     let Some(active) = visit.combat.active_skill.as_ref() else {
         return Ok(Vec::new());
     };
@@ -399,21 +439,121 @@ fn handle_release_press_skill(visit: &mut Visit, req: &C_PRESS_SKILL) -> io::Res
     if is_valid_coord(req_xyz) && dist_sq(req_xyz, current_xyz) <= 1500.0 * 1500.0 {
         visit.set_action_position(req_xyz, req.Heading);
     }
-    let (_, [x, y, z]) = visit.location();
+    visit.combat.last_combat_at = Some(tokio::time::Instant::now());
+    let (_, xyz) = visit.location();
+    let heading = visit.heading();
+    let template_id = visit.template_id();
+    let player_skill_id = (finished.skill_id & SKILL_TEMPLATE_MASK) as u32;
+    let skill_info = catalog
+        .combat
+        .player_skill(template_id, player_skill_id)
+        .cloned();
+    let mut frames = Vec::new();
+    let mut kills = Vec::new();
+    if let Some(info) = skill_info
+        .as_ref()
+        .filter(|s| s.hit_on_release && !s.is_non_damaging)
+    {
+        let range = if info.attack_range > 0.0 {
+            info.attack_range
+        } else {
+            240.0
+        };
+        let angle = info.attack_angle;
+        let mult = if info.damage_multiplier > 0.0 {
+            info.damage_multiplier
+        } else {
+            1.0
+        };
+        let space = visit.world_space();
+        let char_id = visit.character().Id;
+        let base_damage =
+            ((i64::from(visit.character().Level.max(1)) * 45 + 120) as f32 * mult).round() as i64;
+        let targets = npcs
+            .lock()
+            .unwrap()
+            .find_targets(space, xyz, heading, range, angle, 0);
+        for target_id in targets {
+            let Some(outcome) =
+                npcs.lock()
+                    .unwrap()
+                    .apply_damage(space, target_id, char_id, base_damage)
+            else {
+                continue;
+            };
+            visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
+            let hit_id = visit.combat.next_hit_id;
+            let hit_pkt = S_EACH_SKILL_RESULT {
+                Source: visit.game_id(),
+                Target: outcome.npc_id,
+                TemplateId: template_id,
+                SkillId: finished.skill_id,
+                OriginSkill: finished.skill_id,
+                Id: hit_id,
+                Value: base_damage,
+                Type: 1,
+                ..Default::default()
+            }
+            .encode()?;
+            let hp_pkt = S_CREATURE_CHANGE_HP {
+                CurHp: outcome.hp,
+                MaxHp: outcome.max_hp,
+                Diff: -base_damage,
+                Type: 0,
+                Target: outcome.npc_id,
+                Source: visit.game_id(),
+                ..Default::default()
+            }
+            .encode()?;
+            visit.broadcast_space_except(&hit_pkt);
+            visit.broadcast_space_except(&hp_pkt);
+            frames.push(hit_pkt);
+            frames.push(hp_pkt);
+            if outcome.killed {
+                let despawn = S_DESPAWN_NPC {
+                    GameId: outcome.npc_id,
+                    X: outcome.xyz[0],
+                    Y: outcome.xyz[1],
+                    Z: outcome.xyz[2],
+                    Type: 5,
+                    ..Default::default()
+                }
+                .encode()?;
+                visit.broadcast_space_except(&despawn);
+                frames.push(despawn);
+                kills.push(outcome);
+            }
+        }
+    }
     let end = S_ACTION_END {
         GameId: visit.game_id(),
-        X: x,
-        Y: y,
-        Z: z,
-        Heading: visit.heading(),
-        TemplateId: visit.template_id(),
+        X: xyz[0],
+        Y: xyz[1],
+        Z: xyz[2],
+        Heading: heading,
+        TemplateId: template_id,
         SkillId: finished.skill_id,
         Type: 0,
         ActionId: finished.action_id,
     }
     .encode()?;
     visit.broadcast_space_except(&end);
-    Ok(vec![end])
+    frames.push(end);
+    for kill in kills {
+        frames.extend(
+            on_monster_killed(
+                db.clone(),
+                catalog.clone(),
+                npcs.clone(),
+                visit,
+                kill.npc_id,
+                kill.xyz,
+                &kill.template,
+            )
+            .await?,
+        );
+    }
+    Ok(frames)
 }
 
 fn handle_cancel_skill(visit: &mut Visit, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
@@ -738,6 +878,7 @@ async fn play_skill(
 
     visit.set_action_position(xyz, heading);
 
+    visit.combat.last_combat_at = Some(tokio::time::Instant::now());
     if !visit.combat.in_combat {
         visit.combat.in_combat = true;
         let stance = S_USER_STATUS {
@@ -778,7 +919,11 @@ async fn play_skill(
 
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
-    let first_delay = stage_delay_ms(&stage_durations, 0, invincible_ms);
+    let first_delay = if cast.held_input {
+        8_000
+    } else {
+        stage_delay_ms(&stage_durations, 0, invincible_ms)
+    };
     let stage = S_ACTION_STAGE {
         AnimSeq: to_wire_anim_seq(&stage_anim_seqs, 0),
         GameId: visit.game_id(),
@@ -819,7 +964,8 @@ async fn play_skill(
     visit.broadcast_space_except(&stage);
     frames.push(stage);
 
-    let non_damaging = skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
+    let non_damaging = skill_info.as_ref().is_some_and(|s| s.is_non_damaging)
+        || (cast.held_input && skill_info.as_ref().is_some_and(|s| s.hit_on_release));
     let mut kills = Vec::new();
     if !non_damaging {
         let range = skill_info.as_ref().map_or(240.0, |s| {

@@ -145,6 +145,14 @@ pub struct NpcRegistry {
     rng_state: u64,
 }
 
+pub struct VisibleWorldNpc {
+    pub game_id: u64,
+    pub npc: QuestNpc,
+    pub xyz: [f32; 3],
+    pub is_villager: bool,
+    pub packet: S_SPAWN_NPC,
+}
+
 impl NpcRegistry {
     fn next_rand(&mut self) -> u64 {
         let mut x = if self.rng_state == 0 {
@@ -190,20 +198,37 @@ impl NpcRegistry {
         }
     }
 
-    pub fn spawn_packets_for(
+    pub fn spawn_near(
         &mut self,
         space: WorldSpace,
         catalog: &RuntimeCatalog,
         origin: [f32; 3],
-    ) -> io::Result<Vec<Vec<u8>>> {
+        already_visible: &mut HashSet<u64>,
+    ) -> Vec<VisibleWorldNpc> {
         self.ensure_space(space, catalog);
-        let mut frames = Vec::new();
+        let mut spawned = Vec::new();
         for npc in self.npcs.values() {
-            if npc.space == space && npc.alive && dist_sq_2d(npc.xyz, origin) <= AOI_RADIUS_SQ {
-                frames.push(npc.spawn_packet().encode()?);
+            if npc.space == space
+                && npc.alive
+                && dist_sq_2d(npc.xyz, origin) <= AOI_RADIUS_SQ
+                && already_visible.insert(npc.game_id)
+            {
+                spawned.push(VisibleWorldNpc {
+                    game_id: npc.game_id,
+                    npc: npc.template.key,
+                    xyz: npc.xyz,
+                    is_villager: npc.template.is_villager,
+                    packet: npc.spawn_packet(),
+                });
             }
         }
-        Ok(frames)
+        spawned
+    }
+
+    pub fn has_aggro_on(&self, char_id: i32) -> bool {
+        self.npcs
+            .values()
+            .any(|npc| npc.alive && npc.aggro_target == Some(char_id))
     }
 
     pub fn npc_hp(&self, space: WorldSpace, npc_id: u64) -> Option<(i64, i64, bool)> {

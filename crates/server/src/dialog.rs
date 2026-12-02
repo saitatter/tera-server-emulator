@@ -12,6 +12,7 @@ use crate::{
     actors, inventory, journal,
     lobby::{Database, with_database},
     merchant,
+    npcs::WorldNpcs,
     social::system_chat,
     territory,
     vitals::Vitals,
@@ -37,6 +38,7 @@ pub struct Dialogs {
 enum ActorSource {
     Storefront(usize),
     QuestActor(usize),
+    WorldNpc { zone: i32, xyz: [f32; 3] },
 }
 
 struct DialogActor {
@@ -211,6 +213,20 @@ impl Dialogs {
                     .sum::<f32>();
                 delta <= actor.radius().powi(2)
             }),
+            ActorSource::WorldNpc {
+                zone: npc_zone,
+                xyz: npc_xyz,
+            } => {
+                if npc_zone != zone {
+                    return false;
+                }
+                let delta = npc_xyz
+                    .into_iter()
+                    .zip(xyz)
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f32>();
+                delta <= 350.0 * 350.0
+            }
         }
     }
 
@@ -258,6 +274,79 @@ pub async fn spawn_initial(
     visit
         .dialogs
         .spawn_actors(&catalog, visit.location().0, &rows)
+}
+
+pub async fn sync_world_npcs(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let (zone, origin) = visit.location();
+    let space = visit.world_space();
+    let newly_visible =
+        npcs.lock()
+            .unwrap()
+            .spawn_near(space, &catalog, origin, &mut visit.visible_npcs);
+    if newly_visible.is_empty() {
+        return Ok(Vec::new());
+    }
+    let owner = visit.character().Id;
+    let rows = with_database(db, move |db| {
+        db.quest_journal(owner).map_err(io::Error::other)
+    })
+    .await?;
+    for entry in &newly_visible {
+        if (entry.is_villager || catalog.quests_for_npc(entry.npc).next().is_some())
+            && !visit
+                .dialogs
+                .actors
+                .iter()
+                .any(|actor| actor.game_id == entry.game_id)
+        {
+            visit.dialogs.actors.push(DialogActor {
+                game_id: entry.game_id,
+                npc: entry.npc,
+                source: ActorSource::WorldNpc {
+                    zone,
+                    xyz: entry.xyz,
+                },
+            });
+        }
+    }
+    let markers = compute_markers(&catalog, &visit.dialogs.actors, &rows);
+    let mut frames = Vec::with_capacity(newly_visible.len());
+    let mut villagers = Vec::new();
+    for mut entry in newly_visible {
+        let marker = markers.get(&entry.npc).copied().unwrap_or(0);
+        entry.packet.QuestInfo = marker;
+        let (x, y, z) = (entry.packet.X, entry.packet.Y, entry.packet.Z);
+        frames.push(entry.packet.encode()?);
+        if marker != 0 {
+            visit.dialogs.visible_markers.insert(entry.game_id, marker);
+            frames.push(
+                S_QUEST_VILLAGER_INFO {
+                    GameId: entry.game_id,
+                    Marker: i32::from(marker),
+                    Update: true,
+                }
+                .encode()?,
+            );
+            villagers.push(WorldQuestVillagerEntry {
+                Template: entry.npc.template_id as i32,
+                HuntingZone: i32::from(entry.npc.hunting_zone_id),
+                X: x,
+                Y: y,
+                Z: z,
+                Zone: zone,
+                ..Default::default()
+            });
+        }
+    }
+    if !villagers.is_empty() {
+        frames.push(S_WORLD_QUEST_VILLAGER_INFO { Npcs: villagers }.encode()?);
+    }
+    Ok(frames)
 }
 
 pub async fn refresh_markers(
@@ -668,12 +757,13 @@ fn source_dialog_text_id(catalog: &RuntimeCatalog, source: ActorSource) -> u32 {
         ActorSource::QuestActor(index) => catalog
             .quest_actor(index)
             .map_or(0, |actor| actor.dialogue_text_id()),
+        ActorSource::WorldNpc { .. } => 1,
     }
 }
 
 fn source_services(catalog: &RuntimeCatalog, source: ActorSource) -> Vec<QuestActorService> {
     match source {
-        ActorSource::Storefront(_) => Vec::new(),
+        ActorSource::Storefront(_) | ActorSource::WorldNpc { .. } => Vec::new(),
         ActorSource::QuestActor(index) => catalog
             .quest_actor(index)
             .map_or_else(Vec::new, |actor| actor.services().to_vec()),

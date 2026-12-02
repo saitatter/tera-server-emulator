@@ -463,3 +463,151 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     assert!(store.list_parcels(1).unwrap().is_empty());
     assert_eq!(store.money(1).unwrap(), 100_500);
 }
+
+#[tokio::test]
+async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+
+    // 1 villager NPC (599:121) from spawns.tsv + 1 ambient critter (599:700) from ambient_npcs.json.
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         599\t121\t100\t1\t5000\t1.0\t1\tGuide\n\
+         599\t700\t200\t1\t100\t1.0\t0\tMole\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t599\t121\t16290.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("ambient_npcs.json"),
+        r#"[{"Spawn":{"ContinentId":5,"HuntingZoneId":599,"TemplateId":700,"X":16310.0,"Y":1253.0,"Z":-4410.0},"Heading":0,"PatrolPoints":[]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId": 4001,
+            "IsMission": true,
+            "Title": "Meet Guide",
+            "StartNpc": {"HuntingZoneId": 599, "TemplateId": 121},
+            "Tasks": [{"Id": 1, "Kind": 1, "Objectives": [{"Targets": [{"HuntingZoneId": 599, "TemplateId": 121}], "RequiredCount": 1}]}]
+        }]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101,
+            "SkillId": 20100,
+            "AttackRange": 250.0,
+            "AttackAngle": 360.0,
+            "HitOnRelease": true,
+            "StageDurationsMs": [200]
+        }]"#,
+    )
+    .unwrap();
+
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Both the spawns.tsv villager (with quest marker) and the ambient_npcs.json critter spawn.
+    let mut guide_id = 0u64;
+    let mut mole_id = 0u64;
+    let mut saw_villager_marker = false;
+    let mut saw_world_marker = false;
+    for _ in 0..4 {
+        let packet = tokio::time::timeout(
+            Duration::from_secs(2),
+            read_frame(&mut client.stream, &mut client.crypto.inbound),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_SPAWN_NPC => {
+                let npc = S_SPAWN_NPC::decode(&packet).unwrap();
+                if npc.TemplateId == 121 {
+                    guide_id = npc.GameId;
+                    assert_eq!(npc.QuestInfo, 13); // AVAILABLE_MISSION_MARKER
+                } else if npc.TemplateId == 700 {
+                    mole_id = npc.GameId;
+                }
+            }
+            opcode::S_QUEST_VILLAGER_INFO => saw_villager_marker = true,
+            opcode::S_WORLD_QUEST_VILLAGER_INFO => saw_world_marker = true,
+            other => panic!("unexpected packet {other}"),
+        }
+    }
+    assert!(guide_id != 0 && mole_id != 0 && saw_villager_marker && saw_world_marker);
+
+    // Contacting the real spawns.tsv villager opens S_DIALOG with quest 4001 offered.
+    client.send(C_NPC_CONTACT { GameId: guide_id }).await;
+    let dialog = client.receive::<S_DIALOG>().await;
+    assert_eq!(dialog.GameId, guide_id);
+    assert!(dialog.Buttons.iter().any(|b| b.Text.contains("Meet Guide")));
+
+    // Held skill (C_PRESS_SKILL Press=true -> hold 300ms > 200ms stage -> Press=false resolves hit & ends).
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 20100,
+            Press: true,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    client.expect(opcode::S_USER_STATUS).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 20100,
+            Press: false,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, mole_id);
+    client.expect(opcode::S_CREATURE_CHANGE_HP).await;
+    client.expect(opcode::S_DESPAWN_NPC).await;
+    client.expect(opcode::S_ACTION_END).await;
+    client.expect(opcode::S_PLAYER_CHANGE_EXP).await;
+    client.expect(opcode::S_SPAWN_DROPITEM).await;
+
+    // Return to lobby, then send C_SAVE_CLIENT_USER_SETTING (as GF client does on logout).
+    client
+        .write(frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_PREPARE_RETURN_TO_LOBBY).await;
+    client.expect(opcode::S_RETURN_TO_LOBBY).await;
+    client
+        .send(C_SAVE_CLIENT_USER_SETTING {
+            Data: vec![1, 2, 3, 4, 5],
+        })
+        .await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(
+        store
+            .client_settings(tera_database::SettingsOwner::Character(1))
+            .unwrap(),
+        Some(vec![1, 2, 3, 4, 5])
+    );
+}

@@ -130,6 +130,7 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
     let (mut reader, mut writer) = stream.into_split();
     let mut account: Option<String> = None;
     let mut visit: Option<world::Visit> = None;
+    let mut last_character_id: Option<i32> = None;
     let mut packet = Vec::with_capacity(4096);
     loop {
         // Keep the frame read alive while sending peer messages. Dropping a partial
@@ -155,8 +156,8 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                             }
                         }
-                        _ = gathering::wait(active.combat.action_deadline()) => {
-                            for reply in combat::tick(active)? {
+                        _ = gathering::wait(active.combat.deadline()) => {
+                            for reply in combat::tick(active, &npcs)? {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                             }
                         }
@@ -192,6 +193,7 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                 )
                 .await?;
                 if let Some(v) = &visit {
+                    last_character_id = Some(v.character().Id);
                     for reply in v.load()? {
                         send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                     }
@@ -222,6 +224,10 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                             replies
                                 .extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
                         }
+                        replies.extend(
+                            dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), v)
+                                .await?,
+                        );
                     }
                 }
                 if code == opcode::C_LOAD_TOPO_FIN
@@ -253,11 +259,10 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                     .await?;
                     replies.extend(v.gathering.spawn_ready(tokio::time::Instant::now())?);
                     replies.extend(dialog::spawn_initial(db.clone(), catalog.clone(), v).await?);
-                    replies.extend(npcs.lock().unwrap().spawn_packets_for(
-                        v.world_space(),
-                        &catalog,
-                        v.location().1,
-                    )?);
+                    replies.extend(
+                        dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), v)
+                            .await?,
+                    );
                     replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
                 }
                 if code == opcode::C_RETURN_TO_LOBBY {
@@ -409,20 +414,34 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
         if handlers::Registry::has(code, handlers::Handler::AccountSettings) {
             if let Some(owner) = account.clone() {
                 let request = C_SAVE_CLIENT_ACCOUNT_SETTING::decode(&packet)?;
-                lobby::with_database(db.clone(), move |db| {
-                    db.save_client_settings(
-                        tera_database::SettingsOwner::Account(&owner),
-                        &request.Data,
-                    )
-                    .map_err(io::Error::other)
-                })
-                .await?;
+                if !request.Data.is_empty() {
+                    lobby::with_database(db.clone(), move |db| {
+                        db.save_client_settings(
+                            tera_database::SettingsOwner::Account(&owner),
+                            &request.Data,
+                        )
+                        .map_err(io::Error::other)
+                    })
+                    .await?;
+                }
             }
             continue;
         }
         if handlers::Registry::has(code, handlers::Handler::UserSettings) {
             if let Some(v) = &visit {
                 v.save_settings(&packet).await?;
+            } else if let Some(char_id) = last_character_id {
+                let request = C_SAVE_CLIENT_USER_SETTING::decode(&packet)?;
+                if !request.Data.is_empty() {
+                    lobby::with_database(db.clone(), move |db| {
+                        db.save_client_settings(
+                            tera_database::SettingsOwner::Character(char_id),
+                            &request.Data,
+                        )
+                        .map_err(io::Error::other)
+                    })
+                    .await?;
+                }
             }
             continue;
         }
@@ -518,9 +537,6 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
         if !system_replies.is_empty() {
             for reply in system_replies {
                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
-            }
-            if code == opcode::C_EXIT {
-                return Ok(());
             }
             continue;
         }

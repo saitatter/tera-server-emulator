@@ -236,7 +236,8 @@ impl CombatCatalog {
             .filter_map(|(key, mut group)| (group.len() == 1).then(|| (key, group.remove(0))))
             .collect();
         let npcs = load_npcs_tsv(&directory.join("npcs.tsv"))?;
-        let spawns_by_zone = load_spawns_tsv(&directory.join("spawns.tsv"))?;
+        let mut spawns_by_zone = load_spawns_tsv(&directory.join("spawns.tsv"))?;
+        load_ambient_npcs(&directory.join("ambient_npcs.json"), &mut spawns_by_zone)?;
         Ok(Self {
             player_skills,
             cooldown_redirects,
@@ -401,4 +402,42 @@ fn load_spawns_tsv(path: &Path) -> io::Result<HashMap<i32, Vec<NpcSpawn>>> {
         });
     }
     Ok(spawns)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct AmbientNpcEntry {
+    spawn: AmbientNpcSpawn,
+    #[serde(default)]
+    heading: i16,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct AmbientNpcSpawn {
+    continent_id: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+}
+
+fn load_ambient_npcs(path: &Path, spawns: &mut HashMap<i32, Vec<NpcSpawn>>) -> io::Result<()> {
+    let entries = read_json::<Vec<AmbientNpcEntry>>(path)?;
+    for entry in entries {
+        spawns
+            .entry(entry.spawn.continent_id)
+            .or_default()
+            .push(NpcSpawn {
+                zone_id: entry.spawn.continent_id,
+                npc: QuestNpc {
+                    hunting_zone_id: entry.spawn.hunting_zone_id,
+                    template_id: entry.spawn.template_id,
+                },
+                xyz: [entry.spawn.x, entry.spawn.y, entry.spawn.z],
+                heading: entry.heading,
+            });
+    }
+    Ok(())
 }

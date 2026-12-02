@@ -222,10 +222,7 @@ impl Visit {
                 frames.push(frame);
             }
         }
-        self.parties
-            .lock()
-            .unwrap()
-            .update_vitals(id, &vitals)?;
+        self.parties.lock().unwrap().update_vitals(id, &vitals)?;
         frames.push(
             S_PLAYER_CHANGE_MP {
                 Current: vitals.mp,

@@ -168,16 +168,15 @@ impl Directory {
         publish(group, members)
     }
 
-    pub fn update_vitals(
-        &mut self,
-        player: i32,
-        vitals: &crate::vitals::Vitals,
-    ) -> io::Result<()> {
+    pub fn update_vitals(&mut self, player: i32, vitals: &crate::vitals::Vitals) -> io::Result<()> {
         let Some(id) = self.group(player) else {
             return Ok(());
         };
         let members = self.groups.get_mut(&id).unwrap();
-        let member = members.iter_mut().find(|member| member.id == player).unwrap();
+        let member = members
+            .iter_mut()
+            .find(|member| member.id == player)
+            .unwrap();
         member.hp = vitals.hp;
         member.mp = vitals.mp;
         let frame = S_PARTY_MEMBER_STAT_UPDATE {

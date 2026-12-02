@@ -1,29 +1,43 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
     lobby::{Database, with_database},
-    status::{Player, Players},
+    party::Parties,
+    status::{Player, Players, game_id},
+    vitals::Vitals,
 };
 use std::{
     io,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tera_database::{Selected, SettingsOwner};
 use tera_protocol::{
-    frame, invalid, opcode,
+    frame, opcode,
     packets::*,
     wire::{Packet, Record},
 };
+use tokio::sync::mpsc;
 
 pub struct Visit {
     db: Database,
     online: Players,
+    parties: Parties,
     state: Selected,
     entered: bool,
+    has_moved: bool,
+    mailbox: mpsc::Sender<Vec<u8>>,
+    pub inbox: mpsc::Receiver<Vec<u8>>,
 }
+
 impl Drop for Visit {
     fn drop(&mut self) {
         if self.entered {
-            self.online.lock().unwrap().remove(&self.state.character.Id);
+            self.inbox.close();
+            self.online.lock().unwrap().remove(self.state.character.Id);
+            self.parties
+                .lock()
+                .unwrap()
+                .disconnect(self.state.character.Id);
         }
         if let Ok(mut db) = self.db.lock() {
             if self.entered
@@ -36,46 +50,123 @@ impl Drop for Visit {
         }
     }
 }
+
 impl Visit {
     pub async fn select(
         db: Database,
         online: Players,
+        parties: Parties,
         account: String,
         packet: &[u8],
     ) -> io::Result<Option<Self>> {
         let id = i32::read(packet, &mut 4)?;
         with_database(db.clone(), move |store| {
             let state = store.select(&account, id).map_err(io::Error::other)?;
+            let (mailbox, inbox) = mpsc::channel(64);
             Ok(state.map(|state| Self {
                 db,
                 online,
+                parties,
                 state,
                 entered: false,
+                has_moved: false,
+                mailbox,
+                inbox,
             }))
         })
         .await
     }
-    fn update_status(&self) {
-        let [x, y, z] = self
-            .state
-            .xyz
-            .map(|value| (value * 10.0).round_ties_even() / 10.0);
+
+    fn publish(&self) -> io::Result<()> {
+        let [x, y, z] = self.state.xyz;
         let mut online = self.online.lock().unwrap();
-        let player = online
-            .entry(self.state.character.Id)
-            .or_insert_with(|| Player {
-                name: self.state.character.Name.clone(),
+        let character = &self.state.character;
+        let vitals =
+            Vitals::from_saved(character.Class, character.Level, character.Hp, character.Mp);
+        let equipment = |index: usize| {
+            u32::from_le_bytes(
+                character.Equipment[index * 4..index * 4 + 4]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        let style = |index: usize| {
+            u32::from_le_bytes(
+                character.Styles[index * 4..index * 4 + 4]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        let avatar = S_SPAWN_USER {
+            Name: character.Name.clone(),
+            Details: character.Details.clone(),
+            Shape: character.Shape.clone(),
+            PlayerId: character.Id as u32,
+            GameId: self.game_id(),
+            TemplateId: self.template_id(),
+            WalkSpeed: 50,
+            RunSpeed: 150,
+            Appearance: character.Appearance,
+            Appearance2: character.Appearance2,
+            Weapon: equipment(0),
+            Body: equipment(3),
+            Hand: equipment(4),
+            Feet: equipment(5),
+            Underwear: equipment(9),
+            Head: equipment(10),
+            Face: equipment(11),
+            StyleHead: style(0),
+            StyleFace: style(1),
+            StyleBack: style(2),
+            StyleWeapon: style(3),
+            StyleBody: style(4),
+            StyleFootprint: style(5),
+            WeaponEnchant: character.WeaponEnchant,
+            Level: character.Level,
+            ..Default::default()
+        };
+        online.players.insert(
+            character.Id,
+            Player {
+                id: character.Id,
+                name: character.Name.clone(),
                 zone: self.state.zone,
-                level: self.state.character.Level,
+                level: character.Level,
                 x,
                 y,
                 z,
-            });
-        (player.x, player.y, player.z) = (x, y, z);
+                class: character.Class,
+                race: character.Race,
+                gender: character.Gender,
+                hp: vitals.hp,
+                mp: vitals.mp,
+                max_hp: vitals.max_hp,
+                max_mp: vitals.max_mp,
+                mailbox: self.mailbox.clone(),
+                avatar: Arc::new(avatar),
+                heading: self.state.heading,
+                displayed: Default::default(),
+            },
+        );
+        online.reconcile(character.Id, false)
     }
-    fn game_id(&self) -> u64 {
-        0x0000_8000_0000_0000 | u64::from(self.state.character.Id as u32)
+
+    pub fn game_id(&self) -> u64 {
+        game_id(self.state.character.Id)
     }
+
+    pub fn character(&self) -> &LobbyEntry {
+        &self.state.character
+    }
+
+    fn template_id(&self) -> u32 {
+        let c = self.character();
+        (10000i64
+            + (i64::from(c.Race) * 2 + i64::from(c.Gender) + 1) * 100
+            + i64::from(c.Class)
+            + 1) as u32
+    }
+
     pub fn load(&self) -> io::Result<Vec<Vec<u8>>> {
         let c = &self.state.character;
         let mut equipped = [0; 28];
@@ -90,10 +181,7 @@ impl Visit {
             Shape: c.Shape.clone(),
             DbId: c.Id,
             GameId: self.game_id(),
-            TemplateId: (10000i64
-                + (i64::from(c.Race) * 2 + i64::from(c.Gender) + 1) * 100
-                + i64::from(c.Class)
-                + 1) as u32,
+            TemplateId: self.template_id(),
             Equipped: equipped,
             Styles: c.Styles,
             WeaponEnchant: c.WeaponEnchant,
@@ -122,11 +210,12 @@ impl Visit {
             .encode()?,
         ])
     }
+
     pub fn handle(&mut self, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
         match code {
             opcode::C_LOAD_TOPO_FIN if !self.entered => {
                 self.entered = true;
-                self.update_status();
+                self.publish()?;
                 let [x, y, z] = self.state.xyz;
                 Ok(vec![
                     S_SPAWN_ME {
@@ -146,20 +235,36 @@ impl Visit {
                 ])
             }
             opcode::C_PLAYER_LOCATION if self.entered => {
-                let mut pos = 4;
-                let xyz = [
-                    f32::read(packet, &mut pos)?,
-                    f32::read(packet, &mut pos)?,
-                    f32::read(packet, &mut pos)?,
-                ];
-                let heading = i16::read(packet, &mut pos)?;
-                if packet.len() < 39 {
-                    return Err(invalid());
-                }
-                if xyz.iter().all(|v| v.abs() <= 1_000_000.0) {
+                let request = C_PLAYER_LOCATION::decode(packet)?;
+                let xyz = [request.X, request.Y, request.Z];
+                let destination = [request.DestX, request.DestY, request.DestZ];
+                if xyz
+                    .into_iter()
+                    .chain(destination)
+                    .all(|value| value.abs() <= 1_000_000.0)
+                {
                     self.state.xyz = xyz;
-                    self.state.heading = heading;
-                    self.update_status();
+                    self.state.heading = request.Heading;
+                    let motion = S_USER_LOCATION {
+                        GameId: self.game_id(),
+                        X: request.X,
+                        Y: request.Y,
+                        Z: request.Z,
+                        Heading: request.Heading,
+                        LookDirection: request.LookDirection,
+                        DestX: request.DestX,
+                        DestY: request.DestY,
+                        DestZ: request.DestZ,
+                        MoveType: request.MoveType,
+                        InShuttle: request.InShuttle != 0,
+                        ..Default::default()
+                    };
+                    self.online.lock().unwrap().movement(
+                        self.character().Id,
+                        motion,
+                        !self.has_moved,
+                    )?;
+                    self.has_moved = true;
                 }
                 Ok(vec![])
             }
@@ -167,6 +272,31 @@ impl Visit {
                 S_PREPARE_RETURN_TO_LOBBY { Time: 0 }.encode()?,
                 frame(opcode::S_RETURN_TO_LOBBY, &[])?,
             ]),
+            opcode::C_SET_VISIBLE_RANGE if self.entered && packet.len() >= 8 => {
+                self.online
+                    .lock()
+                    .unwrap()
+                    .reconcile(self.character().Id, true)?;
+                Ok(Vec::new())
+            }
+            opcode::C_SOCIAL if self.entered => {
+                let request = C_SOCIAL::decode(packet)?;
+                let frame = S_SOCIAL {
+                    Target: self.game_id(),
+                    Animation: request.Emote,
+                    ..Default::default()
+                }
+                .encode()?;
+                let online = self.online.lock().unwrap();
+                for peer in online
+                    .players
+                    .values()
+                    .filter(|peer| peer.displayed.contains(&self.character().Id))
+                {
+                    let _ = peer.mailbox.try_send(frame.clone());
+                }
+                Ok(vec![frame])
+            }
             _ => Ok(vec![]),
         }
     }

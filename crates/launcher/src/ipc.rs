@@ -22,12 +22,14 @@ struct Client {
     account: String,
     servers: Vec<u8>,
 }
+
 thread_local! { static CLIENTS: RefCell<HashMap<u32, Client>> = RefCell::default(); }
 
 fn fixed(out: &mut Vec<u8>, field: u8, value: u32) {
     out.push(field << 3 | 5);
     out.extend(value.to_le_bytes());
 }
+
 fn bytes(out: &mut Vec<u8>, field: u8, value: &[u8]) {
     out.push(field << 3 | 2);
     let mut length = value.len();
@@ -38,9 +40,11 @@ fn bytes(out: &mut Vec<u8>, field: u8, value: &[u8]) {
     out.push(length as u8);
     out.extend(value);
 }
+
 fn utf16(value: &str) -> Vec<u8> {
     value.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
+
 fn server_list(settings: &Settings) -> Vec<u8> {
     let mut entry = Vec::new();
     fixed(&mut entry, 1, 2800);
@@ -115,6 +119,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, sender: WPARAM, data: 
 }
 
 pub struct Broker(HWND);
+
 impl Broker {
     pub fn new() -> io::Result<Self> {
         unsafe {
@@ -157,6 +162,7 @@ impl Broker {
             Ok(Self(hwnd))
         }
     }
+
     pub fn launch(&self, settings: &Settings) -> io::Result<u32> {
         let exe = settings.client_exe_path.canonicalize()?;
         let process = Command::new(&exe)
@@ -199,6 +205,7 @@ impl Broker {
         })
     }
 }
+
 impl Drop for Broker {
     fn drop(&mut self) {
         unsafe {

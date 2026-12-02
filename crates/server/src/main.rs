@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod lobby;
+mod party;
+mod peers;
+mod social;
 mod status;
+#[cfg(test)]
+mod tests;
+mod vitals;
 mod world;
 use std::{
     env, io,
@@ -11,7 +17,7 @@ use tera_crypto::Session;
 use tera_protocol::{OpcodeMap, field_u16, frame, invalid, opcode};
 use tera_protocol::{packets::*, wire::Packet};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     sync::watch,
     task::JoinSet,
@@ -34,7 +40,10 @@ async fn accept_keys(stream: &mut TcpStream) -> io::Result<Session> {
     ))
 }
 
-async fn read_frame(stream: &mut TcpStream, cipher: &mut tera_crypto::Pike) -> io::Result<Vec<u8>> {
+async fn read_frame(
+    stream: &mut (impl AsyncRead + Unpin),
+    cipher: &mut tera_crypto::Pike,
+) -> io::Result<Vec<u8>> {
     let mut header = [0; 4];
     stream.read_exact(&mut header).await?;
     cipher.apply(&mut header);
@@ -48,8 +57,9 @@ async fn read_frame(stream: &mut TcpStream, cipher: &mut tera_crypto::Pike) -> i
     cipher.apply(&mut bytes[4..]);
     Ok(bytes)
 }
+
 async fn send_frame(
-    stream: &mut TcpStream,
+    stream: &mut (impl AsyncWrite + Unpin),
     cipher: &mut tera_crypto::Pike,
     opcodes: &OpcodeMap,
     mut frame: Vec<u8>,
@@ -67,25 +77,50 @@ async fn serve(
     name: &str,
     db: lobby::Database,
     players: status::Players,
+    parties: party::Parties,
     opcodes: &OpcodeMap,
 ) -> io::Result<()> {
     let mut crypto =
         tokio::time::timeout(Duration::from_secs(10), accept_keys(&mut stream)).await??;
+    let (mut reader, mut writer) = stream.into_split();
     let mut account: Option<String> = None;
     let mut visit: Option<world::Visit> = None;
     loop {
-        let mut packet = read_frame(&mut stream, &mut crypto.inbound).await?;
+        // Keep the frame read alive while sending peer messages. Dropping a partial
+        // read here would misalign both TCP framing and the inbound cipher.
+        let mut packet = {
+            let frame = read_frame(&mut reader, &mut crypto.inbound);
+            tokio::pin!(frame);
+            if let Some(active) = &mut visit {
+                loop {
+                    tokio::select! {
+                        packet = &mut frame => break packet?,
+                        Some(message) = active.inbox.recv() => {
+                            send_frame(&mut writer, &mut crypto.outbound, opcodes, message).await?;
+                        }
+                    }
+                }
+            } else {
+                frame.await?
+            }
+        };
         let Some(code) = opcodes.incoming(field_u16(&packet, 2)?) else {
             continue;
         };
         packet[2..4].copy_from_slice(&code.to_le_bytes());
         if code == opcode::C_SELECT_USER && visit.is_none() {
             if let Some(owner) = &account {
-                visit = world::Visit::select(db.clone(), players.clone(), owner.clone(), &packet)
-                    .await?;
+                visit = world::Visit::select(
+                    db.clone(),
+                    players.clone(),
+                    parties.clone(),
+                    owner.clone(),
+                    &packet,
+                )
+                .await?;
                 if let Some(v) = &visit {
                     for reply in v.load()? {
-                        send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+                        send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                     }
                 }
             }
@@ -93,7 +128,11 @@ async fn serve(
         }
         if matches!(
             code,
-            opcode::C_LOAD_TOPO_FIN | opcode::C_PLAYER_LOCATION | opcode::C_RETURN_TO_LOBBY
+            opcode::C_LOAD_TOPO_FIN
+                | opcode::C_PLAYER_LOCATION
+                | opcode::C_RETURN_TO_LOBBY
+                | opcode::C_SET_VISIBLE_RANGE
+                | opcode::C_SOCIAL
         ) {
             if let Some(v) = &mut visit {
                 let mut replies = v.handle(code, &packet)?;
@@ -102,12 +141,16 @@ async fn serve(
                     && let Some(owner) = account.as_ref()
                 {
                     replies.extend(v.load_settings(owner.clone()).await?);
+                    replies.push(
+                        social::initial_block_list(db.clone(), players.clone(), v.character().Id)
+                            .await?,
+                    );
                 }
                 if code == opcode::C_RETURN_TO_LOBBY {
                     visit.take();
                 }
                 for reply in replies {
-                    send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
             }
             continue;
@@ -138,11 +181,46 @@ async fn serve(
                     && v.entered()
                 {
                     let reply = v.visit_section(&packet).await?;
-                    send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
                 continue;
             }
             _ => {}
+        }
+        if social::handles(code) {
+            if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
+                for reply in
+                    social::dispatch(db.clone(), players.clone(), active, code, packet).await?
+                {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
+        }
+        if code == opcode::C_CHAT {
+            if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
+                for reply in social::chat(&players, &parties, active, &packet)? {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
+        }
+        if party::handles(code) {
+            if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
+                for reply in party::dispatch(
+                    db.clone(),
+                    &players,
+                    &parties,
+                    active.character().Id,
+                    code,
+                    &packet,
+                )
+                .await?
+                {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+            }
+            continue;
         }
         let system_replies = match code {
             opcode::C_EXIT => {
@@ -160,7 +238,7 @@ async fn serve(
         };
         if !system_replies.is_empty() {
             for reply in system_replies {
-                send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
             }
             if code == opcode::C_EXIT {
                 return Ok(());
@@ -175,7 +253,7 @@ async fn serve(
                 && let Some(reply) =
                     lobby::dispatch(db.clone(), owner.clone(), code, packet).await?
             {
-                send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
             }
             continue;
         }
@@ -213,7 +291,7 @@ async fn serve(
         };
         for (opcode, body) in replies {
             let reply = frame(opcode, &body)?;
-            send_frame(&mut stream, &mut crypto.outbound, opcodes, reply).await?;
+            send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
         }
     }
 }
@@ -260,6 +338,15 @@ async fn main() -> io::Result<()> {
     let path = env::var_os("TERA_OPCODE_MAP").map(std::path::PathBuf::from);
     let opcodes = Arc::new(OpcodeMap::load(path.as_deref())?);
     let players = status::Players::default();
+    players.lock().unwrap().solo_zones = env::var("TERA_SOLO_ZONES")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|zone| !zone.is_empty())
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    let parties = party::Parties::default();
     let router = status::router(name.clone(), players.clone());
     let status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
     eprintln!("Rust game server listening on {}", listener.local_addr()?);
@@ -279,15 +366,19 @@ async fn main() -> io::Result<()> {
         let name = Arc::clone(&name);
         let db = Arc::clone(&db);
         let players = players.clone();
+        let parties = parties.clone();
         let mut signal = closing.subscribe();
         let opcodes = opcodes.clone();
         sessions.spawn(async move {
             let result = tokio::select! {
-                result = serve(stream, &name, db,players,&opcodes) => result,
+                result = serve(stream, &name, db,players,parties,&opcodes) => result,
                 _ = signal.changed() => Ok(()),
             };
             if let Err(err) = result
-                && err.kind() != io::ErrorKind::UnexpectedEof
+                && !matches!(
+                    err.kind(),
+                    io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                )
             {
                 eprintln!("Session ended: {err}");
             }

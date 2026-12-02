@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::{env, fmt::Write, fs, path::PathBuf};
 mod schema;
+
 fn main() {
     schema::generate(&PathBuf::from(env::var_os("OUT_DIR").unwrap()));
     let path = "../../assets/protocol/opcodes.115.02.tsv";

@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod contacts;
 mod settings;
+pub use contacts::{Contact, ContactList};
 use rusqlite::{Connection, Result, params};
 pub use settings::SettingsOwner;
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};
 
-pub struct Store(Connection, std::collections::HashSet<i32>);
+pub struct Store {
+    connection: Connection,
+    selected_ids: HashSet<i32>,
+}
+
 pub struct Selected {
     pub character: LobbyEntry,
     pub exp: i64,
@@ -13,45 +19,76 @@ pub struct Selected {
     pub xyz: [f32; 3],
     pub heading: i16,
 }
+
 pub const CHARACTER_LIMIT: i32 = 8;
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         db.execute_batch(include_str!("../schema.sql"))?;
-        Ok(Self(db, Default::default()))
+        Ok(Self {
+            connection: db,
+            selected_ids: HashSet::new(),
+        })
     }
+
     pub fn can_create(&self, account: &str) -> Result<bool> {
-        self.0.query_row(
+        self.connection.query_row(
             "SELECT count(*) < ?2 FROM characters WHERE account_name=?1",
             params![account, CHARACTER_LIMIT],
             |r| r.get(0),
         )
     }
+
     pub fn name_available(&self, name: &str) -> Result<bool> {
-        self.0.query_row(
+        self.connection.query_row(
             "SELECT NOT EXISTS(SELECT 1 FROM characters WHERE name=?1)",
             [name],
             |r| r.get(0),
         )
     }
+
     pub fn create(&self, account: &str, c: &C_CREATE_USER) -> Result<bool> {
-        Ok(self.0.execute("INSERT INTO characters(account_name,name,gender,race,class,details,shape,appearance,appearance2,lobby_slot,created_at_unix,last_logout_time)
-        SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,COALESCE(MAX(lobby_slot),0)+1,unixepoch(),unixepoch() FROM characters WHERE account_name=?1 HAVING COUNT(*) < ?10 ON CONFLICT(name) DO NOTHING",
-        params![account,c.Name,c.Gender,c.Race,c.Class,c.Details,c.Shape,c.Appearance,c.Appearance2,CHARACTER_LIMIT])?==1)
+        let changed = self.connection.execute(
+            "INSERT INTO characters (
+                account_name, name, gender, race, class, details, shape, appearance, appearance2,
+                lobby_slot, created_at_unix, last_logout_time
+             )
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                    COALESCE(MAX(lobby_slot), 0) + 1, unixepoch(), unixepoch()
+             FROM characters WHERE account_name = ?1
+             HAVING COUNT(*) < ?10
+             ON CONFLICT(name) DO NOTHING",
+            params![
+                account,
+                c.Name,
+                c.Gender,
+                c.Race,
+                c.Class,
+                c.Details,
+                c.Shape,
+                c.Appearance,
+                c.Appearance2,
+                CHARACTER_LIMIT,
+            ],
+        )?;
+        Ok(changed == 1)
     }
+
     pub fn delete(&self, account: &str, id: i32) -> Result<bool> {
-        if self.1.contains(&id) {
+        if self.selected_ids.contains(&id) {
             return Ok(false);
         }
-        Ok(self.0.execute(
+        Ok(self.connection.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2",
             params![account, id],
         )? == 1)
     }
+
     pub fn slots(&mut self, account: &str, positions: &[LobbySlot]) -> Result<()> {
-        let tx = self.0.transaction()?;
+        let tx = self.connection.transaction()?;
         for p in positions {
             tx.execute(
                 "UPDATE characters SET lobby_slot=?3 WHERE account_name=?1 AND id=?2",
@@ -60,14 +97,15 @@ impl Store {
         }
         tx.commit()
     }
+
     pub fn select(&mut self, account: &str, id: i32) -> Result<Option<Selected>> {
-        if self.1.contains(&id) {
+        if self.selected_ids.contains(&id) {
             return Ok(None);
         }
         let Some(character) = self.list(account)?.into_iter().find(|c| c.Id == id) else {
             return Ok(None);
         };
-        let state = self.0.query_row(
+        let state = self.connection.query_row(
             "SELECT exp,zone_id,x,y,z,heading FROM characters WHERE id=?1",
             [id],
             |r| {
@@ -80,21 +118,32 @@ impl Store {
                 })
             },
         )?;
-        self.1.insert(id);
+        self.selected_ids.insert(id);
         Ok(Some(state))
     }
+
     pub fn release(&mut self, id: i32) {
-        self.1.remove(&id);
+        self.selected_ids.remove(&id);
     }
+
     pub fn save_location(&self, id: i32, xyz: [f32; 3], heading: i16) -> Result<()> {
-        self.0.execute("UPDATE characters SET x=?2,y=?3,z=?4,heading=?5,last_logout_time=unixepoch() WHERE id=?1",params![id,xyz[0],xyz[1],xyz[2],heading])?;
+        self.connection.execute(
+            "UPDATE characters SET x = ?2, y = ?3, z = ?4, heading = ?5,
+                                   last_logout_time = unixepoch() WHERE id = ?1",
+            params![id, xyz[0], xyz[1], xyz[2], heading],
+        )?;
         Ok(())
     }
+
     pub fn list(&self, account: &str) -> Result<Vec<LobbyEntry>> {
-        let mut stmt=self.0.prepare("SELECT c.id,name,gender,race,class,level,hp,mp,world_id,guard_id,section_id,
-        COALESCE(NULLIF(last_logout_time,0),created_at_unix),appearance,details,shape,appearance2,lobby_slot,
-        (SELECT COUNT(*)*15 FROM character_quests q WHERE q.character_id=c.id AND q.completed!=0)
-        FROM characters c WHERE account_name=?1 ORDER BY lobby_slot,id")?;
+        let mut stmt = self.connection.prepare(
+            "SELECT c.id, name, gender, race, class, level, hp, mp, world_id, guard_id, section_id,
+                    COALESCE(NULLIF(last_logout_time, 0), created_at_unix),
+                    appearance, details, shape, appearance2, lobby_slot,
+                    (SELECT COUNT(*) * 15 FROM character_quests q
+                     WHERE q.character_id = c.id AND q.completed != 0)
+             FROM characters c WHERE account_name = ?1 ORDER BY lobby_slot, id",
+        )?;
         let mut entries = stmt
             .query_map([account], |r| {
                 let level = r.get(5)?;
@@ -128,7 +177,10 @@ impl Store {
                 })
             })?
             .collect::<Result<Vec<_>>>()?;
-        let mut items=self.0.prepare("SELECT slot,item_id,enchant FROM inventory_items WHERE character_id=?1 AND container=14 ORDER BY db_id")?;
+        let mut items = self.connection.prepare(
+            "SELECT slot, item_id, enchant FROM inventory_items
+             WHERE character_id = ?1 AND container = 14 ORDER BY db_id",
+        )?;
         for entry in &mut entries {
             let mut rows = items.query([entry.Id])?;
             while let Some(row) = rows.next()? {
@@ -153,9 +205,11 @@ impl Store {
         Ok(entries)
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn character_limit_name_and_account_ownership() {
         let mut db = Store::open(Path::new(":memory:")).unwrap();

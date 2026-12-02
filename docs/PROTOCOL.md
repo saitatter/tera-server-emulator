@@ -88,6 +88,8 @@ Variable-length fields use absolute `uint16` offsets from byte 0 of the packet:
 
 ## Rust interoperability
 
+The Rust encrypted session tests exercise `S_SPAWN_USER`, `S_USER_LOCATION` and `S_DESPAWN_USER` across two sessions. They also cover whisper and block behavior, the party contract with the prefixed `C_REPLY_THROUGH_ARBITER_CONTRACT` variant, `S_PARTY_MEMBER_LIST` for both clients and membership cleanup. Sender and recipient use separate outbound cipher state. Peer packets can arrive between TCP fragments of an incoming packet.
+
 A C# headless client exercised the Rust server on isolated ports and a disposable SQLite database. The test matched the encoded responses for version negotiation, arbiter login, populated lobby, character selection, login identity, topology, spawn and channel. It also checked the restored coordinates and heading, both scoped settings blobs, the visited-section list, and first-visit flags. Runtime opcode overlays translate the header at the transport boundary while typed codecs use the built-in opcode values.
 
 ## 8. Live First-Login Findings

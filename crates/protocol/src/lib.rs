@@ -4,11 +4,13 @@ mod map;
 pub use map::OpcodeMap;
 include!(concat!(env!("OUT_DIR"), "/opcode.rs"));
 pub mod wire;
+
 #[allow(non_camel_case_types, non_snake_case, unused_variables, clippy::all)]
 pub mod packets {
-    use super::{invalid, opcode, wire::*};
+    use super::{opcode, wire::*};
     use std::io;
     include!(concat!(env!("OUT_DIR"), "/packets.rs"));
+
     #[cfg(test)]
     fn check<P: Packet + Default>(bytes: &[u8], default: bool) {
         let value = P::decode(bytes).unwrap();
@@ -22,6 +24,7 @@ pub mod packets {
             );
         }
     }
+
     #[test]
     fn csharp_schema_vectors() {
         // Each C# packet contributes its default and populated encoding in opcode order.
@@ -47,9 +50,11 @@ pub fn frame(opcode: u16, payload: &[u8]) -> io::Result<Vec<u8>> {
     result.extend(payload);
     Ok(result)
 }
+
 pub fn invalid() -> io::Error {
     io::Error::new(ErrorKind::InvalidData, "invalid packet layout")
 }
+
 pub fn field_u16(bytes: &[u8], pos: usize) -> io::Result<u16> {
     let field = bytes
         .get(pos..)
@@ -57,6 +62,7 @@ pub fn field_u16(bytes: &[u8], pos: usize) -> io::Result<u16> {
         .ok_or_else(invalid)?;
     Ok(u16::from_le_bytes(field.try_into().unwrap()))
 }
+
 pub fn account(bytes: &[u8]) -> io::Result<String> {
     let offset = usize::from(field_u16(bytes, 4)?);
     let ticket = usize::from(field_u16(bytes, 6)?);
@@ -72,6 +78,7 @@ pub fn account(bytes: &[u8]) -> io::Result<String> {
     }
     Err(invalid())
 }
+
 pub fn versions(bytes: &[u8]) -> io::Result<()> {
     let count = field_u16(bytes, 4)?;
     let mut next = usize::from(field_u16(bytes, 6)?);

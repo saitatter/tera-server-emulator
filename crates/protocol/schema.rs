@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::{fmt::Write, fs, path::Path};
+
 struct Field<'a> {
     name: &'a str,
     ty: &'a str,
     default: Option<&'a str>,
 }
+
 fn parameter(ty: &str) -> &str {
     ty.split_once('<').unwrap().1.strip_suffix('>').unwrap()
 }
+
 fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
-    writeln!(out, "#[derive(Debug,Clone,PartialEq)] pub struct {name} {{").unwrap();
+    writeln!(
+        out,
+        "#[derive(Debug, Clone, PartialEq)]\npub struct {name} {{"
+    )
+    .unwrap();
     let mut defaults = String::new();
     let mut fixed = String::new();
     let mut tail = String::new();
@@ -25,8 +32,8 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
         let mut initial = default.unwrap_or("Default::default()").to_owned();
         if ty.starts_with("pad<") {
             let n = parameter(ty);
-            writeln!(fixed, "out.extend([0u8;{n}]);").unwrap();
-            writeln!(read, "take(bytes,pos,{n})?;").unwrap();
+            writeln!(fixed, "        out.extend([0u8; {n}]);").unwrap();
+            writeln!(read, "        take(bytes, pos, {n})?;").unwrap();
             continue;
         }
         let expression = match *ty {
@@ -35,33 +42,33 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
                 if let Some(value) = default {
                     initial = format!("{value}.to_owned()");
                 }
-                writeln!(fixed, "let off_{f}=out.len();0u16.write(out)?;").unwrap();
-                writeln!(tail,"patch(out,off_{f})?; out.extend(self.{f}.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));").unwrap();
-                "text(bytes,u16::read(bytes,pos)?)?".into()
+                writeln!(fixed, "        let off_{f} = reserve(out);").unwrap();
+                writeln!(tail, "        write_text(out, off_{f}, &self.{f})?;").unwrap();
+                "text(bytes, u16::read(bytes, pos)?)?".into()
             }
             "bytes" | "blob" => {
                 dtype.push_str("Vec<u8>");
-                writeln!(fixed,"let off_{f}=out.len();0u16.write(out)?;u16::try_from(self.{f}.len()).map_err(|_|invalid())?.write(out)?;").unwrap();
-                let always = *ty == "blob";
+                writeln!(fixed, "        let off_{f} = reserve(out);\n        write_count(out, self.{f}.len())?;").unwrap();
+                let keep_empty_offset = *ty == "blob";
                 writeln!(
                     tail,
-                    "if {always} || !self.{f}.is_empty(){{patch(out,off_{f})?;out.extend(&self.{f});}}"
+                    "        write_blob(out, off_{f}, &self.{f}, {keep_empty_offset})?;"
                 )
                 .unwrap();
-                "{let mut offset=usize::from(u16::read(bytes,pos)?);let n=usize::from(u16::read(bytes,pos)?);take(bytes,&mut offset,n)?.to_vec()}".into()
+                "read_blob(bytes, pos)?".into()
             }
             t if t.starts_with("array<") => {
                 dtype = format!("Vec<{}>", parameter(t));
-                writeln!(fixed,"u16::try_from(self.{f}.len()).map_err(|_|invalid())?.write(out)?;let off_{f}=out.len();0u16.write(out)?;").unwrap();
-                writeln!(tail, "write_list(out,off_{f},&self.{f})?;").unwrap();
-                "read_list(bytes,pos)?".into()
+                writeln!(fixed, "        write_count(out, self.{f}.len())?;\n        let off_{f} = reserve(out);").unwrap();
+                writeln!(tail, "        write_list(out, off_{f}, &self.{f})?;").unwrap();
+                "read_list(bytes, pos)?".into()
             }
             t if t.starts_with("fixedbytes<") => {
                 let n = parameter(t);
-                dtype = format!("[u8;{n}]");
-                initial = format!("[0;{n}]");
-                writeln!(fixed, "out.extend(self.{f});").unwrap();
-                format!("take(bytes,pos,{n})?.try_into().unwrap()")
+                dtype = format!("[u8; {n}]");
+                initial = format!("[0; {n}]");
+                writeln!(fixed, "        out.extend(self.{f});").unwrap();
+                format!("take(bytes, pos, {n})?.try_into().unwrap()")
             }
             t => {
                 dtype.push_str(match t {
@@ -78,29 +85,31 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
                 if t == "float" && default.is_some() {
                     initial = format!("{}f32", initial.trim_end_matches('f'));
                 }
-                writeln!(fixed, "self.{f}.write(out)?;").unwrap();
-                format!("{dtype}::read(bytes,pos)?")
+                writeln!(fixed, "        self.{f}.write(out)?;").unwrap();
+                format!("{dtype}::read(bytes, pos)?")
             }
         };
-        writeln!(out, "pub {f}:{dtype},").unwrap();
-        writeln!(defaults, "{f}:{initial},").unwrap();
-        writeln!(read, "let {f}={expression};").unwrap();
-        writeln!(init, "{f},").unwrap();
+        writeln!(out, "    pub {f}: {dtype},").unwrap();
+        writeln!(defaults, "            {f}: {initial},").unwrap();
+        writeln!(read, "        let {f} = {expression};").unwrap();
+        writeln!(init, "            {f},").unwrap();
     }
     writeln!(
         out,
-        "}} impl Default for {name} {{fn default()->Self{{Self{{{defaults}}}}}}}"
+        "}}\n\nimpl Default for {name} {{\n    fn default() -> Self {{\n        Self {{\n{defaults}        }}\n    }}\n}}\n"
     )
     .unwrap();
-    writeln!(out,"impl Record for {name} {{fn write(&self,out:&mut Vec<u8>)->io::Result<()>{{{fixed}{tail}Ok(())}}fn read(bytes:&[u8],pos:&mut usize)->io::Result<Self>{{{read}Ok(Self{{{init}}})}}}}").unwrap();
+    writeln!(out, "impl Record for {name} {{\n    fn write(&self, out: &mut Vec<u8>) -> io::Result<()> {{\n{fixed}{tail}        Ok(())\n    }}").unwrap();
+    writeln!(out, "\n    fn read(bytes: &[u8], pos: &mut usize) -> io::Result<Self> {{\n{read}        Ok(Self {{\n{init}        }})\n    }}\n}}\n").unwrap();
     if kind == "packet" {
         writeln!(
             out,
-            "impl Packet for {name}{{const OPCODE:u16=opcode::{name};}}"
+            "impl Packet for {name} {{\n    const OPCODE: u16 = opcode::{name};\n}}\n"
         )
         .unwrap();
     }
 }
+
 pub fn generate(target: &Path) {
     let directory = Path::new("../../schemas");
     println!("cargo:rerun-if-changed={}", directory.display());
@@ -137,10 +146,14 @@ pub fn generate(target: &Path) {
             }
             emit(&mut out, kind, name, &fields);
             if kind == "packet" {
-                writeln!(cases, "opcode::{name} => check::<{name}>(bytes,default),").unwrap();
+                writeln!(
+                    cases,
+                    "        opcode::{name} => check::<{name}>(bytes, default),"
+                )
+                .unwrap();
             }
         }
     }
-    writeln!(out,"#[cfg(test)] fn check_fixture(bytes:&[u8],default:bool){{match crate::field_u16(bytes,2).unwrap(){{{cases}_=>panic!(\"unknown fixture\")}}}}").unwrap();
+    writeln!(out, "#[cfg(test)]\nfn check_fixture(bytes: &[u8], default: bool) {{\n    match crate::field_u16(bytes, 2).unwrap() {{\n{cases}        _ => panic!(\"unknown fixture\"),\n    }}\n}}").unwrap();
     fs::write(target.join("packets.rs"), out).unwrap();
 }

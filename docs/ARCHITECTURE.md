@@ -8,6 +8,8 @@ The Cargo workspace under `crates/` has separate crates for transport crypto, ge
 
 The Rust world visit owns an exclusive character reservation. Acknowledging topology registers its presence in a localhost-only status endpoint. The visit releases the reservation and saves position on lobby return, socket disconnect or managed shutdown. The launcher closes its child process's stdin pipe to request shutdown and polls the status endpoint independently of the visible window.
 
+Rust session mailboxes deliver peer and social frames through the owning session's outbound cipher. The world registry tracks which peers each client has been sent and filters local visibility and chat by zone scope. Party invitations and membership use a separate synchronized directory. SQLite retains the existing friend and block table layout.
+
 ## Solution Layout
 
 ```text

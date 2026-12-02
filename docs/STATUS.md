@@ -2,6 +2,8 @@
 
 ## Rust port verification
 
+Two encrypted headless Rust clients verified reciprocal peer spawns, movement with heading, first-movement refresh, despawn, whisper delivery while a framed request was partially read, friend and block changes, invitation ownership, the prefixed party arbiter response, rosters, party chat and disconnect cleanup. A separate encrypted test verified peer and local-chat isolation in a configured solo zone and global chat across the same sessions. Desktop visual and gameplay verification remain pending.
+
 The encrypted C# interoperability smoke verified Rust character selection, topology, spawn, movement restored after return to lobby, first and repeated section visits, account and character settings restored on re-entry, and local online counts during the visit. A managed Rust process exited cleanly on closure of its stdin pipe and retained the updated position. The GPUI launcher builds with the client executable picker and managed server controls. The desktop client comparison remains pending.
 
 The Rust schema codecs pass 392 synthetic C# wire fixtures covering default and populated versions of all 196 shared packet definitions. The Rust DataCenter reader opened GF revision 387463 and enumerated 651 unique sheet names. SQLite lobby create and list passed an encrypted C# interoperability smoke. The GPUI application builds on Windows. Desktop IPC and gameplay parity still need verification.

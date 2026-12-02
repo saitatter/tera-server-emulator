@@ -64,3 +64,50 @@ packet S_CURRENT_CHANNEL {
     int32 Density = 1;
     int32 Type = 1;
 }
+packet C_CHAT {
+    string Message;
+    uint32 Channel;
+}
+
+packet S_CHAT {
+    string AuthorName;
+    string Message;
+    uint32 Channel;
+    uint64 GameId;
+    bool IsWorldEventTarget;
+    bool IsGm;
+    bool IsFounder;
+}
+packet S_ACCEPT_CONTRACT {
+    int32 Type;
+    int32 Id;
+}
+
+packet C_PLAYER_LOCATION {
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    int16 LookDirection;
+    float DestX;
+    float DestY;
+    float DestZ;
+    int32 MoveType;
+    uint16 JumpDistance;
+    byte InShuttle;
+}
+
+packet S_USER_LOCATION {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    int16 LookDirection;
+    int16 Speed = 150;
+    float DestX;
+    float DestY;
+    float DestZ;
+    int32 MoveType;
+    bool InShuttle;
+}

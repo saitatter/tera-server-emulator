@@ -55,6 +55,7 @@ struct Register {
     sum: u32,
     carry: bool,
 }
+
 impl Register {
     fn new(bytes: &[u8], second: usize) -> Self {
         Self {
@@ -68,6 +69,7 @@ impl Register {
             carry: false,
         }
     }
+
     fn step(&mut self) {
         (self.sum, self.carry) = self.words[self.first].overflowing_add(self.words[self.second]);
         self.first = (self.first + 1) % self.words.len();
@@ -79,6 +81,7 @@ pub struct Pike {
     registers: [Register; 3],
     pending: std::array::IntoIter<u8, 4>,
 }
+
 impl Pike {
     pub fn new(key: &Key) -> Self {
         let mut expanded: [u8; 680] = std::array::from_fn(|i| key[i % 128]);
@@ -100,6 +103,7 @@ impl Pike {
             pending,
         }
     }
+
     pub fn apply(&mut self, data: &mut [u8]) {
         for byte in data {
             if self.pending.len() == 0 {
@@ -122,6 +126,7 @@ pub struct Session {
     pub outbound: Pike,
     pub inbound: Pike,
 }
+
 impl Session {
     pub fn server(client1: &Key, client2: &Key, server1: &Key, server2: &Key) -> Self {
         let key = std::array::from_fn(|i| {
@@ -136,6 +141,7 @@ impl Session {
             outbound: Pike::new(&reply),
         }
     }
+
     pub fn client(client1: &Key, client2: &Key, server1: &Key, server2: &Key) -> Self {
         let Self { inbound, outbound } = Self::server(client1, client2, server1, server2);
         Self {
@@ -148,6 +154,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn sha_vectors() {
         assert_eq!(
@@ -159,6 +166,7 @@ mod tests {
             [0xd2516ee1, 0xacfa5baf, 0x33dfc1c4, 0x71e43844, 0x9ef134c8]
         );
     }
+
     #[test]
     fn pike_golden_stream() {
         let mut p = Pike::new(&[0x12; 128]);

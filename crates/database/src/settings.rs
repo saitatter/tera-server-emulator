@@ -11,12 +11,12 @@ pub enum SettingsOwner<'a> {
 impl Store {
     pub fn client_settings(&self, owner: SettingsOwner<'_>) -> Result<Option<Vec<u8>>> {
         let value = match owner {
-            SettingsOwner::Account(name) => self.0.query_row(
+            SettingsOwner::Account(name) => self.connection.query_row(
                 "SELECT settings_blob FROM account_client_settings WHERE account_name=?1",
                 [name],
                 |row| row.get(0),
             ),
-            SettingsOwner::Character(id) => self.0.query_row(
+            SettingsOwner::Character(id) => self.connection.query_row(
                 "SELECT settings_blob FROM character_client_settings WHERE character_id=?1",
                 [id],
                 |row| row.get(0),
@@ -30,12 +30,12 @@ impl Store {
             return Ok(());
         }
         match owner {
-            SettingsOwner::Account(name) => self.0.execute(
+            SettingsOwner::Account(name) => self.connection.execute(
                 "INSERT INTO account_client_settings(account_name,settings_blob) VALUES (?1,?2)
                  ON CONFLICT(account_name) DO UPDATE SET settings_blob=excluded.settings_blob",
                 params![name, data],
             )?,
-            SettingsOwner::Character(id) => self.0.execute(
+            SettingsOwner::Character(id) => self.connection.execute(
                 "INSERT INTO character_client_settings(character_id,settings_blob) VALUES (?1,?2)
                  ON CONFLICT(character_id) DO UPDATE SET settings_blob=excluded.settings_blob",
                 params![id, data],
@@ -45,7 +45,7 @@ impl Store {
     }
 
     pub fn visit_section(&self, id: i32, section: &VisitedSectionEntry) -> Result<bool> {
-        let changed = self.0.execute(
+        let changed = self.connection.execute(
             "INSERT INTO character_visited_sections(character_id,map_id,guard_id,section_id)
              VALUES (?1,?2,?3,?4) ON CONFLICT(character_id,map_id,guard_id,section_id) DO NOTHING",
             params![id, section.MapId, section.GuardId, section.SectionId],
@@ -54,7 +54,7 @@ impl Store {
     }
 
     pub fn visited_sections(&self, id: i32) -> Result<Vec<VisitedSectionEntry>> {
-        let mut stmt = self.0.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT map_id,guard_id,section_id FROM character_visited_sections
              WHERE character_id=?1 ORDER BY map_id,guard_id,section_id",
         )?;

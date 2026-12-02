@@ -21,6 +21,7 @@ pub async fn with_database<T: Send + 'static>(
     .await
     .map_err(io::Error::other)?
 }
+
 pub fn handles(code: u16) -> bool {
     matches!(
         code,

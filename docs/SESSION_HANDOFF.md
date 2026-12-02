@@ -2,6 +2,10 @@
 
 ## Rust migration
 
+The Rust server now publishes and refreshes peer actors in both directions, forwards player movement, and despawns peers on departure. Set `TERA_SOLO_ZONES` for private zones. Chat, whisper delivery, SQLite-backed friend and block lists, and party invitations and roster updates are available in the Rust session loop. Initial party vitals combine saved values with the existing class base pools. Combat-driven updates, catalog-backed instance configuration and desktop UI confirmation are pending.
+
+The workspace uses stable rustfmt plus an AST-based spacing check. Run `cargo fmt --all` followed by `cargo style --fix` before committing. CI runs the formatter, spacing checks, tests and Clippy.
+
 The owner requested a Rust port with a GPUI launcher. The transport now accepts opcode overlays through `TERA_OPCODE_MAP`. After encrypted login, the Rust server handles lobby, character selection, topology acknowledgement, spawn, basic movement, return to lobby, and client settings and visited-section persistence. The launcher can select and remember the client executable, start and stop a sibling Rust server, and show local online counts. The server stops on management pipe closure and saves the last accepted position of each active character. The DataCenter CLI can inspect local sheets and filter rows by an attribute.
 
 Current evidence uses the C# test client and a disposable SQLite database. It covers populated lobby wire parity, the topology and spawn responses, movement restored on re-entry, the account and character settings and visited-section round trips, online counts and managed shutdown. GPUI compiles on Windows. The desktop launcher, client and gameplay need separate verification.

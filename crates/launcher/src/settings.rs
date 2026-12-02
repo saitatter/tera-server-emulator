@@ -18,6 +18,7 @@ pub struct Settings {
     #[serde(skip)]
     pub status_port: u16,
 }
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -31,6 +32,7 @@ impl Default for Settings {
         }
     }
 }
+
 impl Settings {
     pub fn load() -> io::Result<Self> {
         let cwd = env::current_dir()?;

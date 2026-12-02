@@ -15,9 +15,11 @@ pub const GF_KEY: [u8; 16] = [
 pub const GF_IV: [u8; 16] = [
     0xe4, 0x90, 0x56, 0x28, 0x21, 0xaf, 0x3e, 0x11, 0x76, 0xc9, 0x8d, 0x3c, 0xb9, 0xec, 0x46, 0x01,
 ];
+
 fn malformed() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid DataCenter image")
 }
+
 fn cfb(bytes: &mut [u8], key: &[u8; 16], iv: &[u8; 16], encrypt: bool) {
     let cipher = Aes128::new(key.into());
     let mut feedback = *iv;
@@ -30,12 +32,14 @@ fn cfb(bytes: &mut [u8], key: &[u8; 16], iv: &[u8; 16], encrypt: bool) {
         }
     }
 }
+
 pub fn unpack(mut encrypted: Vec<u8>, key: &[u8; 16], iv: &[u8; 16]) -> io::Result<Vec<u8>> {
     cfb(&mut encrypted, key, iv, false);
     let mut raw = Vec::new();
     ZlibDecoder::new(encrypted.get(4..).ok_or_else(malformed)?).read_to_end(&mut raw)?;
     Ok(raw)
 }
+
 pub fn pack(raw: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> io::Result<Vec<u8>> {
     let len = u32::try_from(raw.len()).map_err(|_| malformed())?;
     let mut encoder = ZlibEncoder::new(len.to_le_bytes().to_vec(), Compression::default());
@@ -49,6 +53,7 @@ struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
 }
+
 impl Reader<'_> {
     fn take(&mut self, len: usize) -> io::Result<Range<usize>> {
         let end = self
@@ -60,10 +65,12 @@ impl Reader<'_> {
         self.pos = end;
         Ok(range)
     }
+
     fn count(&mut self) -> io::Result<usize> {
         let range = self.take(4)?;
         Ok(u32::from_le_bytes(self.bytes[range].try_into().unwrap()) as usize)
     }
+
     fn segments(&mut self, width: usize) -> io::Result<Vec<Range<usize>>> {
         let n = self.count()?;
         let mut segments = Vec::new();
@@ -74,6 +81,7 @@ impl Reader<'_> {
         }
         Ok(segments)
     }
+
     fn strings(&mut self, buckets: usize) -> io::Result<StringTable> {
         let segments = self.segments(2)?;
         for _ in 0..buckets {
@@ -87,10 +95,12 @@ impl Reader<'_> {
         })
     }
 }
+
 struct StringTable {
     segments: Vec<Range<usize>>,
     addresses: Range<usize>,
 }
+
 pub struct Document {
     bytes: Vec<u8>,
     pub version: u32,
@@ -99,11 +109,14 @@ pub struct Document {
     names: StringTable,
     strings: StringTable,
 }
+
 fn word(bytes: &[u8], pos: usize) -> usize {
     u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as usize
 }
+
 #[derive(Clone, Copy)]
 pub struct Element<'a>(&'a [u8]);
+
 #[derive(Debug)]
 pub enum Value {
     Integer(u32),
@@ -111,6 +124,7 @@ pub enum Value {
     Bool(bool),
     Text(String),
 }
+
 impl Document {
     pub fn parse(bytes: Vec<u8>) -> io::Result<Self> {
         let mut r = Reader {
@@ -137,6 +151,7 @@ impl Document {
         document.root()?;
         Ok(document)
     }
+
     fn text(&self, table: &StringTable, addr: &[u8]) -> io::Result<String> {
         let seg = table.segments.get(word(addr, 0)).ok_or_else(malformed)?;
         let bytes = self.bytes[seg.clone()]
@@ -151,6 +166,7 @@ impl Document {
         .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect())
     }
+
     fn name_at(&self, index: usize) -> io::Result<String> {
         if index == 0 {
             return Ok(String::new());
@@ -161,15 +177,18 @@ impl Document {
             .ok_or_else(malformed)?;
         self.text(&self.names, addr)
     }
+
     pub fn name(&self, element: Element<'_>) -> io::Result<String> {
         self.name_at(word(element.0, 0))
     }
+
     pub fn root(&self) -> io::Result<Element<'_>> {
         let seg = self.elements.first().ok_or_else(malformed)?;
         Ok(Element(
             self.bytes[seg.clone()].get(..24).ok_or_else(malformed)?,
         ))
     }
+
     fn records(
         &self,
         segments: &[Range<usize>],
@@ -186,12 +205,14 @@ impl Document {
             .get(start..start + count * width)
             .ok_or_else(malformed)
     }
+
     pub fn children(&self, parent: Element<'_>) -> io::Result<impl Iterator<Item = Element<'_>>> {
         Ok(self
             .records(&self.elements, &parent.0[16..], word(parent.0, 6), 24)?
             .chunks_exact(24)
             .map(Element))
     }
+
     pub fn attributes(&self, element: Element<'_>) -> io::Result<Vec<(String, Value)>> {
         self.records(&self.attributes, &element.0[8..], word(element.0, 4), 12)?
             .chunks_exact(12)
@@ -208,9 +229,11 @@ impl Document {
             .collect()
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn packed_roundtrip() {
         let data = b"DataCenter with a partial final block";

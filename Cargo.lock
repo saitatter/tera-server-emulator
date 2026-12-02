@@ -4676,6 +4676,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tera-style"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "termcolor"
 version = "1.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

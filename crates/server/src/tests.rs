@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use tera_database::Store;
+use tera_protocol::{packets::*, wire::Packet};
+
+use super::*;
+
+struct TestClient {
+    stream: TcpStream,
+    crypto: Session,
+}
+
+impl TestClient {
+    async fn connect(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        assert_eq!(stream.read_u32_le().await.unwrap(), 1);
+        let client_keys = [[0x17; 128], [0xfe; 128]];
+        let mut server_keys = [[0; 128]; 2];
+        for (client, server) in client_keys.iter().zip(&mut server_keys) {
+            stream.write_all(client).await.unwrap();
+            stream.read_exact(server).await.unwrap();
+        }
+        let crypto = Session::client(
+            &client_keys[0],
+            &client_keys[1],
+            &server_keys[0],
+            &server_keys[1],
+        );
+        let mut client = Self { stream, crypto };
+        let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
+        login.extend(account.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        client
+            .write(frame(opcode::C_LOGIN_ARBITER, &login).unwrap())
+            .await;
+        client.expect(opcode::S_LOADING_SCREEN_CONTROL_INFO).await;
+        client.expect(opcode::S_REMAIN_PLAY_TIME).await;
+        client.expect(opcode::S_LOGIN_ARBITER).await;
+        client.expect(opcode::S_LOGIN_ACCOUNT_INFO).await;
+
+        client
+            .write(frame(opcode::C_SELECT_USER, &id.to_le_bytes()).unwrap())
+            .await;
+        client.expect(opcode::S_SELECT_USER).await;
+        client.expect(opcode::S_LOGIN).await;
+        client.expect(opcode::S_LOAD_TOPO).await;
+        client
+            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+            .await;
+        client.expect(opcode::S_SPAWN_ME).await;
+        client.expect(opcode::S_CURRENT_CHANNEL).await;
+        client.expect(opcode::S_VISITED_SECTION_LIST).await;
+        client.expect(opcode::S_USER_BLOCK_LIST).await;
+        client
+    }
+
+    async fn send(&mut self, packet: impl Packet) {
+        self.write(packet.encode().unwrap()).await;
+    }
+
+    async fn write(&mut self, mut wire: Vec<u8>) {
+        self.crypto.outbound.apply(&mut wire);
+        self.stream.write_all(&wire).await.unwrap();
+    }
+
+    async fn expect(&mut self, opcode: u16) -> Vec<u8> {
+        let packet = tokio::time::timeout(
+            Duration::from_secs(3),
+            read_frame(&mut self.stream, &mut self.crypto.inbound),
+        )
+        .await
+        .expect("response deadline")
+        .unwrap();
+        assert_eq!(field_u16(&packet, 2).unwrap(), opcode);
+        packet
+    }
+
+    async fn receive<P: Packet>(&mut self) -> P {
+        P::decode(&self.expect(P::OPCODE).await).unwrap()
+    }
+}
+
+async fn start_test_world(
+    solo_zone: Option<i32>,
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let db = Arc::new(Mutex::new(Store::open(Path::new(":memory:")).unwrap()));
+    for (account, name) in [("first", "Alice"), ("second", "Boris")] {
+        db.lock()
+            .unwrap()
+            .create(
+                account,
+                &C_CREATE_USER {
+                    Name: name.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let opcodes = Arc::new(OpcodeMap::load(None).unwrap());
+    let players = status::Players::default();
+    players.lock().unwrap().solo_zones.extend(solo_zone);
+    let parties = party::Parties::default();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let mut sessions = JoinSet::new();
+        for _ in 0..2 {
+            let (socket, _) = listener.accept().await.unwrap();
+            let (db, players, parties, opcodes) = (
+                db.clone(),
+                players.clone(),
+                parties.clone(),
+                opcodes.clone(),
+            );
+            sessions
+                .spawn(async move { serve(socket, "Test", db, players, parties, &opcodes).await });
+        }
+        while let Some(result) = sessions.join_next().await {
+            assert!(matches!(
+                result.unwrap().unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+            ));
+        }
+    });
+    (address, server)
+}
+
+#[tokio::test]
+async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+
+    let alice_actor = boris.receive::<S_SPAWN_USER>().await;
+    let boris_actor = alice.receive::<S_SPAWN_USER>().await;
+    assert_eq!(alice_actor.Name, "Alice");
+    assert_eq!(boris_actor.Name, "Boris");
+    boris
+        .send(C_PLAYER_LOCATION {
+            X: 16510.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 92,
+            DestX: 16520.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        boris.receive::<S_DESPAWN_USER>().await.GameId,
+        alice_actor.GameId
+    );
+    assert_eq!(boris.receive::<S_SPAWN_USER>().await, alice_actor);
+    let movement = alice.receive::<S_USER_LOCATION>().await;
+    assert_eq!(movement.GameId, boris_actor.GameId);
+    assert_eq!((movement.X, movement.Heading), (16510.0, 92));
+    alice
+        .send(C_SOCIAL {
+            Emote: 3,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        boris.receive::<S_SOCIAL>().await,
+        alice.receive::<S_SOCIAL>().await
+    );
+
+    // A peer response can arrive while a different packet is only half read.
+    let mut partial = frame(opcode::C_UPDATE_FRIEND_INFO, &[]).unwrap();
+    boris.crypto.outbound.apply(&mut partial);
+    boris.stream.write_all(&partial[..2]).await.unwrap();
+    let whisper = C_WHISPER {
+        Target: "Boris".into(),
+        Message: "Salut!".into(),
+    };
+    alice.send(whisper.clone()).await;
+    let delivered = boris.receive::<S_WHISPER>().await;
+    assert_eq!(alice.receive::<S_WHISPER>().await, delivered);
+    assert_eq!(delivered.Message, "Salut!");
+    boris.stream.write_all(&partial[2..]).await.unwrap();
+    assert!(boris.receive::<S_FRIEND_LIST>().await.Friends.is_empty());
+
+    boris
+        .send(C_ADD_FRIEND {
+            Name: "Alice".into(),
+            ..Default::default()
+        })
+        .await;
+    let friend = boris.receive::<S_ADD_FRIEND>().await;
+    assert_eq!(boris.receive::<S_FRIEND_LIST>().await.Friends[0].Status, 0);
+    boris.send(C_DELETE_FRIEND { Id: friend.Id }).await;
+    boris.expect(opcode::S_DELETE_FRIEND).await;
+    assert!(boris.receive::<S_FRIEND_LIST>().await.Friends.is_empty());
+    boris
+        .send(C_BLOCK_USER {
+            Name: "Alice".into(),
+            ServerId: 2800,
+        })
+        .await;
+    let block = boris
+        .receive::<S_USER_BLOCK_LIST>()
+        .await
+        .BlockList
+        .remove(0);
+    alice.send(whisper).await;
+    assert!(
+        alice
+            .receive::<S_CHAT>()
+            .await
+            .Message
+            .contains("not accepting")
+    );
+    boris
+        .send(C_REMOVE_BLOCKED_USER {
+            PlayerId: block.Id,
+            ServerId: 2800,
+        })
+        .await;
+    assert!(
+        boris
+            .receive::<S_USER_BLOCK_LIST>()
+            .await
+            .BlockList
+            .is_empty()
+    );
+
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
+    let invite = alice.receive::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(boris.receive::<S_REQUEST_CONTRACT>().await, invite);
+    boris.expect(opcode::S_BEGIN_THROUGH_ARBITER_CONTRACT).await;
+    let response = C_ACCEPT_CONTRACT {
+        Type: 4,
+        Id: invite.Id,
+    };
+    alice.send(response).await; // Only the recipient may answer.
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    let mut arbiter_response = vec![0; 8];
+    arbiter_response.extend(30u16.to_le_bytes());
+    arbiter_response.extend(4u32.to_le_bytes());
+    arbiter_response.extend((invite.Id as u64).to_le_bytes());
+    arbiter_response.extend(1u32.to_le_bytes());
+    boris
+        .write(frame(opcode::C_REPLY_THROUGH_ARBITER_CONTRACT, &arbiter_response).unwrap())
+        .await;
+    assert!(
+        boris
+            .receive::<S_END_THROUGH_ARBITER_CONTRACT>()
+            .await
+            .Success
+    );
+    for client in [&mut alice, &mut boris] {
+        client.expect(opcode::S_ACCEPT_CONTRACT).await;
+        let roster = client.receive::<S_PARTY_MEMBER_LIST>().await;
+        assert_eq!(roster.LeaderPlayerId, 1);
+        assert_eq!(roster.Members.len(), 2);
+        for _ in 0..2 {
+            client.expect(opcode::S_PARTY_INFO).await;
+            let vitals = client.receive::<S_PARTY_MEMBER_STAT_UPDATE>().await;
+            assert_eq!((vitals.CurHp, vitals.MaxHp), (5000, 5660));
+        }
+    }
+    boris
+        .send(C_CHAT {
+            Channel: 1,
+            Message: "Party chat".into(),
+        })
+        .await;
+    assert_eq!(
+        alice.receive::<S_CHAT>().await,
+        boris.receive::<S_CHAT>().await
+    );
+    drop(boris);
+    assert_eq!(
+        alice.receive::<S_DESPAWN_USER>().await.GameId,
+        boris_actor.GameId
+    );
+    alice.expect(opcode::S_LEAVE_PARTY).await;
+    assert_eq!(alice.receive::<S_PARTY_INFO>().await.PartyId, 0);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn solo_zones_hide_peers_and_local_chat_but_keep_global_chat() {
+    let (address, server) = start_test_world(Some(5)).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+
+    alice
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "Private area".into(),
+        })
+        .await;
+    assert_eq!(alice.receive::<S_CHAT>().await.Message, "Private area");
+    boris
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    boris.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+
+    boris
+        .send(C_CHAT {
+            Channel: 27,
+            Message: "Global".into(),
+        })
+        .await;
+    assert_eq!(
+        alice.receive::<S_CHAT>().await,
+        boris.receive::<S_CHAT>().await
+    );
+    drop(boris);
+    drop(alice);
+    server.await.unwrap();
+}

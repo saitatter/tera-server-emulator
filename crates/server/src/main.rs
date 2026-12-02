@@ -198,8 +198,14 @@ async fn serve(
         }
         if inventory::handles(code) {
             if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
-                let mut update =
-                    inventory::dispatch(db.clone(), catalog.clone(), active, code, std::mem::take(&mut packet)).await?;
+                let mut update = inventory::dispatch(
+                    db.clone(),
+                    catalog.clone(),
+                    active,
+                    code,
+                    std::mem::take(&mut packet),
+                )
+                .await?;
                 if let Some(appearance) = update.appearance {
                     update.frames.push(active.publish_equipment(appearance)?);
                 }
@@ -253,8 +259,14 @@ async fn serve(
         }
         if social::handles(code) {
             if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
-                for reply in
-                    social::dispatch(db.clone(), players.clone(), active, code, std::mem::take(&mut packet)).await?
+                for reply in social::dispatch(
+                    db.clone(),
+                    players.clone(),
+                    active,
+                    code,
+                    std::mem::take(&mut packet),
+                )
+                .await?
                 {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
@@ -325,7 +337,8 @@ async fn serve(
             }
             if let Some(owner) = account.as_ref()
                 && let Some(reply) =
-                    lobby::dispatch(db.clone(), owner.clone(), code, std::mem::take(&mut packet)).await?
+                    lobby::dispatch(db.clone(), owner.clone(), code, std::mem::take(&mut packet))
+                        .await?
             {
                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
             }

@@ -143,6 +143,29 @@ pub async fn dispatch(
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
+    if code == opcode::C_SKILL_LEARN_REQUEST {
+        let Ok(request) = C_SKILL_LEARN_REQUEST::decode(packet) else {
+            return Ok(Vec::new());
+        };
+        if request.Id == 0 {
+            return Ok(Vec::new());
+        }
+        let skill_id = u64::from(request.Id);
+        with_database(db.clone(), move |db| {
+            db.learn_skill(owner, skill_id).map_err(io::Error::other)
+        })
+        .await?;
+        let mut frames = vec![
+            S_SKILL_LEARN_RESULT {
+                Success: true,
+                NewSkill: request.Id,
+                ..Default::default()
+            }
+            .encode()?,
+        ];
+        frames.extend(skills(db, catalog, visit).await?);
+        return Ok(frames);
+    }
     if code == opcode::C_TOGGLE_TASK_INFO_WINDOW {
         let Ok(request) = C_TOGGLE_TASK_INFO_WINDOW::decode(packet) else {
             return Ok(Vec::new());

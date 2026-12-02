@@ -11,6 +11,7 @@ use crate::{
     party::Parties,
     status::{Player, Players, game_id},
     vitals::Vitals,
+    work_objects::WorkObjects,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -42,6 +43,9 @@ pub struct Visit {
     pub gathering: Gathering,
     pub dialogs: Dialogs,
     pub combat: CombatState,
+    pub work_objects: WorkObjects,
+    pub mount_id: u32,
+    abnormalities: HashMap<u32, tokio::time::Instant>,
     pub companion_tick: Option<tokio::time::Instant>,
 }
 
@@ -97,6 +101,9 @@ impl Visit {
                 gathering: Gathering::default(),
                 dialogs: Dialogs::default(),
                 combat: CombatState::default(),
+                work_objects: WorkObjects::default(),
+                mount_id: 0,
+                abnormalities: HashMap::new(),
                 companion_tick: None,
             }))
         })
@@ -355,6 +362,111 @@ impl Visit {
         }
     }
 
+    pub fn teleport_to(
+        &mut self,
+        zone: i32,
+        xyz: [f32; 3],
+        heading: i16,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        if self.entered {
+            self.online.lock().unwrap().remove(self.character().Id);
+        }
+        self.entered = false;
+        self.has_moved = false;
+        self.state.zone = zone;
+        self.state.xyz = xyz;
+        self.state.heading = heading;
+        self.work_objects.clear();
+        Ok(vec![
+            S_LOAD_TOPO {
+                Zone: zone,
+                X: xyz[0],
+                Y: xyz[1],
+                Z: xyz[2],
+                ..Default::default()
+            }
+            .encode()?,
+        ])
+    }
+
+    pub fn set_mount(&mut self, vehicle_id: u32, skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
+        if self.mount_id == vehicle_id {
+            return Ok(Vec::new());
+        }
+        self.mount_id = vehicle_id;
+        let frame = if vehicle_id == 0 {
+            S_UNMOUNT_VEHICLE {
+                GameId: self.game_id(),
+                Skill: skill_id,
+            }
+            .encode()?
+        } else {
+            S_MOUNT_VEHICLE {
+                GameId: self.game_id(),
+                Id: vehicle_id,
+                Skill: skill_id,
+                ..Default::default()
+            }
+            .encode()?
+        };
+        self.broadcast_space_except(&frame);
+        Ok(vec![frame])
+    }
+
+    pub fn apply_abnormality(&mut self, id: u32, duration_ms: u64) -> io::Result<Vec<Vec<u8>>> {
+        if id == 0 || duration_ms == 0 {
+            return Ok(Vec::new());
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(duration_ms);
+        let refreshed = self.abnormalities.insert(id, deadline).is_some();
+        let frame = if refreshed {
+            S_ABNORMALITY_REFRESH {
+                Target: self.game_id(),
+                Id: id,
+                Duration: duration_ms as i64,
+                ..Default::default()
+            }
+            .encode()?
+        } else {
+            S_ABNORMALITY_BEGIN {
+                Target: self.game_id(),
+                Source: self.game_id(),
+                Id: id,
+                Duration: duration_ms as i64,
+                ..Default::default()
+            }
+            .encode()?
+        };
+        self.broadcast_space_except(&frame);
+        Ok(vec![frame])
+    }
+
+    pub fn abnormality_deadline(&self) -> Option<tokio::time::Instant> {
+        self.abnormalities.values().copied().min()
+    }
+
+    pub fn expire_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let now = tokio::time::Instant::now();
+        let expired: Vec<u32> = self
+            .abnormalities
+            .iter()
+            .filter(|&(_, &until)| until <= now)
+            .map(|(&id, _)| id)
+            .collect();
+        let mut frames = Vec::with_capacity(expired.len());
+        for id in expired {
+            self.abnormalities.remove(&id);
+            let frame = S_ABNORMALITY_END {
+                Target: self.game_id(),
+                Id: id,
+            }
+            .encode()?;
+            self.broadcast_space_except(&frame);
+            frames.push(frame);
+        }
+        Ok(frames)
+    }
+
     pub fn item_ready(&self, item: u32) -> bool {
         self.item_cooldowns
             .get(&item)
@@ -557,6 +669,7 @@ impl Visit {
                 }
                 Ok(vec![frame])
             }
+            opcode::C_UNMOUNT_VEHICLE if self.entered => self.set_mount(0, 0),
             _ => Ok(vec![]),
         }
     }

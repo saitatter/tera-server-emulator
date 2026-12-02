@@ -133,4 +133,12 @@ impl Store {
         )?;
         query.query_map([owner], |row| row.get(0))?.collect()
     }
+
+    pub fn learn_skill(&self, owner: i32, skill_id: u64) -> Result<bool> {
+        let inserted = self.connection.execute(
+            "INSERT OR IGNORE INTO character_learned_skills (character_id, skill_id) VALUES (?1, ?2)",
+            params![owner, skill_id as i64],
+        )?;
+        Ok(inserted > 0)
+    }
 }

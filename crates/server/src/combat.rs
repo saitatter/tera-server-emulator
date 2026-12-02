@@ -452,6 +452,10 @@ async fn play_skill(
     if vitals.hp <= 0 {
         return Ok(Vec::new());
     }
+    let mut frames = Vec::new();
+    if visit.mount_id != 0 {
+        frames.extend(visit.set_mount(0, 0)?);
+    }
     let template_id = visit.template_id();
     let player_skill_id = (cast.skill_id & SKILL_TEMPLATE_MASK) as u32;
     let skill_info = catalog
@@ -470,7 +474,6 @@ async fn play_skill(
     }
 
     let now = Instant::now();
-    let mut frames = Vec::new();
     if let Some(info) = &skill_info {
         if info.cooldown_group > 0
             && visit

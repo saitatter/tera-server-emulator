@@ -638,6 +638,138 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     );
 }
 
+#[tokio::test]
+async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4001,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId": 4001,
+            "IsMission": true,
+            "AutoComplete": true,
+            "Tasks": [
+                {
+                    "Id": 1,
+                    "NextId": 2,
+                    "Kind": 3,
+                    "Objectives": [{"WorkObjectId": 81809, "RequiredCount": 1}]
+                },
+                {
+                    "Id": 2,
+                    "NextId": 3,
+                    "Kind": 9,
+                    "MovieId": 3002
+                },
+                {
+                    "Id": 3,
+                    "Kind": 10,
+                    "Destination": {"ZoneId": 9827, "X": 100.0, "Y": 200.0, "Z": 300.0},
+                    "ArrivalHeading": 1200
+                }
+            ]
+        }]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("work_objects.json"),
+        r#"[{
+            "TemplateId": 81809,
+            "QuestId": 4001,
+            "FirstTask": 1,
+            "LastTask": 1,
+            "PrepareMs": 120,
+            "SocialMotionId": 78,
+            "StartScriptId": 101,
+            "EndScriptId": 102,
+            "GrantItems": [{"ItemId": 500, "Amount": 1}],
+            "Locations": [{"ZoneId": 5, "X": 16270.0, "Y": 1253.0, "Z": -4410.0}]
+        }]"#,
+    )
+    .unwrap();
+
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Work object spawns on world entry.
+    let work = client.receive::<S_SPAWN_WORKOBJECT>().await;
+    assert_eq!(work.TemplateId, 81809);
+    let ready = client.receive::<S_SET_WORKOBJECT>().await;
+    assert_eq!((ready.GameId, ready.State), (work.GameId, 2));
+
+    // Prepare work object.
+    client
+        .send(C_PREPARE_WORKOBJECT {
+            GameId: work.GameId,
+        })
+        .await;
+    let busy = client.receive::<S_SET_WORKOBJECT>().await;
+    assert_eq!((busy.GameId, busy.State), (work.GameId, 1));
+    client.expect(opcode::S_PREPARE_WORKOBJECT).await;
+    let start_script = client.receive::<S_START_ACTION_SCRIPT>().await;
+    assert_eq!(start_script.ScriptId, 101);
+    let social = client.receive::<S_SOCIAL>().await;
+    assert_eq!(social.Animation, 78);
+
+    // After 120ms: done, social cancel, end script, inventory grant, journal refresh,
+    // despawn work object, and play movie 3002.
+    let done = client.receive::<S_PREPARE_DONE_WORKOBJECT>().await;
+    assert!(done.Success);
+    client.expect(opcode::S_SOCIAL_CANCEL).await;
+    let end_script = client.receive::<S_START_ACTION_SCRIPT>().await;
+    assert_eq!(end_script.ScriptId, 102);
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = client.receive::<S_ITEMLIST>().await;
+    assert_eq!(bag.Items[0].Id, 500);
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    let after_work = next_quest_snapshot(&mut client).await;
+    assert_eq!(after_work.Quests[0].Step, 2);
+    let movie = client.receive::<S_PLAY_MOVIE>().await;
+    assert_eq!(movie.Movie, 3002);
+    let despawn = client.receive::<S_DESPAWN_WORKOBJECT>().await;
+    assert_eq!(despawn.GameId, work.GameId);
+
+    // Acknowledge movie end -> triggers Task 3 (Teleport to zone 9827) and auto-completes 4001.
+    client
+        .send(C_END_MOVIE {
+            Movie: 3002,
+            ..Default::default()
+        })
+        .await;
+    let at_teleport = next_quest_snapshot(&mut client).await;
+    assert_eq!(at_teleport.Quests[0].Step, 3);
+    let after_teleport = next_quest_snapshot(&mut client).await;
+    assert!(after_teleport.Quests.is_empty());
+    let topo = client.receive::<S_LOAD_TOPO>().await;
+    assert_eq!(
+        (topo.Zone, topo.X, topo.Y, topo.Z),
+        (9827, 100.0, 200.0, 300.0)
+    );
+
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    let rows = store.quest_journal(1).unwrap();
+    assert!(rows[0].completed);
+    let items = store.items(1, Container::Inventory).unwrap();
+    assert_eq!((items[0].template, items[0].amount), (500, 1));
+}
+
 async fn next_quest_snapshot(client: &mut TestClient) -> S_QUEST_INFO {
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client

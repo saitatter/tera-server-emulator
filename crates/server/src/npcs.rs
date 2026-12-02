@@ -402,6 +402,57 @@ impl NpcRegistry {
         );
     }
 
+    pub fn regenerate_vitals(&self, players: &Players) {
+        let mut online = players.lock().unwrap();
+        let aggroed_players: HashSet<i32> = self
+            .npcs
+            .values()
+            .filter(|npc| npc.alive)
+            .filter_map(|npc| npc.aggro_target)
+            .collect();
+        for player in online.players.values_mut() {
+            if player.hp <= 0 {
+                continue;
+            }
+            let gid = player.game_id();
+            if player.hp < player.max_hp && !aggroed_players.contains(&player.id) {
+                let gain = (player.max_hp / 20).max(1);
+                let before = player.hp;
+                player.hp = (player.hp + gain).min(player.max_hp);
+                if let Ok(frame) = (S_CREATURE_CHANGE_HP {
+                    CurHp: player.hp,
+                    MaxHp: player.max_hp,
+                    Diff: player.hp - before,
+                    Type: 1,
+                    Target: gid,
+                    Source: gid,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    let _ = player.mailbox.try_send(frame);
+                }
+            }
+            if player.mp < player.max_mp {
+                let gain = (player.max_mp / 25).max(1);
+                let before = player.mp;
+                player.mp = (player.mp + gain).min(player.max_mp);
+                if let Ok(frame) = (S_PLAYER_CHANGE_MP {
+                    Current: player.mp,
+                    Max: player.max_mp,
+                    Diff: player.mp - before,
+                    Type: 1,
+                    Target: gid,
+                    Source: gid,
+                })
+                .encode()
+                {
+                    let _ = player.mailbox.try_send(frame);
+                }
+            }
+        }
+    }
+
     pub fn tick(&mut self, players: &Players) {
         let now = Instant::now();
         let mut online = players.lock().unwrap();

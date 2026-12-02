@@ -11,7 +11,8 @@ use aes::{
     cipher::{BlockEncrypt, KeyInit},
 };
 pub use cache::{
-    JournalQuest, JournalTask, QuestNpc, QuestReward, QuestRewardItem, RuntimeCatalog,
+    JournalQuest, JournalTask, QuestNpc, QuestPosition, QuestReward, QuestRewardItem,
+    QuestWorkObject, RuntimeCatalog,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, LootRule, NpcBehaviorRule, NpcSpawn,

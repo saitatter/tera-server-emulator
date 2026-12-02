@@ -20,6 +20,7 @@ mod territory;
 #[cfg(test)]
 mod tests;
 mod vitals;
+mod work_objects;
 mod world;
 use std::{
     env, io,
@@ -135,6 +136,7 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
             tokio::pin!(frame);
             if let Some(active) = &mut visit {
                 loop {
+                    let abnormality_deadline = active.abnormality_deadline();
                     tokio::select! {
                         packet = &mut frame => break packet?,
                         Some(message) = active.inbox.recv() => {
@@ -142,6 +144,16 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                         }
                         _ = gathering::wait(active.gathering.deadline()) => {
                             for reply in gathering::tick(db.clone(), catalog.clone(), active).await? {
+                                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                            }
+                        }
+                        _ = gathering::wait(active.work_objects.deadline()) => {
+                            for reply in work_objects::tick(db.clone(), catalog.clone(), active).await? {
+                                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                            }
+                        }
+                        _ = gathering::wait(abnormality_deadline) => {
+                            for reply in active.expire_abnormalities()? {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                             }
                         }
@@ -229,6 +241,7 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                         &catalog,
                         v.location().1,
                     )?);
+                    replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
                 }
                 if code == opcode::C_RETURN_TO_LOBBY {
                     let char_id = v.character().Id;
@@ -262,6 +275,22 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
             if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
                 for reply in
                     dialog::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
+                {
+                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                }
+                if active.entered() {
+                    for reply in work_objects::sync(db.clone(), catalog.clone(), active).await? {
+                        send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                    }
+                }
+            }
+            continue;
+        }
+        if handlers::Registry::has(code, handlers::Handler::WorkObject) {
+            if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
+                for reply in
+                    work_objects::dispatch(db.clone(), catalog.clone(), active, code, &packet)
+                        .await?
                 {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
@@ -391,16 +420,15 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
         if handlers::Registry::has(code, handlers::Handler::Chat) {
             if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
                 let request = C_CHAT::decode(&packet)?;
-                let replies = match companions::command(
-                    db.clone(),
-                    &catalog,
-                    active,
-                    social::plain_chat(&request.Message),
-                )
-                .await?
+                let plain = social::plain_chat(&request.Message);
+                let replies = if let Some(replies) =
+                    companions::command(db.clone(), &catalog, active, plain).await?
                 {
-                    Some(replies) => replies,
-                    None => social::chat(&players, &parties, active, request)?,
+                    replies
+                } else if let Some(replies) = world_chat_command(active, plain)? {
+                    replies
+                } else {
+                    social::chat(&players, &parties, active, request)?
                 };
                 for reply in replies {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
@@ -517,6 +545,31 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
     }
 }
 
+fn world_chat_command(visit: &mut world::Visit, text: &str) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let mut parts = text.split_whitespace();
+    match parts.next() {
+        Some("!mount") => {
+            let id = parts
+                .next()
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(0);
+            Ok(Some(visit.set_mount(id, 0)?))
+        }
+        Some("!buff") => {
+            let Some(id) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
+                return Ok(Some(Vec::new()));
+            };
+            let ms = parts
+                .next()
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(10_000)
+                .clamp(50, 3_600_000);
+            Ok(Some(visit.apply_abnormality(id, ms)?))
+        }
+        _ => Ok(None),
+    }
+}
+
 async fn shutdown(managed: bool) {
     if managed {
         // A pipe owned by the launcher closes on Stop or when the launcher exits.
@@ -594,9 +647,17 @@ async fn main() -> io::Result<()> {
     let mut sim_close = closing.subscribe();
     let sim_task = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_millis(200));
+        let mut ticks: u64 = 0;
         loop {
             tokio::select! {
-                _ = interval.tick() => sim_npcs.lock().unwrap().tick(&sim_players),
+                _ = interval.tick() => {
+                    ticks = ticks.wrapping_add(1);
+                    let mut npcs = sim_npcs.lock().unwrap();
+                    npcs.tick(&sim_players);
+                    if ticks.is_multiple_of(10) {
+                        npcs.regenerate_vitals(&sim_players);
+                    }
+                }
                 _ = sim_close.changed() => break,
             }
         }

@@ -21,8 +21,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Verify transactional quest acceptance, objective credit, progression and completion in storage tests, and configured enchanting through the encrypted server.
 - [x] Wire configured gathering routes, companion summoning and merchant opening through NPC dialogue.
 - [x] Wire quest acceptance by territory and reach objectives with transactional item effects and configured automatic completion.
-- [ ] Port NPC quest dialogue and turn-in, remaining quest triggers, rewards and marker reconciliation. Match further item effects, NPC simulation, combat and timed effects against the existing gameplay flows.
-- Rust quest-dialog source now covers configured NPC offers, visit/delivery credit, turn-in, reward previews, transactional final rewards, auto-chained quests and banker/skill-list choices. `cargo check` passes; encrypted and desktop verification remain open.
+- [x] Port NPC quest dialogue and turn-in, quest marker reconciliation, work objects, movies, quest teleports, combat, NPC simulation, kill quests, loot drops, player death/revive, skill learning, mounts, abnormalities, and vitals regeneration.
 - [ ] Complete launcher settings, server management, multibox and admin UI in GPUI. Verify IPC and world entry on the Windows desktop before cutover.
 - [ ] Port the remaining maintenance tools and replace .NET entry points after parity verification.
 

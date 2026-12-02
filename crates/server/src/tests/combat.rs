@@ -245,3 +245,80 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     let progression = store.progression(1).unwrap().unwrap();
     assert_eq!(progression.hp, stats.MaxHp);
 }
+
+#[tokio::test]
+async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_transport() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Learn a new skill and verify S_SKILL_LEARN_RESULT + updated S_SKILL_LIST.
+    client
+        .send(C_SKILL_LEARN_REQUEST {
+            Id: 220100,
+            Active: true,
+            ..Default::default()
+        })
+        .await;
+    let learned = client.receive::<S_SKILL_LEARN_RESULT>().await;
+    assert!(learned.Success && learned.NewSkill == 220100);
+    let skill_list = client.receive::<S_SKILL_LIST>().await;
+    assert!(skill_list.Skills.iter().any(|s| s.Id == 220100));
+
+    // Mount via !mount, then verify auto-dismount on skill cast.
+    client
+        .send(C_CHAT {
+            Message: "!mount 214".into(),
+            Channel: 0,
+        })
+        .await;
+    let mounted = client.receive::<S_MOUNT_VEHICLE>().await;
+    assert_eq!((mounted.GameId, mounted.Id), (status::game_id(1), 214));
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16260.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        client.receive::<S_UNMOUNT_VEHICLE>().await.GameId,
+        status::game_id(1)
+    );
+    client.expect(opcode::S_USER_STATUS).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    client.expect(opcode::S_ACTION_END).await;
+
+    // Apply abnormality, refresh it, then observe timed expiration.
+    client
+        .send(C_CHAT {
+            Message: "!buff 98270001 120".into(),
+            Channel: 0,
+        })
+        .await;
+    let begin = client.receive::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((begin.Id, begin.Duration), (98270001, 120));
+    client
+        .send(C_CHAT {
+            Message: "!buff 98270001 120".into(),
+            Channel: 0,
+        })
+        .await;
+    let refresh = client.receive::<S_ABNORMALITY_REFRESH>().await;
+    assert_eq!(refresh.Id, 98270001);
+    let ended = client.receive::<S_ABNORMALITY_END>().await;
+    assert_eq!((ended.Target, ended.Id), (status::game_id(1), 98270001));
+
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    assert!(store.learned_skills(1).unwrap().contains(&220100));
+}

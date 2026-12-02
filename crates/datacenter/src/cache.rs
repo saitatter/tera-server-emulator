@@ -18,6 +18,7 @@ pub struct RuntimeCatalog {
     pub items: ItemCatalog,
     pub combat: CombatCatalog,
     quests: HashMap<i32, JournalQuest>,
+    work_objects: HashMap<i32, QuestWorkObject>,
     quests_by_territory: HashMap<i32, Vec<i32>>,
     class_skills: HashMap<i32, Vec<SkillGrant>>,
     template_skills: HashMap<u32, Vec<u64>>,
@@ -99,12 +100,47 @@ pub struct JournalQuest {
     pub auto_complete: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct QuestPosition {
+    pub zone_id: i32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct QuestWorkObject {
+    pub template_id: i32,
+    pub quest_id: i32,
+    pub first_task: i32,
+    pub last_task: i32,
+    #[serde(default)]
+    pub prepare_ms: u64,
+    #[serde(default)]
+    pub locations: Vec<QuestPosition>,
+    #[serde(default)]
+    pub social_motion_id: i32,
+    #[serde(default)]
+    pub start_script_id: u32,
+    #[serde(default)]
+    pub end_script_id: u32,
+    #[serde(default)]
+    pub destination: Option<QuestPosition>,
+    #[serde(default)]
+    pub teleport_heading: Option<i16>,
+    #[serde(default)]
+    pub grant_items: Vec<QuestItemAmount>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct JournalTask {
     pub id: i32,
     pub next_id: Option<i32>,
     kind: u8,
+    #[serde(default)]
     objectives: Vec<JournalObjective>,
     area: Option<QuestArea>,
     #[serde(default)]
@@ -117,6 +153,12 @@ pub struct JournalTask {
     pub reward_group: i32,
     #[serde(default)]
     pub dialog_text_id: u32,
+    #[serde(default)]
+    pub movie_id: u32,
+    #[serde(default)]
+    pub destination: Option<QuestPosition>,
+    #[serde(default)]
+    pub arrival_heading: Option<i16>,
 }
 
 #[derive(Deserialize)]
@@ -126,6 +168,8 @@ struct JournalObjective {
     targets: Vec<QuestNpc>,
     #[serde(default)]
     required_count: i32,
+    #[serde(default)]
+    work_object_id: i32,
     #[serde(default)]
     territory_id: i32,
 }
@@ -147,7 +191,7 @@ pub struct QuestRewardItem {
     pub character_class: Option<i32>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestItemAmount {
     pub item_id: u32,
@@ -286,6 +330,26 @@ impl JournalTask {
             .collect()
     }
 
+    pub fn work_object_ids(&self) -> impl Iterator<Item = i32> + '_ {
+        self.objectives.iter().filter_map(|objective| {
+            (objective.work_object_id > 0).then_some(objective.work_object_id)
+        })
+    }
+
+    pub fn work_object_credits(&self, work_object_id: i32) -> Vec<(i32, i32)> {
+        if self.kind != 3 {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, objective)| {
+                objective.work_object_id == work_object_id && objective.required_count > 0
+            })
+            .map(|(index, _)| (index as i32, 1))
+            .collect()
+    }
+
     pub fn kill_credits(&self, npc: QuestNpc) -> Vec<(i32, i32)> {
         if self.kind != 2 {
             return Vec::new();
@@ -353,6 +417,11 @@ impl RuntimeCatalog {
             .into_iter()
             .map(|quest| (quest.quest_id, quest))
             .collect();
+        let work_objects: HashMap<_, _> =
+            read_json::<Vec<QuestWorkObject>>(&directory.join("work_objects.json"))?
+                .into_iter()
+                .map(|work| (work.template_id, work))
+                .collect();
         let mut quests_by_territory: HashMap<_, Vec<_>> = HashMap::new();
         for quest in quests.values() {
             let zones: std::collections::BTreeSet<_> = quest
@@ -384,6 +453,7 @@ impl RuntimeCatalog {
             items: ItemCatalog::from_cache(directory)?,
             combat: CombatCatalog::from_cache(directory)?,
             quests,
+            work_objects,
             quests_by_territory,
             quests_by_npc,
             class_skills: read_json(&directory.join("class_skills.json"))?,
@@ -476,6 +546,10 @@ impl RuntimeCatalog {
 
     pub fn quest(&self, id: i32) -> Option<&JournalQuest> {
         self.quests.get(&id)
+    }
+
+    pub fn work_object(&self, template_id: i32) -> Option<&QuestWorkObject> {
+        self.work_objects.get(&template_id)
     }
 
     pub fn quests_for_npc(&self, npc: QuestNpc) -> impl Iterator<Item = &JournalQuest> {

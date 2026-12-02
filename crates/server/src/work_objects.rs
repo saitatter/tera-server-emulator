@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    collections::HashSet,
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+use tera_database::{QuestEffects, QuestItemChange, QuestTransition, QuestTravel};
+use tera_datacenter::{QuestPosition, QuestWorkObject, RuntimeCatalog};
+use tera_protocol::{opcode, packets::*, wire::Packet};
+use tokio::time::Instant;
+
+use crate::{
+    dialog, inventory, journal,
+    lobby::{Database, with_database},
+    world::Visit,
+};
+
+const WORK_RANGE_SQ: f32 = 350.0 * 350.0;
+static NEXT_WORK_ID: AtomicU64 = AtomicU64::new(0x0000_E000_0000_0001);
+
+struct VisibleWork {
+    game_id: u64,
+    template: QuestWorkObject,
+    position: QuestPosition,
+    in_use: bool,
+}
+
+struct ActivePrepare {
+    game_id: u64,
+    deadline: Instant,
+}
+
+#[derive(Default)]
+pub struct WorkObjects {
+    visible: Vec<VisibleWork>,
+    active: Option<ActivePrepare>,
+    playing_movies: HashSet<(i32, i32)>,
+}
+
+impl WorkObjects {
+    pub fn deadline(&self) -> Option<Instant> {
+        self.active.as_ref().map(|a| a.deadline)
+    }
+
+    pub fn clear(&mut self) {
+        self.visible.clear();
+        self.active = None;
+        self.playing_movies.clear();
+    }
+}
+
+pub async fn sync(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let mut frames = Vec::new();
+    let mut teleported = false;
+
+    // 1. Handle automatic Teleport (kind == 10) tasks first.
+    let mut rows = with_database(db.clone(), move |store| {
+        store.quest_journal(owner).map_err(io::Error::other)
+    })
+    .await?;
+
+    for row in rows.iter().filter(|r| !r.completed && r.step > 0) {
+        let Some(quest) = catalog.quest(row.id) else {
+            continue;
+        };
+        let Some(task) = quest.task(row.step) else {
+            continue;
+        };
+        if task.kind() != 10 {
+            continue;
+        }
+        let Some(dest) = task.destination else {
+            continue;
+        };
+        let next_task = task
+            .next_id
+            .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
+        let (next_step, next_count) = next_task
+            .map(|t| (t.id, t.target_count().unwrap_or(0)))
+            .unwrap_or((0, 0));
+        let heading = task.arrival_heading.unwrap_or(visit.heading());
+        let quest_id = row.id;
+        let expected_step = task.id;
+        let complete = next_task.is_none() && quest.auto_complete;
+        let advanced = with_database(db.clone(), move |store| {
+            store
+                .advance_quest(
+                    owner,
+                    quest_id,
+                    expected_step,
+                    &QuestTransition {
+                        next_step,
+                        next_target_count: next_count,
+                        complete,
+                        effects: QuestEffects {
+                            travel: Some(QuestTravel {
+                                zone: dest.zone_id,
+                                xyz: [dest.x, dest.y, dest.z],
+                                heading,
+                            }),
+                            ..Default::default()
+                        },
+                    },
+                )
+                .map_err(io::Error::other)
+        })
+        .await?;
+        if advanced.is_some() {
+            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+            frames.extend(visit.teleport_to(dest.zone_id, [dest.x, dest.y, dest.z], heading)?);
+            teleported = true;
+            break;
+        }
+    }
+    if teleported {
+        return Ok(frames);
+    }
+
+    // Re-read if needed, then sync visible WorkObjects (kind == 3) and Movie triggers (kind == 9).
+    rows = with_database(db, move |store| {
+        store.quest_journal(owner).map_err(io::Error::other)
+    })
+    .await?;
+
+    let (zone, _) = visit.location();
+    let mut desired: Vec<(QuestWorkObject, QuestPosition)> = Vec::new();
+    for row in rows.iter().filter(|r| !r.completed && r.step > 0) {
+        let Some(quest) = catalog.quest(row.id) else {
+            continue;
+        };
+        let Some(task) = quest.task(row.step) else {
+            continue;
+        };
+        if task.kind() == 3 {
+            for work_id in task.work_object_ids() {
+                if let Some(work) = catalog.work_object(work_id)
+                    && work.quest_id == row.id
+                    && task.id >= work.first_task
+                    && task.id <= work.last_task
+                {
+                    for &pos in work.locations.iter().filter(|p| p.zone_id == zone) {
+                        desired.push((work.clone(), pos));
+                    }
+                }
+            }
+        } else if task.kind() == 9
+            && task.movie_id > 0
+            && visit.work_objects.playing_movies.insert((row.id, task.id))
+        {
+            frames.push(
+                S_PLAY_MOVIE {
+                    Movie: task.movie_id,
+                }
+                .encode()?,
+            );
+        }
+    }
+
+    // Despawn work objects no longer needed.
+    let mut retained = Vec::new();
+    for existing in visit.work_objects.visible.drain(..) {
+        if let Some(pos) = desired.iter().position(|(t, p)| {
+            t.template_id == existing.template.template_id && *p == existing.position
+        }) {
+            desired.remove(pos);
+            retained.push(existing);
+        } else {
+            if visit
+                .work_objects
+                .active
+                .as_ref()
+                .is_some_and(|a| a.game_id == existing.game_id)
+            {
+                visit.work_objects.active = None;
+            }
+            frames.push(
+                S_DESPAWN_WORKOBJECT {
+                    GameId: existing.game_id,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+    }
+    visit.work_objects.visible = retained;
+
+    // Spawn newly required work objects.
+    for (template, position) in desired {
+        let game_id = NEXT_WORK_ID.fetch_add(1, Ordering::Relaxed);
+        frames.push(
+            S_SPAWN_WORKOBJECT {
+                GameId: game_id,
+                TemplateId: template.template_id,
+                X: position.x,
+                Y: position.y,
+                Z: position.z,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+        frames.push(
+            S_SET_WORKOBJECT {
+                GameId: game_id,
+                State: 2,
+            }
+            .encode()?,
+        );
+        visit.work_objects.visible.push(VisibleWork {
+            game_id,
+            template,
+            position,
+            in_use: false,
+        });
+    }
+
+    Ok(frames)
+}
+
+pub async fn dispatch(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Vec<Vec<u8>>> {
+    if code == opcode::C_PREPARE_WORKOBJECT {
+        if visit.vitals().hp <= 0 || visit.work_objects.active.is_some() {
+            return Ok(Vec::new());
+        }
+        let req = C_PREPARE_WORKOBJECT::decode(packet)?;
+        let (zone, xyz) = visit.location();
+        let user = visit.game_id();
+        let Some(work) = visit
+            .work_objects
+            .visible
+            .iter_mut()
+            .find(|w| w.game_id == req.GameId && !w.in_use)
+        else {
+            return Ok(Vec::new());
+        };
+        if !in_range(zone, xyz, work.position) {
+            return Ok(Vec::new());
+        }
+        work.in_use = true;
+        let prepare_ms = work.template.prepare_ms.min(30_000);
+        let start_script = work.template.start_script_id;
+        let social = work.template.social_motion_id;
+        let game_id = work.game_id;
+        visit.work_objects.active = Some(ActivePrepare {
+            game_id,
+            deadline: Instant::now() + Duration::from_millis(prepare_ms),
+        });
+        let mut frames = vec![
+            S_SET_WORKOBJECT {
+                GameId: game_id,
+                State: 1,
+            }
+            .encode()?,
+            S_PREPARE_WORKOBJECT {
+                User: user,
+                WorkObject: game_id,
+            }
+            .encode()?,
+        ];
+        if start_script > 0 {
+            frames.push(
+                S_START_ACTION_SCRIPT {
+                    GameId: game_id,
+                    ScriptId: start_script,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+        if social > 0 {
+            frames.push(
+                S_SOCIAL {
+                    Target: user,
+                    Animation: social as u32,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+        return Ok(frames);
+    }
+
+    if code == opcode::C_END_MOVIE {
+        let req = C_END_MOVIE::decode(packet)?;
+        let owner = visit.character().Id;
+        let rules = catalog.clone();
+        let advanced = with_database(db.clone(), move |store| {
+            let rows = store.quest_journal(owner).map_err(io::Error::other)?;
+            let mut changed = false;
+            for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
+                let Some(quest) = rules.quest(row.id) else {
+                    continue;
+                };
+                let Some(task) = quest.task(row.step) else {
+                    continue;
+                };
+                if task.kind() != 9 || task.movie_id != req.Movie {
+                    continue;
+                }
+                let next_task = task
+                    .next_id
+                    .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
+                let (next_step, next_count) = next_task
+                    .map(|t| (t.id, t.target_count().unwrap_or(0)))
+                    .unwrap_or((0, 0));
+                let complete = next_task.is_none() && quest.auto_complete;
+                if store
+                    .advance_quest(
+                        owner,
+                        row.id,
+                        task.id,
+                        &QuestTransition {
+                            next_step,
+                            next_target_count: next_count,
+                            complete,
+                            effects: QuestEffects::default(),
+                        },
+                    )
+                    .map_err(io::Error::other)?
+                    .is_some()
+                {
+                    changed = true;
+                }
+            }
+            Ok(changed)
+        })
+        .await?;
+        let mut frames = Vec::new();
+        if advanced {
+            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+            frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
+            frames.extend(sync(db, catalog, visit).await?);
+        }
+        return Ok(frames);
+    }
+
+    Ok(Vec::new())
+}
+
+pub async fn tick(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let Some(active) = visit.work_objects.active.take() else {
+        return Ok(Vec::new());
+    };
+    let (zone, xyz) = visit.location();
+    let user = visit.game_id();
+    let Some(index) = visit
+        .work_objects
+        .visible
+        .iter()
+        .position(|w| w.game_id == active.game_id)
+    else {
+        return Ok(Vec::new());
+    };
+    let (template, position) = {
+        let work = &mut visit.work_objects.visible[index];
+        work.in_use = false;
+        (work.template.clone(), work.position)
+    };
+    let can_finish = visit.vitals().hp > 0 && in_range(zone, xyz, position);
+    let mut frames = vec![
+        S_PREPARE_DONE_WORKOBJECT {
+            User: user,
+            WorkObject: active.game_id,
+            Success: can_finish,
+        }
+        .encode()?,
+    ];
+    if template.social_motion_id > 0 {
+        frames.push(S_SOCIAL_CANCEL { Target: user }.encode()?);
+    }
+    if can_finish {
+        if template.end_script_id > 0 {
+            frames.push(
+                S_START_ACTION_SCRIPT {
+                    GameId: active.game_id,
+                    ScriptId: template.end_script_id,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+        let owner = visit.character().Id;
+        let rules = catalog.clone();
+        let work_id = template.template_id;
+        let grant_items = template.grant_items.clone();
+        let dest = template.destination;
+        let heading = template.teleport_heading.unwrap_or(visit.heading());
+        let (changed, inventory_changed) = with_database(db.clone(), move |store| {
+            let rows = store.quest_journal(owner).map_err(io::Error::other)?;
+            let mut changed = false;
+            let mut inv_changed = false;
+            for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
+                let Some(quest) = rules.quest(row.id) else {
+                    continue;
+                };
+                let Some(task) = quest.task(row.step) else {
+                    continue;
+                };
+                let credits = task.work_object_credits(work_id);
+                if credits.is_empty() {
+                    continue;
+                }
+                let next_task = task
+                    .next_id
+                    .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
+                let (next_step, next_count) = next_task
+                    .map(|t| (t.id, t.target_count().unwrap_or(0)))
+                    .unwrap_or((0, 0));
+                let complete = next_task.is_none() && quest.auto_complete;
+                let items: Vec<QuestItemChange> = grant_items
+                    .iter()
+                    .filter(|i| i.item_id != 0 && i.amount > 0)
+                    .map(|i| QuestItemChange {
+                        item: i.item_id,
+                        amount: i.amount,
+                        restore_missing: false,
+                    })
+                    .collect();
+                let travel = dest.map(|d| QuestTravel {
+                    zone: d.zone_id,
+                    xyz: [d.x, d.y, d.z],
+                    heading,
+                });
+                let transition = QuestTransition {
+                    next_step,
+                    next_target_count: next_count,
+                    complete,
+                    effects: QuestEffects {
+                        items,
+                        travel,
+                        ..Default::default()
+                    },
+                };
+                if let Some(saved) = store
+                    .record_objectives(owner, row.id, task.id, &credits, &transition)
+                    .map_err(io::Error::other)?
+                {
+                    changed = true;
+                    inv_changed |= saved.step != task.id && !transition.effects.items.is_empty();
+                }
+            }
+            Ok((changed, inv_changed))
+        })
+        .await?;
+        if inventory_changed {
+            frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+        }
+        if changed {
+            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+            frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
+            if let Some(dest) = dest {
+                frames.extend(visit.teleport_to(
+                    dest.zone_id,
+                    [dest.x, dest.y, dest.z],
+                    heading,
+                )?);
+                return Ok(frames);
+            }
+            frames.extend(sync(db, catalog, visit).await?);
+        }
+    }
+    if visit
+        .work_objects
+        .visible
+        .iter()
+        .any(|w| w.game_id == active.game_id)
+    {
+        frames.push(
+            S_SET_WORKOBJECT {
+                GameId: active.game_id,
+                State: 2,
+            }
+            .encode()?,
+        );
+    }
+    Ok(frames)
+}
+
+fn in_range(zone: i32, xyz: [f32; 3], pos: QuestPosition) -> bool {
+    if zone != pos.zone_id {
+        return false;
+    }
+    let dx = xyz[0] - pos.x;
+    let dy = xyz[1] - pos.y;
+    let dz = xyz[2] - pos.z;
+    dx * dx + dy * dy + dz * dz <= WORK_RANGE_SQ
+}

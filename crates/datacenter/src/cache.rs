@@ -102,7 +102,7 @@ struct CompanionRegistration {
     template: Option<ActorTemplate>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestNpc {
     pub hunting_zone_id: u16,
@@ -143,7 +143,7 @@ pub struct QuestPosition {
     pub z: f32,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestWorkObject {
     pub template_id: i32,
@@ -201,12 +201,12 @@ pub struct JournalTask {
     pub arrival_heading: Option<i16>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct QuestCollectionEntry {
-    template_id: i32,
+pub(crate) struct QuestCollectionEntry {
+    pub(crate) template_id: i32,
     #[serde(default, deserialize_with = "null_to_default")]
-    locations: Vec<QuestPosition>,
+    pub(crate) locations: Vec<QuestPosition>,
 }
 
 #[derive(Deserialize)]
@@ -226,7 +226,7 @@ struct JournalObjective {
     territory_id: i32,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestReward {
     pub exp: i64,
@@ -235,7 +235,7 @@ pub struct QuestReward {
     pub items: Vec<QuestRewardItem>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestRewardItem {
     pub item_id: u32,
@@ -243,7 +243,7 @@ pub struct QuestRewardItem {
     pub character_class: Option<i32>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestItemAmount {
     pub item_id: u32,

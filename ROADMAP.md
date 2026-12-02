@@ -38,7 +38,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Generate Rust runtime item metadata and class skill grants from a full extraction. Verify deterministic output and compare the tables with the GF revision 387463 cache. [Runtime catalog generation](docs/ARCHITECTURE.md#runtime-catalog-generation)
 - [x] Generate player skill definitions, NPC attacks and the template skill index in Rust. Preserve eligible NPC attacks beyond the former eight-entry limit.
 - [x] Generate NPC templates, standard spawn tables and ambient placements in Rust. Verify localization, quest phase fields, coordinates, headings and patrol points against the GF cache.
-- [ ] Port generation of quests, work objects, quest collections, equipment statistics, shops and world content.
+- [x] Generate quests, work objects, quest collections and teleport records in Rust and list unsupported quest tasks. Verify parity against the GF cache and exercise the opening quest from the generated catalog over encrypted loopback.
+- [ ] Port generation of equipment statistics, shops and the remaining world content tables.
 - [ ] Add interpretation and reference audits, compatibility metadata, validation, version diffs and extraction/loading benchmarks. Evaluate XML export, compact catalogs, parallel processing and incremental builds.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 

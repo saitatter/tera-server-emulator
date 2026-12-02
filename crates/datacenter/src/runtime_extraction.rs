@@ -8,6 +8,8 @@ use std::{
 use crate::{Document, Element, ItemCatalog, Value, cache::SkillGrant};
 
 pub(crate) mod combat_skills;
+pub(crate) mod quest_objects;
+pub(crate) mod quests;
 pub(crate) mod world_npcs;
 
 struct Attributes(Vec<(String, Value)>);
@@ -103,6 +105,18 @@ fn rows(doc: &Document, sheet_name: &str, mut visit: impl FnMut(Attributes)) -> 
     Ok(())
 }
 
+fn read_position<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Option<[f32; 3]> {
+    let mut position = [0.0; 3];
+    for coordinate in &mut position {
+        let value = parts.next()?.trim().parse::<f32>().ok()?;
+        if !value.is_finite() {
+            return None;
+        }
+        *coordinate = value;
+    }
+    Some(position)
+}
+
 pub(crate) fn items(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
     let mut levels = HashMap::new();
     rows(doc, "EquipmentData", |row| {
@@ -140,7 +154,7 @@ pub(crate) fn items(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
     })
 }
 
-fn selector(row: &Attributes) -> Option<(i32, i32, i32)> {
+fn class_index(class: &str) -> Option<i32> {
     const CLASSES: [&str; 13] = [
         "warrior",
         "lancer",
@@ -156,13 +170,18 @@ fn selector(row: &Attributes) -> Option<(i32, i32, i32)> {
         "assassin",
         "glaiver",
     ];
+    CLASSES
+        .iter()
+        .position(|name| class.eq_ignore_ascii_case(name))
+        .map(|index| index as i32)
+}
+
+fn selector(row: &Attributes) -> Option<(i32, i32, i32)> {
     let class = row.text("class").trim();
     let class = if class.eq_ignore_ascii_case("common") {
         -1
     } else {
-        CLASSES
-            .iter()
-            .position(|name| class.eq_ignore_ascii_case(name))? as i32
+        class_index(class)?
     };
     let race = match row.text("race").trim().to_ascii_lowercase().as_str() {
         "human" => 0,

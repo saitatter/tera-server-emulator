@@ -60,7 +60,7 @@ cargo run -p tera-datacenter --release --locked -- extract --input "<client-Data
 
 Omit `--sheet` for a full export. Use a new directory under the ignored `data/` directory. A full export includes the unpacked image and can use several gigabytes. The file format and inventory reports are described in [DataCenter extraction](docs/ARCHITECTURE.md#datacenter-extraction).
 
-Generate the Rust item metadata, skill and NPC tables from a full export:
+Generate the Rust item metadata, skill, NPC and quest tables from a full export:
 
 ```powershell
 cargo run -p tera-datacenter --release --locked -- extract --input "<client-DataCenter-path>" --output data/extracted-115

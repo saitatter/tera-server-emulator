@@ -1,12 +1,20 @@
 # Session Handoff
 
+## Gameplay Fidelity v3: native quest and work-object catalog (2026-12-02)
+
+The Rust catalog now generates `quests.json`, `work_objects.json`, `quest_collections.json`, `teleports.json` and `unsupported_quests.json`. GF revision `387463` matches the local schema 31 cache for all four gameplay tables after normalizing omitted defaults. The separate report inventories 2,822 unsupported tasks by quest ID, task ID and source task name. Repeating generation produced byte-identical output. [Verification counts](STATUS.md#rust-datacenter-extraction)
+
+The Rust build, formatting, Clippy with warnings denied and all 50 Rust tests passed. The .NET solution built without warnings and all 71 tests passed. A disposable headless Rust server used the generated catalog directory directly and answered HTTP 200 on `/api/status`. An encrypted client accepted the opening journal snapshot, contacted the guide and completed work object `81809`. SQLite retained quest `59901` at task 3. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)
+
+Continue with native generation of equipment statistics and shop tables. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+
 ## Gameplay Fidelity v3: native NPC templates and spawns (2026-12-02)
 
 The Rust catalog now generates `npcs.tsv`, `spawns.tsv` and `ambient_npcs.json`. Verified revision `387463` matches the local schema 31 cache for 25,979 NPC templates, 42,002 standard spawns and 494 ambient placements. The ambient comparison includes headings and binary32 patrol coordinates. The manifest found zero standard spawns without a matching template. [Verification counts](STATUS.md#rust-datacenter-extraction)
 
 Rust formatting, workspace build, Clippy with warnings denied and all 49 Rust tests passed. The .NET solution built without warnings and all 71 tests passed. A disposable headless Rust server loaded the nine generated files with the remaining schema 31 tables and returned HTTP 200 on `/api/status` with the client image absent. Desktop verification remains open.
 
-Continue with native generation of quests, work objects and quest collections. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3) for the remaining milestones.
 
 ## Gameplay Fidelity v3: native player and NPC skill catalog (2026-12-02)
 

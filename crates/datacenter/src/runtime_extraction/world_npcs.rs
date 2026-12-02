@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::{Document, Element, QuestPosition, Value};
 
-use super::{fields, first_child, rows, sheets};
+use super::{fields, first_child, read_position, rows, sheets};
 
 type NpcKey = (i32, i32);
 
@@ -259,18 +259,6 @@ fn read_spawns(doc: &Document) -> io::Result<BTreeMap<i32, Vec<Placement>>> {
         })?;
     }
     Ok(spawns)
-}
-
-fn read_position<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Option<[f32; 3]> {
-    let mut position = [0.0; 3];
-    for coordinate in &mut position {
-        let value = parts.next()?.trim().parse::<f32>().ok()?;
-        if !value.is_finite() {
-            return None;
-        }
-        *coordinate = value;
-    }
-    Some(position)
 }
 
 fn distance_squared(a: [f32; 3], b: [f32; 3]) -> f32 {

@@ -1,0 +1,893 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    io,
+};
+
+use serde::{Serialize, Serializer};
+
+use crate::{
+    Document, Element, QuestNpc, QuestPosition, QuestReward, QuestRewardItem, Value,
+    cache::QuestItemAmount,
+};
+
+use super::{fields, first_child, read_position, sheets};
+
+#[derive(Clone, Copy)]
+struct Node<'a> {
+    doc: &'a Document,
+    element: Option<Element<'a>>,
+}
+
+impl<'a> Node<'a> {
+    fn new(doc: &'a Document, element: Element<'a>) -> Self {
+        Self {
+            doc,
+            element: Some(element),
+        }
+    }
+
+    fn child(self, name: &str) -> io::Result<Self> {
+        Ok(Self {
+            element: first_child(self.doc, self.element, name)?,
+            ..self
+        })
+    }
+
+    fn children(self) -> io::Result<impl Iterator<Item = Self>> {
+        let children = self
+            .element
+            .map(|element| self.doc.children(element))
+            .transpose()?;
+        Ok(children
+            .into_iter()
+            .flatten()
+            .map(move |element| Self::new(self.doc, element)))
+    }
+
+    fn named_children(self, name: &str) -> io::Result<Vec<Self>> {
+        let mut rows = Vec::new();
+        for child in self.children()? {
+            if child.name()? == name {
+                rows.push(child);
+            }
+        }
+        Ok(rows)
+    }
+
+    fn name(self) -> io::Result<String> {
+        self.element
+            .map(|element| self.doc.name(element))
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    fn value(self, key: &str) -> io::Result<String> {
+        let attrs = fields(self.doc, self.element)?;
+        Ok(match attrs.value(key) {
+            Some(Value::Text(s)) => s.clone(),
+            Some(Value::Integer(value)) => value.to_string(),
+            Some(Value::Float(value)) => value.to_string(),
+            Some(Value::Bool(value)) => if *value { "True" } else { "False" }.into(),
+            None => String::new(),
+        })
+    }
+
+    fn number<T: std::str::FromStr>(self, key: &str) -> io::Result<Option<T>> {
+        Ok(self.value(key)?.trim().parse().ok())
+    }
+
+    fn text(self, child: &str) -> io::Result<String> {
+        self.child(child)?.value("__value__")
+    }
+
+    fn number_at(self, child: &str) -> io::Result<i32> {
+        Ok(self.child(child)?.number("__value__")?.unwrap_or(0))
+    }
+
+    fn npc(self, child: &str) -> io::Result<Option<QuestNpc>> {
+        Ok(npc_pair(&self.text(child)?))
+    }
+}
+
+fn pair<A: std::str::FromStr, B: std::str::FromStr>(value: &str) -> Option<(A, B)> {
+    let (a, b) = value.split_once(',')?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+fn npc_pair(value: &str) -> Option<QuestNpc> {
+    let (hunting_zone_id, template_id) = pair(value)?;
+    (hunting_zone_id != 0 && template_id != 0).then_some(QuestNpc {
+        hunting_zone_id,
+        template_id,
+    })
+}
+
+fn position(zone_id: i32, text: &str) -> Option<QuestPosition> {
+    let mut parts = text.split(',');
+    let xyz @ [x, y, z] = read_position(&mut parts)?;
+    (parts.next().is_none()
+        && xyz
+            .into_iter()
+            .all(|coordinate| coordinate.abs() <= 1_000_000.0))
+    .then_some(QuestPosition { zone_id, x, y, z })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+enum Kind {
+    #[default]
+    Unsupported,
+    VisitNpc,
+    Kill,
+    WorkObject,
+    DeliverWorkSample,
+    Gather,
+    UseItem,
+    DeliverItem,
+    ReachArea,
+}
+
+impl Serialize for Kind {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(*self as u8)
+    }
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Objective {
+    targets: Vec<QuestNpc>,
+    required_count: i32,
+    work_object_id: i32,
+    collection_id: i32,
+    item_id: u32,
+    territory_id: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Area {
+    zone_id: i32,
+    territory_id: i32,
+    fence: Vec<QuestPosition>,
+    min_z: f32,
+    max_z: f32,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Task {
+    id: i32,
+    next_id: Option<i32>,
+    kind: Kind,
+    objectives: Vec<Objective>,
+    position: Option<QuestPosition>,
+    sample_name: Option<String>,
+    dialog_text_id: i32,
+    area: Option<Area>,
+    reward_group: i32,
+    consumed_items: Vec<QuestItemAmount>,
+    granted_items: Vec<QuestItemAmount>,
+    restored_items: Vec<QuestItemAmount>,
+    complete_abnormality_id: u32,
+    #[serde(skip)]
+    source_task_name: String,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct Quest {
+    quest_id: i32,
+    start_npc: Option<QuestNpc>,
+    tasks: Vec<Task>,
+    title: Option<String>,
+    required_quest_id: i32,
+    is_mission: bool,
+    offer_text_id: i32,
+    requires_explicit_start: bool,
+    rewards: Vec<Option<QuestReward>>,
+}
+
+impl Quest {
+    pub(super) fn work_destination(
+        &self,
+        template_id: i32,
+        tasks: std::ops::RangeInclusive<i32>,
+        zone_id: i32,
+    ) -> Option<QuestPosition> {
+        let mut task = self.tasks.iter().find(|task| {
+            task.kind == Kind::WorkObject
+                && tasks.contains(&task.id)
+                && task
+                    .objectives
+                    .iter()
+                    .any(|goal| goal.work_object_id == template_id)
+        })?;
+        while let Some(next) = task.next_id.filter(|id| *id > task.id) {
+            task = self.tasks.iter().find(|task| task.id == next)?;
+            if let Some(position) = task.position {
+                return (position.zone_id == zone_id).then_some(position);
+            }
+            if task.kind != Kind::Unsupported {
+                break;
+            }
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Dialogue {
+    id: i32,
+    speaker: Option<QuestNpc>,
+    has_previous: bool,
+}
+
+struct Reader<'a> {
+    strings: HashMap<i32, String>,
+    dialogues: HashMap<(i32, i32), Vec<Dialogue>>,
+    compensation: HashMap<i32, Vec<Node<'a>>>,
+    tutorial_fence: Vec<QuestPosition>,
+    sticky_grass_recipe: Option<Vec<QuestItemAmount>>,
+}
+
+pub(crate) fn read(doc: &Document) -> io::Result<BTreeMap<i32, Quest>> {
+    let mut strings = HashMap::new();
+    for sheet in sheets(doc, "StrSheet_Quest")? {
+        for row in doc.children(sheet)? {
+            let node = Node::new(doc, row);
+            let attrs = fields(doc, Some(row))?;
+            if let Some(id) = node.number("id")?
+                && let Some(Value::Text(text)) = attrs.value("string")
+            {
+                strings.entry(id).or_insert_with(|| text.clone());
+            }
+        }
+    }
+    let mut dialogues = HashMap::<_, Vec<_>>::new();
+    for sheet in sheets(doc, "QuestDialog")? {
+        let sheet = Node::new(doc, sheet);
+        let key = (
+            sheet.number("huntingZoneId")?.unwrap_or(0),
+            sheet.number("id")?.unwrap_or(0),
+        );
+        for row in sheet.named_children("Text")? {
+            if row.child("Page")?.element.is_some() {
+                let zone = row.number("huntingZoneId")?;
+                let template = row.number("villagerId")?;
+                dialogues.entry(key).or_default().push(Dialogue {
+                    id: row.number("id")?.unwrap_or(0),
+                    speaker: zone
+                        .zip(template)
+                        .map(|(hunting_zone_id, template_id)| QuestNpc {
+                            hunting_zone_id,
+                            template_id,
+                        }),
+                    has_previous: row.number::<i32>("prevId")?.is_some_and(|id| id > 0),
+                });
+            }
+        }
+    }
+    let mut compensation = HashMap::<_, Vec<_>>::new();
+    for sheet in sheets(doc, "QuestCompensationData")? {
+        for row in Node::new(doc, sheet).children()? {
+            let group = compensation
+                .entry(row.number("questId")?.unwrap_or(0))
+                .or_default();
+            group.extend(row.named_children("Compensation")?);
+        }
+    }
+    let reader = Reader {
+        strings,
+        dialogues,
+        compensation,
+        tutorial_fence: tutorial_fence(doc)?,
+        sticky_grass_recipe: sticky_grass_recipe(doc)?,
+    };
+    let mut quests = BTreeMap::new();
+    for sheet in sheets(doc, "Quest")? {
+        let sheet = Node::new(doc, sheet);
+        if let Some(id) = sheet.number("id")?.filter(|&id| id > 0) {
+            quests.insert(id, reader.quest(sheet, id)?);
+        }
+    }
+    Ok(quests)
+}
+
+impl Reader<'_> {
+    fn resolve_string(&self, reference: &str) -> Option<String> {
+        let id = reference
+            .strip_prefix("@quest:")?
+            .trim()
+            .parse::<i32>()
+            .ok()?;
+        self.strings.get(&id).cloned()
+    }
+
+    fn quest(&self, sheet: Node<'_>, quest_id: i32) -> io::Result<Quest> {
+        let header = sheet.child("Header")?;
+        let start = header.child("발생조건")?;
+        let mut explicit_start = false;
+        for child in start.children()? {
+            if child.name()? != "NPC대화"
+                && (child.children()?.next().is_some() || !child.value("__value__")?.is_empty())
+            {
+                explicit_start = true;
+                break;
+            }
+        }
+        let dialogue = self
+            .dialogues
+            .get(&(quest_id / 100, quest_id % 100))
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let mut tasks = Vec::new();
+        for node in sheet.child("Tasks")?.named_children("Task")? {
+            if let Some(id) = node.number("id")?.filter(|&id| id > 0) {
+                tasks.push(self.task(node, quest_id, id)?);
+            }
+        }
+        tasks.sort_by_key(|task| task.id);
+        if quest_id == 59902
+            && let Some(ingredients) = &self.sticky_grass_recipe
+        {
+            apply_sticky_grass_actions(&mut tasks, ingredients);
+        }
+        let sample_deliveries: HashSet<_> = tasks
+            .iter()
+            .filter(|task| {
+                task.kind == Kind::WorkObject
+                    && task
+                        .objectives
+                        .iter()
+                        .map(|goal| i64::from(goal.required_count))
+                        .sum::<i64>()
+                        == 1
+            })
+            .filter_map(|task| task.next_id)
+            .collect();
+        let mut used = HashSet::new();
+        for task in &mut tasks {
+            if task.kind == Kind::DeliverWorkSample && !sample_deliveries.contains(&task.id) {
+                task.kind = Kind::Unsupported;
+                task.objectives.clear();
+            }
+            if let Some(speaker) = task.objectives.iter().flat_map(|goal| &goal.targets).next() {
+                task.dialog_text_id = dialogue
+                    .iter()
+                    .filter(|row| row.speaker == Some(*speaker) && row.id > 1)
+                    .min_by_key(|row| (used.contains(&row.id), !row.has_previous, row.id))
+                    .map_or(0, |row| row.id);
+                used.insert(task.dialog_text_id);
+            }
+        }
+        let mut rewards = Vec::new();
+        for &reward in self.compensation.get(&quest_id).into_iter().flatten() {
+            rewards.push(read_reward(reward)?);
+        }
+        Ok(Quest {
+            quest_id,
+            start_npc: start.npc("NPC대화")?,
+            tasks,
+            title: self.resolve_string(&header.text("Quest제목")?),
+            required_quest_id: prerequisite(header.child("수행조건")?)?,
+            is_mission: header.text("퀘스트종류")? == "미션",
+            offer_text_id: i32::from(dialogue.iter().any(|row| row.id == 1)),
+            requires_explicit_start: explicit_start,
+            rewards,
+        })
+    }
+
+    fn task(&self, node: Node<'_>, quest_id: i32, id: i32) -> io::Result<Task> {
+        let header = node.child("Header")?;
+        let body = node.child("Body")?;
+        let next = header.text("다음Task")?;
+        let next_id = match next.as_str() {
+            "" | "0" => None,
+            value => Some(
+                value
+                    .trim()
+                    .parse::<i32>()
+                    .ok()
+                    .filter(|&id| id > 0)
+                    .unwrap_or(-1),
+            ),
+        };
+        let zone = header.number_at("ContinentId")?;
+        let task_position = if zone > 0 {
+            position(zone, &header.text("Pos")?)
+        } else {
+            None
+        };
+        let name = header.text("이름")?;
+        let area = if quest_id == 59904
+            && id == 3
+            && name == "PC이동Task"
+            && task_position.is_some_and(|pos| pos.zone_id == 9827)
+            && self.tutorial_fence.len() >= 3
+            && body.text("목표지역")? == "827,82700501"
+            && body.text("제한시간")? == "0,0"
+        {
+            Some(Area {
+                zone_id: zone,
+                territory_id: 82700501,
+                fence: self.tutorial_fence.clone(),
+                min_z: self
+                    .tutorial_fence
+                    .iter()
+                    .map(|point| point.z)
+                    .fold(f32::INFINITY, f32::min)
+                    - 230.0,
+                max_z: self
+                    .tutorial_fence
+                    .iter()
+                    .map(|point| point.z)
+                    .fold(f32::NEG_INFINITY, f32::max)
+                    + 200.0,
+            })
+        } else {
+            None
+        };
+        let (kind, objectives) =
+            if progress_conditions(body, matches!(name.as_str(), "사냥Task" | "그룹사냥Task"))?
+            {
+                (Kind::Unsupported, Vec::new())
+            } else {
+                task_objectives(body, &name, area.as_ref())?
+            };
+        let kind = if objectives.is_empty() {
+            Kind::Unsupported
+        } else {
+            kind
+        };
+        Ok(Task {
+            id,
+            next_id,
+            kind,
+            position: task_position,
+            sample_name: if kind == Kind::DeliverWorkSample {
+                self.resolve_string(&body.text("Flag아이템이름")?)
+            } else {
+                None
+            },
+            dialog_text_id: 0,
+            area,
+            reward_group: body.number_at("보상")?,
+            consumed_items: Vec::new(),
+            granted_items: if kind == Kind::Gather {
+                vec![QuestItemAmount {
+                    item_id: objectives[0].item_id,
+                    amount: 1,
+                }]
+            } else {
+                Vec::new()
+            },
+            restored_items: Vec::new(),
+            complete_abnormality_id: body.number_at("완료시이상상태적용")?.max(0) as u32,
+            objectives,
+            source_task_name: name,
+        })
+    }
+}
+
+fn prerequisite(conditions: Node<'_>) -> io::Result<i32> {
+    let mut entries = conditions.child("선행퀘스트")?.children()?;
+    let Some(entry) = entries.next().filter(|_| entries.next().is_none()) else {
+        return Ok(0);
+    };
+    let Some((group, index)) = pair::<i32, i32>(&entry.text("퀘스트Id")?) else {
+        return Ok(0);
+    };
+    Ok(
+        if (1..=9999).contains(&group) && (1..=99).contains(&index) {
+            group * 100 + index
+        } else {
+            0
+        },
+    )
+}
+
+fn progress_conditions(body: Node<'_>, kill: bool) -> io::Result<bool> {
+    for node in body.child("진행조건")?.children()? {
+        if node.children()?.next().is_some() {
+            return Ok(true);
+        }
+        match (node.name()?.as_str(), node.value("__value__")?.as_str()) {
+            (_, "") | ("제한시간", "0,0") => {}
+            ("사냥인원", "혼자") if kill => {}
+            _ => return Ok(true),
+        }
+    }
+    Ok(false)
+}
+
+fn read_objectives<'a>(
+    container: Node<'a>,
+    read: impl Fn(Node<'a>) -> io::Result<Option<Objective>>,
+) -> io::Result<Vec<Objective>> {
+    let mut objectives = Vec::new();
+    for row in container.children()? {
+        let Some(objective) = read(row)? else {
+            return Ok(Vec::new());
+        };
+        objectives.push(objective);
+    }
+    Ok(objectives)
+}
+
+fn task_objectives(
+    body: Node<'_>,
+    name: &str,
+    area: Option<&Area>,
+) -> io::Result<(Kind, Vec<Objective>)> {
+    let result = match name {
+        "사냥Task" => (
+            Kind::Kill,
+            read_objectives(body.child("몬스터지정")?, |node| {
+                let count = node.number_at("사냥마리수")?;
+                Ok(node
+                    .npc("몬스터Id")?
+                    .filter(|_| count > 0)
+                    .map(|npc| Objective {
+                        targets: vec![npc],
+                        required_count: count,
+                        ..Objective::default()
+                    }))
+            })?,
+        ),
+        "그룹사냥Task" => (
+            Kind::Kill,
+            read_objectives(body.child("몬스터그룹")?, |node| {
+                let count = node.number_at("사냥마리수")?;
+                let mut seen = HashSet::new();
+                let mut targets = Vec::new();
+                for entry in node.child("몬스터지정")?.children()? {
+                    let Some(target) = entry.npc("몬스터Id")? else {
+                        return Ok(None);
+                    };
+                    if seen.insert(target) {
+                        targets.push(target);
+                    }
+                }
+                Ok((count > 0 && !targets.is_empty()).then_some(Objective {
+                    targets,
+                    required_count: count,
+                    ..Objective::default()
+                }))
+            })?,
+        ),
+        "방문Task" => {
+            let mut groups = body.child("방문그룹")?.children()?;
+            let target = match (groups.next(), groups.next()) {
+                (Some(group), None) if group.children()?.count() == 1 => group.npc("NPCId")?,
+                _ => None,
+            };
+            (
+                Kind::VisitNpc,
+                target
+                    .into_iter()
+                    .map(|npc| Objective {
+                        targets: vec![npc],
+                        required_count: 1,
+                        ..Objective::default()
+                    })
+                    .collect(),
+            )
+        }
+        "오브젝트동작Task" => (
+            Kind::WorkObject,
+            read_objectives(body.child("오브젝트지정")?, |node| {
+                let work_object_id = node.number_at("오브젝트Id")?;
+                let required_count = node.number_at("동작횟수")?;
+                Ok(
+                    (work_object_id > 0 && required_count > 0).then_some(Objective {
+                        work_object_id,
+                        required_count,
+                        ..Objective::default()
+                    }),
+                )
+            })?,
+        ),
+        "채집완료Task" => (Kind::Gather, gather(body)?.into_iter().collect()),
+        "아이템사용Task" => (
+            Kind::Unsupported,
+            item_objective(body, None)?.into_iter().collect(),
+        ),
+        "아이템전달Task" => (
+            Kind::Unsupported,
+            if let Some(recipient) = body.npc("대상NPC지정")? {
+                item_objective(body, Some(recipient))?.into_iter().collect()
+            } else {
+                Vec::new()
+            },
+        ),
+        "PC이동Task" => (
+            Kind::ReachArea,
+            area.into_iter()
+                .map(|area| Objective {
+                    territory_id: area.territory_id,
+                    required_count: 1,
+                    ..Objective::default()
+                })
+                .collect(),
+        ),
+        "찔러준아이템전달Task" => {
+            let count = body.number_at("전달수량")?;
+            let objectives = body
+                .npc("대상NPC지정")?
+                .filter(|_| count == 1)
+                .into_iter()
+                .map(|npc| Objective {
+                    targets: vec![npc],
+                    required_count: 1,
+                    ..Objective::default()
+                })
+                .collect();
+            (Kind::DeliverWorkSample, objectives)
+        }
+        _ => (Kind::Unsupported, Vec::new()),
+    };
+    Ok(result)
+}
+
+fn gather(body: Node<'_>) -> io::Result<Option<Objective>> {
+    let timer = body.child("제한시간설정")?.text("제한시간")?;
+    let mut nodes = body.child("채집물지정")?.children()?;
+    let mut rewards = body.child("수집아이템지정")?.children()?;
+    let (Some(node), None, Some(reward), None) =
+        (nodes.next(), nodes.next(), rewards.next(), rewards.next())
+    else {
+        return Ok(None);
+    };
+    let collection_id = node.number_at("콜렉션Id")?;
+    let item = reward.number_at("획득아이템Id")?;
+    Ok((matches!(timer.as_str(), "" | "0,0")
+        && collection_id > 0
+        && item > 0
+        && reward.number_at("목표수량")? == 1)
+        .then_some(Objective {
+            collection_id,
+            item_id: item as u32,
+            required_count: 1,
+            ..Objective::default()
+        }))
+}
+
+fn item_objective(body: Node<'_>, target: Option<QuestNpc>) -> io::Result<Option<Objective>> {
+    let mut rows = body.child("아이템지정")?.children()?;
+    let (Some(row), None) = (rows.next(), rows.next()) else {
+        return Ok(None);
+    };
+    let item = row.number_at("아이템Id")?;
+    Ok(
+        (item > 0 && (target.is_none() || row.number_at("전달수량")? == 1)).then_some(Objective {
+            targets: target.into_iter().collect(),
+            item_id: item as u32,
+            required_count: 1,
+            ..Objective::default()
+        }),
+    )
+}
+
+fn item_amount(node: Node<'_>, id: &str, count: &str) -> io::Result<Option<QuestItemAmount>> {
+    let id = node.number::<i32>(id)?.unwrap_or(0);
+    let amount = node.number::<i32>(count)?.unwrap_or(0);
+    Ok((id > 0 && amount > 0).then_some(QuestItemAmount {
+        item_id: id as u32,
+        amount,
+    }))
+}
+
+fn read_reward(compensation: Node<'_>) -> io::Result<Option<QuestReward>> {
+    for reward in compensation.named_children("CompensationType")? {
+        if reward.value("type")? != "normal" {
+            continue;
+        }
+        let mut items = Vec::new();
+        let selectable = reward.value("itemBag")?.eq_ignore_ascii_case("selectable");
+        for node in reward.named_children("Item")? {
+            let Some(item) = item_amount(node, "templateId", "quantity")? else {
+                continue;
+            };
+            let class = node.value("class")?;
+            let class = class.trim();
+            if class.is_empty()
+                || class.eq_ignore_ascii_case("all")
+                || class.eq_ignore_ascii_case("common")
+            {
+                items.push(QuestRewardItem {
+                    item_id: item.item_id,
+                    amount: item.amount as u32,
+                    character_class: None,
+                });
+                if selectable {
+                    break;
+                }
+            } else if let Some(class) = super::class_index(class) {
+                items.push(QuestRewardItem {
+                    item_id: item.item_id,
+                    amount: item.amount as u32,
+                    character_class: Some(class),
+                });
+            }
+        }
+        return Ok(Some(QuestReward {
+            exp: reward.number::<i64>("exp")?.unwrap_or(0).max(0),
+            money: reward.number::<i64>("gold")?.unwrap_or(0).max(0),
+            items,
+        }));
+    }
+    Ok(None)
+}
+
+fn tutorial_fence(doc: &Document) -> io::Result<Vec<QuestPosition>> {
+    for sheet in sheets(doc, "TerritoryData")? {
+        let sheet = Node::new(doc, sheet);
+        if sheet.number::<i32>("huntingZoneId")? != Some(827) {
+            continue;
+        }
+        for group in sheet.children()? {
+            for list in group.children()? {
+                for territory in list.named_children("Territory")? {
+                    if territory.number::<i32>("id")? == Some(82700501) {
+                        let mut points = Vec::new();
+                        for fence in territory.named_children("Fence")? {
+                            let Some(point) = position(9827, &fence.value("pos")?) else {
+                                return Ok(Vec::new());
+                            };
+                            points.push(point);
+                        }
+                        return Ok(points);
+                    }
+                }
+            }
+        }
+    }
+    Ok(Vec::new())
+}
+
+fn sticky_grass_recipe(doc: &Document) -> io::Result<Option<Vec<QuestItemAmount>>> {
+    for sheet in sheets(doc, "ItemMixData")? {
+        for recipe in Node::new(doc, sheet).children()? {
+            if recipe.number::<i32>("itemMixId")? != Some(801) {
+                continue;
+            }
+            let result = item_amount(recipe.child("Result")?, "successItemId", "successCount")?;
+            if recipe.value("successRate")? != "1"
+                || !matches!(
+                    result,
+                    Some(QuestItemAmount {
+                        item_id: 81253,
+                        amount: 1
+                    })
+                )
+            {
+                return Ok(None);
+            }
+            let mut ingredients = Vec::new();
+            for item in recipe.child("Materials")?.children()? {
+                let Some(entry) = item_amount(item, "itemId", "count")? else {
+                    return Ok(None);
+                };
+                ingredients.push(entry);
+            }
+            return Ok((ingredients.len() == 2
+                && [81251, 81255].iter().all(|id| {
+                    ingredients
+                        .iter()
+                        .any(|entry| entry.item_id == *id && entry.amount == 1)
+                }))
+            .then_some(ingredients));
+        }
+    }
+    Ok(None)
+}
+
+fn apply_sticky_grass_actions(tasks: &mut [Task], ingredients: &[QuestItemAmount]) {
+    let gather = tasks.iter().position(|task| {
+        task.id == 6
+            && task.kind == Kind::Gather
+            && task
+                .objectives
+                .first()
+                .is_some_and(|goal| goal.item_id == 81251)
+            && task.next_id == Some(7)
+    });
+    let step = |id, item, next| {
+        tasks.iter().position(|task| {
+            task.id == id
+                && task.next_id == Some(next)
+                && matches!(task.objectives.as_slice(), [goal] if goal.item_id == item)
+        })
+    };
+    let (Some(gather), Some(usage), Some(delivery)) =
+        (gather, step(7, 81252, 8), step(8, 81253, 9))
+    else {
+        return;
+    };
+    let amount = |item_id| QuestItemAmount { item_id, amount: 1 };
+    for task in tasks
+        .iter_mut()
+        .filter(|task| task.kind == Kind::VisitNpc && matches!(task.id, 4 | 5))
+    {
+        task.granted_items = vec![amount(if task.id == 4 { 81255 } else { 81252 })];
+    }
+    tasks[gather].restored_items = vec![amount(81252), amount(81255)];
+    tasks[usage].kind = Kind::UseItem;
+    tasks[usage].consumed_items = ingredients.to_vec();
+    tasks[usage].granted_items = vec![amount(81253)];
+    tasks[delivery].kind = Kind::DeliverItem;
+    tasks[delivery].consumed_items = vec![amount(81253), amount(81252)];
+}
+
+#[derive(Serialize)]
+pub(crate) struct UnsupportedTask<'a> {
+    quest_id: i32,
+    task_id: i32,
+    source_task_name: &'a str,
+}
+
+pub(crate) fn task_inventory(quests: &BTreeMap<i32, Quest>) -> (usize, Vec<UnsupportedTask<'_>>) {
+    let mut tasks = 0;
+    let mut unsupported = Vec::new();
+    for quest in quests.values() {
+        for task in &quest.tasks {
+            tasks += 1;
+            if task.kind == Kind::Unsupported {
+                unsupported.push(UnsupportedTask {
+                    quest_id: quest.quest_id,
+                    task_id: task.id,
+                    source_task_name: &task.source_task_name,
+                });
+            }
+        }
+    }
+    (tasks, unsupported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_destination_requires_the_declared_zone_and_a_forward_task_link() {
+        let position = QuestPosition {
+            zone_id: 7,
+            x: 10.0,
+            y: 20.0,
+            z: 30.0,
+        };
+        let mut quest = Quest {
+            tasks: vec![
+                Task {
+                    id: 1,
+                    next_id: Some(2),
+                    kind: Kind::WorkObject,
+                    objectives: vec![Objective {
+                        work_object_id: 23,
+                        ..Objective::default()
+                    }],
+                    ..Task::default()
+                },
+                Task {
+                    id: 2,
+                    next_id: Some(3),
+                    ..Task::default()
+                },
+                Task {
+                    id: 3,
+                    position: Some(position),
+                    ..Task::default()
+                },
+            ],
+            ..Quest::default()
+        };
+        assert!(quest.work_destination(23, 1..=1, 7) == Some(position));
+        assert!(quest.work_destination(23, 1..=1, 8).is_none());
+        assert!(quest.work_destination(24, 1..=1, 7).is_none());
+        quest.tasks[1].next_id = Some(1);
+        assert!(quest.work_destination(23, 1..=1, 7).is_none());
+    }
+}

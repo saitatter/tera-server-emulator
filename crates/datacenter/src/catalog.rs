@@ -27,6 +27,14 @@ struct Manifest {
     npc_attack_skills: usize,
     #[serde(flatten)]
     world_npcs: runtime_extraction::world_npcs::Counts,
+    quests: usize,
+    quest_tasks: usize,
+    unsupported_quest_tasks: usize,
+    work_objects: usize,
+    work_object_locations: usize,
+    quest_collections: usize,
+    quest_collection_locations: usize,
+    teleports: usize,
 }
 
 fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usize> {
@@ -54,6 +62,9 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     let skills: BTreeMap<_, _> = runtime_extraction::skills(&document)?.into_iter().collect();
     let combat_skills = runtime_extraction::combat_skills::read(&document)?;
     let world_npcs = runtime_extraction::world_npcs::WorldNpcs::read(&document)?;
+    let quests = runtime_extraction::quests::read(&document)?;
+    let (quest_tasks, unsupported_tasks) = runtime_extraction::quests::task_inventory(&quests);
+    let objects = runtime_extraction::quest_objects::QuestObjects::read(&document, &quests)?;
 
     fs::create_dir(output)?;
     export::write_json(&output.join(ITEM_METADATA_FILE), &items)?;
@@ -63,10 +74,16 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     let template_skill_sets =
         write_template_skills(&output.join("skills.tsv"), &combat_skills.players)?;
     let world_npcs = world_npcs.write(output)?;
+    let quest_rows: Vec<_> = quests.values().collect();
+    export::write_json(&output.join("quests.json"), &quest_rows)?;
+    export::write_json(&output.join("unsupported_quests.json"), &unsupported_tasks)?;
+    export::write_json(&output.join("work_objects.json"), &objects.work_objects)?;
+    export::write_json(&output.join("quest_collections.json"), &objects.collections)?;
+    export::write_json(&output.join("teleports.json"), &objects.teleports)?;
     export::write_json(
         &output.join("catalog_manifest.json"),
         &Manifest {
-            catalog_format_version: 3,
+            catalog_format_version: 4,
             extraction_format_version: source.format_version,
             datacenter_revision: source.datacenter_revision,
             equipment_levels: items.equipment.len(),
@@ -83,6 +100,18 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
                 .map(|group| group.skills.len())
                 .sum(),
             world_npcs,
+            quests: quests.len(),
+            quest_tasks,
+            unsupported_quest_tasks: unsupported_tasks.len(),
+            work_objects: objects.work_objects.len(),
+            work_object_locations: objects.work_locations(),
+            quest_collections: objects.collections.len(),
+            quest_collection_locations: objects
+                .collections
+                .iter()
+                .map(|row| row.locations.len())
+                .sum(),
+            teleports: objects.teleports.len(),
         },
     )
 }

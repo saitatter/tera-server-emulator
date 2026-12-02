@@ -167,6 +167,8 @@ The GF definitions for `59903` and `59904` specify untimed solo kill credit agai
 
 ### Gameplay fidelity evidence
 
+- **Rust-generated quest catalog.** An encrypted loopback run used the generated GF revision `387463` catalog with a disposable database. World entry advertised quest `59901` at task 1. Contact with NPC `599:121` activated work object `81809`. Finishing its interaction moved the journal to task 3 and persisted the step. [Catalog comparison](STATUS.md#rust-datacenter-extraction)
+
 - **Quest `59906`.** `Tera.Codegen probe-quest 59906` on GF DataCenter revision `387463` reports a territory-entry start, a movement task, a movie task, and a teleport task. The movie and teleport bodies carry no effect parameters in that projection. Task 8 has a tracker position in zone `5`. The server can gate a configured movie step on a matching `C_END_MOVIE` and commit a configured teleport. GF effect parameters still need a desktop trace.
 - **Projectiles.** Configured projectile skills send `S_START_USER_PROJECTILE` and `S_END_USER_PROJECTILE` with the same ID. The server verifies one collision, either on an eligible hit report or through its flight timer. The exact GF wire behavior for desktop projectile skills still needs a capture. [Native mapping follow-up](#native-mapping-follow-up)
 - **Native services.** The merchant basket and commit requests are mapped. Companion list and adventure requests have ignored routes. Local service commands exercise merchant settlement, companion registration, summon, despawn, and the broker through encrypted chat. Native panel verification remains open. [Local gameplay rules](ARCHITECTURE.md#local-gameplay-rules)

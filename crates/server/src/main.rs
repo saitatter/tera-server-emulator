@@ -155,6 +155,11 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                             }
                         }
+                        _ = gathering::wait(active.combat.action_deadline()) => {
+                            for reply in combat::tick(active)? {
+                                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                            }
+                        }
                         _ = gathering::wait(abnormality_deadline) => {
                             for reply in active.expire_abnormalities()? {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;

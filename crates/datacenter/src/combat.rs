@@ -9,11 +9,26 @@ use crate::{
     cache::{null_to_default, read_json},
 };
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillAnimSeq {
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub duration_ms: u32,
+    #[serde(default = "default_one_f32")]
+    pub xy_rate: f32,
+    #[serde(default = "default_one_f32")]
+    pub z_rate: f32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub distance: f32,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct PlayerSkill {
     pub template_id: u32,
     pub skill_id: u32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub redirect_skill_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub mp_cost: i32,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -46,6 +61,8 @@ pub struct PlayerSkill {
     pub damage_multiplier: f32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub stage_durations_ms: Vec<i32>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
 }
 
 fn default_one() -> i32 {
@@ -193,20 +210,36 @@ pub struct NpcSpawn {
 #[derive(Default)]
 pub struct CombatCatalog {
     player_skills: HashMap<(u32, u32), PlayerSkill>,
+    cooldown_redirects: HashMap<(u32, u32), PlayerSkill>,
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
 }
 
 impl CombatCatalog {
     pub fn from_cache(directory: &Path) -> io::Result<Self> {
-        let player_skills = read_json::<Vec<PlayerSkill>>(&directory.join("player_skills.json"))?
+        let player_skills: HashMap<(u32, u32), PlayerSkill> =
+            read_json::<Vec<PlayerSkill>>(&directory.join("player_skills.json"))?
+                .into_iter()
+                .map(|skill| ((skill.template_id, skill.skill_id), skill))
+                .collect();
+        let mut redirect_groups: HashMap<(u32, u32), Vec<PlayerSkill>> = HashMap::new();
+        for skill in player_skills.values() {
+            if skill.cooldown_ms > 0 && skill.redirect_skill_id != 0 {
+                redirect_groups
+                    .entry((skill.template_id, skill.redirect_skill_id))
+                    .or_default()
+                    .push(skill.clone());
+            }
+        }
+        let cooldown_redirects = redirect_groups
             .into_iter()
-            .map(|skill| ((skill.template_id, skill.skill_id), skill))
+            .filter_map(|(key, mut group)| (group.len() == 1).then(|| (key, group.remove(0))))
             .collect();
         let npcs = load_npcs_tsv(&directory.join("npcs.tsv"))?;
         let spawns_by_zone = load_spawns_tsv(&directory.join("spawns.tsv"))?;
         Ok(Self {
             player_skills,
+            cooldown_redirects,
             npcs,
             spawns_by_zone,
         })
@@ -263,6 +296,12 @@ impl CombatCatalog {
 
     pub fn player_skill(&self, template_id: u32, skill_id: u32) -> Option<&PlayerSkill> {
         self.player_skills.get(&(template_id, skill_id))
+    }
+
+    pub fn skill_cooldown(&self, template_id: u32, skill_id: u32) -> Option<&PlayerSkill> {
+        self.cooldown_redirects
+            .get(&(template_id, skill_id))
+            .or_else(|| self.player_skill(template_id, skill_id))
     }
 
     pub fn npc(&self, key: QuestNpc) -> Option<&NpcTemplate> {

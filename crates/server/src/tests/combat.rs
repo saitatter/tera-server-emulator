@@ -43,15 +43,32 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     // Character 1 is race=0, gender=0, class=0 => template_id = 10101.
     std::fs::write(
         temp.path().join("player_skills.json"),
-        r#"[{
-            "TemplateId": 10101,
-            "SkillId": 10100,
-            "MpCost": 50,
-            "CooldownMs": 4000,
-            "AttackRange": 300.0,
-            "AttackAngle": 360.0,
-            "DamageMultiplier": 1.0
-        }]"#,
+        r#"[
+            {
+                "TemplateId": 10101,
+                "SkillId": 10100,
+                "MpCost": 50,
+                "CooldownMs": 4000,
+                "AttackRange": 300.0,
+                "AttackAngle": 360.0,
+                "DamageMultiplier": 1.0,
+                "StageDurationsMs": [150]
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10200,
+                "RedirectSkillId": 10201,
+                "CooldownMs": 5000,
+                "IsNonDamaging": true
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10201,
+                "CooldownMs": 0,
+                "IsNonDamaging": true,
+                "StageDurationsMs": [150, 150]
+            }
+        ]"#,
     )
     .unwrap();
 
@@ -122,7 +139,6 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert_eq!((mob_hp.Target, mob_hp.CurHp), (mob.GameId, 0));
     let death = client.receive::<S_DESPAWN_NPC>().await;
     assert_eq!((death.GameId, death.Type), (mob.GameId, 5));
-    client.expect(opcode::S_ACTION_END).await;
     let exp = client.receive::<S_PLAYER_CHANGE_EXP>().await;
     assert_eq!(exp.GainedTotalExp, 120);
 
@@ -138,6 +154,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     // Loot drop spawned.
     let drop_pkt = client.receive::<S_SPAWN_DROPITEM>().await;
     assert_eq!((drop_pkt.Item, drop_pkt.Amount), (777, 3));
+
+    // Action ends asynchronously after stage duration (150ms) so the client can play the animation.
+    client.expect(opcode::S_ACTION_END).await;
 
     // Immediate recast is rejected by cooldown.
     client.send(cast).await;
@@ -169,6 +188,30 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     // Wait for mob respawn (350ms).
     let respawned = client.receive::<S_SPAWN_NPC>().await;
     assert_eq!((respawned.GameId, respawned.MaxHp), (mob.GameId, 100));
+
+    // Redirected skill 10201 resolves parent 10200's 5000ms cooldown and plays both animation stages.
+    let redirected = C_START_SKILL {
+        SkillId: (1u64 << 28) | 10201,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16260.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+    client.send(redirected.clone()).await;
+    let red_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(red_cd.SkillId, (1u64 << 28) | 10200);
+    assert_eq!(red_cd.Milliseconds, 5000);
+    let stage0 = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(stage0.Stage, 0);
+    let stage1 = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(stage1.Stage, 1);
+    let red_end = client.receive::<S_ACTION_END>().await;
+    assert_eq!(red_end.ActionId, stage0.ActionId);
+    client.send(redirected).await;
+    client.expect(opcode::S_CANNOT_START_SKILL).await;
 
     drop(client);
     server.await.unwrap();

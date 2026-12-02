@@ -8,7 +8,7 @@ use std::{
 };
 
 use tera_database::{CharacterProgression, QuestEffects, QuestItemChange};
-use tera_datacenter::{JournalTask, QuestNpc, RuntimeCatalog};
+use tera_datacenter::{JournalTask, QuestNpc, RuntimeCatalog, SkillAnimSeq};
 use tera_protocol::{
     opcode,
     packets::*,
@@ -36,12 +36,28 @@ pub struct CombatState {
     next_hit_id: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct ActiveSkill {
     action_id: u32,
     skill_id: u64,
     origin: [f32; 3],
     stage: u32,
+    next_stage_at: tokio::time::Instant,
+    stage_durations_ms: Vec<i32>,
+    invincible_ms: i32,
+    moving: bool,
+    moves_caster: bool,
+    root_motion_distance: f32,
+    stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+    dest: [f32; 3],
+    target: u64,
+    pressed: bool,
+}
+
+impl CombatState {
+    pub fn action_deadline(&self) -> Option<tokio::time::Instant> {
+        self.active_skill.as_ref().map(|a| a.next_stage_at)
+    }
 }
 
 struct SkillCast {
@@ -51,6 +67,110 @@ struct SkillCast {
     moving: bool,
     dest: [f32; 3],
     target: u64,
+    held_input: bool,
+}
+
+fn to_wire_anim_seq(stages: &[Vec<SkillAnimSeq>], stage_index: usize) -> Vec<ActionStageAnimSeq> {
+    let Some(seqs) = stages.get(stage_index) else {
+        return Vec::new();
+    };
+    if !seqs.iter().any(|s| s.distance.abs() > 0.01) {
+        return Vec::new();
+    }
+    seqs.iter()
+        .map(|s| ActionStageAnimSeq {
+            Duration: s.duration_ms,
+            XyRate: s.xy_rate,
+            ZRate: s.z_rate,
+            Distance: s.distance,
+        })
+        .collect()
+}
+
+fn stage_delay_ms(stage_durations: &[i32], stage_index: usize, invincible_ms: i32) -> u64 {
+    let raw = stage_durations.get(stage_index).copied().unwrap_or(700);
+    let is_last = stage_index + 1 >= stage_durations.len();
+    let effective = if is_last { raw.max(invincible_ms) } else { raw };
+    effective.clamp(150, 4000) as u64
+}
+
+pub fn tick(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let now = tokio::time::Instant::now();
+    let Some(active) = visit.combat.active_skill.as_mut() else {
+        return Ok(Vec::new());
+    };
+    if now < active.next_stage_at {
+        return Ok(Vec::new());
+    }
+    let next_index = (active.stage as usize) + 1;
+    if next_index < active.stage_durations_ms.len() {
+        active.stage = next_index as u32;
+        let delay = stage_delay_ms(&active.stage_durations_ms, next_index, active.invincible_ms);
+        active.next_stage_at = now + Duration::from_millis(delay);
+        let anim_seq = to_wire_anim_seq(&active.stage_anim_seqs, next_index);
+        let skill_id = active.skill_id;
+        let stage = active.stage;
+        let action_id = active.action_id;
+        let moving = active.moving;
+        let dest = active.dest;
+        let target = active.target;
+        let (_, [x, y, z]) = visit.location();
+        let stage_pkt = S_ACTION_STAGE {
+            AnimSeq: anim_seq,
+            GameId: visit.game_id(),
+            X: x,
+            Y: y,
+            Z: z,
+            Heading: visit.heading(),
+            TemplateId: visit.template_id(),
+            SkillId: skill_id,
+            Stage: stage,
+            Speed: 1.0,
+            ProjectileSpeed: 1.0,
+            ActionId: action_id,
+            EffectScale: 1.0,
+            Moving: moving,
+            DestX: dest[0],
+            DestY: dest[1],
+            DestZ: dest[2],
+            Target: target,
+        }
+        .encode()?;
+        visit.broadcast_space_except(&stage_pkt);
+        return Ok(vec![stage_pkt]);
+    }
+
+    let finished = visit.combat.active_skill.take().unwrap();
+    let (_, current_xyz) = visit.location();
+    if finished.moves_caster && dist_sq(finished.origin, current_xyz) < 25.0 {
+        let dest_dist_sq = dist_sq(finished.origin, finished.dest);
+        if (100.0..=800.0 * 800.0).contains(&dest_dist_sq) && is_valid_coord(finished.dest) {
+            visit.set_action_position(finished.dest, visit.heading());
+        } else if (10.0..=800.0).contains(&finished.root_motion_distance.abs()) {
+            let rad = f32::from(visit.heading()) * (std::f32::consts::PI / 32768.0);
+            let end_xyz = [
+                current_xyz[0] + rad.cos() * finished.root_motion_distance,
+                current_xyz[1] + rad.sin() * finished.root_motion_distance,
+                current_xyz[2],
+            ];
+            visit.set_action_position(end_xyz, visit.heading());
+        }
+    }
+    let (_, [x, y, z]) = visit.location();
+    let end = S_ACTION_END {
+        GameId: visit.game_id(),
+        X: x,
+        Y: y,
+        Z: z,
+        Heading: visit.heading(),
+        TemplateId: visit.template_id(),
+        SkillId: finished.skill_id,
+        Type: 0,
+        ActionId: finished.action_id,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&end);
+    Ok(vec![end])
 }
 
 fn encode_action_skill_id(skill_id: u32) -> u64 {
@@ -108,6 +228,7 @@ pub async fn dispatch(
                     moving: req.Moving,
                     dest: [req.DestX, req.DestY, req.DestZ],
                     target: req.Target,
+                    held_input: false,
                 },
             )
             .await
@@ -136,6 +257,7 @@ pub async fn dispatch(
                     moving: false,
                     dest,
                     target,
+                    held_input: false,
                 },
             )
             .await
@@ -154,6 +276,7 @@ pub async fn dispatch(
                     moving: false,
                     dest: [req.DestX, req.DestY, req.DestZ],
                     target: 0,
+                    held_input: false,
                 },
             )
             .await
@@ -182,6 +305,7 @@ pub async fn dispatch(
                     moving: false,
                     dest,
                     target,
+                    held_input: false,
                 },
             )
             .await
@@ -201,6 +325,7 @@ pub async fn dispatch(
                     moving: false,
                     dest: [req.DestX, req.DestY, req.DestZ],
                     target,
+                    held_input: false,
                 },
             )
             .await
@@ -211,7 +336,7 @@ pub async fn dispatch(
             }
             let req = C_PRESS_SKILL::decode(packet)?;
             if !req.Press {
-                return Ok(Vec::new());
+                return handle_release_press_skill(visit, &req);
             }
             play_skill(
                 db,
@@ -225,6 +350,7 @@ pub async fn dispatch(
                     moving: false,
                     dest: [req.X, req.Y, req.Z],
                     target: 0,
+                    held_input: true,
                 },
             )
             .await
@@ -249,6 +375,7 @@ pub async fn dispatch(
                     moving: false,
                     dest: xyz,
                     target: 0,
+                    held_input: false,
                 },
             )
             .await
@@ -257,18 +384,50 @@ pub async fn dispatch(
     }
 }
 
+fn handle_release_press_skill(visit: &mut Visit, req: &C_PRESS_SKILL) -> io::Result<Vec<Vec<u8>>> {
+    let Some(active) = visit.combat.active_skill.as_ref() else {
+        return Ok(Vec::new());
+    };
+    if !active.pressed
+        || (active.skill_id & SKILL_TEMPLATE_MASK) != (req.SkillId & SKILL_TEMPLATE_MASK)
+    {
+        return Ok(Vec::new());
+    }
+    let finished = visit.combat.active_skill.take().unwrap();
+    let (_, current_xyz) = visit.location();
+    let req_xyz = [req.X, req.Y, req.Z];
+    if is_valid_coord(req_xyz) && dist_sq(req_xyz, current_xyz) <= 1500.0 * 1500.0 {
+        visit.set_action_position(req_xyz, req.Heading);
+    }
+    let (_, [x, y, z]) = visit.location();
+    let end = S_ACTION_END {
+        GameId: visit.game_id(),
+        X: x,
+        Y: y,
+        Z: z,
+        Heading: visit.heading(),
+        TemplateId: visit.template_id(),
+        SkillId: finished.skill_id,
+        Type: 0,
+        ActionId: finished.action_id,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&end);
+    Ok(vec![end])
+}
+
 fn handle_cancel_skill(visit: &mut Visit, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
     if packet.len() != 24 {
         return Ok(Vec::new());
     }
     let req = C_CANCEL_SKILL::decode(packet)?;
-    let Some(active) = visit.combat.active_skill else {
+    let Some(active) = visit.combat.active_skill.as_ref() else {
         return Ok(Vec::new());
     };
     if active.skill_id != req.SkillId {
         return Ok(Vec::new());
     }
-    visit.combat.active_skill = None;
+    let active = visit.combat.active_skill.take().unwrap();
     let (_, [x, y, z]) = visit.location();
     let end = S_ACTION_END {
         GameId: visit.game_id(),
@@ -290,10 +449,12 @@ fn handle_action_location(visit: &mut Visit, packet: &[u8]) -> io::Result<Vec<Ve
     if visit.vitals().hp <= 0 || packet.len() < 30 {
         return Ok(Vec::new());
     }
-    let Some(active) = visit.combat.active_skill else {
+    let Some(active) = visit.combat.active_skill.as_ref() else {
         return Ok(Vec::new());
     };
     let expected = active.skill_id & SKILL_TEMPLATE_MASK;
+    let active_stage = active.stage;
+    let active_origin = active.origin;
     let offset = if (u64::read(packet, &mut 4)? & SKILL_TEMPLATE_MASK) == expected {
         4
     } else if packet.len() >= 38 && (u64::read(packet, &mut 12)? & SKILL_TEMPLATE_MASK) == expected
@@ -304,16 +465,16 @@ fn handle_action_location(visit: &mut Visit, packet: &[u8]) -> io::Result<Vec<Ve
     };
     let mut cursor = offset + 8;
     let stage = u32::read(packet, &mut cursor)?;
-    if stage != active.stage {
+    if stage != active_stage {
         return Ok(Vec::new());
     }
     let x = f32::read(packet, &mut cursor)?;
     let y = f32::read(packet, &mut cursor)?;
     let z = f32::read(packet, &mut cursor)?;
     let heading = i16::read(packet, &mut cursor)?;
-    let dx = x - active.origin[0];
-    let dy = y - active.origin[1];
-    let dz = z - active.origin[2];
+    let dx = x - active_origin[0];
+    let dy = y - active_origin[1];
+    let dz = z - active_origin[2];
     if !is_valid_coord([x, y, z]) || dx * dx + dy * dy + dz * dz > 800.0 * 800.0 {
         return Ok(Vec::new());
     }
@@ -462,6 +623,10 @@ async fn play_skill(
         .combat
         .player_skill(template_id, player_skill_id)
         .cloned();
+    let cooldown_info = catalog
+        .combat
+        .skill_cooldown(template_id, player_skill_id)
+        .cloned();
 
     let mp_cost = skill_info.as_ref().map_or(0, |s| s.mp_cost.max(0));
     if mp_cost > vitals.mp {
@@ -474,7 +639,7 @@ async fn play_skill(
     }
 
     let now = Instant::now();
-    if let Some(info) = &skill_info {
+    if let Some(info) = &cooldown_info {
         if info.cooldown_group > 0
             && visit
                 .combat
@@ -553,6 +718,24 @@ async fn play_skill(
     } else {
         (current_xyz, visit.heading(), current_xyz)
     };
+    if let Some(previous) = visit.combat.active_skill.take() {
+        let (_, [px, py, pz]) = visit.location();
+        let cancel_prev = S_ACTION_END {
+            GameId: visit.game_id(),
+            X: px,
+            Y: py,
+            Z: pz,
+            Heading: visit.heading(),
+            TemplateId: template_id,
+            SkillId: previous.skill_id,
+            Type: 4,
+            ActionId: previous.action_id,
+        }
+        .encode()?;
+        visit.broadcast_space_except(&cancel_prev);
+        frames.push(cancel_prev);
+    }
+
     visit.set_action_position(xyz, heading);
 
     if !visit.combat.in_combat {
@@ -567,16 +750,37 @@ async fn play_skill(
         frames.push(stance);
     }
 
+    let invincible_ms = skill_info.as_ref().map_or(0, |s| s.invincible_ms.max(0));
+    let stage_durations = skill_info
+        .as_ref()
+        .filter(|s| !s.stage_durations_ms.is_empty())
+        .map_or_else(
+            || vec![invincible_ms.max(700)],
+            |s| s.stage_durations_ms.clone(),
+        );
+    let stage_anim_seqs = skill_info
+        .as_ref()
+        .map_or_else(Vec::new, |s| s.stage_anim_seqs.clone());
+    let moves_caster = skill_info.as_ref().is_some_and(|s| s.moves_caster);
+    let mut root_motion_distance = skill_info.as_ref().map_or(0.0, |s| s.root_motion_distance);
+    if moves_caster && root_motion_distance.abs() < 10.0 {
+        let evade_dist = skill_info
+            .as_ref()
+            .filter(|s| s.attack_range > 0.0)
+            .map_or(250.0, |s| s.attack_range.clamp(150.0, 300.0));
+        let is_backward_evade = matches!(player_skill_id, 70100 | 60100 | 260100);
+        root_motion_distance = if is_backward_evade {
+            -evade_dist
+        } else {
+            evade_dist
+        };
+    }
+
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
-    visit.combat.active_skill = Some(ActiveSkill {
-        action_id,
-        skill_id: cast.skill_id,
-        origin: xyz,
-        stage: 0,
-    });
-
+    let first_delay = stage_delay_ms(&stage_durations, 0, invincible_ms);
     let stage = S_ACTION_STAGE {
+        AnimSeq: to_wire_anim_seq(&stage_anim_seqs, 0),
         GameId: visit.game_id(),
         X: xyz[0],
         Y: xyz[1],
@@ -594,9 +798,24 @@ async fn play_skill(
         DestY: dest[1],
         DestZ: dest[2],
         Target: cast.target,
-        ..Default::default()
     }
     .encode()?;
+    visit.combat.active_skill = Some(ActiveSkill {
+        action_id,
+        skill_id: cast.skill_id,
+        origin: xyz,
+        stage: 0,
+        next_stage_at: tokio::time::Instant::now() + Duration::from_millis(first_delay),
+        stage_durations_ms: stage_durations,
+        invincible_ms,
+        moving: cast.moving,
+        moves_caster,
+        root_motion_distance,
+        stage_anim_seqs,
+        dest,
+        target: cast.target,
+        pressed: cast.held_input,
+    });
     visit.broadcast_space_except(&stage);
     frames.push(stage);
 
@@ -701,22 +920,6 @@ async fn play_skill(
             }
         }
     }
-
-    visit.combat.active_skill = None;
-    let end = S_ACTION_END {
-        GameId: visit.game_id(),
-        X: xyz[0],
-        Y: xyz[1],
-        Z: xyz[2],
-        Heading: heading,
-        TemplateId: template_id,
-        SkillId: cast.skill_id,
-        Type: 0,
-        ActionId: action_id,
-    }
-    .encode()?;
-    visit.broadcast_space_except(&end);
-    frames.push(end);
 
     for kill in kills {
         frames.extend(

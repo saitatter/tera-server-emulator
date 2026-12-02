@@ -45,10 +45,21 @@ async fn accept_keys(stream: &mut TcpStream) -> io::Result<Session> {
     ))
 }
 
+#[cfg(test)]
 async fn read_frame(
     stream: &mut (impl AsyncRead + Unpin),
     cipher: &mut tera_crypto::Pike,
 ) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    read_frame_into(stream, cipher, &mut bytes).await?;
+    Ok(bytes)
+}
+
+async fn read_frame_into(
+    stream: &mut (impl AsyncRead + Unpin),
+    cipher: &mut tera_crypto::Pike,
+    bytes: &mut Vec<u8>,
+) -> io::Result<()> {
     let mut header = [0; 4];
     stream.read_exact(&mut header).await?;
     cipher.apply(&mut header);
@@ -56,11 +67,11 @@ async fn read_frame(
     if length < 4 {
         return Err(invalid());
     }
-    let mut bytes = vec![0; length];
+    bytes.resize(length, 0);
     bytes[..4].copy_from_slice(&header);
     stream.read_exact(&mut bytes[4..]).await?;
     cipher.apply(&mut bytes[4..]);
-    Ok(bytes)
+    Ok(())
 }
 
 async fn send_frame(
@@ -86,16 +97,18 @@ async fn serve(
     opcodes: &OpcodeMap,
     catalog: Arc<RuntimeCatalog>,
 ) -> io::Result<()> {
+    stream.set_nodelay(true)?;
     let mut crypto =
         tokio::time::timeout(Duration::from_secs(10), accept_keys(&mut stream)).await??;
     let (mut reader, mut writer) = stream.into_split();
     let mut account: Option<String> = None;
     let mut visit: Option<world::Visit> = None;
+    let mut packet = Vec::with_capacity(4096);
     loop {
         // Keep the frame read alive while sending peer messages. Dropping a partial
         // read here would misalign both TCP framing and the inbound cipher.
-        let mut packet = {
-            let frame = read_frame(&mut reader, &mut crypto.inbound);
+        {
+            let frame = read_frame_into(&mut reader, &mut crypto.inbound, &mut packet);
             tokio::pin!(frame);
             if let Some(active) = &mut visit {
                 loop {
@@ -109,7 +122,7 @@ async fn serve(
             } else {
                 frame.await?
             }
-        };
+        }
         let Some(code) = opcodes.incoming(field_u16(&packet, 2)?) else {
             continue;
         };
@@ -186,7 +199,7 @@ async fn serve(
         if inventory::handles(code) {
             if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
                 let mut update =
-                    inventory::dispatch(db.clone(), catalog.clone(), active, code, packet).await?;
+                    inventory::dispatch(db.clone(), catalog.clone(), active, code, std::mem::take(&mut packet)).await?;
                 if let Some(appearance) = update.appearance {
                     update.frames.push(active.publish_equipment(appearance)?);
                 }
@@ -241,7 +254,7 @@ async fn serve(
         if social::handles(code) {
             if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
                 for reply in
-                    social::dispatch(db.clone(), players.clone(), active, code, packet).await?
+                    social::dispatch(db.clone(), players.clone(), active, code, std::mem::take(&mut packet)).await?
                 {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                 }
@@ -312,7 +325,7 @@ async fn serve(
             }
             if let Some(owner) = account.as_ref()
                 && let Some(reply) =
-                    lobby::dispatch(db.clone(), owner.clone(), code, packet).await?
+                    lobby::dispatch(db.clone(), owner.clone(), code, std::mem::take(&mut packet)).await?
             {
                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
             }

@@ -591,6 +591,10 @@ impl RuntimeCatalog {
         &self.shop_items
     }
 
+    pub fn npc_template_count(&self) -> usize {
+        self.combat.npc_template_count()
+    }
+
     pub fn quests_for_npc(&self, npc: QuestNpc) -> impl Iterator<Item = &JournalQuest> {
         self.quests_by_npc
             .get(&npc)

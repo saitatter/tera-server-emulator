@@ -183,6 +183,7 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                     parties.clone(),
                     owner.clone(),
                     &packet,
+                    catalog.npc_template_count() > 10,
                 )
                 .await?;
                 if let Some(v) = &visit {
@@ -523,9 +524,14 @@ async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
                 continue;
             }
             if let Some(owner) = account.as_ref()
-                && let Some(reply) =
-                    lobby::dispatch(db.clone(), owner.clone(), code, std::mem::take(&mut packet))
-                        .await?
+                && let Some(reply) = lobby::dispatch(
+                    db.clone(),
+                    owner.clone(),
+                    code,
+                    std::mem::take(&mut packet),
+                    catalog.npc_template_count() > 10,
+                )
+                .await?
             {
                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
             }

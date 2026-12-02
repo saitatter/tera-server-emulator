@@ -337,7 +337,7 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
         for _ in 0..2 {
             client.expect(opcode::S_PARTY_INFO).await;
             let vitals = client.receive::<S_PARTY_MEMBER_STAT_UPDATE>().await;
-            assert_eq!((vitals.CurHp, vitals.MaxHp), (5000, 5660));
+            assert_eq!((vitals.CurHp, vitals.MaxHp), (5660, 5660));
         }
     }
     boris

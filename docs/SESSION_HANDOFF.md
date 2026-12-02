@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Rust new-character onboarding fixes: lobby starter gear, full initial vitals, and opening quest 59901 (2026-12-02)
+
+Fixed four Rust onboarding regressions surfaced during live desktop testing on GF `115.02`:
+- **Starter equipment on character creation & Character Select (`S_GET_USER_LIST`)**: Added idempotent `Store::ensure_starter_equipment` and `Store::ensure_starter_items` in `crates/database/src/inventory.rs` (backed by `equipment_seeded` / `inventory_seeded`). `lobby::dispatch` now seeds starter gear & potions immediately on `C_CREATE_USER` (when `catalog.npc_template_count() > 10`) and backfills unseeded characters on `C_GET_USER_LIST` and `Visit::select` so starter gear appears right away in Character Select and in-game.
+- **100% initial HP/MP & logout vitals persistence**: Added `tera_database::class_max_vitals` and updated `Store::create_with_id` to explicitly store 100% class-specific level-1 HP/MP instead of relying on SQLite column defaults (which were `500`/`500` on older local DBs). Updated `Visit::drop` to persist current `hp`/`mp` alongside location via `Store::save_world_state`.
+- **Opening storyline quest `#59901` & intro movie `3001`**: Updated `journal::initial` in `crates/server/src/journal.rs` to auto-accept quest `59901` (first `VisitNpc` task) and emit `S_PLAY_MOVIE { Movie: 3001 }` for fresh characters entering zone `5`.
+- **Verification**: `cargo fmt --all -- --check`, `cargo test --workspace --locked` (**36 Rust tests**, including new database and encrypted server onboarding tests), and `cargo clippy --workspace --all-targets -- -D warnings` all passed with zero warnings.
+
 ## Rust modularity review (2026-12-02)
 
 Static inspection identified four independent refactoring candidates, in suggested order:

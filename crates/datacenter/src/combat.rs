@@ -269,6 +269,10 @@ impl CombatCatalog {
         self.npcs.get(&key)
     }
 
+    pub fn npc_template_count(&self) -> usize {
+        self.npcs.len()
+    }
+
     pub fn spawns(&self, zone_id: i32) -> &[NpcSpawn] {
         self.spawns_by_zone.get(&zone_id).map_or(&[], Vec::as_slice)
     }

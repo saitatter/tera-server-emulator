@@ -27,16 +27,33 @@ pub async fn dispatch(
     account: String,
     code: u16,
     packet: Vec<u8>,
+    seed_starter: bool,
 ) -> io::Result<Option<Vec<u8>>> {
     with_database(db, move |db| {
         let valid =
             |name: &str| !name.trim().is_empty() && (2..=16).contains(&name.encode_utf16().count());
         let reply = match code {
-            opcode::C_GET_USER_LIST => S_GET_USER_LIST {
-                Characters: db.list(&account).map_err(io::Error::other)?,
-                ..Default::default()
+            opcode::C_GET_USER_LIST => {
+                let mut characters = db.list(&account).map_err(io::Error::other)?;
+                if seed_starter {
+                    let mut seeded = false;
+                    for entry in &characters {
+                        if entry.Equipment == [0; 48] {
+                            db.ensure_starter_equipment(entry.Id, entry.Class)
+                                .map_err(io::Error::other)?;
+                            seeded = true;
+                        }
+                    }
+                    if seeded {
+                        characters = db.list(&account).map_err(io::Error::other)?;
+                    }
+                }
+                S_GET_USER_LIST {
+                    Characters: characters,
+                    ..Default::default()
+                }
+                .encode()?
             }
-            .encode()?,
             opcode::C_CAN_CREATE_USER => frame(
                 opcode::S_CAN_CREATE_USER,
                 &[db.can_create(&account).map_err(io::Error::other)? as u8],
@@ -58,8 +75,23 @@ pub async fn dispatch(
             }
             opcode::C_CREATE_USER => {
                 let req = C_CREATE_USER::decode(&packet)?;
-                let created =
-                    valid(&req.Name) && db.create(&account, &req).map_err(io::Error::other)?;
+                let created = if valid(&req.Name) {
+                    if let Some(id) = db
+                        .create_with_id(&account, &req)
+                        .map_err(io::Error::other)?
+                    {
+                        if seed_starter {
+                            db.ensure_starter_equipment(id, req.Class)
+                                .map_err(io::Error::other)?;
+                            db.ensure_starter_items(id).map_err(io::Error::other)?;
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
                 frame(opcode::S_CREATE_USER, &[created as u8])?
             }
             opcode::C_DELETE_USER => {

@@ -88,10 +88,37 @@ pub async fn initial(
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = skills(db.clone(), catalog.clone(), visit).await?;
     let owner = visit.character().Id;
+    let zone = visit.location().0;
     let hidden = visit.hidden_tracked_quests.clone();
     frames.extend(
         with_database(db, move |db| {
-            let mut frames = snapshot(db, &catalog, owner, &hidden)?;
+            let mut frames = Vec::new();
+            // Auto-start Stepstone Isle opening storyline quest (#59901) & intro cinematic
+            // (3001 = A_Island_SC01) for a fresh character entering Tangle Point (zone 5).
+            if zone == 5
+                && db
+                    .quest_journal(owner)
+                    .map_err(io::Error::other)?
+                    .is_empty()
+                && let Some(first_task) = catalog
+                    .quest(59901)
+                    .and_then(|quest| quest.first_task())
+                    .filter(|task| task.kind() == 1)
+                && let Some(target_count) = first_task.target_count()
+                && db
+                    .accept_quest(
+                        owner,
+                        tera_database::QuestStart {
+                            id: 59901,
+                            step: first_task.id,
+                            target_count,
+                        },
+                    )
+                    .map_err(io::Error::other)?
+            {
+                frames.push(S_PLAY_MOVIE { Movie: 3001 }.encode()?);
+            }
+            frames.extend(snapshot(db, &catalog, owner, &hidden)?);
             frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
             Ok(frames)
         })

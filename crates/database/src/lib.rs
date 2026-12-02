@@ -32,6 +32,34 @@ pub struct Selected {
 
 pub const CHARACTER_LIMIT: i32 = 8;
 
+/// Base and per-level HP and MP from the ClassBaseStats profiles (13 classes).
+pub fn class_max_vitals(class: i32, level: i32) -> (i64, i32) {
+    const BASE_POOLS: [(i64, i64, i32, i32); 13] = [
+        (5100, 560, 1900, 100),
+        (5600, 620, 1900, 100),
+        (4900, 540, 1900, 100),
+        (5300, 590, 1900, 100),
+        (4500, 500, 1900, 100),
+        (4700, 510, 1900, 100),
+        (4600, 490, 2200, 120),
+        (4600, 490, 2200, 120),
+        (4850, 530, 1900, 100),
+        (4950, 540, 1900, 100),
+        (5500, 610, 1900, 100),
+        (4650, 505, 1950, 100),
+        (5000, 550, 1900, 100),
+    ];
+    let level = level.clamp(1, 70);
+    let (base_hp, hp_per_level, base_mp, mp_per_level) = BASE_POOLS
+        .get(class as usize)
+        .copied()
+        .unwrap_or((4500, 500, 1900, 100));
+    (
+        base_hp + i64::from(level) * hp_per_level,
+        base_mp + level * mp_per_level,
+    )
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path)?;
@@ -61,15 +89,20 @@ impl Store {
     }
 
     pub fn create(&self, account: &str, c: &C_CREATE_USER) -> Result<bool> {
+        Ok(self.create_with_id(account, c)?.is_some())
+    }
+
+    pub fn create_with_id(&self, account: &str, c: &C_CREATE_USER) -> Result<Option<i32>> {
+        let (hp, mp) = class_max_vitals(c.Class, 1);
         let changed = self.connection.execute(
             "INSERT INTO characters (
                 account_name, name, gender, race, class, details, shape, appearance, appearance2,
-                lobby_slot, created_at_unix, last_logout_time
+                hp, mp, lobby_slot, created_at_unix, last_logout_time
              )
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
                     COALESCE(MAX(lobby_slot), 0) + 1, unixepoch(), unixepoch()
              FROM characters WHERE account_name = ?1
-             HAVING COUNT(*) < ?10
+             HAVING COUNT(*) < ?12
              ON CONFLICT(name) DO NOTHING",
             params![
                 account,
@@ -81,10 +114,12 @@ impl Store {
                 c.Shape,
                 c.Appearance,
                 c.Appearance2,
+                hp,
+                mp,
                 CHARACTER_LIMIT,
             ],
         )?;
-        Ok(changed == 1)
+        Ok((changed == 1).then(|| self.connection.last_insert_rowid() as i32))
     }
 
     pub fn delete(&self, account: &str, id: i32) -> Result<bool> {
@@ -143,6 +178,23 @@ impl Store {
                                        last_logout_time = unixepoch() WHERE id = ?1",
             )?
             .execute(params![id, xyz[0], xyz[1], xyz[2], heading])?;
+        Ok(())
+    }
+
+    pub fn save_world_state(
+        &self,
+        id: i32,
+        xyz: [f32; 3],
+        heading: i16,
+        hp: i64,
+        mp: i32,
+    ) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "UPDATE characters SET x = ?2, y = ?3, z = ?4, heading = ?5, hp = ?6, mp = ?7,
+                                       last_logout_time = unixepoch() WHERE id = ?1",
+            )?
+            .execute(params![id, xyz[0], xyz[1], xyz[2], heading, hp, mp])?;
         Ok(())
     }
 
@@ -267,5 +319,62 @@ mod tests {
         db.release(first.Id);
         assert!(db.delete("one", first.Id).unwrap());
         assert!(db.can_create("one").unwrap());
+    }
+
+    #[test]
+    fn new_character_gets_full_class_vitals_and_idempotent_starter_gear() {
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        let berserker_id = db
+            .create_with_id(
+                "acc",
+                &C_CREATE_USER {
+                    Name: "Anothertest".into(),
+                    Class: 3, // Berserker
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .unwrap();
+        let priest_id = db
+            .create_with_id(
+                "acc",
+                &C_CREATE_USER {
+                    Name: "Healer".into(),
+                    Class: 6, // Priest
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .unwrap();
+
+        let before = db.list("acc").unwrap();
+        assert_eq!((before[0].Hp, before[0].Mp), (5890, 2000));
+        assert_eq!((before[1].Hp, before[1].Mp), (5090, 2320));
+
+        db.ensure_starter_equipment(berserker_id, 3).unwrap();
+        db.ensure_starter_items(berserker_id).unwrap();
+        // Second call is idempotent.
+        db.ensure_starter_equipment(berserker_id, 3).unwrap();
+        db.ensure_starter_items(berserker_id).unwrap();
+
+        let after = db.list("acc").unwrap();
+        let eq = |index: usize| {
+            u32::from_le_bytes(
+                after[0].Equipment[index * 4..index * 4 + 4]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        // Weapon (slot 1 -> index 0), Body (slot 3 -> index 3), Gloves (slot 4 -> index 4), Boots (slot 5 -> index 5)
+        assert_eq!((eq(0), eq(3), eq(4), eq(5)), (10004, 15001, 15002, 15003));
+        assert_eq!(
+            db.items(berserker_id, Container::Inventory).unwrap().len(),
+            2
+        );
+        assert_eq!(
+            db.items(berserker_id, Container::Equipment).unwrap().len(),
+            4
+        );
+        assert_eq!(db.items(priest_id, Container::Equipment).unwrap().len(), 0);
     }
 }

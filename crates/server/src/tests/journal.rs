@@ -204,3 +204,123 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
         .unwrap();
     assert_eq!(hidden, 0);
 }
+
+#[tokio::test]
+async fn new_character_gets_lobby_starter_gear_full_vitals_and_opening_quest() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = Arc::new(Mutex::new(Store::open(&database).unwrap()));
+    // Populate >10 NPC templates so starter equipment seeding is enabled, plus quest 59901.
+    let mut npcs_tsv = String::from(
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tunused\tisVillager\tname\n",
+    );
+    for id in 1..=12 {
+        npcs_tsv.push_str(&format!("599\t{id}\t0\t1\t1000\t0\t1\tNpc{id}\n"));
+    }
+    std::fs::write(temp.path().join("npcs.tsv"), npcs_tsv).unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":59901,"IsMission":true,"Tasks":[{"Id":1,"NextId":2,"Kind":1,"Objectives":[{"RequiredCount":1}]}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    assert_eq!(stream.read_u32_le().await.unwrap(), 1);
+    let client_keys = [[0x17; 128], [0xfe; 128]];
+    let mut server_keys = [[0; 128]; 2];
+    for (client, server) in client_keys.iter().zip(&mut server_keys) {
+        stream.write_all(client).await.unwrap();
+        stream.read_exact(server).await.unwrap();
+    }
+    let crypto = Session::client(
+        &client_keys[0],
+        &client_keys[1],
+        &server_keys[0],
+        &server_keys[1],
+    );
+    let mut client = TestClient {
+        stream,
+        crypto,
+        skills: S_SKILL_LIST::default(),
+        completed: S_COMPLETED_MISSION_INFO::default(),
+        journal: S_QUEST_INFO::default(),
+    };
+    let mut login = vec![10, 0, 0, 0, 0, 0];
+    login.extend("hero".encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+    client
+        .write(frame(opcode::C_LOGIN_ARBITER, &login).unwrap())
+        .await;
+    client.expect(opcode::S_LOADING_SCREEN_CONTROL_INFO).await;
+    client.expect(opcode::S_REMAIN_PLAY_TIME).await;
+    client.expect(opcode::S_LOGIN_ARBITER).await;
+    client.expect(opcode::S_LOGIN_ACCOUNT_INFO).await;
+
+    // Create a Berserker (class 3) and immediately inspect Character Select.
+    client
+        .send(C_CREATE_USER {
+            Name: "Anothertest".into(),
+            Class: 3,
+            ..Default::default()
+        })
+        .await;
+    let created = client.expect(opcode::S_CREATE_USER).await;
+    assert_eq!(created[4], 1);
+
+    client
+        .write(frame(opcode::C_GET_USER_LIST, &[]).unwrap())
+        .await;
+    let list = client.receive::<S_GET_USER_LIST>().await;
+    assert_eq!(list.Characters.len(), 1);
+    let ch = &list.Characters[0];
+    assert_eq!((ch.Hp, ch.Mp), (5890, 2000));
+    let eq = |index: usize| {
+        u32::from_le_bytes(ch.Equipment[index * 4..index * 4 + 4].try_into().unwrap())
+    };
+    assert_eq!((eq(0), eq(3), eq(4), eq(5)), (10004, 15001, 15002, 15003));
+
+    // Enter zone 5 and verify full HP/MP, starter gear + potions, intro movie 3001, and quest 59901.
+    client
+        .write(frame(opcode::C_SELECT_USER, &ch.Id.to_le_bytes()).unwrap())
+        .await;
+    client.expect(opcode::S_SELECT_USER).await;
+    client.expect(opcode::S_LOGIN).await;
+    client.expect(opcode::S_LOAD_TOPO).await;
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_SPAWN_ME).await;
+    client.expect(opcode::S_CURRENT_CHANNEL).await;
+    client.expect(opcode::S_SERVER_TIME).await;
+    client.expect(opcode::S_GUARD_PK_POLICY).await;
+    let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(
+        (stats.Hp, stats.MaxHp, stats.Mp, stats.MaxMp),
+        (5890, 5890, 2000, 2000)
+    );
+    client.expect(opcode::S_PLAYER_CHANGE_STAMINA).await;
+    let mp_pkt = client.receive::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!((mp_pkt.Current, mp_pkt.Max), (2000, 2000));
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = client.receive::<S_ITEMLIST>().await;
+    assert_eq!(bag.Items.len(), 2);
+    let gear = client.receive::<S_ITEMLIST>().await;
+    assert_eq!(gear.Items.len(), 4);
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    client.expect(opcode::S_SKILL_LIST).await;
+    let movie = client.receive::<S_PLAY_MOVIE>().await;
+    assert_eq!(movie.Movie, 3001);
+    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
+    client
+        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+        .await;
+    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+    let journal = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!(journal.Quests.len(), 1);
+    assert_eq!((journal.Quests[0].Id, journal.Quests[0].Step), (59901, 1));
+    client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
+
+    drop(client);
+    server.await.unwrap();
+}

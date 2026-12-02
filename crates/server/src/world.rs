@@ -51,8 +51,20 @@ pub struct Visit {
 
 impl Drop for Visit {
     fn drop(&mut self) {
+        let mut hp = self.state.character.Hp;
+        let mut mp = self.state.character.Mp;
         if self.entered {
             self.inbox.close();
+            if let Some(player) = self
+                .online
+                .lock()
+                .unwrap()
+                .players
+                .get(&self.state.character.Id)
+            {
+                hp = player.hp;
+                mp = player.mp;
+            }
             self.online.lock().unwrap().remove(self.state.character.Id);
             self.parties
                 .lock()
@@ -61,10 +73,15 @@ impl Drop for Visit {
         }
         if let Ok(mut db) = self.db.lock() {
             if self.entered
-                && let Err(e) =
-                    db.save_location(self.state.character.Id, self.state.xyz, self.state.heading)
+                && let Err(e) = db.save_world_state(
+                    self.state.character.Id,
+                    self.state.xyz,
+                    self.state.heading,
+                    hp,
+                    mp,
+                )
             {
-                eprintln!("Failed to persist character position: {e}");
+                eprintln!("Failed to persist character state: {e}");
             }
             db.release(self.state.character.Id);
         }
@@ -78,12 +95,31 @@ impl Visit {
         parties: Parties,
         account: String,
         packet: &[u8],
+        seed_starter: bool,
     ) -> io::Result<Option<Self>> {
         let id = i32::read(packet, &mut 4)?;
         with_database(db.clone(), move |store| {
             let hidden_tracked_quests =
                 store.hidden_tracked_quests(id).map_err(io::Error::other)?;
-            let state = store.select(&account, id).map_err(io::Error::other)?;
+            let mut state = store.select(&account, id).map_err(io::Error::other)?;
+            if seed_starter && let Some(selected) = state.as_mut() {
+                store
+                    .ensure_starter_items(selected.character.Id)
+                    .map_err(io::Error::other)?;
+                if selected.character.Equipment == [0; 48] {
+                    store
+                        .ensure_starter_equipment(selected.character.Id, selected.character.Class)
+                        .map_err(io::Error::other)?;
+                    if let Some(refreshed) = store
+                        .list(&account)
+                        .map_err(io::Error::other)?
+                        .into_iter()
+                        .find(|c| c.Id == selected.character.Id)
+                    {
+                        selected.character = refreshed;
+                    }
+                }
+            }
             let (mailbox, inbox) = mpsc::channel(64);
             Ok(state.map(|state| Self {
                 db,

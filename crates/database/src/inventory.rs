@@ -251,4 +251,58 @@ impl Store {
         tx.commit()?;
         Ok(true)
     }
+
+    pub fn ensure_starter_items(&mut self, owner: i32) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "WITH starter(item_id, slot, amount) AS (VALUES (6550, 0, 10), (6552, 1, 10))
+             INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
+             SELECT ?1, item_id, 0, slot, amount FROM starter
+             WHERE NOT EXISTS (SELECT 1 FROM inventory_seeded WHERE character_id = ?1)
+               AND NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ?1 AND container = 0)",
+            [owner],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO inventory_seeded (character_id) VALUES (?1)",
+            [owner],
+        )?;
+        tx.commit()
+    }
+
+    pub fn ensure_starter_equipment(&mut self, owner: i32, class: i32) -> Result<()> {
+        let (weapon, body, gloves, boots) = match class {
+            0 => (10001u32, 15004u32, 15005u32, 15006u32), // Warrior
+            1 => (10002, 15001, 15002, 15003),             // Lancer
+            2 => (10003, 15004, 15005, 15006),             // Slayer
+            3 => (10004, 15001, 15002, 15003),             // Berserker
+            4 => (10005, 15007, 15008, 15009),             // Sorcerer
+            5 => (10006, 15004, 15005, 15006),             // Archer
+            6 => (10007, 15007, 15008, 15009),             // Priest
+            7 => (10008, 15007, 15008, 15009),             // Mystic
+            8 => (80396, 80397, 80398, 80399),             // Reaper
+            9 => (55005, 15001, 15002, 15003),             // Gunner
+            10 => (82005, 15001, 15002, 15003),            // Brawler
+            11 => (58171, 15007, 15008, 15009),            // Ninja
+            12 => (59053, 15004, 15005, 15006),            // Valkyrie (Glaiver)
+            _ => (10001, 15004, 15005, 15006),
+        };
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "WITH gear(item_id, slot) AS (VALUES (?2, 1), (?3, 3), (?4, 4), (?5, 5))
+             INSERT INTO inventory_items (character_id, item_id, container, slot, amount, soulbound)
+             SELECT ?1, item_id, 14, slot, 1, 1 FROM gear
+             WHERE NOT EXISTS (SELECT 1 FROM equipment_seeded WHERE character_id = ?1)
+               AND NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ?1 AND container = 14)",
+            params![owner, weapon, body, gloves, boots],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO equipment_seeded (character_id) VALUES (?1)",
+            [owner],
+        )?;
+        tx.commit()
+    }
 }

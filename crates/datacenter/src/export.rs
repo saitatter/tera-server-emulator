@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Document, Element, StringTable, word};
 
@@ -173,6 +173,45 @@ struct Summary<'a> {
     counts: Counts,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct ImageMetadata {
+    pub(crate) format_version: u32,
+    pub(crate) datacenter_revision: u32,
+    pub(crate) unpacked_image_bytes: Option<usize>,
+}
+
+pub(crate) fn read_image(directory: &Path) -> io::Result<(ImageMetadata, Document)> {
+    let summary = File::open(directory.join("extraction_summary.json"))?;
+    let metadata: ImageMetadata = serde_json::from_reader(io::BufReader::new(summary))?;
+    if metadata.format_version != FORMAT_VERSION {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Unsupported extraction format {}", metadata.format_version),
+        ));
+    }
+    let image_bytes = metadata.unpacked_image_bytes.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Catalog generation requires a full extraction",
+        )
+    })?;
+    let bytes = fs::read(directory.join("image.dat"))?;
+    if bytes.len() != image_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Unpacked image size differs from the extraction summary",
+        ));
+    }
+    let document = Document::parse(bytes)?;
+    if document.version != metadata.datacenter_revision {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Unpacked image revision differs from the extraction summary",
+        ));
+    }
+    Ok((metadata, document))
+}
+
 fn walk<'a>(
     doc: &'a Document,
     sheet: Element<'a>,
@@ -201,7 +240,7 @@ fn walk<'a>(
     Ok(())
 }
 
-fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
     let mut out = BufWriter::new(File::create_new(path)?);
     serde_json::to_writer_pretty(&mut out, value)?;
     writeln!(out)?;

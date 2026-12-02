@@ -1,12 +1,20 @@
 # Session Handoff
 
+## Gameplay Fidelity v3: native item and class skill catalog (2026-12-02)
+
+`tera-datacenter catalog --input <full-extraction> --output <new-directory>` produces runtime item levels, categories, cooldowns and class skill grants. It reads the full extraction's unpacked image, validates the size and revision, and records the output counts in a versioned manifest. The Rust server can load the new tables through the existing catalog path. GF revision `387463` matches the local schema 31 cache for every legacy level, cooldown, category and class grant. It supplies categories for another 42,466 items. Repeated generation produced byte-identical files. [Verification counts](STATUS.md#rust-datacenter-extraction)
+
+Continue with native generation of player and NPC skill definitions. Preserve the existing runtime behavior while recording which source skill fields the projections interpret. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+
+Rust formatting, workspace build, Clippy with warnings denied and all 47 tests passed. The .NET build and all 71 tests passed. An encrypted inventory test exercised the native item metadata loader. A disposable headless server loaded the generated tables alongside the remaining schema 31 tables and returned HTTP 200 on `/api/status` with the original item JSON files and client image absent.
+
 ## Gameplay Fidelity v3: native DataCenter export (2026-12-02)
 
 The Rust CLI now supports `inspect --input` and full or selective `extract`. The export retains source-order occurrences, original attribute and element words, exact float bits and invalid UTF-16 code units. A full export includes the unpacked image. The report inventories source structure and flags unclassified type codes separately from interpreted gameplay data. Cached template skill grants retain all IDs, including entries after the former 24-skill cap. See [DataCenter extraction](ARCHITECTURE.md#datacenter-extraction).
 
 The installed GF DataCenter matched the documented SHA-256. The optimized full export completed in about 53 seconds and wrote about 9.83 GB across four files. The image revision and the per-sheet totals agree with the summary. Two selective exports of `ItemData` and `EquipmentData` produced byte-identical JSON and reports with the sheet arguments reversed. The Rust workspace build, formatting, Clippy with warnings denied and all 47 tests passed. The .NET solution built without warnings and all 71 tests passed.
 
-The next v3 milestone is the Rust `catalog` command, starting from the existing item and class skill projections and checking parity against the current normalized cache. See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3).
+See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3) for the remaining milestones.
 
 ## Argon Predator visibility after relog
 

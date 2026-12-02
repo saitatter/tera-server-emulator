@@ -6,6 +6,8 @@ The installed GF `115.02` DataCenter SHA-256 matched the verified target below. 
 
 Two selective exports of `EquipmentData` and `ItemData` produced identical files with the selection arguments reversed. Together they contain 22 sheet occurrences, 133,841 elements and 6,162,300 attributes, including the root. Synthetic tests verify duplicate occurrences, raw float bits, invalid UTF-16, unknown type codes and cycle rejection. [Extraction format](ARCHITECTURE.md#datacenter-extraction)
 
+The Rust catalog generated from revision `387463` matches all 94,724 item level entries, 12,134 item cooldowns, 81,413 shared item categories and 2,575 class skill grants in the local schema 31 cache. The native category map covers 123,879 items. The level comparison includes 12,006 entries with a cooldown and no equipment template. Two generations of the three output files were byte-identical. [Runtime catalog generation](ARCHITECTURE.md#runtime-catalog-generation)
+
 ## Rust port verification
 
 The Shadetree relog log identifies Argon Predator (`828:5000`) as the source of repeated 115 HP hits. NPC visibility now reaches the combat simulation after spawn frames have been written to the session. A desktop relog is still needed to verify rendering.

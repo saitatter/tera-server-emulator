@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::{collections::BTreeSet, env, ffi::OsString, fs, io, path::PathBuf};
-use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, export, patcher, unpack};
+use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, catalog, export, patcher, unpack};
 
 struct Options {
     path: PathBuf,
@@ -183,7 +183,16 @@ fn load_document(path: &std::path::Path) -> io::Result<Document> {
     Document::parse(unpack(fs::read(path)?, &GF_KEY, &GF_IV)?)
 }
 
-fn extract(args: impl IntoIterator<Item = OsString>) -> io::Result<()> {
+struct OutputOptions {
+    input: Option<PathBuf>,
+    output: PathBuf,
+    sheets: BTreeSet<String>,
+}
+
+fn output_options(
+    args: impl IntoIterator<Item = OsString>,
+    allow_sheets: bool,
+) -> io::Result<OutputOptions> {
     let mut input = None;
     let mut output = None;
     let mut sheets = BTreeSet::new();
@@ -195,7 +204,7 @@ fn extract(args: impl IntoIterator<Item = OsString>) -> io::Result<()> {
         match arg.to_str() {
             Some("--input") if input.is_none() => input = Some(PathBuf::from(value)),
             Some("--output") if output.is_none() => output = Some(PathBuf::from(value)),
-            Some("--sheet") => {
+            Some("--sheet") if allow_sheets => {
                 sheets.insert(
                     value
                         .into_string()
@@ -210,9 +219,11 @@ fn extract(args: impl IntoIterator<Item = OsString>) -> io::Result<()> {
             }
         }
     }
-    let output = output.ok_or_else(|| invalid("Missing --output directory"))?;
-    let document = load_document(&input.unwrap_or_else(default_datacenter))?;
-    export::extract(&document, &output, &sheets)
+    Ok(OutputOptions {
+        input,
+        output: output.ok_or_else(|| invalid("Missing --output directory"))?,
+        sheets,
+    })
 }
 
 fn main() -> io::Result<()> {
@@ -221,6 +232,7 @@ fn main() -> io::Result<()> {
         println!(
             "tera-datacenter inspect [--input FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]\n\
              tera-datacenter extract [--input FILE] --output NEW_DIRECTORY [--sheet NAME]...\n\
+             tera-datacenter catalog --input EXTRACTED_DIRECTORY --output NEW_DIRECTORY\n\
              tera-datacenter find-string <NEEDLE> [DATACENTER_FILE]\n\
              tera-datacenter patch-datacenter <PATCH_JSON> [DATACENTER_FILE]\n\
              tera-datacenter restore-datacenter [DATACENTER_FILE]"
@@ -234,7 +246,18 @@ fn main() -> io::Result<()> {
                 let document = load_document(&options.path)?;
                 return inspect(&mut io::stdout().lock(), &document, &options);
             }
-            "extract" => return extract(args.into_iter().skip(1)),
+            "extract" => {
+                let options = output_options(args.into_iter().skip(1), true)?;
+                let document = load_document(&options.input.unwrap_or_else(default_datacenter))?;
+                return export::extract(&document, &options.output, &options.sheets);
+            }
+            "catalog" => {
+                let options = output_options(args.into_iter().skip(1), false)?;
+                let input = options
+                    .input
+                    .ok_or_else(|| invalid("Missing --input directory"))?;
+                return catalog::generate(&input, &options.output);
+            }
             "find-string" => {
                 let needle = args
                     .get(1)

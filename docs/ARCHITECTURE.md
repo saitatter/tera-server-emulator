@@ -37,6 +37,12 @@ Rust indexes quest start and reach areas by zone. Entering a polygon with the re
 
 A full export also writes `image.dat`, the byte-exact unpacked image. This retains headers, tables and records outside the reachable tree. A selective export includes the root and every top-level occurrence matching a requested `--sheet`. The output directory must be new. A successful export ends by writing `extraction_summary.json`, which records the format version, revision, selection and aggregate counts. `sheet_coverage.json` counts top-level occurrences, elements and attributes by name and raw type code. These are counts of source structure. Typed catalog coverage and gameplay validation have separate milestones.
 
+### Runtime catalog generation
+
+`tera-datacenter catalog` reads `image.dat` from a full extraction after checking its size and revision against `extraction_summary.json`. It writes deterministic `item_metadata.json` and `class_skills.json` into a new directory, then writes `catalog_manifest.json` with the format version, source revision and record counts. The item file includes category, level and cooldown maps. It includes the authored item level for entries with a cooldown and no equipment template.
+
+The Rust server reads these tables through `TERA_GAME_DATA_PATH` without needing the client image for those fields. For regular gameplay, copy them into a local copy of the complete normalized cache for the same DataCenter revision. Existing caches can supply item metadata through `equipment_stats.json` and `item_use.json`. NPCs, spawns, quests and other gameplay tables still come from the complete cache.
+
 ## Solution Layout
 
 ```text

@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::{collections::HashMap, io, path::Path};
+use std::{
+    collections::{BTreeMap, HashMap},
+    io,
+    path::Path,
+};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::cache::read_json;
 
@@ -22,15 +26,30 @@ struct ItemUse {
     category: String,
 }
 
-#[derive(Default)]
+pub(crate) const ITEM_METADATA_FILE: &str = "item_metadata.json";
+
+#[derive(Default, Deserialize, Serialize)]
 pub struct ItemCatalog {
+    #[serde(serialize_with = "serialize_ordered")]
     pub(crate) equipment: HashMap<u32, i32>,
+    #[serde(serialize_with = "serialize_ordered")]
     pub(crate) categories: HashMap<u32, String>,
+    #[serde(serialize_with = "serialize_ordered")]
     pub(crate) cooldowns: HashMap<u32, i32>,
+}
+
+fn serialize_ordered<T: Serialize, S: Serializer>(
+    map: &HashMap<u32, T>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    map.iter().collect::<BTreeMap<_, _>>().serialize(serializer)
 }
 
 impl ItemCatalog {
     pub fn from_cache(directory: &Path) -> io::Result<Self> {
+        if let Some(items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
+            return Ok(items);
+        }
         let equipment = read_json::<Vec<Equipment>>(&directory.join("equipment_stats.json"))?;
         Ok(Self {
             cooldowns: equipment

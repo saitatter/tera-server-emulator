@@ -77,15 +77,14 @@ pub(crate) fn items(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
                 .entry(id)
                 .or_insert_with(|| category.to_owned());
         }
-        if let Some(&equipment_level) = levels
+        let equipment_level = levels
             .get(&row.number("linkEquipmentId"))
             .or_else(|| levels.get(&id))
-        {
-            let level = if equipment_level > 0 {
-                equipment_level
-            } else {
-                row.number("level") as i32
-            };
+            .copied();
+        if equipment_level.is_some() || cooldown > 0 {
+            let level = equipment_level
+                .filter(|&level| level > 0)
+                .unwrap_or_else(|| row.number("level") as i32);
             items.equipment.entry(id).or_insert(level);
         }
     })

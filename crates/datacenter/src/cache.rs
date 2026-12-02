@@ -481,7 +481,7 @@ impl JournalTask {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct SkillGrant {
     pub(crate) required_level: i32,

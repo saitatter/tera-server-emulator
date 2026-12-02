@@ -90,13 +90,8 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
             .unwrap();
     }
     std::fs::write(
-        temp.path().join("equipment_stats.json"),
-        r#"[{"ItemId":299001,"ItemLevel":50}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("item_use.json"),
-        r#"[{"TemplateId":299001,"Category":"staff"}]"#,
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{"299001":50},"categories":{"299001":"staff"},"cooldowns":{}}"#,
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());

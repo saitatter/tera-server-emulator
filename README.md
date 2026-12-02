@@ -72,6 +72,8 @@ Set `TERA_GAME_DATA_PATH` to `data/catalog-115` to run the Rust server with the 
 ```powershell
 cargo run -p tera-datacenter --release --locked -- validate --catalog data/catalog-115
 cargo run -p tera-datacenter --release --locked -- audit --input data/extracted-115 --catalog data/catalog-115 --output data/unresolved_references.json
+cargo run -p tera-datacenter --release --locked -- coverage --input data/extracted-115 --catalog data/catalog-115 --output data/coverage-115
+cargo run -p tera-datacenter --release --locked -- diff --old data/extracted-100 --new data/extracted-115 --sheet SkillData
 ```
 
 Format Rust files with the official `cargo fmt --all`. CI checks the result with stable Rust.

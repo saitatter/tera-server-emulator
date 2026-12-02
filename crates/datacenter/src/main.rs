@@ -226,7 +226,14 @@ fn output_options(
     })
 }
 
-fn check_catalog(args: &[OsString], audit: bool) -> io::Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CatalogCheck {
+    Validate,
+    Audit,
+    Coverage,
+}
+
+fn check_catalog(args: &[OsString], check: CatalogCheck) -> io::Result<()> {
     use std::io::Write;
     let mut directory = None;
     let mut input = None;
@@ -238,8 +245,8 @@ fn check_catalog(args: &[OsString], audit: bool) -> io::Result<()> {
             .ok_or_else(|| invalid(format!("Missing value for {}", flag.to_string_lossy())))?;
         let target = match flag.to_str() {
             Some("--catalog") if directory.is_none() => &mut directory,
-            Some("--input") if audit && input.is_none() => &mut input,
-            Some("--output") if audit && output.is_none() => &mut output,
+            Some("--input") if check != CatalogCheck::Validate && input.is_none() => &mut input,
+            Some("--output") if check != CatalogCheck::Validate && output.is_none() => &mut output,
             _ => {
                 return Err(invalid(format!(
                     "Unexpected option {}",
@@ -250,10 +257,14 @@ fn check_catalog(args: &[OsString], audit: bool) -> io::Result<()> {
         *target = Some(PathBuf::from(value));
     }
     let directory = directory.ok_or_else(|| invalid("Missing --catalog directory"))?;
-    if !audit {
+    if check == CatalogCheck::Validate {
         return catalog::validate(&directory, &mut io::stdout().lock());
     }
     let input = input.ok_or_else(|| invalid("Missing --input directory"))?;
+    if check == CatalogCheck::Coverage {
+        let output = output.ok_or_else(|| invalid("Missing --output directory"))?;
+        return catalog::coverage(&input, &directory, &output);
+    }
     if let Some(output) = output {
         let mut report = Vec::new();
         catalog::audit(&input, &directory, &mut report)?;
@@ -261,6 +272,39 @@ fn check_catalog(args: &[OsString], audit: bool) -> io::Result<()> {
     } else {
         catalog::audit(&input, &directory, &mut io::stdout().lock())
     }
+}
+
+fn compare_extractions(args: &[OsString]) -> io::Result<()> {
+    let mut old = None;
+    let mut new = None;
+    let mut sheets = BTreeSet::new();
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let value = args
+            .next()
+            .ok_or_else(|| invalid(format!("Missing value for {}", flag.to_string_lossy())))?;
+        match flag.to_str() {
+            Some("--old") if old.is_none() => old = Some(PathBuf::from(value)),
+            Some("--new") if new.is_none() => new = Some(PathBuf::from(value)),
+            Some("--sheet") => {
+                sheets.insert(
+                    value
+                        .to_str()
+                        .ok_or_else(|| invalid("Expected a UTF-8 sheet name"))?
+                        .to_owned(),
+                );
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "Unexpected option {}",
+                    flag.to_string_lossy()
+                )));
+            }
+        }
+    }
+    let old = old.ok_or_else(|| invalid("Missing --old directory"))?;
+    let new = new.ok_or_else(|| invalid("Missing --new directory"))?;
+    export::diff(&old, &new, &sheets, &mut io::stdout().lock())
 }
 
 fn main() -> io::Result<()> {
@@ -272,6 +316,8 @@ fn main() -> io::Result<()> {
              tera-datacenter catalog --input EXTRACTED_DIRECTORY --output NEW_DIRECTORY\n\
              tera-datacenter validate --catalog CATALOG_DIRECTORY\n\
              tera-datacenter audit --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY [--output REPORT_JSON]\n\
+             tera-datacenter coverage --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY --output NEW_DIRECTORY\n\
+             tera-datacenter diff --old EXTRACTED_DIRECTORY --new EXTRACTED_DIRECTORY [--sheet NAME]...\n\
              tera-datacenter find-string <NEEDLE> [DATACENTER_FILE]\n\
              tera-datacenter patch-datacenter <PATCH_JSON> [DATACENTER_FILE]\n\
              tera-datacenter restore-datacenter [DATACENTER_FILE]"
@@ -297,8 +343,10 @@ fn main() -> io::Result<()> {
                     .ok_or_else(|| invalid("Missing --input directory"))?;
                 return catalog::generate(&input, &options.output);
             }
-            "validate" => return check_catalog(&args[1..], false),
-            "audit" => return check_catalog(&args[1..], true),
+            "validate" => return check_catalog(&args[1..], CatalogCheck::Validate),
+            "audit" => return check_catalog(&args[1..], CatalogCheck::Audit),
+            "coverage" => return check_catalog(&args[1..], CatalogCheck::Coverage),
+            "diff" => return compare_extractions(&args[1..]),
             "find-string" => {
                 let needle = args
                     .get(1)

@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ItemCatalog, PlayerSkill, export, items::ITEM_METADATA_FILE, runtime_extraction};
 
+mod coverage;
 mod integrity;
 mod references;
 
+pub use coverage::coverage;
 pub use integrity::{audit, validate};
 
 const FORMAT_VERSION: u32 = 7;

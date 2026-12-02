@@ -41,7 +41,7 @@ fn npc_key(npc: QuestNpc) -> Key {
 
 #[derive(Serialize)]
 pub(super) struct MissingReference {
-    table: &'static str,
+    pub(super) table: &'static str,
     record: Key,
     field: &'static str,
     target_table: &'static str,

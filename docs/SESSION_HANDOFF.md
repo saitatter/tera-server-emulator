@@ -1,12 +1,20 @@
 # Session Handoff
 
+## Gameplay Fidelity v3: coverage reporting, sheet diff and CI (2026-12-02)
+
+`tera-datacenter coverage` reports raw extraction, quest interpretation, unidentified raw type candidates and unresolved player skill references. GF revision `387463` produced 4,272 supported task projections, 2,822 unsupported tasks and 222 unresolved player skill references. `diff` compares the ordered content of named sheets across full or selective extractions. GF self-comparison verified 651 sheet names in 11.0 seconds. A full versus selective comparison verified both item sheets in 4.5 seconds. The source available for these runs was revision `387463`. [Validation details](ARCHITECTURE.md#catalog-validation)
+
+Windows CI now has a DataCenter test step with an encrypted synthetic fixture for two revisions. The test goes through extraction, generation, validation, audit, coverage and diff. All 53 Rust tests and 71 .NET tests passed locally. Formatting, Rust workspace build, Clippy with warnings denied and the .NET build passed.
+
+Continue with runtime fallback instrumentation and repeatable extraction and loading benchmarks. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+
 ## Gameplay Fidelity v3: catalog validation and reference audit (2026-12-02)
 
 `tera-datacenter validate --catalog <directory>` validates the manifest, all 28 data files and catalog structure. Format 7 records SHA-256 and sizes for all data files and fingerprints the unpacked DataCenter source. `audit --input <full-extraction> --catalog <directory>` checks the source and lists unresolved references. Format 6 retains structural validation. The GF revision `387463` catalog verified all checksums and reported 1,186 unresolved references. [Validation details](ARCHITECTURE.md#catalog-validation)
 
 Independent hashing and repeated runs verified the manifest and deterministic audit. The CLI rejected a same-size edit, an incorrect source hash and a mismatched task total. All 52 Rust tests and 71 .NET tests passed. Rust formatting, workspace build, Clippy with warnings denied and the .NET build passed.
 
-Continue with interpretation coverage, version diffs and the automated validation pipeline. [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3)
+See [Gameplay Fidelity v3](../ROADMAP.md#gameplay-fidelity-v3) for the remaining milestones.
 
 ## Gameplay Fidelity v3: native world and service tables (2026-12-02)
 

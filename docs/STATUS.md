@@ -20,6 +20,8 @@ The final 13 tables match the local schema 31 cache field by field and in order,
 
 The format 7 GF catalog verified all 28 table checksums and the unpacked extraction checksum. The audit listed 1,186 distinct unresolved references in the generated projection. The largest groups were 479 villager dialogue NPC references, 355 quest objective NPC references and 222 class skill grants lacking a matching player skill ID. Format 6 validation reported the same reference count. Independent hashes matched the manifest, and repeat generation and audit were byte-identical. Validation rejected a same-size edit, an incorrect source digest and a mismatched task count. [Catalog validation](ARCHITECTURE.md#catalog-validation)
 
+The GF `387463` coverage report counted 4,272 supported quest task projections, 2,822 unsupported tasks and 222 missing player skill references. The full export compared with itself in 11.0 seconds and reported all 651 sheet names unchanged. Comparing the selective item and equipment export against the full image took 4.5 seconds and found both sheets identical. Coverage reporting took 1.1 seconds. These are single local Release run measurements. The two-revision synthetic test exercises sheet addition, removal, value changes and string address relocation. [Catalog validation](ARCHITECTURE.md#catalog-validation)
+
 ## Rust port verification
 
 The Shadetree relog log identifies Argon Predator (`828:5000`) as the source of repeated 115 HP hits. NPC visibility now reaches the combat simulation after spawn frames have been written to the session. A desktop relog is still needed to verify rendering.

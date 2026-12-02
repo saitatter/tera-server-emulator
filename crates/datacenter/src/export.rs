@@ -11,9 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Document, Element, StringTable, word};
 
+mod diff;
+
+pub use diff::diff;
+
 pub(crate) const FORMAT_VERSION: u32 = 1;
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct Text {
     text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,7 +55,7 @@ impl Text {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Value {
     Integer { value: i32 },
@@ -60,7 +64,7 @@ enum Value {
     Unclassified { string_candidate: Option<Text> },
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct Attribute {
     name: Text,
     type_code: u16,
@@ -178,9 +182,14 @@ pub(crate) struct ImageMetadata {
     pub(crate) format_version: u32,
     pub(crate) datacenter_revision: u32,
     pub(crate) unpacked_image_bytes: Option<usize>,
+    selected_sheets: BTreeSet<String>,
+    pub(crate) sheet_names: usize,
+    pub(crate) sheet_occurrences: usize,
+    pub(crate) elements: usize,
+    pub(crate) attributes: usize,
 }
 
-pub(crate) fn read_image(directory: &Path) -> io::Result<(ImageMetadata, Document)> {
+pub(crate) fn read_metadata(directory: &Path) -> io::Result<ImageMetadata> {
     let summary = File::open(directory.join("extraction_summary.json"))?;
     let metadata: ImageMetadata = serde_json::from_reader(io::BufReader::new(summary))?;
     if metadata.format_version != FORMAT_VERSION {
@@ -189,6 +198,11 @@ pub(crate) fn read_image(directory: &Path) -> io::Result<(ImageMetadata, Documen
             format!("Unsupported extraction format {}", metadata.format_version),
         ));
     }
+    Ok(metadata)
+}
+
+pub(crate) fn read_image(directory: &Path) -> io::Result<(ImageMetadata, Document)> {
+    let metadata = read_metadata(directory)?;
     let image_bytes = metadata.unpacked_image_bytes.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,

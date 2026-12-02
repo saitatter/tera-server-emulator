@@ -73,6 +73,12 @@ The export also includes villager dialogue keys and service classifications, ach
 
 `audit --input --catalog` additionally checks the full extraction against the manifest and reports unresolved references by source table, record and field. The checked relationships cover NPC placements, quest prerequisites and objectives, work-object destinations, skill redirects and grants, item references, villager records, achievements, recipes and crest passivities. Unresolved references remain visible for investigation, including references to targets outside the current projection. File corruption, missing files, incompatible formats and structural inconsistencies fail validation. Audits write JSON to standard output or to a new file selected by `--output`.
 
+`coverage --input --catalog --output` validates the source and catalog before generating reports in a new directory. `gameplay_coverage.md` records raw extraction counts, quest task types and player and NPC skill projection counts. `unknown_attributes.json` reports raw attribute type codes with unresolved string candidates by sheet. `unsupported_skills.json` records missing references in the player skill projection. Runtime coverage remains tied to encrypted tests and desktop observations.
+
+`diff --old --new` reports added, removed and changed sheet names with before and after counts and ordered content digests. It compares records within each name, including duplicate occurrences, attribute values and opaque words. Record addresses and resolved string addresses are excluded so relocation alone does not count as a change. The optional `--sheet` can be repeated to compare common selections. A full export uses its unpacked image and a selective export streams its JSON. The report identifies changed sheets and does not assign record-level change identities.
+
+The Windows CI job runs the CLI pipeline on two generated synthetic DataCenter revisions. It checks full and selective extraction, catalog generation, validation, audit, coverage, and sheet changes.
+
 ## Solution Layout
 
 ```text

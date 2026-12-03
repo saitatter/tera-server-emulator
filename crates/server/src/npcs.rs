@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use tera_assets::constant;
 use tera_database::SavedQuest;
 use tera_datacenter::{
     NpcAttackSkill, NpcSpawn, NpcTemplate, QuestNpc, RuntimeCatalog, WorkNpcSpawn,
@@ -28,7 +29,6 @@ const HEALTH_POTION_ID: u32 = 6550;
 const MANA_POTION_ID: u32 = 6551;
 const AOI_RADIUS_SQ: f32 = 1_200.0 * 1_200.0;
 const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
-const LOOT_RANGE_SQ: f32 = 450.0 * 450.0;
 const NPC_RUN_SPEED: i16 = 160;
 const NPC_STEP_UNITS: f32 = 36.0;
 const NPC_PATROL_SPEED: i16 = 60;
@@ -750,8 +750,8 @@ impl NpcRegistry {
                     xyz: pos,
                     owner_char_id: killer_char_id,
                     owner_game_id: owner_gid,
-                    reserved_until: now + Duration::from_secs(30),
-                    expires_at: now + Duration::from_secs(60),
+                    reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
+                    expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
                 },
             );
             frames.push(
@@ -785,7 +785,9 @@ impl NpcRegistry {
         looter_xyz: [f32; 3],
     ) -> Option<LootDrop> {
         let drop = self.drops.get(&drop_id)?;
-        if drop.space != space || dist_sq_3d(drop.xyz, looter_xyz) > LOOT_RANGE_SQ {
+        if drop.space != space
+            || dist_sq_3d(drop.xyz, looter_xyz) > (constant("loot_distance") as f32).powi(2)
+        {
             return None;
         }
         if drop.owner_char_id != looter_char_id && Instant::now() < drop.reserved_until {
@@ -804,7 +806,10 @@ impl NpcRegistry {
         );
     }
 
-    pub fn regenerate_vitals(&self, players: &Players) {
+    /// Out-of-combat recovery. HP follows `UserHpRecovery` (a fraction of maximum HP per
+    /// interval); MP restores 4 % per call, an emulator estimate until the class `ManaPoint`
+    /// rules are reconstructed.
+    pub fn regenerate_vitals(&self, players: &Players, hp: bool, mp: bool) {
         let mut online = players.lock().unwrap();
         let aggroed_players: HashSet<i32> = self
             .npcs
@@ -817,8 +822,10 @@ impl NpcRegistry {
                 continue;
             }
             let gid = player.game_id();
-            if player.hp < player.max_hp && !aggroed_players.contains(&player.id) {
-                let gain = (player.max_hp / 20).max(1);
+            if hp && player.hp < player.max_hp && !aggroed_players.contains(&player.id) {
+                let gain = ((player.max_hp as f64) * constant("hp_recovery_rate"))
+                    .round_ties_even()
+                    .max(1.0) as i64;
                 let before = player.hp;
                 player.hp = (player.hp + gain).min(player.max_hp);
                 if let Ok(frame) = (S_CREATURE_CHANGE_HP {
@@ -835,7 +842,7 @@ impl NpcRegistry {
                     let _ = player.mailbox.try_send(frame);
                 }
             }
-            if player.mp < player.max_mp {
+            if mp && player.mp < player.max_mp {
                 let gain = (player.max_mp / 25).max(1);
                 let before = player.mp;
                 player.mp = (player.mp + gain).min(player.max_mp);

@@ -346,6 +346,8 @@ fn constants(root: Node<'_, '_>) -> io::Result<Table> {
     )?;
     add("loot_despawn_sec", &["DroppedItem"], "spawnGuaranteeSec")?;
     add("aggro_return_distance", &["Aggro"], "returnDistance")?;
+    add("revival_hp_rate", &["Revival"], "recoveryRateHp")?;
+    add("revival_auto_sec", &["Revival"], "autoRevivalTime")?;
     add("aggro_check_interval_ms", &["Aggro"], "aggroCheckInterval")?;
     add(
         "max_skill_attack_advantage_level",

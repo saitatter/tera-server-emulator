@@ -18,6 +18,35 @@ This plan replaces per-ID branches in the Rust server with rules driven by the G
 | Class HP/MP formula, `500 × L^2.2` experience | `database`, `progression.rs` | `assets/game/progression/class_levels.tsv`, `levels.tsv` | Done: the tables drive both. |
 | Fixed critical ×2 and 25 % critical chance | `stats.rs`, `combat.rs` | Damage engine inputs | Done: `damage.rs` with `assets/game/combat`. |
 
+## Hardcoded value audit (2026-12-03)
+
+A search of `crates/server` for numeric constants, inline clamps and ID comparisons, checked against the TW 100.02 `WorldData`, `UserData` and `NpcData` datasheets and the GF `115.02` DataCenter.
+
+Replaced with `assets/game/combat/constants.tsv` values:
+
+| Former value | Source now |
+|---|---|
+| Client `NextLevelExp` from `500 × L^2.2` and a level cap of 70 | `progression/levels.tsv`; the server already used it for level-ups |
+| Combat stance ends 5 s after the last action | `UserCombatStatus@timeoutOnPve` (15 s) |
+| Loot reserved for 30 s, removed after 60 s, pickup range 450 | `DroppedItem` ownership 45 s, despawn 60 s, `lootingDistance` 90 |
+| HP regeneration of 5 % every 2 s | `UserHpRecovery`: 0.5 % every 3 s out of combat |
+| Revival to full HP | `Revival@recoveryRateHp` (30 %) |
+| NPC return distance 1,400 without authored perception | `Aggro@returnDistance` (2,500) |
+
+Open, with the data that can replace them:
+
+| Value | Location | Source | Status |
+|---|---|---|---|
+| MP regeneration of 4 % every 2 s for every class | `npcs.rs` | `UserData/Template/ManaPoint`: `managementType` (`TypeA`, `TypeB` for Berserker), `tickCycle`, `effectValue`, `decayStartTime`, `decayStartTimeMpFull` | Field meanings need the server logic that consumes them. Melee classes gain MP in combat in the live game, so a fixed regeneration is wrong for them. |
+| NPC walk 60, run 160, step 36 and 12 | `npcs.rs` | `NpcData/Template/Stat@walkSpeed`, `@runSpeed` | GF strips both. Across 22,508 TW templates, 60/110 is the most common pair, with 1,046 distinct pairs. A curated table would need the non-default rows. |
+| NPC attack fallbacks: damage `level × 18 + 25`, duration 600–5,000 ms, hit delay at least 150 ms | `npcs.rs` | Authored NPC skills | Fallback usage is already recorded. Remove the fallbacks once the catalog covers the observed NPCs. |
+| Player stage duration clamp 150–4,000 ms | `combat.rs` | Authored stage durations | Same approach as the NPC clamps above. |
+| Companion stop range 95 and speed 220 | `companions.rs` | `WorldData/FollowConfig` (60, 110 and 500) is a candidate | Not yet established that it applies to companions. |
+| Visibility radius 1,200 and despawn 1,500 | `npcs.rs` | No datasheet source found | Keep until a client or server source is found. |
+| Party size 5, invitation timeout 30 s, 55 glyph points, 72 warehouse slots, return-to-village point | `party.rs`, `services.rs`, `inventory.rs` | No `WorldData` or `CrestData` field found. `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
+
+Quest marker icons, contract types and work-object states are protocol enumerations, not gameplay data, and stay as named constants.
+
 ## Packet dispatch
 
 `crates/server/src/handlers.rs` already declares every request once, with its packet type and handler group, and the compiler checks each opcode against its packet type. `session/dispatch.rs` then tests each group with `Registry::has(code, Handler::X)` in a long chain. Several opcodes belong to more than one group, and the chain order decides which handler answers (`C_REQUEST_CONTRACT`: enchanting, merchant, party; `C_USE_ITEM`: consumable, inventory).

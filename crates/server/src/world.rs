@@ -317,13 +317,13 @@ impl Visit {
             player.max_mp = vitals.max_mp;
             std::sync::Arc::make_mut(&mut player.avatar).Level = progression.level;
         }
-        let level = progression.level.clamp(1, 70);
+        let level = progression.level.clamp(1, tera_assets::max_level());
         let mut frames = vec![
             S_PLAYER_CHANGE_EXP {
                 GainedTotalExp: gained_exp,
                 TotalExp: progression.exp,
                 LevelExp: 0,
-                NextLevelExp: (500.0 * f64::from(level).powf(2.2)).round_ties_even() as i64,
+                NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
                 ..Default::default()
             }
             .encode()?,
@@ -889,7 +889,7 @@ impl Visit {
             dest.copy_from_slice(&c.Equipment[index * 4..index * 4 + 4]);
         }
         let [x, y, z] = self.state.xyz;
-        let level = c.Level.clamp(1, 70);
+        let level = c.Level.clamp(1, tera_assets::max_level());
         let login = S_LOGIN {
             Name: c.Name.clone(),
             Details: c.Details.clone(),
@@ -905,7 +905,7 @@ impl Visit {
             Level: level as i16,
             Exp: self.state.exp,
             LevelExp: self.state.exp,
-            NextLevelExp: (500.0 * f64::from(level).powf(2.2)).round_ties_even() as i64,
+            NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
             ServerTime: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_err(io::Error::other)?

@@ -20,6 +20,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Port the encrypted combat-deadline benchmark client to Rust; the C# client was removed with the solution.
 - [x] Replace the dispatch `if` chain with ordered routes and drive class resources from `combat/stamina.tsv`.
 - [ ] Replace the remaining per-ID special cases following the [generalization plan](docs/GENERALIZATION.md).
+- [x] Drive level experience display, combat stance timeout, loot ownership and range, HP regeneration, revival HP and the default NPC return distance from `constants.tsv`.
+- [ ] Reconstruct the class `ManaPoint` rules (MP gain, decay and regeneration) and add a curated NPC walk and run speed table. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 - [x] Index online players by world space for NPC perception and profile `NpcRegistry::tick` with the reusable [profiler](docs/PROFILING.md). [Storage benchmark](docs/SIMULATION_RESEARCH.md#npc-storage-layout-and-the-ecs-question)
 - [ ] Send the share prompt to party members for `C_REQUEST_SHARE_QUEST`; like the former C# handler, Rust only records the pending share.
 - [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.

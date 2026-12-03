@@ -461,22 +461,24 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     assert_eq!((clear.Target, clear.Status), (wolf.GameId, 0));
     client.expect(opcode::S_ACTION_END).await;
 
-    // Revive restores full HP and MP.
+    // Revival restores `Revival@recoveryRateHp` of maximum HP and full MP.
     client.send(C_REVIVE_NOW { Type: 0, Id: 0 }).await;
     let revived_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
-    assert_eq!(revived_hp.CurHp, revived_hp.MaxHp);
+    let expected = (revived_hp.MaxHp as f64 * tera_assets::constant("revival_hp_rate"))
+        .round_ties_even() as i64;
+    assert_eq!(revived_hp.CurHp, expected);
     client.expect(opcode::S_PLAYER_CHANGE_MP).await;
     let alive = client.receive::<S_CREATURE_LIFE>().await;
     assert!(alive.Alive && alive.Res);
     let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
-    assert_eq!(stats.Hp, stats.MaxHp);
+    assert_eq!(stats.Hp, expected);
 
     drop(client);
     server.await.unwrap();
 
     let store = Store::open(&path).unwrap();
     let progression = store.progression(1).unwrap().unwrap();
-    assert_eq!(progression.hp, stats.MaxHp);
+    assert_eq!(progression.hp, expected);
 }
 
 #[tokio::test]

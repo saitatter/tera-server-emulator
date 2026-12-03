@@ -50,6 +50,8 @@ async fn shutdown(managed: bool) {
     }
 }
 
+/// NPC simulation period.
+const NPC_TICK_MS: u64 = 200;
 #[tokio::main]
 async fn main() -> io::Result<()> {
     handlers::Registry::validate()?;
@@ -138,7 +140,9 @@ async fn main() -> io::Result<()> {
     let sim_timing = timing.clone();
     let mut sim_close = closing.subscribe();
     let sim_task = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_millis(200));
+        let mut interval = tokio::time::interval(Duration::from_millis(NPC_TICK_MS));
+        let hp_regen_ticks =
+            (tera_assets::constant("hp_recovery_interval_ms") as u64 / NPC_TICK_MS).max(1);
         let mut ticks: u64 = 0;
         loop {
             let impact_at = if impact_deadlines {
@@ -167,9 +171,11 @@ async fn main() -> io::Result<()> {
                     lock.stop();
                     let dispatch = sim_timing.as_ref().map(|_| std::time::Instant::now());
                     npcs.tick(&sim_players, &sim_fallbacks, sim_timing.as_deref());
-                    if ticks.is_multiple_of(10) {
+                    let hp_regen = ticks.is_multiple_of(hp_regen_ticks);
+                    let mp_regen = ticks.is_multiple_of(10);
+                    if hp_regen || mp_regen {
                         let _regen = tera_profile::scope!("npc.regenerate_vitals");
-                        npcs.regenerate_vitals(&sim_players);
+                        npcs.regenerate_vitals(&sim_players, hp_regen, mp_regen);
                     }
                     let applied = dispatch.map(|_| std::time::Instant::now());
                     drop(npcs);

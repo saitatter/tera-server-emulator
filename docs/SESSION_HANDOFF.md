@@ -1,5 +1,17 @@
 # Session Handoff
 
+## Profiler, faster NPC tick and hardcoded value audit (2026-12-03)
+
+`tera-profile` is a workspace crate for named-scope profiling. `tera_profile::scope!("a.b.c")` times a block, and `span` times a scope whose name is chosen at run time. The report nests scopes by name. `TERA_PROFILE_PATH` makes the server write a CSV and print the report on shutdown. The NPC tick, request routes and combat ticks are instrumented. [Profiling](PROFILING.md)
+
+The profile showed perception at about 70 % of the NPC tick. Each NPC scanned every online player twice and checked visibility before distance. The tick now indexes players by zone once and scans once per NPC within the larger radius, with distance first, and iterates the NPC map directly. At 30,000 NPCs a tick takes 1.1–1.2 ms, down from 16–19 ms. At 9,600 NPCs with five players per space it takes 0.18 ms, down from about 4.3 ms. [Results](SIMULATION_RESEARCH.md#profile-and-optimization)
+
+The hardcoded value audit compared the server's constants with the TW 100.02 `WorldData`, `UserData` and `NpcData` datasheets and the GF DataCenter. These values now come from `constants.tsv`: the client's next-level experience and level cap (previously `500 × L^2.2` and 70), the 15 s combat stance timeout, loot ownership of 45 s and despawn of 60 s with a 90-unit pickup range, HP regeneration of 0.5 % every 3 s, 30 % HP on revival and a 2,500-unit default NPC return distance. The open items are the class `ManaPoint` MP rules and NPC walk and run speeds, which GF strips. [Audit](GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
+
+Desktop checks: the experience bar after login and level-up, the 15 s stance exit, looting within 90 units, slower HP regeneration, 30 % HP after revival, and NPCs chasing up to 2,500 units from spawn.
+
+Rust formatting, Clippy, the protocol progress check and all 80 Rust tests passed, and the benchmark is an additional ignored test.
+
 ## Class resources, ordered dispatch and the ECS benchmark (2026-12-03)
 
 `tera_assets::class_resource` loads `combat/stamina.tsv`, including the per-level maximums. Every class with a `Stamina` entry now has a pool. Skill costs come only from the catalog's `Cost@st`. Regenerating pools such as Warrior RE (1,500, +150 per second) recover `recovery_normal × max` every `tick_ms`. Pools that skills generate (Gunner, Brawler, Ninja) start empty, and generation and decay are not implemented. Classes without a pool report `0/0` and reject skills with a stamina cost. Non-damaging evasive skills stay out of the combat stance for every class. The desktop client should show the Warrior RE bar as `1500/1500`.

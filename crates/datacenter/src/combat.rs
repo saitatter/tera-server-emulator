@@ -264,8 +264,9 @@ fn default_attack_range() -> f32 {
     140.0
 }
 
+/// NPCs without an authored return distance use the world default (`Aggro@returnDistance`).
 fn default_leash_range() -> f32 {
-    1400.0
+    tera_assets::constant("aggro_return_distance") as f32
 }
 
 fn default_respawn_ms() -> u64 {

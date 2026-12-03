@@ -126,7 +126,7 @@ impl CombatState {
         let action = self.active_skill.as_ref().map(|a| a.next_stage_at);
         let hit = self.pending_hits.iter().map(|h| h.due_at).min();
         let stance = if self.in_combat && self.active_skill.is_none() {
-            self.last_combat_at.map(|t| t + Duration::from_secs(5))
+            self.last_combat_at.map(|t| t + combat_timeout())
         } else {
             None
         };
@@ -141,6 +141,11 @@ impl CombatState {
         .flatten()
         .min()
     }
+}
+
+/// Time without combat actions before the stance ends (`UserCombatStatus@timeoutOnPve`).
+fn combat_timeout() -> Duration {
+    Duration::from_millis(tera_assets::constant("combat_timeout_pve_ms") as u64)
 }
 
 fn stamina_frame(previous: i32, current: i32, max: i32) -> io::Result<Vec<u8>> {
@@ -352,7 +357,7 @@ pub async fn tick(
         && visit
             .combat
             .last_combat_at
-            .is_some_and(|t| now >= t + Duration::from_secs(5))
+            .is_some_and(|t| now >= t + combat_timeout())
     {
         if npcs.lock().unwrap().has_aggro_on(visit.character().Id) {
             visit.combat.last_combat_at = Some(now);
@@ -816,8 +821,12 @@ async fn handle_revive(db: Database, visit: &mut Visit, packet: &[u8]) -> io::Re
     if current.hp > 0 {
         return Ok(Vec::new());
     }
+    // `Revival@recoveryRateHp`: revival restores a fraction of maximum HP.
+    let revived_hp = ((current.max_hp as f64) * tera_assets::constant("revival_hp_rate"))
+        .round_ties_even()
+        .max(1.0) as i64;
     let (hp, mp, max_hp, max_mp) = (
-        current.max_hp,
+        revived_hp.min(current.max_hp),
         current.max_mp,
         current.max_hp,
         current.max_mp,

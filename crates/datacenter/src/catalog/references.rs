@@ -500,6 +500,8 @@ struct Quest {
     quest_id: i32,
     start_npc: Option<QuestNpc>,
     required_quest_id: i32,
+    #[serde(default)]
+    required_quest_ids: Vec<i32>,
     tasks: Vec<Task>,
     rewards: Vec<Option<crate::QuestReward>>,
 }
@@ -597,6 +599,13 @@ fn quests(
                 findings,
                 (table.name, quest, "RequiredQuestId"),
                 (table.name, id(row.required_quest_id), &index.quests),
+            );
+        }
+        for required in row.required_quest_ids {
+            reference(
+                findings,
+                (table.name, quest, "RequiredQuestIds"),
+                (table.name, id(required), &index.quests),
             );
         }
         for reward in row

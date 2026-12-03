@@ -32,6 +32,7 @@ struct TestClient {
     skills: S_SKILL_LIST,
     completed: S_COMPLETED_MISSION_INFO,
     journal: S_QUEST_INFO,
+    stats: S_PLAYER_STAT_UPDATE,
 }
 
 impl TestClient {
@@ -56,6 +57,7 @@ impl TestClient {
             skills: S_SKILL_LIST::default(),
             completed: S_COMPLETED_MISSION_INFO::default(),
             journal: S_QUEST_INFO::default(),
+            stats: S_PLAYER_STAT_UPDATE::default(),
         };
         let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
         login.extend(account.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
@@ -80,7 +82,7 @@ impl TestClient {
         client.expect(opcode::S_CURRENT_CHANNEL).await;
         client.expect(opcode::S_SERVER_TIME).await;
         client.expect(opcode::S_GUARD_PK_POLICY).await;
-        client.expect(opcode::S_PLAYER_STAT_UPDATE).await;
+        client.stats = client.receive().await;
         client.expect(opcode::S_PLAYER_CHANGE_STAMINA).await;
         client.expect(opcode::S_PLAYER_CHANGE_MP).await;
         client.expect(opcode::S_INVEN_USERDATA).await;

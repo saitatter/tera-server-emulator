@@ -101,9 +101,12 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Complete Sticky Grass collection, the Zo-Zo recipe, item delivery, and the move to zone 9827 in GF `115.02`
 - [x] Send localized NPC and quest dialogue keys, and persist the original client's bag drag and pocket sort
 - [x] Resolve the solo kills and village territory objectives in the next two Stepstone Isle missions
-- [ ] Resolve territory-triggered quest acceptance, branches, compound prerequisites, and timed objectives. Track later Stepstone events in Phase 6
+- [x] Enforce all authored quest completion prerequisites and verify direct use of an owned quest document against the native GF catalog
+- [ ] Resolve remaining territory-triggered quest acceptance, alternative branches, timed expiry and reset. Track later Stepstone events in Phase 6
 - [x] Verify straight-line NPC chase, retaliation, death, respawn, and area-of-interest visibility with two encrypted loopback clients
+- [x] Follow native ambient patrol coordinates and support configured attack priorities and health-based priority switches
 - [ ] Verify NPC movement packets in the official client and establish navigation, collision, and scripted encounter behavior
+- [ ] Map native per-skill conditions and encounter phase actions
 - [x] Verify player death and local revive, plus persisted equip/unequip and inventory refresh, through encrypted loopback
 - [ ] Confirm death, revive, and applied equipment in the official client. Exercise a persistent solo and LAN gameplay loop
 - [x] Separate routed packets, ignored requests, schema-only entries, and mapped-only entries. Record the first gaps in progression, item, and social flows in [Protocol](docs/PROTOCOL.md#7-progression-item-and-social-evidence)
@@ -125,6 +128,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Sync monster attack telegraph durations and impact timing to `NpcSkillData` `<StageList>` and `<Targeting time="...">` with dodgeable impact windows instead of applying instant damage at `t = 0` and ending `S_ACTION_END` after a fixed `850 ms`
 - [x] Extract and implement GF `115.02` `S_SHOW_ITEM_TOOLTIP.18` in `schemas/inventory.prot` so inventory/equipment hover tooltips (`C_SHOW_ITEM_TOOLTIP_EX`) render item details
 - [x] Apply equipped weapon/armor stat bonuses (`BonusAttack`, `BonusDefense`) to `S_PLAYER_STAT_UPDATE` and combat damage, populate `S_SKILL_LEARN_LIST` + `C_SKILL_LEARN_REQUEST`/`S_SKILL_LEARN_RESULT`, and wire native party invitation contracts (`C_REQUEST_CONTRACT` type 4 -> `C_ACCEPT_CONTRACT`/`C_REJECT_CONTRACT`)
+- [x] Apply Rust gear attack and defense, timed Power and Endurance, passive HUD movement speed, and eligible cooldown and MP glyphs
+- [ ] Validate damage formulas, effect stacking, conditional passivities, and additional glyph and abnormality types against GF evidence
 - [x] Send learned active and passive skills through `S_SKILL_LIST.2`, and auto-dismount on combat cast or mob hit
 - [ ] Live-verify inventory tooltips, hotbar item usage, learned Ride mount tab, starter weapon VFX, combat hitboxes, mob telegraphs, and native party invites in the GF `115.02` desktop client
 - [ ] Verify skill learning prerequisites, class resources and effects, item eligibility and applied stats, and native party invitation transitions

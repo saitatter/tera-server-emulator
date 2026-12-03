@@ -76,6 +76,7 @@ fn read_items(
                 row.number("level") as i32
             };
             items.equipment.entry(id).or_insert(item_level);
+            items.combat_stats.entry(id).or_insert(template.combat);
             EquipmentStats {
                 item_id: id,
                 combat: template.combat,

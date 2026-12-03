@@ -10,6 +10,7 @@ use crate::{
     online::{Player, Players, WorkEvent, game_id},
     party::Parties,
     persistence::{Database, with_database},
+    stats::{CombatStats, IncomingStats, Inputs},
     vitals::Vitals,
     work_objects::WorkObjects,
 };
@@ -20,6 +21,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tera_database::{Selected, SettingsOwner};
+use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{
     frame, opcode,
     packets::*,
@@ -32,6 +34,8 @@ pub struct Visit {
     online: Players,
     parties: Parties,
     state: Selected,
+    catalog: Arc<RuntimeCatalog>,
+    stat_inputs: Inputs,
     entered: bool,
     has_moved: bool,
     mailbox: mpsc::Sender<Vec<u8>>,
@@ -98,6 +102,7 @@ impl Visit {
         online: Players,
         parties: Parties,
         fallback_usage: Arc<crate::fallbacks::Usage>,
+        catalog: Arc<RuntimeCatalog>,
         account: String,
         packet: &[u8],
     ) -> io::Result<Option<Self>> {
@@ -124,13 +129,17 @@ impl Visit {
                     }
                 }
             }
+            let Some(state) = state else { return Ok(None) };
+            let stat_inputs = Inputs::load(store, &catalog, id)?;
             let (mailbox, inbox) = mpsc::channel(64);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
-            Ok(state.map(|state| Self {
+            Ok(Some(Self {
                 db,
                 online,
                 parties,
                 state,
+                catalog,
+                stat_inputs,
                 entered: false,
                 has_moved: false,
                 mailbox,
@@ -220,6 +229,7 @@ impl Visit {
                 mp: vitals.mp,
                 max_hp: vitals.max_hp,
                 max_mp: vitals.max_mp,
+                incoming_stats: self.incoming_stats(),
                 mailbox: self.mailbox.clone(),
                 work_mailbox: self.work_mailbox.clone(),
                 avatar: Arc::new(avatar),
@@ -332,17 +342,8 @@ impl Visit {
                     let _ = peer.mailbox.try_send(levelup.clone());
                 }
             }
-            frames.push(
-                S_PLAYER_STAT_UPDATE {
-                    Hp: vitals.hp,
-                    Mp: vitals.mp,
-                    MaxHp: vitals.max_hp,
-                    MaxMp: vitals.max_mp,
-                    Level: progression.level as u16,
-                    ..Default::default()
-                }
-                .encode()?,
-            );
+            drop(online);
+            frames.push(self.build_stat_update().encode()?);
         }
         Ok(frames)
     }
@@ -393,14 +394,105 @@ impl Visit {
             .equipment(self.character().Id, appearance)
     }
 
-    pub fn build_stat_update(&self, item_level: f32) -> S_PLAYER_STAT_UPDATE {
+    pub(crate) fn combat_stats(&self) -> CombatStats {
+        let mut stats = CombatStats {
+            gear: self.stat_inputs.gear,
+            ..CombatStats::default()
+        };
+        let now = tokio::time::Instant::now();
+        for (&id, &deadline) in &self.abnormalities {
+            if deadline > now {
+                let effect = self.catalog.abnormality_stats(id);
+                stats.power_bonus = stats.power_bonus.saturating_add(effect.power_bonus);
+                stats.endurance_bonus =
+                    stats.endurance_bonus.saturating_add(effect.endurance_bonus);
+            }
+        }
+        stats
+    }
+
+    pub(crate) fn crest_skill_modifiers(&self, categories: &[i32]) -> (f64, i32) {
+        self.catalog.crest_skill_modifiers(
+            &self.stat_inputs.crests,
+            self.character().Class,
+            self.character().Level,
+            categories,
+        )
+    }
+
+    pub(crate) async fn refresh_stat_inputs(&mut self) -> io::Result<()> {
+        let owner = self.character().Id;
+        let catalog = self.catalog.clone();
+        self.stat_inputs = with_database(self.db.clone(), move |store| {
+            Inputs::load(store, &catalog, owner)
+        })
+        .await?;
+        self.sync_combat_stats();
+        Ok(())
+    }
+
+    fn sync_combat_stats(&self) {
+        let stats = self.incoming_stats();
+        if let Some(player) = self
+            .online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.character().Id)
+        {
+            player.incoming_stats = stats;
+        }
+    }
+
+    fn incoming_stats(&self) -> IncomingStats {
+        IncomingStats {
+            gear_defense: self.stat_inputs.gear.defense,
+            endurance: self
+                .abnormalities
+                .iter()
+                .filter_map(|(&id, &until)| {
+                    let delta = self.catalog.abnormality_stats(id).endurance_bonus;
+                    (delta != 0).then_some((until, delta))
+                })
+                .collect(),
+        }
+    }
+
+    pub fn build_stat_update(&self) -> S_PLAYER_STAT_UPDATE {
         let vitals = self.vitals();
         let level = self.character().Level.max(1);
         let power = 50 + level * 2;
         let endurance = 50 + level * 2;
-        let atk_min = 80 + level * 25;
-        let atk_max = 120 + level * 35;
-        let def = 80 + level * 15;
+        let stats = self.combat_stats();
+        let atk_min = (80 + level * 25).saturating_add(stats.gear.min_atk);
+        let atk_max = (120 + level * 35)
+            .saturating_add(stats.gear.max_atk)
+            .max(atk_min);
+        let def = (80 + level * 15).saturating_add(stats.gear.defense);
+        let character = self.character();
+        let passive_speed = self
+            .catalog
+            .granted_skills(
+                character.Class,
+                level,
+                self.template_id(),
+                character.Race,
+                character.Gender,
+            )
+            .into_iter()
+            .filter(|&(_, active)| !active)
+            .fold(0_i32, |speed, (id, _)| {
+                speed.saturating_add(self.catalog.passive_run_speed(id))
+            });
+        let now = tokio::time::Instant::now();
+        let speed = self
+            .abnormalities
+            .iter()
+            .filter(|(_, deadline)| **deadline > now)
+            .fold(passive_speed, |speed, (&id, _)| {
+                speed.saturating_add(self.catalog.abnormality_stats(id).speed_bonus)
+            });
+        let speed = speed.saturating_add(if self.mount_id != 0 { 130 } else { 0 });
         S_PLAYER_STAT_UPDATE {
             Hp: vitals.hp,
             Mp: vitals.mp,
@@ -408,6 +500,10 @@ impl Visit {
             MaxMp: vitals.max_mp,
             Power: power,
             Endurance: endurance,
+            PowerBonus: stats.power_bonus,
+            EnduranceBonus: stats.endurance_bonus,
+            ImpactFactor: 50_i32.saturating_add(stats.gear.impact),
+            BalanceFactor: 50_i32.saturating_add(stats.gear.balance),
             TotalAttack: atk_max,
             TotalDefense: def,
             AttackMin: atk_min,
@@ -419,7 +515,7 @@ impl Visit {
             Defense: def,
             DefensePhysical: def,
             DefenseMagical: def,
-            RunSpeedBonus: if self.mount_id != 0 { 130 } else { 0 },
+            RunSpeedBonus: speed.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
             Level: level as u16,
             TrueLevel: level,
             Alive: vitals.hp > 0,
@@ -427,15 +523,15 @@ impl Visit {
             ConditionMax: 120,
             Stamina: 1000,
             StaminaMax: 1000,
-            ItemLevel: item_level,
-            ItemLevelInventory: item_level,
+            ItemLevel: self.stat_inputs.item_level,
+            ItemLevelInventory: self.stat_inputs.item_level,
             AdventureCoins: 1000,
             AdventureCoinsMax: 1000,
             ..Default::default()
         }
     }
 
-    pub fn initial_vitals_packets(&self, item_level: f32) -> io::Result<Vec<Vec<u8>>> {
+    pub fn initial_vitals_packets(&self) -> io::Result<Vec<Vec<u8>>> {
         let vitals = self.vitals();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -443,7 +539,7 @@ impl Visit {
         Ok(vec![
             frame(opcode::S_SERVER_TIME, &now.to_le_bytes())?,
             frame(opcode::S_GUARD_PK_POLICY, &[1])?,
-            self.build_stat_update(item_level).encode()?,
+            self.build_stat_update().encode()?,
             S_PLAYER_CHANGE_STAMINA {
                 Current: 1000,
                 Max: 1000,
@@ -605,6 +701,11 @@ impl Visit {
             .encode()?
         };
         self.broadcast_space_except(&frame);
+        let effect = self.catalog.abnormality_stats(id);
+        if effect.power_bonus != 0 || effect.endurance_bonus != 0 || effect.speed_bonus != 0 {
+            self.sync_combat_stats();
+            return Ok(vec![frame, self.build_stat_update().encode()?]);
+        }
         Ok(vec![frame])
     }
 
@@ -621,6 +722,10 @@ impl Visit {
             .map(|(&id, _)| id)
             .collect();
         let mut frames = Vec::with_capacity(expired.len());
+        let refresh = expired.iter().any(|&id| {
+            let effect = self.catalog.abnormality_stats(id);
+            effect.power_bonus != 0 || effect.endurance_bonus != 0 || effect.speed_bonus != 0
+        });
         for id in expired {
             self.abnormalities.remove(&id);
             let frame = S_ABNORMALITY_END {
@@ -630,6 +735,10 @@ impl Visit {
             .encode()?;
             self.broadcast_space_except(&frame);
             frames.push(frame);
+        }
+        if refresh {
+            self.sync_combat_stats();
+            frames.push(self.build_stat_update().encode()?);
         }
         Ok(frames)
     }

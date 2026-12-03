@@ -31,6 +31,9 @@ const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
 const LOOT_RANGE_SQ: f32 = 450.0 * 450.0;
 const NPC_RUN_SPEED: i16 = 160;
 const NPC_STEP_UNITS: f32 = 36.0;
+const NPC_PATROL_SPEED: i16 = 60;
+const NPC_PATROL_STEP: f32 = 12.0;
+const NPC_PATROL_PAUSE: Duration = Duration::from_secs(5);
 
 static NEXT_WORLD_NPC_ID: AtomicU64 = AtomicU64::new(0x0000_A000_0000_0001);
 static NEXT_DROP_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0001);
@@ -91,6 +94,9 @@ pub struct SpawnedNpc {
     pub max_hp: i64,
     pub alive: bool,
     pub passive: bool,
+    patrol_points: Vec<[f32; 3]>,
+    patrol_index: usize,
+    next_patrol_at: Option<Instant>,
     pub alert_target: Option<i32>,
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
@@ -100,6 +106,93 @@ pub struct SpawnedNpc {
 }
 
 impl SpawnedNpc {
+    fn select_attack(&self, distance: f32, attack_range: f32) -> Option<&NpcAttackSkill> {
+        let behavior = &self.template.behavior;
+        let health = i128::from(self.hp) * 100;
+        let max_hp = i128::from(self.max_hp);
+        let phase = behavior
+            .attack_phases
+            .iter()
+            .filter(|phase| {
+                (1..=100).contains(&phase.health_percent_at_most)
+                    && health <= max_hp * i128::from(phase.health_percent_at_most)
+            })
+            .min_by_key(|phase| phase.health_percent_at_most);
+        let priority = phase
+            .into_iter()
+            .flat_map(|phase| &phase.attack_priority)
+            .chain(&behavior.attack_priority);
+        for id in priority {
+            if let Some(skill) = self.attack_skills.iter().find(|skill| {
+                skill.skill_id == *id
+                    && (skill.attack_range <= 0.0 || distance <= skill.attack_range)
+            }) {
+                return Some(skill);
+            }
+        }
+        self.attack_skills
+            .iter()
+            .find(|skill| {
+                skill.attack_range <= 0.0 || distance <= skill.attack_range.max(attack_range)
+            })
+            .or_else(|| self.attack_skills.first())
+    }
+
+    fn patrol(&mut self, online: &Online, now: Instant) {
+        let Some(&target) = self.patrol_points.get(self.patrol_index) else {
+            return;
+        };
+        let allowed_at = *self.next_patrol_at.get_or_insert(now + NPC_PATROL_PAUSE);
+        if now < allowed_at {
+            return;
+        }
+        let mut viewers = online
+            .players
+            .values()
+            .filter(|player| {
+                self.space.contains_player(player.id, player.zone)
+                    && player.visible_npcs.contains(&self.game_id)
+            })
+            .peekable();
+        if viewers.peek().is_none() {
+            return;
+        }
+        let from = self.xyz;
+        let distance = dist_sq_3d(from, target).sqrt();
+        if distance <= NPC_PATROL_STEP {
+            self.patrol_index = (self.patrol_index + 1) % self.patrol_points.len();
+            self.next_patrol_at = Some(now + NPC_PATROL_PAUSE);
+        }
+        if distance <= 0.01 {
+            return;
+        }
+        self.xyz = if distance <= NPC_PATROL_STEP {
+            target
+        } else {
+            let fraction = NPC_PATROL_STEP / distance;
+            std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
+        };
+        self.heading = heading_toward(from, target);
+        if let Ok(frame) = (S_NPC_LOCATION {
+            GameId: self.game_id,
+            X: from[0],
+            Y: from[1],
+            Z: from[2],
+            Heading: self.heading,
+            Speed: NPC_PATROL_SPEED,
+            DestX: self.xyz[0],
+            DestY: self.xyz[1],
+            DestZ: self.xyz[2],
+            MoveType: 0,
+        })
+        .encode()
+        {
+            for viewer in viewers {
+                let _ = viewer.mailbox.try_send(frame.clone());
+            }
+        }
+    }
+
     pub fn hp_level(&self) -> i16 {
         if self.max_hp <= 0 || self.hp <= 0 {
             return 0;
@@ -321,6 +414,9 @@ impl NpcRegistry {
                 max_hp,
                 alive: true,
                 passive: spawn.passive,
+                patrol_points: spawn.patrol_points.clone(),
+                patrol_index: 0,
+                next_patrol_at: None,
                 alert_target: None,
                 aggro_target: None,
                 active_attack: None,
@@ -381,6 +477,7 @@ impl NpcRegistry {
                         xyz,
                         heading,
                         passive: false,
+                        patrol_points: Vec::new(),
                     },
                     Some(work_origin),
                 );
@@ -762,6 +859,8 @@ impl NpcRegistry {
                     npc.active_attack = None;
                     npc.next_attack_at = None;
                     npc.respawn_at = None;
+                    npc.patrol_index = 0;
+                    npc.next_patrol_at = None;
                     if let Ok(frame) = npc.spawn_packet().encode() {
                         for player in online.players.values() {
                             if npc.space.contains_player(player.id, player.zone)
@@ -773,6 +872,9 @@ impl NpcRegistry {
                     }
                 }
                 continue;
+            }
+            if npc.passive && npc.aggro_target.is_none() && npc.active_attack.is_none() {
+                npc.patrol(&online, now);
             }
             if !npc.can_be_attacked() {
                 continue;
@@ -1033,11 +1135,7 @@ impl NpcRegistry {
                 if npc.next_attack_at.is_some_and(|at| now < at) {
                     continue;
                 }
-                let chosen_skill = npc
-                    .attack_skills
-                    .iter()
-                    .find(|s| s.attack_range <= 0.0 || dist <= s.attack_range.max(attack_range))
-                    .or_else(|| npc.attack_skills.first());
+                let chosen_skill = npc.select_attack(dist, attack_range);
                 let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
                 let record_fallback = |reason| {
                     fallback_usage.record(Fallback::NpcAttack {
@@ -1208,7 +1306,8 @@ fn resolve_attack_hit(
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
         let before_hp = target.hp;
-        target.hp = (target.hp - attack.damage).max(0);
+        let damage = target.incoming_stats.damage(target.level, attack.damage);
+        target.hp = (target.hp - damage).max(0);
         if let Some((trace, dispatch)) = timing.zip(dispatch) {
             trace.record(crate::timing::Sample {
                 event: "npc_hit",
@@ -1352,6 +1451,45 @@ mod tests {
     use tokio::sync::mpsc;
 
     #[test]
+    fn attack_selection_uses_the_most_specific_health_phase_and_available_range() {
+        let directory = tempfile::tempdir().unwrap();
+        let rules = directory.path().join("rules.json");
+        std::fs::write(
+            &rules,
+            r#"{"Npcs":[{
+            "Npc":{"HuntingZoneId":9,"TemplateId":501},"MaxHp":1000,
+            "Behavior":{"AttackPriority":[1102],"AttackPhases":[
+                {"HealthPercentAtMost":50,"AttackPriority":[1103]},
+                {"HealthPercentAtMost":25,"AttackPriority":[1104]}
+            ]},
+            "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0}]
+        }]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            directory.path().join("npc_skills.json"),
+            r#"[{
+            "HuntingZoneId":9,"TemplateId":501,"Skills":[
+                {"SkillId":1101,"AttackRange":150},{"SkillId":1102,"AttackRange":100},
+                {"SkillId":1103,"AttackRange":50},{"SkillId":1104,"AttackRange":40}
+            ]
+        }]"#,
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+        catalog.load_gameplay_rules(&rules).unwrap();
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(WorldSpace::Shared(5), &catalog);
+        let npc = registry.npcs.values_mut().next().unwrap();
+        assert_eq!(npc.select_attack(20.0, 150.0).unwrap().skill_id, 1102);
+        npc.hp = 500;
+        assert_eq!(npc.select_attack(20.0, 150.0).unwrap().skill_id, 1103);
+        assert_eq!(npc.select_attack(75.0, 150.0).unwrap().skill_id, 1102);
+        npc.hp = 250;
+        assert_eq!(npc.select_attack(20.0, 150.0).unwrap().skill_id, 1104);
+    }
+
+    #[test]
     fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
         let directory = tempfile::tempdir().unwrap();
         let rules = directory.path().join("rules.json");
@@ -1390,6 +1528,7 @@ mod tests {
                 mp: 100,
                 max_hp: 100,
                 max_mp: 100,
+                incoming_stats: Default::default(),
                 mailbox,
                 work_mailbox,
                 avatar: Arc::new(S_SPAWN_USER::default()),

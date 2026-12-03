@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior, params};
 
-use crate::{Store, journal::SavedQuest, services::apply_quest_items};
+use crate::{Container, Store, journal::SavedQuest, services::apply_quest_items};
 
 #[derive(Clone, Copy)]
 pub struct QuestStart {
@@ -155,6 +155,19 @@ impl Store {
         credits: &[(i32, i32)],
         transition: &QuestTransition,
     ) -> Result<Option<SavedQuest>> {
+        self.record_objectives_with_item(owner, quest, step, credits, transition, None)
+    }
+
+    /// Validate possession and credit the quest event in the same transaction.
+    pub fn record_objectives_with_item(
+        &mut self,
+        owner: i32,
+        quest: i32,
+        step: i32,
+        credits: &[(i32, i32)],
+        transition: &QuestTransition,
+        item: Option<(u32, Option<i64>)>,
+    ) -> Result<Option<SavedQuest>> {
         let mut indices = HashSet::new();
         if !transition.valid(step)
             || credits.is_empty()
@@ -167,6 +180,18 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some((template, instance)) = item {
+            let owned: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM inventory_items
+                 WHERE character_id=?1 AND item_id=?2 AND container=?3 AND amount>0
+                 AND (?4 IS NULL OR db_id=?4))",
+                params![owner, template, Container::Inventory as u32, instance],
+                |row| row.get(0),
+            )?;
+            if !owned {
+                return Ok(None);
+            }
+        }
         let target: Option<i32> = tx
             .query_row(
                 "SELECT target_count FROM character_quests

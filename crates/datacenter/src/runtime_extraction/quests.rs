@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
 };
 
@@ -188,6 +188,8 @@ pub(crate) struct Quest {
     tasks: Vec<Task>,
     title: Option<String>,
     required_quest_id: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    required_quest_ids: Vec<i32>,
     is_mission: bool,
     offer_text_id: i32,
     requires_explicit_start: bool,
@@ -235,6 +237,7 @@ struct Reader<'a> {
     compensation: HashMap<i32, Vec<Node<'a>>>,
     geography: super::quest_geography::Geography<'a>,
     sticky_grass_recipe: Option<Vec<QuestItemAmount>>,
+    direct_documents: HashSet<u32>,
 }
 
 pub(crate) fn read(doc: &Document) -> io::Result<BTreeMap<i32, Quest>> {
@@ -283,12 +286,25 @@ pub(crate) fn read(doc: &Document) -> io::Result<BTreeMap<i32, Quest>> {
             group.extend(row.named_children("Compensation")?);
         }
     }
+    let mut direct_documents = HashSet::new();
+    super::rows(doc, "ItemData", |row| {
+        let id = row.number("id");
+        if id > 0
+            && row.text("category") == "document"
+            && row.text("combatItemType") == "DOCUMENT"
+            && row.integer("linkSkillId", -1) == 0
+            && !row.flag("useOnlyTerritory")
+        {
+            direct_documents.insert(id);
+        }
+    })?;
     let reader = Reader {
         strings,
         dialogues,
         compensation,
         geography: super::quest_geography::Geography::read(doc)?,
         sticky_grass_recipe: sticky_grass_recipe(doc)?,
+        direct_documents,
     };
     let mut quests = BTreeMap::new();
     for sheet in sheets(doc, "Quest")? {
@@ -396,12 +412,14 @@ impl<'a> Reader<'a> {
         for &reward in self.compensation.get(&quest_id).into_iter().flatten() {
             rewards.push(read_reward(reward)?);
         }
+        let prerequisites = prerequisites(header.child("수행조건")?)?;
         Ok(Quest {
             quest_id,
             start_npc: start.npc("NPC대화")?,
             tasks,
             title: self.resolve_string(&header.text("Quest제목")?),
-            required_quest_id: prerequisite(header.child("수행조건")?)?,
+            required_quest_id: prerequisites.first().copied().unwrap_or_default(),
+            required_quest_ids: prerequisites.into_iter().skip(1).collect(),
             is_mission: header.text("퀘스트종류")? == "미션",
             offer_text_id: i32::from(dialogue.iter().any(|row| row.id == 1)),
             requires_explicit_start: explicit_start,
@@ -448,6 +466,11 @@ impl<'a> Reader<'a> {
         };
         let kind = if objectives.is_empty() {
             Kind::Unsupported
+        } else if name == "아이템사용Task"
+            && self.direct_documents.contains(&objectives[0].item_id)
+            && direct_document_body(body)?
+        {
+            Kind::UseItem
         } else {
             kind
         };
@@ -491,21 +514,17 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn prerequisite(conditions: Node<'_>) -> io::Result<i32> {
-    let mut entries = conditions.child("선행퀘스트")?.children()?;
-    let Some(entry) = entries.next().filter(|_| entries.next().is_none()) else {
-        return Ok(0);
-    };
-    let Some((group, index)) = pair::<i32, i32>(&entry.text("퀘스트Id")?) else {
-        return Ok(0);
-    };
-    Ok(
-        if (1..=9999).contains(&group) && (1..=99).contains(&index) {
-            group * 100 + index
-        } else {
-            0
-        },
-    )
+fn prerequisites(conditions: Node<'_>) -> io::Result<Vec<i32>> {
+    let mut required = BTreeSet::new();
+    for entry in conditions.child("선행퀘스트")?.children()? {
+        let Some((group, index)) = pair::<i32, i32>(&entry.text("퀘스트Id")?)
+            .filter(|(group, index)| (1..=9999).contains(group) && (1..=99).contains(index))
+        else {
+            return Ok(Vec::new());
+        };
+        required.insert(group * 100 + index);
+    }
+    Ok(required.into_iter().collect())
 }
 
 pub(super) fn progress_conditions(body: Node<'_>, kill: bool) -> io::Result<bool> {
@@ -678,6 +697,18 @@ fn item_use_objective(body: Node<'_>) -> io::Result<Option<Objective>> {
         required_count: 1,
         ..Objective::default()
     }))
+}
+
+fn direct_document_body(body: Node<'_>) -> io::Result<bool> {
+    if body.number_at("보상")? != 0 {
+        return Ok(false);
+    }
+    for field in body.children()? {
+        if !matches!(field.name()?.as_str(), "아이템지정" | "저널Text" | "보상") {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn delivery_task(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {

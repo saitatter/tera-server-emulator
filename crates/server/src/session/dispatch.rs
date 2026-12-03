@@ -155,6 +155,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     players.clone(),
                     parties.clone(),
                     fallback_usage.clone(),
+                    catalog.clone(),
                     owner.clone(),
                     &packet,
                 )
@@ -201,13 +202,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     && !replies.is_empty()
                     && let Some(owner) = account.as_ref()
                 {
-                    let item_level = inventory::current_item_level(
-                        db.clone(),
-                        catalog.clone(),
-                        v.character().Id,
-                    )
-                    .await?;
-                    replies.extend(v.initial_vitals_packets(item_level)?);
+                    replies.extend(v.initial_vitals_packets()?);
                     territory::apply(db.clone(), catalog.clone(), v, None).await?;
                     replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
                     replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
@@ -357,7 +352,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             continue;
         }
         if handlers::Registry::has(code, handlers::Handler::Inventory) {
-            if let Some(active) = visit.as_ref().filter(|v| v.entered()) {
+            if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
                 let mut update = inventory::dispatch(
                     db.clone(),
                     catalog.clone(),
@@ -368,6 +363,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                 .await?;
                 if let Some(appearance) = update.appearance {
                     update.frames.push(active.publish_equipment(appearance)?);
+                    active.refresh_stat_inputs().await?;
+                    update.frames.push(active.build_stat_update().encode()?);
                 }
                 for reply in update.frames {
                     send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;

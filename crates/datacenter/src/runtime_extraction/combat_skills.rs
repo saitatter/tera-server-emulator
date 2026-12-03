@@ -269,6 +269,11 @@ fn player(
     Ok(PlayerSkill {
         template_id,
         skill_id,
+        categories: attrs
+            .text("category")
+            .split(',')
+            .filter_map(|id| id.trim().parse().ok())
+            .collect(),
         redirect_skill_id,
         mp_cost: cost.integer("mp", 0).max(0),
         cooldown_ms: condition.integer("coolTime", 0).max(0),

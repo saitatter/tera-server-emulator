@@ -62,6 +62,8 @@ pub struct SkillAnimSeq {
 pub struct PlayerSkill {
     pub template_id: u32,
     pub skill_id: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub redirect_skill_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -164,6 +166,19 @@ pub struct NpcBehaviorRule {
     pub attack_damage: i64,
     #[serde(alias = "attackCooldownMs", default = "default_attack_cooldown_ms")]
     pub attack_cooldown_ms: u64,
+    #[serde(alias = "attackPriority", default)]
+    pub attack_priority: Vec<u32>,
+    #[serde(alias = "attackPhases", default)]
+    pub attack_phases: Vec<NpcAttackPhase>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct NpcAttackPhase {
+    #[serde(alias = "healthPercentAtMost")]
+    pub health_percent_at_most: u8,
+    #[serde(alias = "attackPriority")]
+    pub attack_priority: Vec<u32>,
 }
 
 fn default_full_angle() -> f32 {
@@ -199,6 +214,8 @@ impl Default for NpcBehaviorRule {
             respawn_ms: default_respawn_ms(),
             attack_damage: 0,
             attack_cooldown_ms: default_attack_cooldown_ms(),
+            attack_priority: Vec::new(),
+            attack_phases: Vec::new(),
         }
     }
 }
@@ -268,13 +285,14 @@ pub struct NpcTemplate {
     pub loot: Option<Vec<LootRule>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct NpcSpawn {
     pub zone_id: i32,
     pub npc: QuestNpc,
     pub xyz: [f32; 3],
     pub heading: i16,
     pub passive: bool,
+    pub patrol_points: Vec<[f32; 3]>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -433,6 +451,7 @@ impl CombatCatalog {
                         xyz: [spawn.x, spawn.y, spawn.z],
                         heading: spawn.heading,
                         passive: false,
+                        patrol_points: Vec::new(),
                     });
             }
         }
@@ -569,6 +588,7 @@ fn load_spawns_tsv(path: &Path) -> io::Result<HashMap<i32, Vec<NpcSpawn>>> {
             xyz: [x, y, z],
             heading: 0,
             passive: false,
+            patrol_points: Vec::new(),
         });
     }
     Ok(spawns)
@@ -580,6 +600,8 @@ struct AmbientNpcEntry {
     spawn: AmbientNpcSpawn,
     #[serde(default)]
     heading: i16,
+    #[serde(default, deserialize_with = "null_to_default")]
+    patrol_points: Vec<crate::QuestPosition>,
 }
 
 #[derive(Deserialize)]
@@ -596,19 +618,25 @@ struct AmbientNpcSpawn {
 fn load_ambient_npcs(path: &Path, spawns: &mut HashMap<i32, Vec<NpcSpawn>>) -> io::Result<()> {
     let entries = read_json::<Vec<AmbientNpcEntry>>(path)?;
     for entry in entries {
-        spawns
-            .entry(entry.spawn.continent_id)
-            .or_default()
-            .push(NpcSpawn {
-                zone_id: entry.spawn.continent_id,
-                npc: QuestNpc {
-                    hunting_zone_id: entry.spawn.hunting_zone_id,
-                    template_id: entry.spawn.template_id,
-                },
-                xyz: [entry.spawn.x, entry.spawn.y, entry.spawn.z],
-                heading: entry.heading,
-                passive: true,
-            });
+        let zone_id = entry.spawn.continent_id;
+        let patrol_points = entry
+            .patrol_points
+            .into_iter()
+            .filter(|point| point.zone_id == zone_id)
+            .map(|point| [point.x, point.y, point.z])
+            .filter(|point| point.iter().all(|coordinate| coordinate.is_finite()))
+            .collect();
+        spawns.entry(zone_id).or_default().push(NpcSpawn {
+            zone_id,
+            npc: QuestNpc {
+                hunting_zone_id: entry.spawn.hunting_zone_id,
+                template_id: entry.spawn.template_id,
+            },
+            xyz: [entry.spawn.x, entry.spawn.y, entry.spawn.z],
+            heading: entry.heading,
+            passive: true,
+            patrol_points,
+        });
     }
     Ok(())
 }
@@ -747,6 +775,7 @@ impl CombatCatalog {
                     xyz: [placement.x, placement.y, placement.z],
                     heading: placement.heading,
                     passive: false,
+                    patrol_points: Vec::new(),
                 });
             }
         }

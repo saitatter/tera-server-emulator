@@ -88,6 +88,12 @@ Variable-length fields use absolute `uint16` offsets from byte 0 of the packet:
 
 ## Rust interoperability
 
+### Rust gameplay verification
+
+An encrypted Rust fixture verifies that equipping gear updates `S_PLAYER_STAT_UPDATE` and damage, and that eligible category-matched glyphs change MP deducted and the duration in `S_START_COOLTIME_SKILL`. GF revision `387463` supplies the class passive with +60 run speed observed in the stat packet in a separate native-catalog session.
+
+In the native-catalog session, `C_USE_ITEM` advanced quest `59909` from task 2 to task 3 for document `81257`. A request for an invalid inventory instance left the quest unchanged. The successful action retained the document, and repeat use left the new task unchanged. The session also received `S_NPC_LOCATION` for ambient NPC `599:124` moving to a waypoint. These observations are from encrypted loopback.
+
 The Rust merchant flow answers type 9 `C_REQUEST_CONTRACT` with `S_REPLY_REQUEST_CONTRACT`, `S_REQUEST_CONTRACT` and an initial `S_STORE_BASKET`. Basket add and commit requests are scoped to the current character and contract. The headless fixture checks that the committed result matches the quoted prices, and that stale items, insufficient gold, or departure cannot partially settle the basket. `C_USE_ITEM` registers configured companions from the character's selected stack, and the server refreshes the inventory only after a successful transaction.
 
 Rust spawns configured storefront actors with `S_SPAWN_NPC`. `C_NPC_CONTACT` opens `S_DIALOG`, and the matching `C_DIALOG` choice opens the contract for that actor. The contract frames precede `S_DIALOG_CLOSE`, whose target is the player's game ID, matching the C# sequence. Encrypted tests cover dialog choice IDs, range, and two overlapping storefronts with different prices.

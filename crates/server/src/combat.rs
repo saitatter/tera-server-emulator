@@ -837,7 +837,11 @@ async fn play_skill(
         .skill_cooldown(template_id, player_skill_id)
         .cloned();
 
-    let mp_cost = skill_info.as_ref().map_or(0, |s| s.mp_cost.max(0));
+    let mp_cost = skill_info.as_ref().map_or(0, |s| {
+        s.mp_cost
+            .saturating_add(visit.crest_skill_modifiers(&s.categories).1)
+            .max(0)
+    });
     if mp_cost > vitals.mp {
         return Ok(vec![
             S_CANNOT_START_SKILL {
@@ -864,6 +868,10 @@ async fn play_skill(
             ]);
         }
         if info.cooldown_ms > 0 {
+            let cooldown_ms = (f64::from(info.cooldown_ms)
+                * visit.crest_skill_modifiers(&info.categories).0)
+                .round_ties_even()
+                .max(1.0) as i32;
             let queue = visit
                 .combat
                 .skill_cooldowns
@@ -882,7 +890,7 @@ async fn play_skill(
                 ]);
             }
             let start = queue.back().copied().unwrap_or(now);
-            let cd = Duration::from_millis(info.cooldown_ms as u64);
+            let cd = Duration::from_millis(cooldown_ms as u64);
             queue.push_back(start + cd);
             let remaining = queue.front().map_or(0, |&ready| {
                 ready.saturating_duration_since(now).as_millis() as i32
@@ -891,11 +899,7 @@ async fn play_skill(
             frames.push(
                 S_START_COOLTIME_SKILL {
                     SkillId: encode_action_skill_id(info.skill_id),
-                    Milliseconds: if uses_stacks {
-                        info.cooldown_ms
-                    } else {
-                        remaining
-                    },
+                    Milliseconds: if uses_stacks { cooldown_ms } else { remaining },
                     UsedStacks: if uses_stacks { queue.len() as u32 } else { 0 },
                     NextStackMilliseconds: if uses_stacks { remaining } else { 0 },
                 }
@@ -1192,10 +1196,10 @@ async fn resolve_skill_hits(
         let roll = hit_id.wrapping_mul(2_654_435_761) % 10_000;
         let is_crit = roll < crit_bp;
         let variance = i64::from(hit_id.wrapping_mul(224_682_251) % (80 + level as u32 * 15));
-        let raw_base = 150 + level * 85 + variance;
-        let damage = ((raw_base as f32 * multiplier) * if is_crit { 2.0 } else { 1.0 })
-            .round()
-            .max(1.0) as i64;
+        let damage =
+            visit
+                .combat_stats()
+                .outgoing_damage(level as i32, variance, multiplier, is_crit);
         let (outcome, applied) = {
             let mut registry = npcs.lock().unwrap();
             let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {

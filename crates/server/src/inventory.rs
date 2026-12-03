@@ -70,25 +70,7 @@ impl Inventory<'_> {
     }
 
     fn item_level(&self, equipped: &[Item]) -> f32 {
-        let mut total = 0.0;
-        let mut count = 0;
-        for item in equipped {
-            if let Some(level) = self.catalog.items.item_level(item.template) {
-                total += level as f32 + item.enchant as f32 * 2.0;
-                count += 1;
-            }
-        }
-        if count > 0 {
-            total / count as f32
-        } else if equipped.is_empty() {
-            0.0
-        } else {
-            100.0
-                + equipped
-                    .iter()
-                    .map(|item| 15.0 + item.enchant as f32 * 5.0)
-                    .sum::<f32>()
-        }
+        crate::stats::item_level(&self.catalog, equipped)
     }
 
     fn item_level_frame(&self, item_level: f32) -> io::Result<Vec<u8>> {
@@ -544,24 +526,6 @@ fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
     }
 }
 
-pub async fn current_item_level(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    owner: i32,
-) -> io::Result<f32> {
-    with_database(db, move |db| {
-        let inventory = Inventory {
-            db,
-            catalog,
-            owner,
-            game_id: 0,
-            owner_name: String::new(),
-        };
-        Ok(inventory.item_level(&inventory.equipment()?))
-    })
-    .await
-}
-
 pub async fn initial(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -587,7 +551,7 @@ pub async fn initial(
 pub async fn refresh_after_upgrade(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
-    visit: &Visit,
+    visit: &mut Visit,
     equipped: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
     if !equipped {
@@ -607,6 +571,8 @@ pub async fn refresh_after_upgrade(
     .await?;
     if let Some(appearance) = update.appearance {
         update.frames.push(visit.publish_equipment(appearance)?);
+        visit.refresh_stat_inputs().await?;
+        update.frames.push(visit.build_stat_update().encode()?);
     }
     Ok(update.frames)
 }

@@ -1,5 +1,15 @@
 # Session Handoff
 
+## Rust combat stats, quest gates, and NPC patrols (2026-12-03)
+
+Rust refreshes gear stats after equip, unequip, and enchant. Combat uses weapon attack, defense, and supported temporary Power and Endurance modifiers. Class passive movement speed is reflected in the HUD. Eligible glyphs can adjust cooldown and MP cost by skill category. The gear and glyph flow passed an encrypted fixture.
+
+An encrypted session against the native GF catalog verified +60 run speed from the class passive, quest `59909` task 2 advancing once for an owned document, and patrol movement for NPC `599:124`. The catalog retains all authored quest prerequisites. NPC overlays can define ordered attacks and health thresholds.
+
+The next gameplay work is to establish GF quest branch and timer transitions, map encounter phase actions, and verify exact damage, effect stacking, and movement in the desktop client. [Gameplay evidence](STATUS.md#rust-combat-stats-quest-gates-and-npc-behavior)
+
+Rust formatting, workspace build, Clippy, all 68 Rust tests, the .NET build, and all 71 .NET tests passed. Catalog validation verified all 28 tables and reported 1,202 unresolved references.
+
 ## Independent NPC impact prototype (2026-12-03)
 
 The opt-in `TERA_NPC_IMPACT_DEADLINES=1` path waits for the earliest pending impact within the existing NPC simulation task. It rechecks active action identity, world space, visibility, life and range. Perception, chase and action-end processing retain the existing cadence. The regression test checks duplicate, superseded and cross-instance entries. The encrypted fixture checks hit and action-end ordering.

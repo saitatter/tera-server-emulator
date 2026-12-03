@@ -783,10 +783,9 @@ fn can_offer(
 ) -> bool {
     !existing.contains_key(&quest.quest_id)
         && quest.has_supported_task()
-        && (quest.required_quest_id == 0
-            || existing
-                .get(&quest.required_quest_id)
-                .is_some_and(|row| row.completed))
+        && quest
+            .prerequisites()
+            .all(|id| existing.get(&id).is_some_and(|row| row.completed))
 }
 
 fn safe_title(title: &str, quest_id: i32) -> String {
@@ -898,17 +897,16 @@ async fn accept_quest(
         return Ok(false);
     }
     let task_id = task.id;
-    let required_quest_id = quest.required_quest_id;
+    let prerequisites: Vec<_> = quest.prerequisites().collect();
     let owner = visit.character().Id;
     with_database(db, move |db| {
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let existing: std::collections::HashMap<_, _> =
             rows.iter().map(|row| (row.id, row)).collect();
         let available = !existing.contains_key(&quest_id)
-            && (required_quest_id == 0
-                || existing
-                    .get(&required_quest_id)
-                    .is_some_and(|row| row.completed));
+            && prerequisites
+                .iter()
+                .all(|id| existing.get(id).is_some_and(|row| row.completed));
         if !available {
             return Ok(false);
         }
@@ -941,17 +939,7 @@ async fn complete_quest(
         return Ok(Vec::new());
     };
     let reward = final_reward(quest, visit.character().Level);
-    let follow_ups: Vec<_> = catalog
-        .chained_quests(quest_id)
-        .filter_map(|quest| {
-            let task = quest.first_task()?;
-            Some(QuestStart {
-                id: quest.quest_id,
-                step: task.id,
-                target_count: task.target_count()?,
-            })
-        })
-        .collect();
+    let follow_catalog = catalog.clone();
     let delivery = contact
         .and_then(|_| quest.terminal_delivery())
         .map(|task| (task.id, task_item_changes(task)));
@@ -980,6 +968,22 @@ async fn complete_quest(
             Vec::new()
         };
         items.extend(item_changes);
+        let follow_ups: Vec<_> = follow_catalog
+            .chained_quests(quest_id)
+            .filter(|quest| {
+                quest.prerequisites().all(|id| {
+                    id == quest_id || rows.iter().any(|saved| saved.id == id && saved.completed)
+                })
+            })
+            .filter_map(|quest| {
+                let task = quest.first_task()?;
+                Some(QuestStart {
+                    id: quest.quest_id,
+                    step: task.id,
+                    target_count: task.target_count()?,
+                })
+            })
+            .collect();
         let progression = calculate_progression(current, gained_exp, money_reward, class);
         let completed = db
             .complete_quest_at_step(
@@ -1205,4 +1209,29 @@ async fn credit_contact_objectives(
         }
     }
     Ok(frames)
+}
+
+#[cfg(test)]
+mod prerequisite_tests {
+    use super::*;
+
+    #[test]
+    fn quest_offer_requires_every_completed_prerequisite() {
+        let quest: JournalQuest = serde_json::from_str(
+            r#"{"QuestId":340,"IsMission":false,"RequiredQuestId":337,"RequiredQuestIds":[338],
+                "Tasks":[{"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":1}],"RequiredCount":1}]}]}"#,
+        ).unwrap();
+        let mut first = tera_database::SavedQuest {
+            id: 337,
+            step: 0,
+            progress: 1,
+            target_count: 1,
+            completed: true,
+        };
+        let second = tera_database::SavedQuest { id: 338, ..first };
+        assert!(!can_offer(&quest, &[(337, &first)].into()));
+        assert!(can_offer(&quest, &[(337, &first), (338, &second)].into()));
+        first.completed = false;
+        assert!(!can_offer(&quest, &[(337, &first), (338, &second)].into()));
+    }
 }

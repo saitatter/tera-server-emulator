@@ -75,6 +75,8 @@ struct Passivity {
     method: i32,
     value: f32,
     condition: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skill_category: Option<i32>,
 }
 
 fn crest_costs(doc: &Document) -> io::Result<BTreeMap<i32, i32>> {
@@ -91,7 +93,12 @@ fn crest_costs(doc: &Document) -> io::Result<BTreeMap<i32, i32>> {
 
 fn crests_and_passivities(doc: &Document) -> io::Result<(Vec<Crest>, Vec<Passivity>)> {
     let mut crests = BTreeMap::new();
-    let mut referenced = HashSet::new();
+    let mut referenced: HashSet<_> = super::skills(doc)?
+        .into_values()
+        .flatten()
+        .filter(|grant| !grant.is_active)
+        .filter_map(|grant| i32::try_from(grant.skill_id).ok())
+        .collect();
     rows(doc, "CrestData", |row| {
         let id = row.integer("id", 0);
         if id > 0
@@ -116,7 +123,7 @@ fn crests_and_passivities(doc: &Document) -> io::Result<(Vec<Crest>, Vec<Passivi
     let mut passivities = BTreeMap::new();
     rows(doc, "Passivity", |row| {
         let id = row.integer("id", 0);
-        let value = row.float("value", 0.0);
+        let value = row.float_or_text("value");
         if value.is_finite() && referenced.contains(&id) {
             passivities.insert(
                 id,
@@ -126,6 +133,12 @@ fn crests_and_passivities(doc: &Document) -> io::Result<(Vec<Crest>, Vec<Passivi
                     r#type: row.integer("type", 0),
                     method: row.integer("method", 0),
                     condition: row.integer("condition", 0),
+                    skill_category: row
+                        .text("conditionCategory")
+                        .trim()
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|&id| id > 0),
                 },
             );
         }
@@ -403,7 +416,7 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
             for child in doc.children(entry)? {
                 if doc.name(child)? == "AbnormalityEffect" {
                     let attrs = fields(doc, Some(child))?;
-                    let value = attrs.float("value", 0.0);
+                    let value = attrs.float_or_text("value");
                     if value.is_finite() {
                         abnormality.accumulate(
                             attrs.integer("type", 0),

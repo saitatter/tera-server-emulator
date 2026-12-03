@@ -4,6 +4,101 @@ use super::*;
 use tera_database::{Container, QuestStart};
 
 #[tokio::test]
+async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+         VALUES (1,840001,14,1,1);",
+        )
+        .unwrap();
+    for id in [9002, 9003, 9004] {
+        db.lock().unwrap().set_crest(1, id, true).unwrap();
+    }
+    for (name, data) in [
+        (
+            "equipment_stats.json",
+            r#"[{"ItemId":840001,"MinAtk":900,"MaxAtk":1000,"Defense":160,"ItemLevel":15}]"#,
+        ),
+        (
+            "class_skills.json",
+            r#"{"0":[{"SkillId":10001,"IsActive":false,"RequiredLevel":1,"Race":-1,"Gender":-1}]}"#,
+        ),
+        (
+            "player_skills.json",
+            r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[1013],"MpCost":50,"CooldownMs":1000,"AttackRange":300,"AttackAngle":360,"CriticalChanceBasisPoints":0}]"#,
+        ),
+        (
+            "crests.json",
+            r#"[
+            {"Id":9002,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":9002},
+            {"Id":9003,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":9003},
+            {"Id":9004,"CharacterClass":1,"RequiredLevel":1,"CostPoints":2,"PassivityId":9004}]"#,
+        ),
+        ("crest_max_points.json", r#"{"1":4}"#),
+        (
+            "passivities.json",
+            r#"[
+            {"Id":10001,"Type":18,"Method":2,"Value":50,"Condition":0},
+            {"Id":9002,"Type":71,"Method":3,"Value":0.5,"Condition":0,"SkillCategory":1013},
+            {"Id":9003,"Type":72,"Method":2,"Value":-20,"Condition":0,"SkillCategory":1013},
+            {"Id":9004,"Type":72,"Method":2,"Value":-50,"Condition":0,"SkillCategory":1013}]"#,
+        ),
+        (
+            "npcs.tsv",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n9\t501\t0\t1\t5000\t1\t0\tDummy\n",
+        ),
+        (
+            "spawns.tsv",
+            "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9\t501\t16280\t1253\t-4410\n",
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), data).unwrap();
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    assert_eq!(
+        (
+            client.stats.AttackMax,
+            client.stats.Defense,
+            client.stats.RunSpeedBonus
+        ),
+        (1155, 255, 50)
+    );
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: mob.X,
+            DestY: mob.Y,
+            DestZ: mob.Z,
+            Target: mob.GameId,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        client
+            .receive::<S_START_COOLTIME_SKILL>()
+            .await
+            .Milliseconds,
+        500
+    );
+    assert_eq!(client.receive::<S_PLAYER_CHANGE_MP>().await.Diff, -30);
+    client.expect(opcode::S_USER_STATUS).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    assert!(client.receive::<S_EACH_SKILL_RESULT>().await.Value >= 1235);
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
@@ -802,6 +897,19 @@ async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
     // Initially only AnyaCrying (122) is visible.
     let crying = client.receive::<S_SPAWN_NPC>().await;
     assert_eq!(crying.TemplateId, 122);
+
+    client
+        .send(C_USE_ITEM {
+            OwnerId: online::game_id(1),
+            DbId: 99_999,
+            ItemId: 81252,
+            ..Default::default()
+        })
+        .await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
 
     // Use Needle and Thread (81252) -> advances 59902 to step 8, grants Patched Zo-Zo (81253),
     // despawns AnyaCrying (122), and spawns AnyaAfterDoll (116) with active quest marker!

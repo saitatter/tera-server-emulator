@@ -31,7 +31,14 @@ pub async fn use_configured_item(
     if request.OwnerId != 0 && request.OwnerId != game_id && request.OwnerId != owner as u64 {
         return Ok(Some(Vec::new()));
     }
-    if let Some(frames) = try_use_quest_item(db.clone(), catalog.clone(), visit, item).await? {
+    let id = match request.DbId {
+        0 => None,
+        id => match i64::try_from(id) {
+            Ok(id) => Some(id),
+            Err(_) => return Ok(Some(Vec::new())),
+        },
+    };
+    if let Some(frames) = try_use_quest_item(db.clone(), catalog.clone(), visit, item, id).await? {
         return Ok(Some(frames));
     }
     let companion = catalog.is_companion_item(item);
@@ -41,13 +48,6 @@ pub async fn use_configured_item(
     {
         return Ok(None);
     }
-    let id = match request.DbId {
-        0 => None,
-        id => match i64::try_from(id) {
-            Ok(id) => Some(id),
-            Err(_) => return Ok(Some(Vec::new())),
-        },
-    };
     if companion {
         return register_companion(db, catalog, visit, item, id)
             .await
@@ -91,65 +91,76 @@ async fn try_use_quest_item(
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     item_id: u32,
+    item_instance: Option<i64>,
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     if item_id == 0 {
         return Ok(None);
     }
     let owner = visit.character().Id;
     let cat = catalog.clone();
-    let (used, deliver_hint, inventory_changed) = with_database(db.clone(), move |store| {
-        let rows = store.quest_journal(owner).map_err(io::Error::other)?;
-        let mut used = false;
-        let mut deliver_hint = false;
-        let mut inventory_changed = false;
-        for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
-            let Some(quest) = cat.quest(row.id) else {
-                continue;
-            };
-            let Some(task) = quest.task(row.step) else {
-                continue;
-            };
-            let credits = task.use_item_credits(item_id);
-            if !credits.is_empty() {
-                let (next_step, next_target_count) = if let Some(next_id) = task.next_id {
-                    let Some(goal) = quest
-                        .task(next_id)
-                        .and_then(|next| next.target_count())
-                        .filter(|_| next_id > task.id)
-                    else {
-                        continue;
+    let (used, deliver_hint, inventory_changed, matched) =
+        with_database(db.clone(), move |store| {
+            let rows = store.quest_journal(owner).map_err(io::Error::other)?;
+            let mut used = false;
+            let mut deliver_hint = false;
+            let mut inventory_changed = false;
+            let mut matched = false;
+            for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
+                let Some(quest) = cat.quest(row.id) else {
+                    continue;
+                };
+                let Some(task) = quest.task(row.step) else {
+                    continue;
+                };
+                let credits = task.use_item_credits(item_id);
+                if !credits.is_empty() {
+                    matched = true;
+                    let (next_step, next_target_count) = if let Some(next_id) = task.next_id {
+                        let Some(goal) = quest
+                            .task(next_id)
+                            .and_then(|next| next.target_count())
+                            .filter(|_| next_id > task.id)
+                        else {
+                            continue;
+                        };
+                        (next_id, goal)
+                    } else {
+                        (0, 0)
                     };
-                    (next_id, goal)
-                } else {
-                    (0, 0)
-                };
-                let items = task_item_changes(task);
-                let transition = QuestTransition {
-                    next_step,
-                    next_target_count,
-                    complete: next_step == 0 && quest.auto_complete,
-                    effects: QuestEffects {
-                        items,
-                        ..Default::default()
-                    },
-                };
-                if let Some(updated) = store
-                    .record_objectives(owner, row.id, task.id, &credits, &transition)
-                    .map_err(io::Error::other)?
-                {
-                    used = true;
-                    if updated.step != row.step && !transition.effects.items.is_empty() {
-                        inventory_changed = true;
+                    let items = task_item_changes(task);
+                    let transition = QuestTransition {
+                        next_step,
+                        next_target_count,
+                        complete: next_step == 0 && quest.auto_complete,
+                        effects: QuestEffects {
+                            items,
+                            ..Default::default()
+                        },
+                    };
+                    if let Some(updated) = store
+                        .record_objectives_with_item(
+                            owner,
+                            row.id,
+                            task.id,
+                            &credits,
+                            &transition,
+                            Some((item_id, item_instance)),
+                        )
+                        .map_err(io::Error::other)?
+                    {
+                        used = true;
+                        if updated.step != row.step && !transition.effects.items.is_empty() {
+                            inventory_changed = true;
+                        }
+                        break;
                     }
-                    break;
+                } else if task.matches_deliver_item(item_id) {
+                    deliver_hint = true;
                 }
-            } else if task.matches_deliver_item(item_id) {
-                deliver_hint = true;
             }
-        }
-        Ok((used, deliver_hint, inventory_changed))
-    })
-    .await?;
+            Ok((used, deliver_hint, inventory_changed, matched))
+        })
+        .await?;
     if used {
         let mut frames = journal::refresh(db.clone(), catalog.clone(), visit).await?;
         frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
@@ -162,6 +173,9 @@ async fn try_use_quest_item(
         return Ok(Some(system_chat(
             "Bring this quest item to the NPC marked on your quest tracker.",
         )?));
+    }
+    if matched {
+        return Ok(Some(Vec::new()));
     }
     Ok(None)
 }

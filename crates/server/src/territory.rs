@@ -54,10 +54,9 @@ pub async fn apply(
             } else {
                 if quest.requires_explicit_start
                     || !quest.has_supported_task()
-                    || quest.required_quest_id != 0
-                        && !rows
-                            .get(&quest.required_quest_id)
-                            .is_some_and(|row| row.completed)
+                    || !quest
+                        .prerequisites()
+                        .all(|id| rows.get(&id).is_some_and(|row| row.completed))
                     || !quest
                         .start_area
                         .as_ref()

@@ -182,6 +182,10 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
     );
     let appearance = alice.receive::<S_USER_EXTERNAL_CHANGE>().await;
     assert_eq!(appearance.Weapon, 299001);
+    assert_eq!(
+        alice.receive::<S_PLAYER_STAT_UPDATE>().await.ItemLevel,
+        54.0
+    );
     assert_eq!(appearance, boris.receive::<S_USER_EXTERNAL_CHANGE>().await);
 
     alice
@@ -201,6 +205,7 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
         0.0
     );
     assert_eq!(alice.receive::<S_USER_EXTERNAL_CHANGE>().await.Weapon, 0);
+    assert_eq!(alice.receive::<S_PLAYER_STAT_UPDATE>().await.ItemLevel, 0.0);
     assert_eq!(boris.receive::<S_USER_EXTERNAL_CHANGE>().await.Weapon, 0);
 
     alice
@@ -434,6 +439,7 @@ async fn enchant_contract_enforces_rules_and_persists_equipment() {
             .WeaponEnchant,
         1
     );
+    alice.expect(opcode::S_PLAYER_STAT_UPDATE).await;
     assert!(alice.receive::<S_CHAT>().await.Message.contains("+1"));
     alice.send(request(100)).await;
     assert!(alice.receive::<S_CHAT>().await.Message.contains("failed"));

@@ -1,5 +1,13 @@
 # Research & Implementation Status
 
+## Rust combat stats, quest gates, and NPC behavior
+
+Equipped attack and defense feed damage, while attack, defense, impact, balance, and item level feed the player stats packet. Eligible class passives supply movement speed to that packet. Numeric strings in GF passivity values are preserved. Supported glyph effects use skill categories to adjust cooldown and MP cost. Timed Power and Endurance affect damage while active. Damage conversion and unsupported effect conditions still require GF evidence.
+
+The GF importer retains multiple completion prerequisites for 43 quests, including `340`, which requires `337` and `338`. Quest offers, direct acceptance, territory starts, and automatic follow-ups evaluate all declared requirements. The importer recognizes nine document tasks that require an owned item and leave it in the bag. An encrypted native-catalog session advanced `59909` from task 2 to task 3, rejected an invalid item instance, and ignored repeat use after the transition.
+
+Idle ambient NPCs can follow native patrol waypoints. The same headless session observed movement from NPC `599:124`. Ordered, range-eligible attack priorities and health-based priority switches passed unit tests using configured rules. Desktop movement, native boss actions, quest branches, and timed failure and reset behavior remain open. [Packet and behavior evidence](PROTOCOL.md#rust-gameplay-verification)
+
 ## Simulation research
 
 The verified GF client inventory identifies cooked resource families and confirms a 200 ms requested timer in a locally rendered cooldown widget. The production Rust loopback baseline measures transport and movement forwarding with one and two encrypted clients. The synthetic combat fixture measures dispatch and HP updates in up to 32 private instances. It identifies the current 200 ms NPC loop as the main contributor to late NPC impacts in that workload. Native client timing and denser workloads remain open. No scheduler or entity backend has been selected. [Research notes and fixtures](SIMULATION_RESEARCH.md)

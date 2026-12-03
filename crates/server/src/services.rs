@@ -56,6 +56,7 @@ pub async fn dispatch(
                     .map_err(io::Error::other)
             })
             .await?;
+            visit.refresh_stat_inputs().await?;
             Ok(vec![
                 S_CREST_APPLY {
                     Id: req.Id,
@@ -72,6 +73,7 @@ pub async fn dispatch(
                 store.replace_crests(owner, &ids).map_err(io::Error::other)
             })
             .await?;
+            visit.refresh_stat_inputs().await?;
             Ok(vec![crest_info(db, owner).await?])
         }
         opcode::C_CREST_DISAPPLY_ALL => {
@@ -79,6 +81,7 @@ pub async fn dispatch(
                 store.replace_crests(owner, &[]).map_err(io::Error::other)
             })
             .await?;
+            visit.refresh_stat_inputs().await?;
             Ok(vec![crest_info(db, owner).await?])
         }
         opcode::C_LIST_PARCEL => {

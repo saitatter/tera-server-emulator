@@ -38,7 +38,10 @@ pub struct RuntimeCatalog {
     quest_actors: Vec<QuestActor>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
     shop_items: Vec<ShopCatalogItem>,
-    abnormality_durations: HashMap<u32, u64>,
+    abnormalities: HashMap<u32, AbnormalityStats>,
+    crests: HashMap<i32, Crest>,
+    passivities: HashMap<i32, Passivity>,
+    crest_points: std::collections::BTreeMap<i32, i32>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -131,6 +134,8 @@ pub struct JournalQuest {
     pub start_area: Option<QuestArea>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub required_quest_id: i32,
+    #[serde(default)]
+    required_quest_ids: Vec<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub requires_explicit_start: bool,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -216,12 +221,37 @@ pub struct WorkAreaAbnormality {
     pub radius: f32,
 }
 
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+#[serde(default)]
+pub struct AbnormalityStats {
+    id: u32,
+    duration_ms: i64,
+    pub power_bonus: i32,
+    pub endurance_bonus: i32,
+    pub speed_bonus: i32,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct AbnormalityDuration {
-    id: u32,
+struct Crest {
+    id: i32,
+    character_class: i32,
+    required_level: i32,
+    cost_points: i32,
+    passivity_id: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Passivity {
+    id: i32,
+    r#type: i32,
+    method: i32,
+    value: f32,
+    condition: i32,
     #[serde(default)]
-    duration_ms: i64,
+    skill_category: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -305,6 +335,12 @@ pub struct QuestItemAmount {
 }
 
 impl JournalQuest {
+    pub fn prerequisites(&self) -> impl Iterator<Item = i32> + '_ {
+        std::iter::once(self.required_quest_id)
+            .chain(self.required_quest_ids.iter().copied())
+            .filter(|&id| id > 0)
+    }
+
     pub fn final_task(&self) -> Option<&JournalTask> {
         let mut current = self.tasks.first()?;
         while let Some(next) = current.next_id {
@@ -600,11 +636,11 @@ impl RuntimeCatalog {
                 .map(|entry| (entry.template_id, entry.locations))
                 .collect();
         let shop_items: Vec<ShopCatalogItem> = read_json(&directory.join("shop_items.json"))?;
-        let abnormality_durations =
-            read_json::<Vec<AbnormalityDuration>>(&directory.join("abnormalities.json"))?
+        let abnormalities =
+            read_json::<Vec<AbnormalityStats>>(&directory.join("abnormalities.json"))?
                 .into_iter()
-                .filter(|entry| entry.id > 0 && entry.duration_ms > 0)
-                .map(|entry| (entry.id, entry.duration_ms as u64))
+                .filter(|entry| entry.id > 0)
+                .map(|entry| (entry.id, entry))
                 .collect();
         let mut quests_by_territory: HashMap<_, Vec<_>> = HashMap::new();
         for quest in quests.values() {
@@ -649,7 +685,16 @@ impl RuntimeCatalog {
             gathering_nodes: HashMap::new(),
             quest_actors: Vec::new(),
             shop_items,
-            abnormality_durations,
+            abnormalities,
+            crests: read_json::<Vec<Crest>>(&directory.join("crests.json"))?
+                .into_iter()
+                .map(|crest| (crest.id, crest))
+                .collect(),
+            passivities: read_json::<Vec<Passivity>>(&directory.join("passivities.json"))?
+                .into_iter()
+                .map(|effect| (effect.id, effect))
+                .collect(),
+            crest_points: read_json(&directory.join("crest_max_points.json"))?,
         })
     }
 
@@ -740,7 +785,70 @@ impl RuntimeCatalog {
     }
 
     pub fn abnormality_duration(&self, id: u32) -> Option<u64> {
-        self.abnormality_durations.get(&id).copied()
+        self.abnormalities
+            .get(&id)
+            .and_then(|effect| u64::try_from(effect.duration_ms).ok())
+            .filter(|&duration| duration > 0)
+    }
+
+    pub fn abnormality_stats(&self, id: u32) -> AbnormalityStats {
+        self.abnormalities.get(&id).copied().unwrap_or_default()
+    }
+
+    pub fn passive_run_speed(&self, skill_id: u64) -> i32 {
+        i32::try_from(skill_id)
+            .ok()
+            .and_then(|id| self.passivities.get(&id))
+            .filter(|effect| {
+                effect.condition == 0
+                    && effect.skill_category.is_none()
+                    && effect.r#type == 18
+                    && effect.method == 2
+            })
+            .map_or(0, |effect| effect.value.round_ties_even() as i32)
+    }
+
+    pub fn crest_skill_modifiers(
+        &self,
+        ids: &[i32],
+        character_class: i32,
+        level: i32,
+        categories: &[i32],
+    ) -> (f64, i32) {
+        let mut available = self.crest_points.range(..=level).next_back().map_or_else(
+            || if self.crest_points.is_empty() { 55 } else { 0 },
+            |(_, &points)| points,
+        );
+        let mut cooldown = 1.0;
+        let mut mp_delta = 0_i32;
+        for crest in ids.iter().filter_map(|id| self.crests.get(id)) {
+            if crest.character_class != character_class
+                || crest.required_level > level
+                || crest.cost_points <= 0
+                || crest.cost_points > available
+            {
+                continue;
+            }
+            available -= crest.cost_points;
+            let Some(effect) = self.passivities.get(&crest.passivity_id).filter(|effect| {
+                effect.condition == 0
+                    && effect
+                        .skill_category
+                        .is_some_and(|id| categories.contains(&id))
+            }) else {
+                continue;
+            };
+            match (effect.r#type, effect.method) {
+                (71, 3) if effect.value > 0.0 && effect.value <= 1.0 => {
+                    cooldown *= f64::from(effect.value)
+                }
+                (72, 2) => {
+                    mp_delta = mp_delta.saturating_add(effect.value.round_ties_even() as i32)
+                }
+                _ => {}
+            }
+        }
+        (cooldown, mp_delta)
     }
 
     pub fn quest_collection(&self, template_id: i32) -> &[QuestPosition] {
@@ -1032,7 +1140,7 @@ impl RuntimeCatalog {
 
     pub fn chained_quests(&self, quest_id: i32) -> impl Iterator<Item = &JournalQuest> {
         self.quests.values().filter(move |quest| {
-            quest.required_quest_id == quest_id
+            quest.prerequisites().any(|id| id == quest_id)
                 && quest.start_npc.is_none()
                 && quest.start_area.is_none()
                 && !quest.requires_explicit_start

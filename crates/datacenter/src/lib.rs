@@ -20,14 +20,14 @@ pub use cache::{
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, LootRule, NpcAttackFallbacks,
-    NpcAttackSkill, NpcBehaviorRule, NpcSpawn, NpcTemplate, PlayerSkill, ProjectileSpec,
-    SkillAnimSeq, SkillArea, SkillImpact,
+    NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcSpawn, NpcTemplate, PlayerSkill,
+    ProjectileSpec, SkillAnimSeq, SkillArea, SkillImpact,
 };
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{
     ActorTemplate, GatheringNode, QuestActor, QuestActorService, distance_squared,
 };
-pub use items::ItemCatalog;
+pub use items::{EquipmentCombatStats, ItemCatalog};
 use std::{
     io::{self, Read, Write},
     ops::Range,

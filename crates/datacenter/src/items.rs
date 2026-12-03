@@ -10,21 +10,22 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::cache::read_json;
 
-#[derive(Clone, Copy, Default, Serialize)]
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub(crate) struct EquipmentCombatStats {
-    pub(crate) min_atk: i32,
-    pub(crate) max_atk: i32,
-    pub(crate) defense: i32,
-    pub(crate) impact: i32,
-    pub(crate) balance: i32,
+#[serde(default)]
+pub struct EquipmentCombatStats {
+    pub min_atk: i32,
+    pub max_atk: i32,
+    pub defense: i32,
+    pub impact: i32,
+    pub balance: i32,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct EquipmentStats {
     pub(crate) item_id: u32,
-    #[serde(flatten, skip_deserializing)]
+    #[serde(flatten)]
     pub(crate) combat: EquipmentCombatStats,
     pub(crate) item_level: i32,
     #[serde(default)]
@@ -42,6 +43,8 @@ pub(crate) const ITEM_METADATA_FILE: &str = "item_metadata.json";
 
 #[derive(Default, Deserialize, Serialize)]
 pub struct ItemCatalog {
+    #[serde(skip)]
+    pub(crate) combat_stats: HashMap<u32, EquipmentCombatStats>,
     #[serde(serialize_with = "serialize_ordered")]
     pub(crate) equipment: HashMap<u32, i32>,
     #[serde(serialize_with = "serialize_ordered")]
@@ -59,11 +62,17 @@ fn serialize_ordered<T: Serialize, S: Serializer>(
 
 impl ItemCatalog {
     pub fn from_cache(directory: &Path) -> io::Result<Self> {
-        if let Some(items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
+        let equipment = read_json::<Vec<EquipmentStats>>(&directory.join("equipment_stats.json"))?;
+        let combat_stats = equipment
+            .iter()
+            .map(|row| (row.item_id, row.combat))
+            .collect();
+        if let Some(mut items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
+            items.combat_stats = combat_stats;
             return Ok(items);
         }
-        let equipment = read_json::<Vec<EquipmentStats>>(&directory.join("equipment_stats.json"))?;
         Ok(Self {
+            combat_stats,
             cooldowns: equipment
                 .iter()
                 .filter(|row| row.cool_time_sec > 0)
@@ -78,6 +87,10 @@ impl ItemCatalog {
                 .map(|row| (row.template_id, row.category))
                 .collect(),
         })
+    }
+
+    pub fn combat_stats(&self, item_id: u32) -> EquipmentCombatStats {
+        self.combat_stats.get(&item_id).copied().unwrap_or_default()
     }
 
     pub fn item_level(&self, template: u32) -> Option<i32> {

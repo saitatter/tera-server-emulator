@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+The generated [Progress by System](../README.md#progress-by-system) table compares Rust and C# request routes. The [opcode registry](OPCODE_REGISTRY.md) lists C# requests still missing in Rust and records which opcodes have shared schemas.
+
 ## Rust combat stats, quest gates, and NPC behavior
 
 Equipped attack and defense feed damage, while attack, defense, impact, balance, and item level feed the player stats packet. Eligible class passives supply movement speed to that packet. Numeric strings in GF passivity values are preserved. Supported glyph effects use skill categories to adjust cooldown and MP cost. Timed Power and Endurance affect damage while active. Damage conversion and unsupported effect conditions still require GF evidence.

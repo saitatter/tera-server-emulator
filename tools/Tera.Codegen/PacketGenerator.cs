@@ -62,10 +62,8 @@ public static partial class PacketGenerator
         var names = new HashSet<string>(StringComparer.Ordinal);
         if (!Directory.Exists(schemasDir)) return names;
 
-        // ProgressGenerator's "Generated schema" column tracks C# generation.
-        foreach (var (_, definitions, handwritten) in LoadSchemas(schemasDir))
+        foreach (var (_, definitions, _) in LoadSchemas(schemasDir))
         {
-            if (handwritten) continue;
             foreach (var def in definitions)
             {
                 if (def.Kind == "packet")

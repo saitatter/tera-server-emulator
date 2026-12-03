@@ -46,8 +46,7 @@ jobs:
         run: dotnet test TeraServerEmulator.sln --no-build --verbosity normal
 
   codegen-check:
-    name: Codegen Verification
-    needs: build-and-test
+    name: Codegen and Protocol Progress
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -60,6 +59,15 @@ jobs:
 
       - name: Run Tera.Codegen (opcodes, packets, progress)
         run: dotnet run --project tools/Tera.Codegen -- all
+
+      - name: Publish protocol progress in the run summary
+        shell: pwsh
+        run: |
+          $report = [regex]::Match((Get-Content README.md -Raw -Encoding utf8), '(?s)<!-- PROGRESS:START -->\s*(.*?)\s*<!-- PROGRESS:END -->')
+          if (!$report.Success) { throw 'Generated progress block is missing from README.md.' }
+          $source = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_SHA"
+          $body = $report.Groups[1].Value -replace '\]\((docs/[^)]+|ROADMAP\.md)\)', ('](' + $source + '/${1})')
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Value "## GF 115.02 protocol progress`n`n$body"
 
       - name: Check generated diff
         shell: pwsh

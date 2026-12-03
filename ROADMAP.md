@@ -12,6 +12,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 
 - [x] Compile the GF opcode registry and typed codecs from the shared schemas, verify against the C# encoders, port SHA-0 and Pike, and exercise encrypted arbiter login.
 - [x] Centralize Rust incoming route declarations in a compile-checked opcode, packet-type, and handler-group registry. Use official `rustfmt` and remove the custom spacing tool.
+- [x] Generate Rust request-route coverage against the C# baseline for the README, opcode registry, and GitHub Actions summary. [Progress by system](README.md#progress-by-system)
 - [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.
 - [x] Create and list a character against SQLite through the encrypted Rust server.
 - [x] Port the basic world session through character selection, topology acknowledgement, spawn, movement persistence, and return to lobby.

@@ -1529,6 +1529,9 @@ pub fn npc_quest_key(template: &NpcTemplate) -> QuestNpc {
 }
 
 #[cfg(test)]
+mod tick_bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::online::Player;

@@ -1,5 +1,15 @@
 # Session Handoff
 
+## Class resources, ordered dispatch and the ECS benchmark (2026-12-03)
+
+`tera_assets::class_resource` loads `combat/stamina.tsv`, including the per-level maximums. Every class with a `Stamina` entry now has a pool. Skill costs come only from the catalog's `Cost@st`. Regenerating pools such as Warrior RE (1,500, +150 per second) recover `recovery_normal × max` every `tick_ms`. Pools that skills generate (Gunner, Brawler, Ninja) start empty, and generation and decay are not implemented. Classes without a pool report `0/0` and reject skills with a stamina cost. Non-damaging evasive skills stay out of the combat stance for every class. The desktop client should show the Warrior RE bar as `1500/1500`.
+
+Request dispatch now runs one loop over `Registry::routes`. `session/routes.rs` has one function per handler group, and a group can return `Outcome::Pass` so the next registered group answers. `Session` holds the account, visit, last character and encrypted writer. Next, move each route function into its owning module and have the progress report list them. [Generalization plan](GENERALIZATION.md#packet-dispatch)
+
+The NPC storage benchmark found ECS-style parallel vectors no faster than the current structs. Grouping players by space was about 3× faster at 30,000 NPCs, and the production tick took four to six times as long as its perception work alone (16–17 ms at 30,000 NPCs). The next simulation work is a per-space player index and a profile of `NpcRegistry::tick`. An ECS is not planned. [Storage benchmark](SIMULATION_RESEARCH.md#npc-storage-layout-and-the-ecs-question)
+
+Rust formatting, Clippy, the protocol progress check and all 78 Rust tests passed. The benchmark is an additional ignored test. Desktop verification of the RE bar and the rerouted requests is pending.
+
 ## C# retirement and curated gameplay tables (2026-12-03)
 
 The repository is Rust-only. All 105 former C# request routes are registered in Rust: the achievement list, skill learn list, quest sharing and the empty native store catalog were the last ones, and appearance, guide, village-info and projectile-hit requests are explicitly ignored. The C# solution, tests, tools and benchmarks were removed, and CI runs only the Rust workspace and the protocol progress check. The encrypted combat-deadline benchmark client needs a Rust port.

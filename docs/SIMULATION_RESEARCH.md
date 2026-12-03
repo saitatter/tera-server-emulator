@@ -78,6 +78,34 @@ On the same Release binary, each row compares three trials at 32 private instanc
 
 With the 350 ms fixture, the independent scheduler also recorded p95 of 10.78–13.77 ms at one instance and 11.55–12.47 ms at eight instances. At 32 instances, the player-hit p95 ranged from 4.84 to 8.36 ms across the tick trials and 4.97 to 5.68 ms across the independent-deadline trials. The scenario tests one stationary NPC and one player per instance. It supports separating NPC impacts from perception and chase updates in this workload. Dense encounters, client presentation, action-end timing and host load still require separate verification before changing the default or choosing a simulation backend.
 
+## NPC storage layout and the ECS question
+
+`crates/server/src/npcs/tick_bench.rs` is an ignored benchmark of NPC perception storage. It spawns aggressive NPCs across shared world spaces and places each space's players out of range. Perception then scans every candidate on each tick with no state changes or packets. Four layouts do the same work:
+
+- `registry`: the production `NpcRegistry::tick`.
+- `aos`: only the perception checks, over the existing map of `SpawnedNpc` structs.
+- `soa`: the same checks over parallel position, zone and radius vectors, the layout an ECS query iterates.
+- `soa+bucket`: the parallel vectors with players grouped by world space.
+
+```powershell
+cargo test --release -p tera-server npc_tick_storage -- --ignored --nocapture
+```
+
+Each cell is the range of three runs of the mean of 40 ticks, in microseconds per tick (Release, Rust 1.93, Windows 11 desktop).
+
+| Spaces × NPCs × players per space | NPCs | `registry` | `aos` | `soa` | `soa+bucket` |
+|---|---:|---:|---:|---:|---:|
+| 1 × 100 × 1 | 100 | 2.7–2.9 | 1.0–1.1 | 1.1–1.2 | 2.2 |
+| 1 × 1,000 × 10 | 1,000 | 171–184 | 80–81 | 84–89 | 94–102 |
+| 32 × 30 × 1 | 960 | 80–91 | 16–18 | 25–27 | 21–22 |
+| 32 × 300 × 1 | 9,600 | 900–920 | 216–232 | 270–292 | 214–229 |
+| 32 × 300 × 5 | 9,600 | 4,256–4,489 | 942–987 | 1,115–1,171 | 600–642 |
+| 100 × 300 × 2 | 30,000 | 16,129–17,323 | 2,853–3,379 | 3,216–3,302 | 1,083–1,351 |
+
+Parallel vectors were no faster than the existing structs. Each candidate check is dominated by the per-player visible-NPC hash lookup, not by loading NPC fields. Grouping players by space made the largest difference, about 3× at 100 spaces, because each NPC then checks only its own space's players. The production tick took four to six times as long as the same perception work alone. That time goes to the rest of the tick and needs a profile before it is attributed to a step. At 30,000 NPCs the tick takes 16–17 ms of the 200 ms period while holding the NPC registry and online player locks.
+
+ECS storage would not reduce this cost. The measured gains come from indexing players by space and from the extra work in the tick. Both apply to the current registry.
+
 ## Public comparison
 
 MHServerEmu at revision `1a309e5` uses a 20 Hz fixed update inside its game loop. Input is drained before the fixed update. The fixed step processes scheduled events, movement, physics, deferred lists and pending outbound messages. Its event scheduler visits millisecond buckets inside its logical frames. This gives a fixed-step comparison with finer logical event times than the step interval. [Game update](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L326) · [Event buckets](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Events/EventScheduler.cs#L149)

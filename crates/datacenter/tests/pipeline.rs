@@ -7,7 +7,7 @@ use std::{
 };
 
 use serde_json::Value;
-use tera_datacenter::{GF_IV, GF_KEY, pack};
+use tera_datacenter::{GF_IV, GF_KEY, RuntimeCatalog, pack};
 
 fn cli(args: &[&str]) -> Output {
     let result = Command::new(env!("CARGO_BIN_EXE_tera-datacenter"))
@@ -50,7 +50,7 @@ fn string_table(bytes: &mut Vec<u8>, units: &[u16], buckets: usize, addresses: &
     append_words(bytes, addresses.iter().copied());
 }
 
-fn fixture(revision: u32, edited: bool) -> Vec<u8> {
+fn fixture(revision: u32, edited: bool, item_level: u32) -> Vec<u8> {
     let mut bytes = vec![0; 32];
     bytes[12..16].copy_from_slice(&revision.to_le_bytes());
     let string_offset = if edited { 2 } else { 0 };
@@ -64,7 +64,7 @@ fn fixture(revision: u32, edited: bool) -> Vec<u8> {
         [5 | 1 << 16, if edited { 20 } else { 10 }, 0],
         [5 | 127 << 16, 100, 0],
         [6 | 1 << 16, 840_001, 0],
-        [7 | 1 << 16, 12, 0],
+        [7 | 1 << 16, item_level, 0],
         [8 | 1 << 16, 20, 0],
         [9 | 3 << 16, string_offset << 16, 0],
         [13 | 1 << 16, 101, 0],
@@ -144,8 +144,8 @@ fn cli_extracts_checks_and_compares_synthetic_catalogs() {
     let base = temp.path();
     let old_dat = base.join("old.dat");
     let new_dat = base.join("new.dat");
-    fs::write(&old_dat, fixture(100, false)).unwrap();
-    fs::write(&new_dat, fixture(101, true)).unwrap();
+    fs::write(&old_dat, fixture(100, false, 12)).unwrap();
+    fs::write(&new_dat, fixture(101, true, 12)).unwrap();
     let old = base.join("old");
     let new = base.join("new");
     let selected = base.join("selected");
@@ -236,4 +236,149 @@ fn cli_extracts_checks_and_compares_synthetic_catalogs() {
     let filtered: Value = serde_json::from_slice(&filtered.stdout).unwrap();
     assert_eq!(filtered["unchanged_sheets"], 1);
     assert_eq!(filtered["changes"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn cli_exports_xml_and_loads_incremental_binary_catalogs() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path();
+    let source = base.join("source.dat");
+    fs::write(&source, fixture(100, false, 12)).unwrap();
+    let full = base.join("full-xml");
+    let selected = base.join("selected-xml");
+    for (output, names) in [
+        (&full, vec![]),
+        (&selected, vec!["--sheet", "ItemData", "--sheet", "Changed"]),
+    ] {
+        let mut args = vec![
+            "extract",
+            "--input",
+            path(&source),
+            "--output",
+            path(output),
+            "--format",
+            "xml",
+        ];
+        args.extend(names);
+        cli(&args);
+        assert!(output.join("elements.xml").is_file());
+    }
+    let compared = cli(&[
+        "diff",
+        "--old",
+        path(&selected),
+        "--new",
+        path(&full),
+        "--sheet",
+        "Changed",
+        "--sheet",
+        "ItemData",
+    ]);
+    let compared: Value = serde_json::from_slice(&compared.stdout).unwrap();
+    assert_eq!(compared["unchanged_sheets"], 2);
+
+    let serial = base.join("serial");
+    let parallel = base.join("parallel");
+    for (output, jobs) in [(&serial, "1"), (&parallel, "2")] {
+        cli(&[
+            "catalog",
+            "--input",
+            path(&full),
+            "--output",
+            path(output),
+            "--jobs",
+            jobs,
+        ]);
+    }
+    for file in fs::read_dir(&serial).unwrap() {
+        let file = file.unwrap();
+        assert_eq!(
+            fs::read(file.path()).unwrap(),
+            fs::read(parallel.join(file.file_name())).unwrap()
+        );
+    }
+    let rebuilt = base.join("rebuilt");
+    let same = cli(&[
+        "catalog",
+        "--input",
+        path(&full),
+        "--output",
+        path(&rebuilt),
+        "--reuse",
+        path(&parallel),
+    ]);
+    assert!(
+        String::from_utf8(same.stdout)
+            .unwrap()
+            .contains("Reused verified catalog")
+    );
+    let binary = base.join("binary");
+    cli(&[
+        "catalog",
+        "--input",
+        path(&full),
+        "--output",
+        path(&binary),
+        "--format",
+        "binary",
+    ]);
+    let plain = cli(&["audit", "--input", path(&full), "--catalog", path(&serial)]);
+    let packed = cli(&["audit", "--input", path(&full), "--catalog", path(&binary)]);
+    assert_eq!(plain.stdout, packed.stdout);
+    let runtime = RuntimeCatalog::from_cache(&binary).unwrap();
+    assert_eq!(runtime.items.item_level(840_001), Some(12));
+
+    let changed_source = base.join("changed.dat");
+    fs::write(&changed_source, fixture(101, true, 13)).unwrap();
+    let changed = base.join("changed");
+    let changed_catalog = base.join("changed-catalog");
+    let incremental = base.join("incremental-binary");
+    cli(&[
+        "extract",
+        "--input",
+        path(&changed_source),
+        "--output",
+        path(&changed),
+    ]);
+    cli(&[
+        "catalog",
+        "--input",
+        path(&changed),
+        "--output",
+        path(&changed_catalog),
+    ]);
+    let reused = cli(&[
+        "pack",
+        "--input",
+        path(&changed_catalog),
+        "--output",
+        path(&incremental),
+        "--reuse",
+        path(&binary),
+    ]);
+    assert!(
+        String::from_utf8(reused.stdout)
+            .unwrap()
+            .contains("Reused 26 verified binary tables")
+    );
+    cli(&[
+        "audit",
+        "--input",
+        path(&changed),
+        "--catalog",
+        path(&incremental),
+    ]);
+    assert_eq!(
+        RuntimeCatalog::from_cache(&incremental)
+            .unwrap()
+            .items
+            .item_level(840_001),
+        Some(13)
+    );
+
+    let bad = binary.join("quests.mpk");
+    let mut bytes = fs::read(&bad).unwrap();
+    bytes.push(0);
+    fs::write(bad, bytes).unwrap();
+    assert!(RuntimeCatalog::from_cache(&binary).is_err());
 }

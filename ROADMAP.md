@@ -55,7 +55,9 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Project movement task territory references supported by the native client geography and report unresolved territories.
 - [x] Resolve movement tracker conflicts with authored channeling membership or a corroborated Pegasus arrival. Verify quest `59911` task 5 on arrival in Velika.
 - [ ] Resolve remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives using version-specific evidence.
-- [ ] Evaluate XML export, compact catalogs, parallel processing and incremental builds.
+- [x] Export full and selective lossless XML, load checksummed compact binary catalogs, run bounded parallel projection, and reuse verified builds and unchanged packed tables.
+- [x] Classify unresolved references by source availability. Resolve unambiguous work-object task scopes and derive NPC attack range from authored hit areas when available. Record remaining NPC attack range and timing fallbacks at runtime.
+- [ ] Resolve remaining source and projection gaps as evidence becomes available, including shared work-object scopes, out-of-range player skill templates and unavailable combat parameters.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*

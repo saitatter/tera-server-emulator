@@ -6,7 +6,7 @@ use crate::{Document, Element, PlayerSkill, cache::read_json, combat::NpcSkillGr
 
 use super::{
     super::{
-        combat_skills::{is_npc_attack, read_stages, time_rate, valid_radius},
+        combat_skills::{impact_reach, is_npc_attack, read_stages, time_rate, valid_radius},
         fields, first_child, sheets,
     },
     Records, Section, Source, Status, status,
@@ -295,6 +295,20 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<(Section, S
             let raw = |index: usize| npcs.rows.get(&key).map(|row| row[index]);
             let facts = npc_timing.get(&key);
             let defaulted_impact = facts.is_some_and(|row| row.defaulted_impact);
+            let area_reach = impact_reach(&skill.impacts);
+            let range_status = if matches!(raw(3), Some(Source::Absent | Source::Unusable))
+                && area_reach > 0.0
+                && skill.attack_range == area_reach.clamp(1.0, 10_000.0)
+            {
+                Status::Derived
+            } else {
+                projection(
+                    raw(3),
+                    skill.attack_range > 0.0,
+                    raw(3).is_some_and(|s| !matches!(s, Source::Present)),
+                    false,
+                )
+            };
             npc_report.observe(
                 None,
                 [
@@ -325,15 +339,7 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<(Section, S
                             matches!(raw(2), Some(Source::Present)),
                         ),
                     ),
-                    (
-                        "attack_range",
-                        projection(
-                            raw(3),
-                            skill.attack_range > 0.0,
-                            raw(3).is_some_and(|s| !matches!(s, Source::Present)),
-                            false,
-                        ),
-                    ),
+                    ("attack_range", range_status),
                 ],
             );
         }

@@ -10,10 +10,10 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
-use super::{FORMAT_VERSION, Manifest, references};
+use super::{FORMAT_VERSION, Manifest, binary, references};
 use crate::export;
 
-const TABLE_FILES: &[&str] = &[
+pub(super) const TABLE_FILES: &[&str] = &[
     "abnormalities.json",
     "achievements.json",
     "ambient_npcs.json",
@@ -44,7 +44,7 @@ const TABLE_FILES: &[&str] = &[
     "work_objects.json",
 ];
 
-#[derive(Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 pub(super) struct FileIntegrity {
     bytes: u64,
     sha256: String,
@@ -54,19 +54,23 @@ pub(super) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn file_integrity(directory: &Path, file: &str) -> io::Result<FileIntegrity> {
+fn file_integrity(directory: &Path, file: &str, packed: bool) -> io::Result<FileIntegrity> {
     let mut digest = Sha256::new();
-    let bytes = io::copy(&mut BufReader::new(open(directory, file)?), &mut digest)?;
+    let path = binary::path(directory, file, packed);
+    let bytes = io::copy(&mut BufReader::new(File::open(path)?), &mut digest)?;
     Ok(FileIntegrity {
         bytes,
         sha256: format!("{:x}", digest.finalize()),
     })
 }
 
-pub(super) fn file_inventory(directory: &Path) -> io::Result<BTreeMap<String, FileIntegrity>> {
+pub(super) fn file_inventory(
+    directory: &Path,
+    packed: bool,
+) -> io::Result<BTreeMap<String, FileIntegrity>> {
     TABLE_FILES
         .iter()
-        .map(|&file| Ok((file.to_owned(), file_integrity(directory, file)?)))
+        .map(|&file| Ok((file.to_owned(), file_integrity(directory, file, packed)?)))
         .collect()
 }
 
@@ -80,12 +84,15 @@ pub(super) fn open(directory: &Path, file: &str) -> io::Result<File> {
 }
 
 pub(super) fn read_json<T: DeserializeOwned>(directory: &Path, file: &str) -> io::Result<T> {
-    serde_json::from_reader(BufReader::new(open(directory, file)?))
-        .map_err(|error| invalid(format!("{file}: {error}")))
+    binary::read(&directory.join(file))
 }
 
 pub(super) fn read_manifest(directory: &Path) -> io::Result<Manifest> {
     let manifest: Manifest = read_json(directory, "catalog_manifest.json")?;
+    let packed = binary::is_packed(directory)?;
+    if packed && manifest.binary_format_version != Some(binary::VERSION) {
+        return Err(invalid("Unsupported binary catalog encoding"));
+    }
     if !matches!(manifest.catalog_format_version, 6 | FORMAT_VERSION) {
         return Err(invalid(format!(
             "Unsupported catalog format {}",
@@ -113,12 +120,14 @@ pub(super) fn read_manifest(directory: &Path) -> io::Result<Manifest> {
                 .files
                 .get(file)
                 .ok_or_else(|| invalid(format!("Missing checksum for {file}")))?;
-            if &file_integrity(directory, file)? != expected {
+            if &file_integrity(directory, file, packed)? != expected {
                 return Err(invalid(format!(
                     "{file}: SHA-256 or file size differs from the manifest"
                 )));
             }
         }
+    } else if packed {
+        return Err(invalid("Packed catalog requires table checksums"));
     } else {
         for &file in TABLE_FILES {
             open(directory, file)?;
@@ -256,7 +265,7 @@ mod tests {
             extraction_format_version: export::FORMAT_VERSION,
             datacenter_revision: 1,
             source_image_sha256: Some(sha256(b"synthetic")),
-            files: file_inventory(&directory).unwrap(),
+            files: file_inventory(&directory, false).unwrap(),
             service_tables,
             ..Manifest::default()
         };

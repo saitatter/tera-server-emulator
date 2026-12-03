@@ -4,6 +4,7 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{self, BufWriter, Write},
+    num::NonZeroUsize,
     path::Path,
 };
 
@@ -11,14 +12,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ItemCatalog, PlayerSkill, export, items::ITEM_METADATA_FILE, runtime_extraction};
 
+pub(crate) mod binary;
 mod coverage;
 mod integrity;
-mod references;
+pub(crate) mod references;
 
+pub use binary::pack;
 pub use coverage::coverage;
 pub use integrity::{audit, validate};
 
 const FORMAT_VERSION: u32 = 7;
+const GENERATOR: &str = env!("TERA_CATALOG_GENERATOR");
+
+pub(crate) fn check_runtime_encoding(directory: &Path) -> io::Result<()> {
+    if binary::is_packed(directory)? {
+        integrity::read_manifest(directory)?;
+    }
+    Ok(())
+}
 
 #[derive(Deserialize, Serialize)]
 #[cfg_attr(test, derive(Default))]
@@ -53,6 +64,14 @@ struct Manifest {
     source_image_sha256: Option<String>,
     #[serde(default)]
     files: BTreeMap<String, integrity::FileIntegrity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    generator: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    packed_from: BTreeMap<String, integrity::FileIntegrity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    packer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binary_format_version: Option<u32>,
 }
 
 fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usize> {
@@ -74,15 +93,110 @@ fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usi
 
 /// Projects the supported runtime tables from a full Rust extraction into a new directory.
 pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
+    generate_with(input, output, GenerateOptions::default()).map(|_| ())
+}
+
+#[derive(Default)]
+pub struct GenerateOptions<'a> {
+    pub jobs: Option<NonZeroUsize>,
+    pub reuse: Option<&'a Path>,
+    pub binary: bool,
+}
+
+fn pool(jobs: Option<NonZeroUsize>) -> io::Result<rayon::ThreadPool> {
+    let workers = jobs.map_or_else(
+        || std::thread::available_parallelism().map_or(1, |count| count.get().min(4)),
+        NonZeroUsize::get,
+    );
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(workers)
+        .build()
+        .map_err(io::Error::other)
+}
+
+/// Returns true when every table was reused from a previous catalog.
+pub fn generate_with(
+    input: &Path,
+    output: &Path,
+    options: GenerateOptions<'_>,
+) -> io::Result<bool> {
     let (source, document) = export::read_image(input)?;
-    let mut items = ItemCatalog::default();
-    let item_tables = runtime_extraction::item_data::ItemTables::read(&document, &mut items)?;
-    let skills: BTreeMap<_, _> = runtime_extraction::skills(&document)?.into_iter().collect();
-    let combat_skills = runtime_extraction::combat_skills::read(&document)?;
-    let world_npcs = runtime_extraction::world_npcs::WorldNpcs::read(&document)?;
-    let quests = runtime_extraction::quests::read(&document)?;
+    let source_hash = integrity::sha256(&document.bytes);
+    if let Some(previous) = options.reuse {
+        let manifest = integrity::read_manifest(previous)?;
+        let packed = binary::is_packed(previous)?;
+        if manifest.catalog_format_version == FORMAT_VERSION
+            && manifest.extraction_format_version == source.format_version
+            && manifest.datacenter_revision == source.datacenter_revision
+            && manifest.source_image_sha256.as_deref() == Some(&source_hash)
+            && manifest.generator.as_deref() == Some(GENERATOR)
+            && packed == options.binary
+            && (!packed || manifest.packer.as_deref() == Some(GENERATOR))
+        {
+            fs::create_dir(output)?;
+            for name in integrity::TABLE_FILES
+                .iter()
+                .copied()
+                .chain(["catalog_manifest.json"])
+            {
+                fs::copy(
+                    binary::path(previous, name, packed),
+                    binary::path(output, name, packed),
+                )?;
+            }
+            return Ok(true);
+        }
+    }
+
+    pool(options.jobs)?.install(|| {
+        if options.binary {
+            let stage = tempfile::tempdir()?;
+            let directory = stage.path().join("catalog");
+            project(source, &document, source_hash, &directory)?;
+            binary::pack_tables(&directory, output, options.reuse).map(|_| ())
+        } else {
+            project(source, &document, source_hash, output)
+        }
+    })?;
+    Ok(false)
+}
+
+fn project(
+    source: export::ImageMetadata,
+    document: &crate::Document,
+    source_hash: String,
+    output: &Path,
+) -> io::Result<()> {
+    let (items, (combat_skills, (world_npcs, quest_tables))) = rayon::join(
+        || {
+            let mut items = ItemCatalog::default();
+            runtime_extraction::item_data::ItemTables::read(document, &mut items)
+                .map(|tables| (items, tables))
+        },
+        || {
+            rayon::join(
+                || runtime_extraction::combat_skills::read(document),
+                || {
+                    rayon::join(
+                        || runtime_extraction::world_npcs::WorldNpcs::read(document),
+                        || {
+                            let quests = runtime_extraction::quests::read(document)?;
+                            let objects = runtime_extraction::quest_objects::QuestObjects::read(
+                                document, &quests,
+                            )?;
+                            Ok::<_, io::Error>((quests, objects))
+                        },
+                    )
+                },
+            )
+        },
+    );
+    let (items, item_tables) = items?;
+    let combat_skills = combat_skills?;
+    let world_npcs = world_npcs?;
+    let (quests, objects) = quest_tables?;
+    let skills: BTreeMap<_, _> = runtime_extraction::skills(document)?.into_iter().collect();
     let (quest_tasks, unsupported_tasks) = runtime_extraction::quests::task_inventory(&quests);
-    let objects = runtime_extraction::quest_objects::QuestObjects::read(&document, &quests)?;
 
     fs::create_dir(output)?;
     export::write_json(&output.join(ITEM_METADATA_FILE), &items)?;
@@ -95,8 +209,8 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     let template_skill_sets =
         write_template_skills(&output.join("skills.tsv"), &combat_skills.players)?;
     let mut service_tables = BTreeMap::new();
-    runtime_extraction::world_services::write(&document, &world_npcs, output, &mut service_tables)?;
-    runtime_extraction::character_services::write(&document, output, &mut service_tables)?;
+    runtime_extraction::world_services::write(document, &world_npcs, output, &mut service_tables)?;
+    runtime_extraction::character_services::write(document, output, &mut service_tables)?;
     let world_npcs = world_npcs.write(output)?;
     let quest_rows: Vec<_> = quests.values().collect();
     export::write_json(&output.join("quests.json"), &quest_rows)?;
@@ -143,8 +257,12 @@ pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
                 .into_iter()
                 .map(|(key, value)| (key.to_owned(), value))
                 .collect(),
-            source_image_sha256: Some(integrity::sha256(&document.bytes)),
-            files: integrity::file_inventory(output)?,
+            source_image_sha256: Some(source_hash),
+            files: integrity::file_inventory(output, false)?,
+            generator: Some(GENERATOR.to_owned()),
+            packed_from: BTreeMap::new(),
+            packer: None,
+            binary_format_version: None,
         },
     )
 }

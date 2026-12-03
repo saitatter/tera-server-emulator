@@ -314,11 +314,17 @@ fn work_report(
     teleports: &Records<i32, 2>,
 ) -> io::Result<Section> {
     let mut source = Records::default();
+    let rows = read_json::<Vec<QuestWorkObject>>(&directory.join("work_objects.json"))?;
+    let projected: std::collections::BTreeSet<_> = rows.iter().map(|row| row.template_id).collect();
+    let mut authored_scopes = std::collections::BTreeSet::new();
     for sheet in sheets(doc, "WorkObjectData")? {
         for entry in doc.children(sheet)? {
             let row = fields(doc, Some(entry))?;
             let id = row.integer("templateId", 0);
-            if row.integer("isForQuestId", 0) <= 0 {
+            let authored_scope = row.integer("isForQuestId", 0) > 0;
+            if authored_scope {
+                authored_scopes.insert(id);
+            } else if !projected.contains(&id) {
                 continue;
             }
             let mut effects = [Source::Absent; 3];
@@ -339,12 +345,17 @@ fn work_report(
             source.insert(id, effects, false);
         }
     }
-    let rows = read_json::<Vec<QuestWorkObject>>(&directory.join("work_objects.json"))?;
     let mut report = Section::new(
         &source,
         rows.len(),
         ["teleport_id", "grant_items", "outcomes"],
-        &["teleport_id", "grant_items", "outcomes", "destination"],
+        &[
+            "teleport_id",
+            "grant_items",
+            "outcomes",
+            "destination",
+            "quest_scope",
+        ],
     );
     for row in rows {
         let raw = source.rows.get(&row.template_id);
@@ -376,6 +387,16 @@ fn work_report(
                     status(raw.map(|row| row[2]), !row.outcomes.is_empty()),
                 ),
                 ("destination", destination),
+                (
+                    "quest_scope",
+                    if authored_scopes.contains(&row.template_id) {
+                        Status::SourceAndCatalog
+                    } else if raw.is_some() {
+                        Status::Derived
+                    } else {
+                        Status::SourceRowMissing
+                    },
+                ),
             ],
         );
     }

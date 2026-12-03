@@ -22,7 +22,7 @@ use crate::{
 
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(untagged)]
-enum Key {
+pub(crate) enum Key {
     Id(i64),
     Pair([i64; 2]),
 }
@@ -40,12 +40,12 @@ fn npc_key(npc: QuestNpc) -> Key {
 }
 
 #[derive(Serialize)]
-pub(super) struct MissingReference {
+pub(crate) struct MissingReference {
     pub(super) table: &'static str,
     record: Key,
     field: &'static str,
-    target_table: &'static str,
-    target: Key,
+    pub(crate) target_table: &'static str,
+    pub(crate) target: Key,
 }
 
 type Keys = HashSet<Key>;

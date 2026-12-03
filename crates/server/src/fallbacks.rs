@@ -25,6 +25,7 @@ pub enum PlayerReason {
 pub enum NpcReason {
     MissingAttackDefinition,
     MissingHitDelay,
+    MissingAttackRange,
     EstimatedDamage,
 }
 

@@ -7,7 +7,8 @@ use std::{
 
 use crate::{
     Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SkillAnimSeq, SkillArea,
-    SkillImpact, combat::NpcSkillGroup,
+    SkillImpact,
+    combat::{NpcAttackFallbacks, NpcSkillGroup},
 };
 
 use super::{Attributes, fields, first_child, sheets};
@@ -373,21 +374,12 @@ fn npc(
         (duration * 55 / 100).clamp(350, 400.max(duration - 150))
     };
     let authored_range = finite(attrs.float_or_text("attackRange"), 0.0);
-    let range = if authored_range > 0.0 {
-        authored_range
-    } else {
-        130.0
-    };
-    let area_range = impacts
-        .iter()
-        .flat_map(|impact| &impact.areas)
-        .map(|area| area.radius + area.offset)
-        .reduce(f32::max)
-        .unwrap_or_default();
-    let range = if area_range > 0.0 {
-        range.min(area_range)
-    } else {
-        range
+    let area_range = impact_reach(&impacts);
+    let range = match (authored_range > 0.0, area_range > 0.0) {
+        (true, true) => authored_range.min(area_range),
+        (true, false) => authored_range,
+        (false, true) => area_range,
+        (false, false) => 130.0,
     };
     let duration = impacts
         .last()
@@ -401,7 +393,20 @@ fn npc(
         impacts,
         root_motion_distance: stages.root_motion(),
         anim_seqs: stages.animations.into_iter().next().unwrap_or_default(),
+        fallbacks: NpcAttackFallbacks {
+            hit_delay: hit <= 0,
+            range: authored_range <= 0.0 && area_range <= 0.0,
+        },
     }))
+}
+
+pub(super) fn impact_reach(impacts: &[SkillImpact]) -> f32 {
+    impacts
+        .iter()
+        .flat_map(|impact| &impact.areas)
+        .map(|area| area.radius + area.offset)
+        .reduce(f32::max)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

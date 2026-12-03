@@ -1074,10 +1074,14 @@ impl NpcRegistry {
                 };
                 match chosen_skill {
                     None => record_fallback(NpcReason::MissingAttackDefinition),
-                    Some(skill) if skill.hit_delay_ms == 0 => {
-                        record_fallback(NpcReason::MissingHitDelay)
+                    Some(skill) => {
+                        if skill.hit_delay_ms == 0 || skill.fallbacks.hit_delay {
+                            record_fallback(NpcReason::MissingHitDelay);
+                        }
+                        if skill.attack_range <= 0.0 || skill.fallbacks.range {
+                            record_fallback(NpcReason::MissingAttackRange);
+                        }
                     }
-                    _ => {}
                 }
                 let duration_ms = chosen_skill
                     .map_or(1_400, |s| s.duration_ms)

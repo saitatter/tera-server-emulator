@@ -67,6 +67,15 @@ cargo run -p tera-datacenter --release --locked -- extract --input "<client-Data
 cargo run -p tera-datacenter --release --locked -- catalog --input data/extracted-115 --output data/catalog-115
 ```
 
+Pass `--format xml` to `extract` for the XML representation. A full export in either format can build a runtime catalog. Use `--jobs 1` for a serial catalog build, or pass `--reuse` with a previous catalog directory to reuse a verified build.
+
+```powershell
+cargo run -p tera-datacenter --release --locked -- pack --input data/catalog-115 --output data/catalog-115-binary
+$env:TERA_GAME_DATA_PATH = "data/catalog-115-binary"
+```
+
+Use `catalog --format binary` to generate the packed format directly. Pass `pack --reuse PREVIOUS_BINARY_DIRECTORY` to reuse individual unchanged binary tables after rebuilding the JSON catalog. All outputs use new directories.
+
 Set `TERA_GAME_DATA_PATH` to `data/catalog-115` to run the Rust server with the generated catalog. See [runtime catalog generation](docs/ARCHITECTURE.md#runtime-catalog-generation).
 
 Use the optional world-content importer to validate local XML rules against that catalog and generate the server overlay. [World-content import](docs/ARCHITECTURE.md#world-content-import)

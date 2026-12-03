@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use std::{collections::BTreeSet, env, ffi::OsString, fs, io, path::PathBuf};
+use std::{collections::BTreeSet, env, ffi::OsString, fs, io, num::NonZeroUsize, path::PathBuf};
 use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, catalog, export, patcher, unpack};
 
 struct Options {
@@ -187,15 +187,26 @@ struct OutputOptions {
     input: Option<PathBuf>,
     output: PathBuf,
     sheets: BTreeSet<String>,
+    format: Option<OsString>,
+    reuse: Option<PathBuf>,
+    jobs: Option<NonZeroUsize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutputCommand {
+    Extract,
+    Catalog,
+    Pack,
 }
 
 fn output_options(
     args: impl IntoIterator<Item = OsString>,
-    allow_sheets: bool,
+    command: OutputCommand,
 ) -> io::Result<OutputOptions> {
     let mut input = None;
     let mut output = None;
     let mut sheets = BTreeSet::new();
+    let (mut format, mut reuse, mut jobs) = (None, None, None);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let value = args
@@ -204,11 +215,25 @@ fn output_options(
         match arg.to_str() {
             Some("--input") if input.is_none() => input = Some(PathBuf::from(value)),
             Some("--output") if output.is_none() => output = Some(PathBuf::from(value)),
-            Some("--sheet") if allow_sheets => {
+            Some("--sheet") if command == OutputCommand::Extract => {
                 sheets.insert(
                     value
                         .into_string()
                         .map_err(|_| invalid("Expected a UTF-8 sheet name"))?,
+                );
+            }
+            Some("--format") if command != OutputCommand::Pack && format.is_none() => {
+                format = Some(value);
+            }
+            Some("--reuse") if command != OutputCommand::Extract && reuse.is_none() => {
+                reuse = Some(PathBuf::from(value));
+            }
+            Some("--jobs") if command == OutputCommand::Catalog && jobs.is_none() => {
+                jobs = Some(
+                    value
+                        .to_str()
+                        .and_then(|value| value.parse::<NonZeroUsize>().ok())
+                        .ok_or_else(|| invalid("--jobs requires a positive integer"))?,
                 );
             }
             _ => {
@@ -223,6 +248,9 @@ fn output_options(
         input,
         output: output.ok_or_else(|| invalid("Missing --output directory"))?,
         sheets,
+        format,
+        reuse,
+        jobs,
     })
 }
 
@@ -312,8 +340,9 @@ fn main() -> io::Result<()> {
     if args.iter().any(|arg| arg == "--help") {
         println!(
             "tera-datacenter inspect [--input FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]\n\
-             tera-datacenter extract [--input FILE] --output NEW_DIRECTORY [--sheet NAME]...\n\
-             tera-datacenter catalog --input EXTRACTED_DIRECTORY --output NEW_DIRECTORY\n\
+             tera-datacenter extract [--input FILE] --output NEW_DIRECTORY [--format json|xml] [--sheet NAME]...\n\
+             tera-datacenter catalog --input EXTRACTED_DIRECTORY --output NEW_DIRECTORY [--format json|binary] [--jobs N] [--reuse PREVIOUS_CATALOG]\n\
+             tera-datacenter pack --input CATALOG_DIRECTORY --output NEW_DIRECTORY [--reuse PREVIOUS_BINARY_CATALOG]\n\
              tera-datacenter import-world-content --input DATASHEET_DIRECTORY --catalog CATALOG_DIRECTORY --output CONFIG_JSON\n\
              tera-datacenter validate --catalog CATALOG_DIRECTORY\n\
              tera-datacenter audit --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY [--output REPORT_JSON]\n\
@@ -333,16 +362,56 @@ fn main() -> io::Result<()> {
                 return inspect(&mut io::stdout().lock(), &document, &options);
             }
             "extract" => {
-                let options = output_options(args.into_iter().skip(1), true)?;
+                let options = output_options(args.into_iter().skip(1), OutputCommand::Extract)?;
+                let format = match options.format.as_deref().map(|value| value.to_str()) {
+                    None | Some(Some("json")) => export::ExtractFormat::Json,
+                    Some(Some("xml")) => export::ExtractFormat::Xml,
+                    _ => return Err(invalid("Extraction format must be json or xml")),
+                };
                 let document = load_document(&options.input.unwrap_or_else(default_datacenter))?;
-                return export::extract(&document, &options.output, &options.sheets);
+                return export::extract_as(&document, &options.output, &options.sheets, format);
             }
             "catalog" => {
-                let options = output_options(args.into_iter().skip(1), false)?;
+                let options = output_options(args.into_iter().skip(1), OutputCommand::Catalog)?;
+                let binary = match options.format.as_deref().map(|value| value.to_str()) {
+                    None | Some(Some("json")) => false,
+                    Some(Some("binary")) => true,
+                    _ => return Err(invalid("Catalog format must be json or binary")),
+                };
                 let input = options
                     .input
                     .ok_or_else(|| invalid("Missing --input directory"))?;
-                return catalog::generate(&input, &options.output);
+                let reused = catalog::generate_with(
+                    &input,
+                    &options.output,
+                    catalog::GenerateOptions {
+                        jobs: options.jobs,
+                        reuse: options.reuse.as_deref(),
+                        binary,
+                    },
+                )?;
+                if options.reuse.is_some() {
+                    println!(
+                        "{}",
+                        if reused {
+                            "Reused verified catalog"
+                        } else {
+                            "Rebuilt catalog"
+                        }
+                    );
+                }
+                return Ok(());
+            }
+            "pack" => {
+                let options = output_options(args.into_iter().skip(1), OutputCommand::Pack)?;
+                let input = options
+                    .input
+                    .ok_or_else(|| invalid("Missing --input directory"))?;
+                let reused = catalog::pack(&input, &options.output, options.reuse.as_deref())?;
+                if options.reuse.is_some() {
+                    println!("Reused {reused} verified binary tables");
+                }
+                return Ok(());
             }
             "import-world-content" => return import_world_content(&args[1..]),
             "validate" => return check_catalog(&args[1..], CatalogCheck::Validate),

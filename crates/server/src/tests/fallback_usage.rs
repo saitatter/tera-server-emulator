@@ -86,7 +86,7 @@ async fn encrypted_actions_report_defaults_and_count_a_blocked_teleport_once_per
 }
 
 #[tokio::test]
-async fn encrypted_client_observes_an_npc_attack_with_a_default_hit_delay() {
+async fn encrypted_client_observes_catalogued_npc_timing_and_range_fallbacks() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     let rules = temp.path().join("gameplay.json");
@@ -101,7 +101,7 @@ async fn encrypted_client_observes_an_npc_attack_with_a_default_hit_delay() {
     .unwrap();
     std::fs::write(
         temp.path().join("npc_skills.json"),
-        r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"DurationMs":1400,"AttackRange":250}]}]"#,
+        r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"DurationMs":1400,"HitDelayMs":770,"AttackRange":250,"Fallbacks":{"HitDelay":true,"Range":true}}]}]"#,
     ).unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules).unwrap();
@@ -117,7 +117,9 @@ async fn encrypted_client_observes_an_npc_attack_with_a_default_hit_delay() {
         report(&usage, temp.path()),
         [
             json!({"area":"npc_attack","hunting_zone_id":9,"template_id":502,"skill_id":1106,
-            "reason":"missing_hit_delay","uses":1})
+                "reason":"missing_hit_delay","uses":1}),
+            json!({"area":"npc_attack","hunting_zone_id":9,"template_id":502,"skill_id":1106,
+                "reason":"missing_attack_range","uses":1})
         ]
     );
 }

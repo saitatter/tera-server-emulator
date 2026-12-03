@@ -14,6 +14,7 @@ pub(crate) mod item_data;
 mod quest_geography;
 pub(crate) mod quest_objects;
 pub(crate) mod quests;
+pub(crate) mod reference_sources;
 pub(crate) mod world_npcs;
 pub(crate) mod world_services;
 

@@ -47,7 +47,10 @@ impl QuestObjects {
     }
 }
 
-fn object_positions(doc: &Document, sheet: &str) -> io::Result<HashMap<i32, Vec<QuestPosition>>> {
+pub(super) fn object_positions(
+    doc: &Document,
+    sheet: &str,
+) -> io::Result<HashMap<i32, Vec<QuestPosition>>> {
     let mut positions = HashMap::<_, Vec<_>>::new();
     rows(doc, sheet, |row| {
         let locations = positions.entry(row.integer("templateId", 0)).or_default();
@@ -125,27 +128,41 @@ fn work_objects(
     teleports: &BTreeMap<i32, Teleport>,
 ) -> io::Result<Vec<QuestWorkObject>> {
     let positions = object_positions(doc, "StrSheet_WorkObjectLoc")?;
+    let task_scopes = quests::work_task_scopes(quests);
     let mut work_objects = BTreeMap::new();
+    let mut scoped_by_task = BTreeMap::new();
     for sheet in sheets(doc, "WorkObjectData")? {
         for item in doc.children(sheet)? {
             let attrs = fields(doc, Some(item))?;
             let template_id = attrs.integer("templateId", 0);
-            let quest_id = attrs.integer("isForQuestId", 0);
+            let mut quest_id = attrs.integer("isForQuestId", 0);
+            let authored_scope = quest_id > 0;
+            let mut first_task = attrs.integer("firstTaskId", 0);
+            let mut last_task = attrs.integer("lastTaskId", 0);
             let Some(locations) = positions
                 .get(&template_id)
                 .filter(|locations| !locations.is_empty())
             else {
                 continue;
             };
-            if quest_id <= 0 {
-                continue;
-            }
             let script = fields(doc, first_child(doc, Some(item), "ActionScript")?)?;
             let mut effect_groups = Vec::new();
             for child in doc.children(item)? {
                 if doc.name(child)? == "WorkGroup" {
                     effect_groups.push(child);
                 }
+            }
+            if !authored_scope {
+                let Some(&(owner, task)) = task_scopes.get(&template_id).and_then(Option::as_ref)
+                else {
+                    continue;
+                };
+                if first_task != 0 || last_task != 0 || !effect_groups.is_empty() {
+                    continue;
+                }
+                quest_id = owner;
+                first_task = task;
+                last_task = task;
             }
             let mut teleport = None;
             let mut grant_items = Vec::new();
@@ -178,8 +195,6 @@ fn work_objects(
                     }
                 }
             }
-            let first_task = attrs.integer("firstTaskId", 0);
-            let last_task = attrs.integer("lastTaskId", 0);
             let (teleport_id, departure_script_id) = teleport.unwrap_or_default();
             let record = teleports.get(&teleport_id);
             let destination = record.and_then(|teleport| {
@@ -191,7 +206,12 @@ fn work_objects(
                     )
                 })
             });
-            work_objects.insert(
+            let projected = if authored_scope {
+                &mut work_objects
+            } else {
+                &mut scoped_by_task
+            };
+            projected.insert(
                 template_id,
                 QuestWorkObject {
                     teleport_id,
@@ -213,6 +233,9 @@ fn work_objects(
                 },
             );
         }
+    }
+    for (template, work) in scoped_by_task {
+        work_objects.entry(template).or_insert(work);
     }
     Ok(work_objects.into_values().collect())
 }

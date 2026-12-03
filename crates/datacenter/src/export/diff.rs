@@ -13,7 +13,7 @@ use serde::{
 };
 use sha2::{Digest, Sha256};
 
-use super::{Attribute, ImageMetadata, Text, Value, read_image, read_metadata, walk, words};
+use super::{Attribute, ImageMetadata, Text, Value, read_image, read_metadata, walk, words, xml};
 use crate::word;
 
 #[derive(Default)]
@@ -84,11 +84,11 @@ struct Sheet {
 }
 
 #[derive(Deserialize)]
-struct JsonRow {
-    depth: usize,
-    name: Text,
-    words: [u32; 6],
-    attributes: Vec<Attribute>,
+pub(super) struct ExportRow {
+    pub(super) depth: usize,
+    pub(super) name: Text,
+    pub(super) words: [u32; 6],
+    pub(super) attributes: Vec<Attribute>,
 }
 
 struct Rows<'a> {
@@ -104,10 +104,17 @@ impl<'de> Visitor<'de> for Rows<'_> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut rows: A) -> Result<Self::Value, A::Error> {
+        self.hash_rows(|| rows.next_element::<ExportRow>())
+    }
+}
+
+impl Rows<'_> {
+    fn hash_rows<E: de::Error>(
+        &self,
+        mut next: impl FnMut() -> Result<Option<ExportRow>, E>,
+    ) -> Result<BTreeMap<String, SheetHash>, E> {
         let mut hashes = BTreeMap::<_, SheetHash>::new();
-        let root = rows
-            .next_element::<JsonRow>()?
-            .ok_or_else(|| de::Error::custom("missing root element"))?;
+        let root = next()?.ok_or_else(|| de::Error::custom("missing root element"))?;
         if root.depth != 0 || (root.words[1] & 0xFFFF) as usize != root.attributes.len() {
             return Err(de::Error::custom("invalid root depth"));
         }
@@ -116,7 +123,7 @@ impl<'de> Visitor<'de> for Rows<'_> {
         let mut attributes = root.attributes.len();
         let mut sheets = 0;
         let mut active = None;
-        while let Some(row) = rows.next_element::<JsonRow>()? {
+        while let Some(row) = next()? {
             while pending.len() > row.depth && pending.last() == Some(&0) {
                 pending.pop();
             }
@@ -185,6 +192,13 @@ fn sheet_hashes(
             })?;
         }
         hashes
+    } else if metadata.elements_format.as_deref() == Some("xml") {
+        let file = BufReader::new(File::open(directory.join("elements.xml"))?);
+        let mut rows = xml::Rows::open(file, metadata.datacenter_revision)?;
+        Rows { selected, metadata }.hash_rows(|| {
+            rows.next()
+                .map_err(<serde_json::Error as de::Error>::custom)
+        })?
     } else {
         let mut json = serde_json::Deserializer::from_reader(BufReader::new(File::open(
             directory.join("elements.json"),

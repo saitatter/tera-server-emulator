@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Document, Element, StringTable, word};
 
 mod diff;
+mod xml;
 
 pub use diff::diff;
 
@@ -110,6 +111,13 @@ struct Row<'a> {
     attributes: &'a [Attribute],
 }
 
+#[derive(Clone, Copy, Default)]
+pub enum ExtractFormat {
+    #[default]
+    Json,
+    Xml,
+}
+
 #[derive(Default, Serialize)]
 struct Counts {
     elements: usize,
@@ -168,6 +176,8 @@ impl SheetCoverage {
 #[derive(Serialize)]
 struct Summary<'a> {
     format_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    elements_format: Option<&'static str>,
     datacenter_revision: u32,
     selected_sheets: &'a BTreeSet<String>,
     sheet_names: usize,
@@ -180,6 +190,8 @@ struct Summary<'a> {
 #[derive(Deserialize)]
 pub(crate) struct ImageMetadata {
     pub(crate) format_version: u32,
+    #[serde(default)]
+    elements_format: Option<String>,
     pub(crate) datacenter_revision: u32,
     pub(crate) unpacked_image_bytes: Option<usize>,
     selected_sheets: BTreeSet<String>,
@@ -264,6 +276,15 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> 
 /// Exports the ordered, reachable tree to a new directory. An empty selection exports all sheets
 /// and includes the unpacked image. The summary is written last.
 pub fn extract(doc: &Document, output: &Path, selected: &BTreeSet<String>) -> io::Result<()> {
+    extract_as(doc, output, selected, ExtractFormat::Json)
+}
+
+pub fn extract_as(
+    doc: &Document,
+    output: &Path,
+    selected: &BTreeSet<String>,
+    format: ExtractFormat,
+) -> io::Result<()> {
     let root = doc.root()?;
     let mut sheets = Vec::new();
     let mut missing = selected.clone();
@@ -285,8 +306,19 @@ pub fn extract(doc: &Document, output: &Path, selected: &BTreeSet<String>) -> io
     }
 
     fs::create_dir(output)?;
-    let mut out = BufWriter::new(File::create_new(output.join("elements.json"))?);
-    writeln!(out, "[")?;
+    let mut out = match format {
+        ExtractFormat::Json => {
+            let mut out = BufWriter::new(File::create_new(output.join("elements.json"))?);
+            writeln!(out, "[")?;
+            out
+        }
+        ExtractFormat::Xml => {
+            let mut out = BufWriter::new(File::create_new(output.join("elements.xml"))?);
+            writeln!(out, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
+            writeln!(out, "<datacenter revision=\"{}\">", doc.version)?;
+            out
+        }
+    };
     let mut counts = Counts::default();
     let mut coverage = BTreeMap::<String, SheetCoverage>::new();
     let mut emit = |element: Element<'_>, depth, sheet: Option<&mut SheetCoverage>| {
@@ -303,10 +335,15 @@ pub fn extract(doc: &Document, output: &Path, selected: &BTreeSet<String>) -> io
             words: words(element.0),
             attributes: &attributes,
         };
-        if counts.elements > 0 {
-            writeln!(out, ",")?;
+        match format {
+            ExtractFormat::Json => {
+                if counts.elements > 0 {
+                    writeln!(out, ",")?;
+                }
+                serde_json::to_writer(&mut out, &row)?;
+            }
+            ExtractFormat::Xml => xml::write_row(&mut out, &row)?,
         }
-        serde_json::to_writer(&mut out, &row)?;
         counts.count(&attributes);
         if let Some(sheet) = sheet {
             sheet.count(&row);
@@ -321,7 +358,10 @@ pub fn extract(doc: &Document, output: &Path, selected: &BTreeSet<String>) -> io
             emit(element, depth, Some(entry))
         })?;
     }
-    writeln!(out, "\n]")?;
+    match format {
+        ExtractFormat::Json => writeln!(out, "\n]")?,
+        ExtractFormat::Xml => writeln!(out, "</datacenter>")?,
+    }
     out.flush()?;
 
     let unpacked_image_bytes = if selected.is_empty() {
@@ -336,6 +376,10 @@ pub fn extract(doc: &Document, output: &Path, selected: &BTreeSet<String>) -> io
         &output.join("extraction_summary.json"),
         &Summary {
             format_version: FORMAT_VERSION,
+            elements_format: match format {
+                ExtractFormat::Json => None,
+                ExtractFormat::Xml => Some("xml"),
+            },
             datacenter_revision: doc.version,
             selected_sheets: selected,
             sheet_names: coverage.len(),
@@ -389,6 +433,26 @@ mod tests {
                 addresses: 0..0,
             },
         }
+    }
+
+    #[test]
+    fn xml_roundtrips_opaque_fields_and_invalid_utf16() {
+        let doc = fixture();
+        let temp = tempfile::tempdir().unwrap();
+        let selected = BTreeSet::from(["Sheet".to_owned()]);
+        let json = temp.path().join("json");
+        let xml = temp.path().join("xml");
+        extract(&doc, &json, &selected).unwrap();
+        extract_as(&doc, &xml, &selected, ExtractFormat::Xml).unwrap();
+
+        let text = fs::read_to_string(xml.join("elements.xml")).unwrap();
+        assert_eq!(text.matches("utf16=\"d800\"").count(), 2);
+        assert_eq!(text.matches("bits=\"7fc00001\"").count(), 2);
+        let mut report = Vec::new();
+        diff(&json, &xml, &selected, &mut report).unwrap();
+        let report: Json = serde_json::from_slice(&report).unwrap();
+        assert_eq!(report["unchanged_sheets"], 1);
+        assert_eq!(report["changes"], serde_json::json!([]));
     }
 
     #[test]

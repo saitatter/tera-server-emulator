@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     export::{ImageMetadata, write_json},
-    runtime_extraction::field_coverage,
+    runtime_extraction::{field_coverage, reference_sources},
 };
 
 #[derive(Deserialize)]
@@ -24,6 +24,8 @@ struct RawSheet {
     occurrences: usize,
     elements: usize,
     attributes: usize,
+    #[serde(default)]
+    unclassified_types: BTreeMap<u16, usize>,
     unresolved_string_candidates: BTreeMap<u16, usize>,
 }
 
@@ -32,6 +34,7 @@ struct UnknownAttributes<'a> {
     datacenter_revision: u32,
     scope: &'static str,
     sheets: BTreeMap<&'a str, &'a BTreeMap<u16, usize>>,
+    unclassified_types_by_sheet: BTreeMap<&'a str, &'a BTreeMap<u16, usize>>,
 }
 
 #[derive(Deserialize)]
@@ -85,6 +88,11 @@ pub fn coverage(input: &Path, directory: &Path, output: &Path) -> io::Result<()>
             .filter(|(_, row)| !row.unresolved_string_candidates.is_empty())
             .map(|(name, row)| (name.as_str(), &row.unresolved_string_candidates))
             .collect(),
+        unclassified_types_by_sheet: sheets
+            .iter()
+            .filter(|(_, row)| !row.unclassified_types.is_empty())
+            .map(|(name, row)| (name.as_str(), &row.unclassified_types))
+            .collect(),
     };
     let skills = UnresolvedSkills {
         scope: "Skill grants, redirects, chains and template references missing from the player skill projection",
@@ -104,10 +112,15 @@ pub fn coverage(input: &Path, directory: &Path, output: &Path) -> io::Result<()>
         *tasks.entry(task.kind).or_default() += 1;
     }
     let fields = field_coverage::report(&document, directory)?;
+    let reference_sources = reference_sources::report(&document, &unresolved)?;
     fs::create_dir(output)?;
     write_json(&output.join("unknown_attributes.json"), &unknown)?;
     write_json(&output.join("unsupported_skills.json"), &skills)?;
     write_json(&output.join("world_field_coverage.json"), &fields)?;
+    write_json(
+        &output.join("unresolved_references.json"),
+        &reference_sources,
+    )?;
     let mut report = BufWriter::new(File::create_new(output.join("gameplay_coverage.md"))?);
     write_markdown(
         &mut report,
@@ -184,6 +197,6 @@ fn write_markdown(
     }
     writeln!(
         out,
-        "\n[World field coverage](world_field_coverage.json) describes NPC phases, work-object effects, teleport payloads, quest events and combat fields.\n\n## Runtime verification\n\nThis report measures extraction and interpretation. The project status tracks encrypted tests and desktop observations independently."
+        "\n[World field coverage](world_field_coverage.json) describes NPC phases, work-object effects, teleport payloads, quest events and combat fields. [Unresolved references](unresolved_references.json) records whether each target exists in its source sheet.\n\n## Runtime verification\n\nThis report measures extraction and interpretation. The project status tracks encrypted tests and desktop observations independently."
     )
 }

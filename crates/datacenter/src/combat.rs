@@ -298,6 +298,21 @@ pub struct NpcAttackSkill {
     pub anim_seqs: Vec<SkillAnimSeq>,
     #[serde(default)]
     pub root_motion_distance: f32,
+    #[serde(default, skip_serializing_if = "NpcAttackFallbacks::is_empty")]
+    pub fallbacks: NpcAttackFallbacks,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct NpcAttackFallbacks {
+    pub hit_delay: bool,
+    pub range: bool,
+}
+
+impl NpcAttackFallbacks {
+    fn is_empty(&self) -> bool {
+        !self.hit_delay && !self.range
+    }
 }
 
 fn default_npc_duration_ms() -> u64 {

@@ -1,5 +1,17 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 DataCenter formats, incremental builds and source audit (2026-12-03)
+
+The CLI exports full or selective lossless XML, loads versioned MessagePack catalogs, projects independent tables with a bounded worker pool and reuses verified results. An unchanged source reuses the whole catalog. With changed input, the JSON tables are reprojected and the packer reuses unchanged binary tables by checksum. The synthetic pipeline changed an item level and verified 26 of 28 tables were reused while the runtime loaded the new value. [CLI architecture](ARCHITECTURE.md#runtime-catalog-generation)
+
+On GF revision `387463`, full XML emitted 15,969,023 element occurrences and 58,154,661 attributes. One- and four-worker projections and a reused JSON build matched byte for byte. Local Release timings were 4.73 s with one worker, 3.28 s with four workers and 0.48 s for full reuse. The binary catalog occupied 88.5 MB versus 174.3 MB for JSON and TSV. Both encodings produced the same audit and verified all 28 checksums.
+
+Unique authored work-task references resolved 19 missing catalog references. An encrypted client used work object `61` in zone `7023` and progressed from `60102:1` to task 2 with the packed catalog. The Velika checkpoint for `59911:6` also passed on that catalog. Of 1,202 unresolved references, the checked raw sheets lack 1,175 target keys and contain 27 targets excluded by the current projection. The report retains 14 skill grants outside the supported player-template range and 13 unowned work-object references with shared objectives or a conflicting task window. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)
+
+Authored impact areas supply scalar reach for 411 NPC attacks with no usable `attackRange`. Nine attacks still use the fixed range fallback and 4,210 use the first-hit delay fallback. The runtime can report both when exercised. The attribute inventory reports unclassified type codes in 573 sheets, with all such occurrences resolving to a string candidate on GF `387463`. Continue source or behavioral research for unresolved records and the Stepstone movie and Pegasus travel. [Status](STATUS.md#rust-datacenter-extraction)
+
+Rust formatting, workspace build, Clippy, all 63 Rust tests, the .NET build and all 71 .NET tests passed. Selective GF XML and JSON had identical sheet digests, and catalogs built from the full XML and JSON extractions matched across all 29 files.
+
 ## Gameplay Fidelity v3 Velika item delivery (2026-12-03)
 
 The GF importer now makes untimed item deliveries playable when the source provides a recipient, item IDs and quantities. A final delivery consumes its required items and grants the selected quest payout in the same SQLite transaction. The encrypted loopback probe started from `59911:6` in Velika with one of its two required items. NPC `63:1107` preserved that item and the active task on the first attempt. With both items present, a fresh dialog completed the quest, consumed both items and persisted both riding books and the Velika scroll. Replaying a closed dialog granted no additional items. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)

@@ -300,6 +300,30 @@ pub(crate) fn read(doc: &Document) -> io::Result<BTreeMap<i32, Quest>> {
     Ok(quests)
 }
 
+pub(super) fn work_task_scopes(quests: &BTreeMap<i32, Quest>) -> BTreeMap<i32, Option<(i32, i32)>> {
+    let mut scopes = BTreeMap::new();
+    for (&quest_id, quest) in quests {
+        for task in quest
+            .tasks
+            .iter()
+            .filter(|task| task.kind == Kind::WorkObject)
+        {
+            let scope = Some((quest_id, task.id));
+            for goal in &task.objectives {
+                scopes
+                    .entry(goal.work_object_id)
+                    .and_modify(|saved| {
+                        if *saved != scope {
+                            *saved = None;
+                        }
+                    })
+                    .or_insert(scope);
+            }
+        }
+    }
+    scopes
+}
+
 impl<'a> Reader<'a> {
     fn resolve_string(&self, reference: &str) -> Option<String> {
         let id = reference

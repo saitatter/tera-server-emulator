@@ -569,6 +569,7 @@ impl RuntimeCatalog {
     }
 
     pub fn from_cache(directory: &Path) -> io::Result<Self> {
+        crate::catalog::check_runtime_encoding(directory)?;
         let skill_table = match fs::read_to_string(directory.join("skills.tsv")) {
             Ok(data) => data,
             Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
@@ -1122,13 +1123,8 @@ impl RuntimeCatalog {
 }
 
 pub(crate) fn read_json<T: Default + DeserializeOwned>(path: &Path) -> io::Result<T> {
-    match fs::File::open(path) {
-        Ok(file) => serde_json::from_reader(io::BufReader::new(file)).map_err(|error| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{}: {error}", path.display()),
-            )
-        }),
+    match crate::catalog::binary::read(path) {
+        Ok(value) => Ok(value),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
         Err(error) => Err(error),
     }

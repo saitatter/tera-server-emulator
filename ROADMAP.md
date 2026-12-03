@@ -18,6 +18,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Port the achievement list, skill learn list, quest sharing and the empty native store catalog. Register appearance, guide, village-info and projectile-hit requests as explicitly ignored.
 - [x] Remove the C# solution, tests, tools and benchmarks. CI runs only the Rust workspace and the protocol progress check.
 - [ ] Port the encrypted combat-deadline benchmark client to Rust; the C# client was removed with the solution.
+- [ ] Replace the per-ID special cases and the dispatch `if` chain following the [generalization plan](docs/GENERALIZATION.md), starting with the class resource pool from `combat/stamina.tsv`.
 - [ ] Send the share prompt to party members for `C_REQUEST_SHARE_QUEST`; like the former C# handler, Rust only records the pending share.
 - [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.
 - [x] Create and list a character against SQLite through the encrypted Rust server.

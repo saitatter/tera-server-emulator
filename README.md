@@ -280,6 +280,7 @@ See [Local gameplay rules](docs/ARCHITECTURE.md#local-gameplay-rules) for the co
 * [Architecture](docs/ARCHITECTURE.md): Solution layout and implementation rules.
 * [Roadmap](ROADMAP.md): Phased milestones from login to world gameplay.
 * [Agent Guidelines](AGENTS.md): Working instructions, evidence discipline, and commit conventions.
+* [Generalization plan](docs/GENERALIZATION.md): Data sources for current special cases, the dispatch refactor and the simulation cadence recommendation.
 * [Contributing](CONTRIBUTING.md): AGPL-3.0, data policy and Conventional Commits guidelines.
 
 ## License

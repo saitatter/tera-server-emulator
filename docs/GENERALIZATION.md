@@ -1,0 +1,42 @@
+# Generalization and Data-Driven Refactoring Plan
+
+This plan replaces per-ID branches in the Rust server with rules driven by the GF DataCenter catalog and the curated tables in [`assets/game`](../assets/game/README.md). Each entry names the current special case, the data that describes the behavior for every case, and the replacement.
+
+## Special cases and their data
+
+| Current special case | Location | Data that generalizes it | Replacement |
+| --- | --- | --- | --- |
+| Warrior roll: `class == 0 && skill == 20100`, fixed 500 RE cost, `MAX_RE = 1000`, estimated RE recovery | `combat.rs` | Skill `Precondition/Cost@st`; GF `WorldData/{Class}@maxST`; `assets/game/combat/stamina.tsv` (maximum, tick and recovery rate per class, dynamic maximum by level) | A class resource pool for every class with a `Stamina` entry. Costs come from `Cost@st`; recovery ticks at `tick_ms` by `recovery_normal × max`. Prefer the GF `maxST` when present. |
+| Skirmish Running: `skill == 9020100 && race == 3`, abnormality `90300` | `combat.rs`, `cache.rs` | Skill `TargetingList/Targeting/AreaList/Area/Effect/AbnormalityOnCommon` and `Abnormality` effect types | Apply authored self-abnormalities at their targeting time for every skill; read speed bonuses from the abnormality effect list. |
+| Backward evade skill list `70100 | 60100 | 260100` and fixed evade distance | `combat.rs` | `Action/StageList/Stage/AnimSeq@rootMotionXYRate` and the animation root-motion distance | Use the authored root-motion vector; its sign gives the direction. Keep the distance fallback only when the animation has none. |
+| Fireball projectile range 465 and radius 45 by category `5001` | `combat_skills.rs` | `Bullet` (`flyingDuration`, `shotSkill`) and the projectile skill's `Projectile/TargetingList/.../Area@maxRadius` | Derive range from speed × flight time and radius from the projectile area for every bullet skill. |
+| NPC hit delay and duration clamps (`250–300`, `700–4500`) | `combat_skills.rs`, `npcs.rs` | `Targeting@time`, stage durations, `timeRate` | Use authored values; keep a fallback counter instead of clamping authored data. |
+| Potion IDs `6550`, `6551`/`6552`, Needle and Thread `81252` | `consumables.rs`, `npcs.rs` | `ItemData` use effects (`item_use.json`), abnormality-based recovery | Drive all consumables from the item-use catalog. The two potion constants disagree on the mana potion ID today. |
+| Critter detection by Korean template names | `world_npcs.rs` | `NpcData/Template` flags (`isObjectNpc`, `villager`, `size`, `npcType`, `speciesId`) and territory groups | Classify ambient NPCs by template flags and their territory group. |
+| Achievement condition `templateId == 4012` | `world_services.rs` | The achievement condition schema (`type`, `templateId`, `value1`) | Name the condition kinds in one table and interpret every supported kind. |
+| Quest `59902` and item `81251` branches | `quests.rs` | Quest task types and work-object effects | Express them as task and work-object rules. |
+| Class HP/MP formula, `500 × L^2.2` experience | `database`, `progression.rs` | `assets/game/progression/class_levels.tsv`, `levels.tsv` | Done: the tables drive both. |
+| Fixed critical ×2 and 25 % critical chance | `stats.rs`, `combat.rs` | Damage engine inputs | Done: `damage.rs` with `assets/game/combat`. |
+
+## Packet dispatch
+
+`crates/server/src/handlers.rs` already declares every request once, with its packet type and handler group, and the compiler checks each opcode against its packet type. `session/dispatch.rs` then tests each group with `Registry::has(code, Handler::X)` in a long chain. Several opcodes belong to more than one group, and the chain order decides which handler answers (`C_REQUEST_CONTRACT`: enchanting, merchant, party; `C_USE_ITEM`: consumable, inventory).
+
+Target design, comparable to the former C# `[PacketHandler]` attributes:
+
+1. **One session context.** Move the per-connection state (`account`, `visit`, `last_character_id`, writer and crypto) into a `Session` struct, so every handler takes `(&mut Session, &ServerContext, code, &[u8])`.
+2. **Ordered routes.** Keep `register!` as the single declaration. Each entry names the handler function and an optional guard (`entered`, `in_lobby`, contract type). Multiple routes for one opcode run in declaration order until one returns `Handled`.
+3. **One dispatch loop.** `for route in Registry::routes(code) { if route.run(&mut session, &ctx, packet).await? == Handled { break } }` replaces the `if` chain, and each module keeps its own `match` over the opcodes it owns.
+4. **Generated documentation.** `tera-codegen progress` already reads `handlers.rs`; it can list the handler for every opcode in the registry.
+
+Do the migration one handler group at a time, keeping the encrypted loopback tests green after each group, starting with groups that own a single opcode set (`Social`, `Chat`, `System`) and ending with the shared contract opcodes.
+
+## Simulation cadence and ECS
+
+The measurements in [Simulation research](SIMULATION_RESEARCH.md) support deadline-driven scheduling inside each world space, not a global fixed tick. Player hits already run on per-connection deadlines with a p95 overshoot of about 5 ms at 32 instances. The opt-in NPC impact-deadline queue cut the NPC hit overshoot p95 from about 60 ms (350 ms fixture) and 200 ms (400 ms fixture) to 10–14 ms.
+
+Recommendation:
+
+1. Make the NPC impact-deadline queue the default after a dense-encounter run confirms the result.
+2. Move NPC perception, chase and regeneration to the same per-space deadline queue so idle spaces do not wake.
+3. Keep the current ownership (connection tasks plus a shared NPC registry) until a measured workload shows contention. An ECS would change storage and iteration, not deadline precision. Re-evaluate it after the data-driven skill and effect engines exist, because those define the component set.

@@ -134,6 +134,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
         target_count_adjust(root)?,
         levels(root)?,
         exp_level_gap(root)?,
+        stamina(root)?,
     ];
     tables.push(npc_critical(directory)?);
     Ok(tables)
@@ -433,6 +434,68 @@ fn exp_level_gap(root: Node<'_, '_>) -> io::Result<Table> {
         path: "progression/exp_level_gap.tsv",
         content: tsv(
             &["level_gap", "exp_penalty", "gold_penalty", "item_penalty"],
+            rows,
+        ),
+    })
+}
+
+/// Class resource (`Stamina`): maximum, tick and recovery rates. Classes without an entry have
+/// no resource; dynamic maximums by level are listed as extra rows.
+fn stamina(root: Node<'_, '_>) -> io::Result<Table> {
+    let mut rows = Vec::new();
+    for node in path(root, &["Stamina"])?
+        .children()
+        .filter(Node::is_element)
+    {
+        let name = node.tag_name().name().to_ascii_lowercase();
+        let Some(class) = CLASSES.iter().position(|class| *class == name) else {
+            continue;
+        };
+        let base = [
+            number(node, "tickInterval")?,
+            number(node, "recoveryRateNormal")?,
+            number(node, "recoveryRateLow")?,
+        ];
+        let mut row = vec![
+            class.to_string(),
+            CLASS_NAMES[class].to_owned(),
+            "0".to_owned(),
+            number(node, "maxST")?,
+        ];
+        row.extend(base.clone());
+        rows.push(row);
+        for dynamic in node
+            .children()
+            .filter(|n| n.has_tag_name("DynamicMaxStamina"))
+        {
+            let mut row = vec![
+                class.to_string(),
+                CLASS_NAMES[class].to_owned(),
+                number(dynamic, "level")?,
+                number(dynamic, "maxST")?,
+            ];
+            row.extend(base.clone());
+            rows.push(row);
+        }
+    }
+    rows.sort_by_key(|row| {
+        (
+            row[0].parse::<i32>().unwrap_or(0),
+            row[2].parse::<i32>().unwrap_or(0),
+        )
+    });
+    Ok(Table {
+        path: "combat/stamina.tsv",
+        content: tsv(
+            &[
+                "class",
+                "name",
+                "from_level",
+                "max",
+                "tick_ms",
+                "recovery_normal",
+                "recovery_low",
+            ],
             rows,
         ),
     })

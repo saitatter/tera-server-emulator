@@ -12,6 +12,7 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 | `combat/constants.tsv` | Named combat, recovery, loot and aggro constants |
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
 | `combat/npc_critical.tsv` | NPC critical stats; the `0 0` row is the default for unlisted templates |
+| `combat/stamina.tsv` | Class resource maximum, tick and recovery rates, with level-dependent maximums |
 | `combat/target_count_adjust.tsv` | Damage share by number of targets hit |
 | `progression/class_levels.tsv` | Maximum HP and MP by class and level |
 | `progression/levels.tsv` | Experience to the next level |

@@ -440,7 +440,17 @@ impl<'a> Reader<'a> {
             dialog_text_id: 0,
             area,
             reward_group: body.number_at("보상")?,
-            consumed_items: Vec::new(),
+            consumed_items: if kind == Kind::DeliverItem {
+                objectives
+                    .iter()
+                    .map(|goal| QuestItemAmount {
+                        item_id: goal.item_id,
+                        amount: goal.required_count,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
             granted_items: if kind == Kind::Gather {
                 vec![QuestItemAmount {
                     item_id: objectives[0].item_id,
@@ -578,16 +588,9 @@ fn task_objectives(
         "채집완료Task" => (Kind::Gather, gather(body)?.into_iter().collect()),
         "아이템사용Task" => (
             Kind::Unsupported,
-            item_objective(body, None)?.into_iter().collect(),
+            item_use_objective(body)?.into_iter().collect(),
         ),
-        "아이템전달Task" => (
-            Kind::Unsupported,
-            if let Some(recipient) = body.npc("대상NPC지정")? {
-                item_objective(body, Some(recipient))?.into_iter().collect()
-            } else {
-                Vec::new()
-            },
-        ),
+        "아이템전달Task" => delivery_task(body)?,
         "PC이동Task" => (
             Kind::ReachArea,
             area.into_iter()
@@ -640,20 +643,43 @@ fn gather(body: Node<'_>) -> io::Result<Option<Objective>> {
         }))
 }
 
-fn item_objective(body: Node<'_>, target: Option<QuestNpc>) -> io::Result<Option<Objective>> {
+fn item_use_objective(body: Node<'_>) -> io::Result<Option<Objective>> {
     let mut rows = body.child("아이템지정")?.children()?;
     let (Some(row), None) = (rows.next(), rows.next()) else {
         return Ok(None);
     };
     let item = row.number_at("아이템Id")?;
-    Ok(
-        (item > 0 && (target.is_none() || row.number_at("전달수량")? == 1)).then_some(Objective {
-            targets: target.into_iter().collect(),
-            item_id: item as u32,
-            required_count: 1,
+    Ok((item > 0).then_some(Objective {
+        item_id: item as u32,
+        required_count: 1,
+        ..Objective::default()
+    }))
+}
+
+fn delivery_task(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
+    let Some(recipient) = body.npc("대상NPC지정")? else {
+        return Ok((Kind::Unsupported, Vec::new()));
+    };
+    let objectives = read_objectives(body.child("아이템지정")?, |row| {
+        let item_id = row.number_at("아이템Id")?;
+        let required_count = row.number_at("전달수량")?;
+        Ok((item_id > 0 && required_count > 0).then_some(Objective {
+            targets: vec![recipient],
+            item_id: item_id as u32,
+            required_count,
             ..Objective::default()
-        }),
-    )
+        }))
+    })?;
+    let timer = body.child("제한시간설정")?;
+    let timed = [timer.value("__value__")?, timer.text("제한시간")?]
+        .iter()
+        .any(|value| !matches!(value.trim(), "" | "0,0"));
+    let kind = if timed {
+        Kind::Unsupported
+    } else {
+        Kind::DeliverItem
+    };
+    Ok((kind, objectives))
 }
 
 fn item_amount(node: Node<'_>, id: &str, count: &str) -> io::Result<Option<QuestItemAmount>> {

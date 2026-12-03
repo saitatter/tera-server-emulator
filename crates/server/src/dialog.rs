@@ -742,11 +742,14 @@ fn build_choices(
     let existing: std::collections::HashMap<_, _> = rows.iter().map(|row| (row.id, row)).collect();
     let mut choices = Vec::new();
     let mut buttons = Vec::new();
-    for row in rows.iter().filter(|row| !row.completed && row.step == 0) {
-        if catalog
-            .quest(row.id)
-            .is_some_and(|quest| quest.turn_in_npc() == Some(contact))
-            && choices.len() < 5
+    for row in rows.iter().filter(|row| !row.completed) {
+        if catalog.quest(row.id).is_some_and(|quest| {
+            quest.turn_in_npc() == Some(contact)
+                && (row.step == 0
+                    || quest
+                        .terminal_delivery()
+                        .is_some_and(|task| task.id == row.step))
+        }) && choices.len() < 5
         {
             choices.push(Choice::TurnIn(row.id));
             let title = catalog.quest(row.id).map_or_else(
@@ -949,11 +952,14 @@ async fn complete_quest(
             })
         })
         .collect();
+    let delivery = contact
+        .and_then(|_| quest.terminal_delivery())
+        .map(|task| (task.id, task_item_changes(task)));
     let item_changes = reward_item_changes(&reward, class);
     let gained_exp = reward.exp.max(0);
     let money_reward = reward.money.max(0);
     let previous_level = visit.character().Level;
-    let (completed, progression) = with_database(db.clone(), move |db| {
+    let (completed, retry_delivery, progression) = with_database(db.clone(), move |db| {
         let current = db
             .progression(owner)
             .map_err(io::Error::other)?
@@ -961,29 +967,40 @@ async fn complete_quest(
                 io::Error::new(io::ErrorKind::NotFound, "character progression missing")
             })?;
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-        if !rows
-            .iter()
-            .any(|row| row.id == quest_id && row.step == 0 && !row.completed)
-        {
-            return Ok((false, current));
-        }
+        let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
+            return Ok((false, false, current));
+        };
+        let delivering = row.step != 0;
+        let mut items = if delivering {
+            let Some((_, required)) = delivery.filter(|(step, _)| *step == row.step) else {
+                return Ok((false, false, current));
+            };
+            required
+        } else {
+            Vec::new()
+        };
+        items.extend(item_changes);
         let progression = calculate_progression(current, gained_exp, money_reward, class);
         let completed = db
-            .complete_quest(
+            .complete_quest_at_step(
                 owner,
                 quest_id,
+                row.step,
                 &QuestEffects {
-                    items: item_changes,
+                    items,
                     progression: Some(progression),
                     ..Default::default()
                 },
                 &follow_ups,
             )
             .map_err(io::Error::other)?;
-        Ok((completed, progression))
+        Ok((completed, delivering, progression))
     })
     .await?;
     if !completed {
+        if retry_delivery {
+            return system_chat("Bring the required items and leave room for the quest reward.");
+        }
         return Ok(Vec::new());
     }
     let mut frames = visit.apply_progression(progression, gained_exp)?;
@@ -1104,6 +1121,11 @@ async fn credit_contact_objectives(
             let next_task = task
                 .next_id
                 .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
+            let is_delivery = task.kind() == 7;
+            if is_delivery && (next_task.is_none() || task.consumed_items.is_empty()) {
+                // A final delivery consumes its items together with the turn-in reward.
+                continue;
+            }
             let step_reward = next_task.and_then(|_| quest.reward(task.reward_group));
             let mut items = task_item_changes(task);
             if let Some(reward) = step_reward {
@@ -1140,10 +1162,12 @@ async fn credit_contact_objectives(
                     ..Default::default()
                 },
             };
-            if let Some(saved) = db
-                .record_objectives(owner, row.id, task.id, &credits, &transition)
-                .map_err(io::Error::other)?
-            {
+            let saved = if is_delivery {
+                db.advance_quest(owner, row.id, task.id, &transition)
+            } else {
+                db.record_objectives(owner, row.id, task.id, &credits, &transition)
+            };
+            if let Some(saved) = saved.map_err(io::Error::other)? {
                 changed = true;
                 let advanced = saved.step != task.id;
                 inventory |= advanced && !transition.effects.items.is_empty();

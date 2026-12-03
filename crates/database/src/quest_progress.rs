@@ -277,13 +277,27 @@ impl Store {
         effects: &QuestEffects,
         follow_ups: &[QuestStart],
     ) -> Result<bool> {
+        self.complete_quest_at_step(owner, quest, 0, effects, follow_ups)
+    }
+
+    pub fn complete_quest_at_step(
+        &mut self,
+        owner: i32,
+        quest: i32,
+        step: i32,
+        effects: &QuestEffects,
+        follow_ups: &[QuestStart],
+    ) -> Result<bool> {
+        if step < 0 {
+            return Ok(false);
+        }
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if tx.execute(
-            "UPDATE character_quests SET completed=1
-             WHERE character_id=?1 AND quest_id=?2 AND step=0 AND completed=0",
-            params![owner, quest],
+            "UPDATE character_quests SET step=0,completed=1
+             WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0",
+            params![owner, quest, step],
         )? != 1
             || !apply_effects(&tx, owner, effects)?
         {
@@ -422,6 +436,51 @@ mod tests {
         let journal = db.quest_journal(1).unwrap();
         assert!(journal[0].completed);
         assert_eq!((journal[1].id, journal[1].step), (101, 1));
+        assert_eq!(db.quest_completion_times(1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn terminal_delivery_requires_every_item_and_the_current_step() {
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        assert!(
+            db.create(
+                "first",
+                &C_CREATE_USER {
+                    Name: "Alice".into(),
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+        );
+        assert!(db.accept_quest(1, start(100, 6, 3)).unwrap());
+        assert!(db.exchange(1, &[(10, 2)], 0).unwrap().is_some());
+        let effects = QuestEffects {
+            items: vec![item(10, -2), item(20, -1), item(30, 1)],
+            ..Default::default()
+        };
+        assert!(!db.complete_quest_at_step(1, 100, 6, &effects, &[]).unwrap());
+        assert_eq!(db.quest_journal(1).unwrap()[0].step, 6);
+        let items = db.items(1, crate::Container::Inventory).unwrap();
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (item.template, item.amount))
+                .collect::<Vec<_>>(),
+            [(10, 2)]
+        );
+        assert!(db.exchange(1, &[(20, 1)], 0).unwrap().is_some());
+        assert!(!db.complete_quest_at_step(1, 100, 5, &effects, &[]).unwrap());
+        assert!(db.complete_quest_at_step(1, 100, 6, &effects, &[]).unwrap());
+        assert!(!db.complete_quest_at_step(1, 100, 6, &effects, &[]).unwrap());
+        let items = db.items(1, crate::Container::Inventory).unwrap();
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (item.template, item.amount))
+                .collect::<Vec<_>>(),
+            [(30, 1)]
+        );
+        assert!(db.quest_journal(1).unwrap()[0].completed);
         assert_eq!(db.quest_completion_times(1).unwrap().len(), 1);
     }
 }

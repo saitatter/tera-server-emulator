@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 Velika item delivery (2026-12-03)
+
+The GF importer now makes untimed item deliveries playable when the source provides a recipient, item IDs and quantities. A final delivery consumes its required items and grants the selected quest payout in the same SQLite transaction. The encrypted loopback probe started from `59911:6` in Velika with one of its two required items. NPC `63:1107` preserved that item and the active task on the first attempt. With both items present, a fresh dialog completed the quest, consumed both items and persisted both riding books and the Velika scroll. Replaying a closed dialog granted no additional items. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)
+
+The headless checkpoint verifies the turn-in. The continuous Stepstone route still needs the task 3 movie and native Pegasus travel. Continue with the remaining event evidence for `59911`. [Gameplay fidelity roadmap](../ROADMAP.md#phase-6--gameplay-fidelity)
+
+Regeneration projected 277 additional delivery tasks and changed only the quest table, unsupported-task report and manifest. Catalog validation verified all 28 manifest checksums. Rust formatting, workspace build, Clippy, all 61 Rust tests, the .NET build and all 71 .NET tests passed.
+
 ## Gameplay Fidelity v3 Velika movement and channeling zones (2026-12-03)
 
 GF `ContinentData.inChannelingContinent` resolves nine tracker conflicts to a unique destination world. Four have supported terrain-relative fences and five remain blocked by absolute fence heights. The Velika arrival for `59911:5` resolves separately. Its authored target contains a Pegasus map marker in zone `7005` and the following delivery points to the same hunting zone. The merged catalog projects 390 of 443 movement tasks, with 41 remaining tracker conflicts, five missing territories, five absolute-height fences and two timed tasks. [Movement projection](ARCHITECTURE.md#runtime-catalog-generation)

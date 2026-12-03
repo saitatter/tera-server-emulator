@@ -325,6 +325,11 @@ impl JournalQuest {
         }
     }
 
+    pub fn terminal_delivery(&self) -> Option<&JournalTask> {
+        self.final_task()
+            .filter(|task| task.kind == 7 && !task.consumed_items.is_empty())
+    }
+
     pub fn reward(&self, group: i32) -> Option<&QuestReward> {
         self.rewards.get(group.checked_sub(1)? as usize)?.as_ref()
     }

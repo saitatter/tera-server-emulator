@@ -158,6 +158,15 @@ Each packet uses the standard 4-byte framing header (`uint16 length`, `uint16 op
 - `S_QUEST_VILLAGER_INFO` writes a 64-bit NPC game ID at byte 4, a 32-bit marker at byte 12, and a flag at byte 16. Ordinary quests use marker values 21, 19, and 4 for available, active, and ready to turn in; missions (type 1) use 13, 11, and 2. GF defines quest `59902` as a mission and points its first task to Anya at hunting zone `599`, template `122`. The updated route sends the mission value and clears it with 0. Rendered markers need a desktop retest.
 - Individual cooldowns and default redirects cover the registered cast requests. The server now plays multiple animation stages, uses one extracted impact time per skill, and regenerates MP. Shared categories, conditional redirects, per-impact targeting and skill-specific effects remain open.
 
+### Stepstone skill and interaction follow-up
+
+- Castanic Skirmish Running `9020100` uses normal cooldown packet fields with no stack counters and applies self-abnormality `90300` after the 300 ms targeting delay. GF declares 180,000 ms and +30 combat movement speed for that abnormality. Rust sends the movement bonus in the stat update when in combat. The reported `1000/1000` display has no matching desktop packet capture yet.
+- Warrior Evasive Roll `20100` declares a zero individual cooldown and a 500-point `Precondition/Cost.st`. Rust sends `S_PLAYER_CHANGE_STAMINA` for spending and recovery and rejects insufficient RE. The current recovery estimate adds 75 RE per second after one second.
+- The NPC menu uses dialog type 0. Selecting a localized quest offer opens type 2 with a new dialog ID, followed by a separate accept or close response. Quest NPCs use distinct available, active and turn-in values for ordinary quests and missions. The current mapping does not identify the client icon that resembles a snowflake.
+- ItemMix recipe `801` defines `progressTime=5` and `progressSocial=37`. Rust sends `S_START_PRODUCE` with duration in milliseconds, then `S_END_PRODUCE` with the result. The inventory and quest transition share a transaction at completion.
+- Tiaran's Root `81809` and Thorn Bush `81814` declare `despawnAfterWork=false`. The current visit keeps them visible with work state 2 after their quest task advances. Active placements use state 0 and preparation uses state 1. Arrow rendering still needs desktop verification.
+- Passive caution uses `S_NPC_STATUS` status 1. The local Stepstone goat profile enables that signal without retaliation. Varkas selection uses `S_SHOW_HP` with its authored HP and enemy flag. The Varkas row has no elite or encounter-boss flag.
+
 ### NPC dialogue, collection, and inventory movement
 
 | Flow | Wire layout and evidence |

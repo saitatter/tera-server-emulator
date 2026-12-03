@@ -130,6 +130,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Extract and implement GF `115.02` `S_SHOW_ITEM_TOOLTIP.18` in `schemas/inventory.prot` so inventory/equipment hover tooltips (`C_SHOW_ITEM_TOOLTIP_EX`) render item details
 - [x] Apply equipped weapon/armor stat bonuses (`BonusAttack`, `BonusDefense`) to `S_PLAYER_STAT_UPDATE` and combat damage, populate `S_SKILL_LEARN_LIST` + `C_SKILL_LEARN_REQUEST`/`S_SKILL_LEARN_RESULT`, and wire native party invitation contracts (`C_REQUEST_CONTRACT` type 4 -> `C_ACCEPT_CONTRACT`/`C_REJECT_CONTRACT`)
 - [x] Apply Rust gear attack and defense, timed Power and Endurance, passive HUD movement speed, and eligible cooldown and MP glyphs
+- [x] Apply the Castanic Skirmish Running buff, enforce Warrior Evasive Roll RE cost, and run the Needle and Thread recipe timer
+- [ ] Verify the Stepstone NPC and work-object icons, patrols, recipe bar, RE display, and Varkas HP bar in the desktop client
 - [ ] Validate damage formulas, effect stacking, conditional passivities, and additional glyph and abnormality types against GF evidence
 - [x] Send learned active and passive skills through `S_SKILL_LIST.2`, and auto-dismount on combat cast or mob hit
 - [ ] Live-verify inventory tooltips, hotbar item usage, learned Ride mount tab, starter weapon VFX, combat hitboxes, mob telegraphs, and native party invites in the GF `115.02` desktop client

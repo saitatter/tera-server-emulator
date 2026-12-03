@@ -384,6 +384,7 @@ struct Abnormality {
     duration_ms: i64,
     is_buff: bool,
     speed_bonus: i32,
+    combat_speed_bonus: i32,
     power_bonus: i32,
     endurance_bonus: i32,
     periodic_hp_delta: i32,
@@ -430,6 +431,7 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
             if abnormality.is_buff
                 || [
                     abnormality.speed_bonus,
+                    abnormality.combat_speed_bonus,
                     abnormality.power_bonus,
                     abnormality.endurance_bonus,
                     abnormality.periodic_hp_delta,
@@ -438,6 +440,7 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 .any(|&value| value != 0)
             {
                 abnormality.speed_bonus = abnormality.speed_bonus.clamp(-150, 300);
+                abnormality.combat_speed_bonus = abnormality.combat_speed_bonus.clamp(-150, 300);
                 abnormality.power_bonus = abnormality.power_bonus.clamp(-200, 500);
                 abnormality.endurance_bonus = abnormality.endurance_bonus.clamp(-200, 500);
                 abnormality.periodic_hp_delta =
@@ -461,6 +464,9 @@ impl Abnormality {
         };
         match kind {
             5 | 27 => self.speed_bonus = self.speed_bonus.wrapping_add(bonus(150.0)),
+            25 if method == 2 => {
+                self.combat_speed_bonus = self.combat_speed_bonus.saturating_add(bonus(150.0));
+            }
             3 => self.power_bonus = self.power_bonus.wrapping_add(bonus(50.0)),
             4 => self.endurance_bonus = self.endurance_bonus.wrapping_add(bonus(50.0)),
             51 | 52 if interval > 0 => {

@@ -2,6 +2,14 @@
 
 The generated [Progress by System](../README.md#progress-by-system) table compares Rust and C# request routes. The [opcode registry](OPCODE_REGISTRY.md) lists C# requests still missing in Rust and records which opcodes have shared schemas.
 
+## Stepstone skill and interaction follow-up
+
+GF lists a 30-minute cooldown for Skirmish Running, a three-minute buff duration, and a +30 combat movement effect. The Rust cast applies that effect and leaves the target attack path unused. Warrior Evasive Roll uses 500 RE per cast with no individual cooldown. Rust now updates the resource bar and rejects a cast if RE is insufficient. The timing of RE recovery and Skirmish Running's knockdown interaction remain open.
+
+The quest menu precedes the localized offer. The timed Needle and Thread transaction only credits the task after the progress interval and ownership checks. Tiaran's Root and Thorn Bush can remain as inactive scenery for the current visit after their objective completes. Caution and a movement path can be supplied through the local NPC overlay. The GF build still needs a desktop check for the specific icon shapes and overhead arrows.
+
+Varkas `827:5019` is a level 2 standard enemy. GF supplies HP 1,008, attack 70 and defense 30. An encrypted native-catalog run confirmed the full HP in both spawn and target frames. A calculated critical from the reported level 3 Warrior can exceed the NPC's HP under the emulator's generic damage formula. Outgoing results report the HP actually lost. Native offensive and defensive scaling remains open. [Wire follow-up](PROTOCOL.md#stepstone-skill-and-interaction-follow-up)
+
 ## Rust combat stats, quest gates, and NPC behavior
 
 Equipped attack and defense feed damage, while attack, defense, impact, balance, and item level feed the player stats packet. Eligible class passives supply movement speed to that packet. Numeric strings in GF passivity values are preserved. Supported glyph effects use skill categories to adjust cooldown and MP cost. Timed Power and Endurance affect damage while active. Damage conversion and unsupported effect conditions still require GF evidence.

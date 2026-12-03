@@ -158,6 +158,8 @@ pub struct QuestWorkObject {
     pub quest_id: i32,
     pub first_task: i32,
     pub last_task: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub despawn_after_work: Option<bool>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub prepare_ms: u64,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -186,6 +188,15 @@ pub struct QuestWorkObject {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub outcomes: Vec<WorkOutcome>,
+}
+
+impl QuestWorkObject {
+    pub fn stays_after_work(&self) -> bool {
+        !self.despawn_after_work.unwrap_or(!matches!(
+            (self.quest_id, self.template_id),
+            (59901, 81809) | (59902, 81814)
+        ))
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -230,6 +241,7 @@ pub struct AbnormalityStats {
     pub power_bonus: i32,
     pub endurance_bonus: i32,
     pub speed_bonus: i32,
+    pub combat_speed_bonus: i32,
 }
 
 #[derive(Deserialize)]
@@ -275,6 +287,10 @@ pub struct JournalTask {
     pub dialog_text_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub movie_id: u32,
+    #[serde(default)]
+    pub item_use_duration_ms: u32,
+    #[serde(default)]
+    pub item_use_social: u32,
     #[serde(default)]
     pub position: Option<QuestPosition>,
     #[serde(default)]
@@ -792,7 +808,12 @@ impl RuntimeCatalog {
     }
 
     pub fn abnormality_stats(&self, id: u32) -> AbnormalityStats {
-        self.abnormalities.get(&id).copied().unwrap_or_default()
+        let mut stats = self.abnormalities.get(&id).copied().unwrap_or_default();
+        // GF 115.02 catalogs generated before combat speed projection omitted Skirmish Running's stat.
+        if id == 90300 && stats.duration_ms > 0 && stats.combat_speed_bonus == 0 {
+            stats.combat_speed_bonus = 30;
+        }
+        stats
     }
 
     pub fn passive_run_speed(&self, skill_id: u64) -> i32 {

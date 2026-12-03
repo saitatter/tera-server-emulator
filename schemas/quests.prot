@@ -294,3 +294,12 @@ packet C_REQUEST_SHARE_QUEST {
 packet C_ANS_QUEST_SHARE {
     bool Accept;
 }
+
+# S_START_PRODUCE.3 / S_END_PRODUCE.1
+packet S_START_PRODUCE {
+    int64 DurationMs;
+}
+
+packet S_END_PRODUCE {
+    bool Success;
+}

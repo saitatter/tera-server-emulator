@@ -4,6 +4,85 @@ use super::*;
 use tera_database::{Container, QuestStart};
 
 #[tokio::test]
+async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE characters SET race = 3 WHERE id = 1", [])
+        .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+            {"TemplateId":10701,"SkillId":9020100,"CooldownMs":1800000,"StageDurationsMs":[500]},
+            {"TemplateId":10701,"SkillId":20100,"StaminaCost":500,"IsNonDamaging":true,"StageDurationsMs":[150]},
+            {"TemplateId":10701,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[150]}
+        ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":90300,"DurationMs":180000,"CombatSpeedBonus":30}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let cast = |id| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16260.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+
+    client.send(cast(9_020_100)).await;
+    let cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(
+        (cd.Milliseconds, cd.UsedStacks, cd.NextStackMilliseconds),
+        (1_800_000, 0, 0)
+    );
+    client.expect(opcode::S_ACTION_STAGE).await;
+    let buff = client.receive::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((buff.Id, buff.Duration), (90_300, 180_000));
+    assert_eq!(
+        client.receive::<S_PLAYER_STAT_UPDATE>().await.RunSpeedBonus,
+        0
+    );
+    client.expect(opcode::S_ACTION_END).await;
+
+    for remaining in [500, 0] {
+        client.send(cast(20_100)).await;
+        let update = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
+        assert_eq!(
+            (update.Current, update.Max, update.Diff),
+            (remaining, 1000, -500)
+        );
+        client.expect(opcode::S_ACTION_STAGE).await;
+        client.expect(opcode::S_ACTION_END).await;
+    }
+    client.send(cast(20_100)).await;
+    assert_eq!(
+        client.receive::<S_CANNOT_START_SKILL>().await.SkillId,
+        (1u64 << 28) | 20_100
+    );
+    client.send(cast(10_100)).await;
+    client.expect(opcode::S_USER_STATUS).await;
+    let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!((stats.RunSpeedBonus, stats.Stamina), (30, 0));
+    client.expect(opcode::S_ACTION_STAGE).await;
+    client.expect(opcode::S_ACTION_END).await;
+    let recovery = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
+    assert_eq!((recovery.Current, recovery.Diff), (75, 75));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
@@ -229,9 +308,10 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     client.expect(opcode::S_ACTION_STAGE).await;
     let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
     assert_eq!(hit.Target, mob.GameId);
-    assert!(hit.Value >= 100);
+    assert_eq!(hit.Value, 100);
     let mob_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
     assert_eq!((mob_hp.Target, mob_hp.CurHp), (mob.GameId, 0));
+    assert_eq!(mob_hp.Diff, -100);
     let status = client.receive::<S_NPC_STATUS>().await;
     assert_eq!(
         (status.GameId, status.HpLevel, status.Status),
@@ -864,6 +944,8 @@ async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
                     "Id": 7,
                     "NextId": 8,
                     "Kind": 6,
+                    "ItemUseDurationMs": 250,
+                    "ItemUseSocial": 37,
                     "Objectives": [{"ItemId": 81252, "RequiredCount": 1}],
                     "ConsumedItems": [{"ItemId": 81251, "Amount": 1}, {"ItemId": 81255, "Amount": 1}],
                     "GrantedItems": [{"ItemId": 81253, "Amount": 1}]
@@ -920,6 +1002,18 @@ async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
             ..Default::default()
         })
         .await;
+    assert_eq!(client.receive::<S_START_PRODUCE>().await.DurationMs, 250);
+    assert_eq!(client.receive::<S_SOCIAL>().await.Animation, 37);
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    assert_eq!(
+        Store::open(&path).unwrap().quest_journal(1).unwrap()[0].step,
+        7
+    );
+    assert!(client.receive::<S_END_PRODUCE>().await.Success);
+    client.expect(opcode::S_SOCIAL_CANCEL).await;
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client
         .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)

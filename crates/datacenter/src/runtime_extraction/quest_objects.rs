@@ -219,6 +219,9 @@ fn work_objects(
                     quest_id,
                     first_task,
                     last_task,
+                    despawn_after_work: attrs
+                        .value("despawnAfterWork")
+                        .map(|_| attrs.flag("despawnAfterWork")),
                     prepare_ms: attrs.integer("prepareDuration", 0).max(0) as u64,
                     locations: locations.clone(),
                     social_motion_id: attrs.integer("socialMotionId", 0),

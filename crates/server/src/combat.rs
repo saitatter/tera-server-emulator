@@ -29,6 +29,12 @@ use crate::{
 };
 
 const SKILL_TEMPLATE_MASK: u64 = 0x0FFF_FFFF;
+pub(crate) const MAX_RE: i32 = 1_000;
+const RE_RECOVERY_DELAY: Duration = Duration::from_secs(1);
+const RE_RECOVERY_PER_TICK: i32 = 75;
+const EVASIVE_ROLL: u32 = 20_100;
+const SKIRMISH_RUNNING: u32 = 9_020_100;
+const SKIRMISH_ABNORMALITY: u32 = 90_300;
 
 #[derive(Default)]
 pub struct CombatState {
@@ -36,6 +42,8 @@ pub struct CombatState {
     shared_cooldowns: HashMap<i32, Instant>,
     active_skill: Option<ActiveSkill>,
     pending_hits: Vec<PendingHit>,
+    pending_self_buff: Option<(u32, tokio::time::Instant)>,
+    re_recovery: Option<(i32, tokio::time::Instant)>,
     in_combat: bool,
     last_combat_at: Option<tokio::time::Instant>,
     next_action_id: u32,
@@ -75,6 +83,14 @@ struct ActiveSkill {
 }
 
 impl CombatState {
+    pub fn re(&self) -> i32 {
+        self.re_recovery.map_or(MAX_RE, |(value, _)| value)
+    }
+
+    pub fn in_combat(&self) -> bool {
+        self.in_combat
+    }
+
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         let action = self.active_skill.as_ref().map(|a| a.next_stage_at);
         let hit = self.pending_hits.iter().map(|h| h.due_at).min();
@@ -83,8 +99,27 @@ impl CombatState {
         } else {
             None
         };
-        [action, hit, stance].into_iter().flatten().min()
+        [
+            action,
+            hit,
+            stance,
+            self.pending_self_buff.map(|(_, due)| due),
+            self.re_recovery.map(|(_, due)| due),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
+}
+
+fn re_frame(previous: i32, current: i32) -> io::Result<Vec<u8>> {
+    S_PLAYER_CHANGE_STAMINA {
+        Current: current,
+        Max: MAX_RE,
+        Diff: current - previous,
+        ..Default::default()
+    }
+    .encode()
 }
 
 struct SkillCast {
@@ -130,6 +165,35 @@ pub async fn tick(
 ) -> io::Result<Vec<Vec<u8>>> {
     let now = tokio::time::Instant::now();
     let mut frames = Vec::new();
+
+    if let Some((previous, due)) = visit.combat.re_recovery
+        && due <= now
+    {
+        let current = if visit.vitals().hp > 0 {
+            (previous + RE_RECOVERY_PER_TICK).min(MAX_RE)
+        } else {
+            previous
+        };
+        visit.combat.re_recovery = (current < MAX_RE).then_some((current, now + RE_RECOVERY_DELAY));
+        if current != previous {
+            frames.push(re_frame(previous, current)?);
+        }
+    }
+    if let Some((action_id, due)) = visit.combat.pending_self_buff
+        && due <= now
+    {
+        visit.combat.pending_self_buff = None;
+        if visit.vitals().hp > 0
+            && visit
+                .combat
+                .active_skill
+                .as_ref()
+                .is_some_and(|action| action.action_id == action_id)
+            && let Some(duration) = catalog.abnormality_duration(SKIRMISH_ABNORMALITY)
+        {
+            frames.extend(visit.apply_abnormality(SKIRMISH_ABNORMALITY, duration)?);
+        }
+    }
 
     // 1. Resolve any delayed skill impacts whose windup time has elapsed.
     if visit.combat.pending_hits.iter().any(|h| h.due_at <= now) {
@@ -257,6 +321,7 @@ pub async fn tick(
         if npcs.lock().unwrap().has_aggro_on(visit.character().Id) {
             visit.combat.last_combat_at = Some(now);
         } else {
+            let speed_was_buffed = visit.combat_speed_bonus() != 0;
             visit.combat.in_combat = false;
             visit.combat.last_combat_at = None;
             let stance = S_USER_STATUS {
@@ -267,6 +332,9 @@ pub async fn tick(
             .encode()?;
             visit.broadcast_space_except(&stance);
             frames.push(stance);
+            if speed_was_buffed {
+                frames.push(visit.build_stat_update().encode()?);
+            }
         }
     }
     Ok(frames)
@@ -832,6 +900,11 @@ async fn play_skill(
         .combat
         .player_skill(template_id, player_skill_id)
         .cloned();
+    let warrior_roll = visit.character().Class == 0
+        && player_skill_id == EVASIVE_ROLL
+        && skill_info.as_ref().is_some_and(|skill| {
+            skill.stamina_cost.is_some() || (skill.moves_caster && skill.is_non_damaging)
+        });
     let cooldown_info = catalog
         .combat
         .skill_cooldown(template_id, player_skill_id)
@@ -842,7 +915,14 @@ async fn play_skill(
             .saturating_add(visit.crest_skill_modifiers(&s.categories).1)
             .max(0)
     });
-    if mp_cost > vitals.mp {
+    let stamina_cost = skill_info
+        .as_ref()
+        .and_then(|skill| skill.stamina_cost)
+        // Older GF catalogs did not project the Warrior roll's native RE cost.
+        .unwrap_or(if warrior_roll { 500 } else { 0 })
+        .max(0);
+    let re = visit.combat.re();
+    if mp_cost > vitals.mp || stamina_cost > re {
         return Ok(vec![
             S_CANNOT_START_SKILL {
                 SkillId: encode_action_skill_id(player_skill_id),
@@ -921,6 +1001,12 @@ async fn play_skill(
         };
         frames.extend(visit.apply_vitals(updated)?);
     }
+    if stamina_cost > 0 {
+        let remaining = re - stamina_cost;
+        visit.combat.re_recovery =
+            Some((remaining, tokio::time::Instant::now() + RE_RECOVERY_DELAY));
+        frames.push(re_frame(re, remaining)?);
+    }
 
     let (_, current_xyz) = visit.location();
     let (xyz, heading, dest) = if is_valid_coord(cast.xyz)
@@ -951,8 +1037,12 @@ async fn play_skill(
 
     visit.set_action_position(xyz, heading);
 
-    visit.combat.last_combat_at = Some(tokio::time::Instant::now());
-    if !visit.combat.in_combat {
+    let skirmish =
+        player_skill_id == SKIRMISH_RUNNING && visit.character().Race == 3 && skill_info.is_some();
+    if !skirmish && !warrior_roll {
+        visit.combat.last_combat_at = Some(tokio::time::Instant::now());
+    }
+    if !skirmish && !warrior_roll && !visit.combat.in_combat {
         visit.combat.in_combat = true;
         let stance = S_USER_STATUS {
             GameId: visit.game_id(),
@@ -962,6 +1052,9 @@ async fn play_skill(
         .encode()?;
         visit.broadcast_space_except(&stance);
         frames.push(stance);
+        if visit.combat_speed_bonus() != 0 {
+            frames.push(visit.build_stat_update().encode()?);
+        }
     }
 
     let record_fallback = |reason| {
@@ -1052,12 +1145,16 @@ async fn play_skill(
         pressed: cast.held_input,
         hit_targets: HashSet::new(),
     });
+    if skirmish {
+        visit.combat.pending_self_buff = Some((action_id, now_stage + Duration::from_millis(300)));
+    }
     visit.broadcast_space_except(&stage);
     frames.push(stage);
 
     // Held press inputs (block stances like Axe Block 20100 and charge-ups like Thunder Strike 30100)
     // never deal damage on press; charge skills resolve when released.
-    let non_damaging = cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
+    let non_damaging =
+        skirmish || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
         let range = skill_info.as_ref().map_or(240.0, |s| {
             if s.attack_range > 0.0 {
@@ -1223,7 +1320,7 @@ async fn resolve_skill_hits(
             SkillId: skill_id,
             OriginSkill: skill_id,
             Id: hit_id,
-            Value: damage,
+            Value: outcome.applied_damage,
             Type: 1,
             Crit: is_crit,
             ..Default::default()
@@ -1232,7 +1329,7 @@ async fn resolve_skill_hits(
         let hp_pkt = S_CREATURE_CHANGE_HP {
             CurHp: outcome.hp,
             MaxHp: outcome.max_hp,
-            Diff: -damage,
+            Diff: -outcome.applied_damage,
             Type: 0,
             Target: outcome.npc_id,
             Source: visit.game_id(),

@@ -107,6 +107,17 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 active.sync_online_visible_npcs();
                             }
                         }
+                        _ = wait_until(active.pending_recipe.as_ref().map(|recipe| recipe.ready_at)) => {
+                            for reply in consumables::finish_recipe(db.clone(), catalog.clone(), active).await? {
+                                send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                            }
+                            if active.entered() {
+                                for reply in dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), active).await? {
+                                    send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
+                                }
+                                active.sync_online_visible_npcs();
+                            }
+                        }
                         _ = wait_until(active.work_objects.deadline()) => {
                             let replies = work_objects::tick(db.clone(), catalog.clone(), &npcs, active).await?;
                             send_work_frames(&mut writer, &mut crypto.outbound, opcodes, replies, trace_work_travel, active.game_id()).await?;
@@ -177,6 +188,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     replies.extend(merchant::close_if_outside(v)?);
                     let (user, location) = (v.game_id(), v.location());
                     replies.extend(v.gathering.on_movement(user, location)?);
+                    v.dialogs.refresh_world_locations(&npcs, v.world_space());
                     replies.extend(v.dialogs.on_movement(&catalog, user, location)?);
                     v.schedule_companion();
                     if v.entered() && before != location {
@@ -260,6 +272,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         }
         if handlers::Registry::has(code, handlers::Handler::NpcDialog) {
             if let Some(active) = visit.as_mut().filter(|v| v.entered()) {
+                active
+                    .dialogs
+                    .refresh_world_locations(&npcs, active.world_space());
                 for reply in
                     dialog::dispatch(db.clone(), catalog.clone(), active, code, &packet).await?
                 {

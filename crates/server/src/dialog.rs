@@ -9,7 +9,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     actors, inventory, merchant,
-    npcs::WorldNpcs,
+    npcs::{WorldNpcs, WorldSpace},
     persistence::{Database, with_database},
     progression::calculate_progression,
     quests::journal,
@@ -51,6 +51,7 @@ enum Choice {
     Shop(usize),
     Banker,
     SkillTrainer,
+    ViewOffer(i32),
     Accept(i32),
     TurnIn(i32),
 }
@@ -76,6 +77,22 @@ struct QuestSnapshot {
 }
 
 impl Dialogs {
+    pub fn refresh_world_locations(&mut self, npcs: &WorldNpcs, space: WorldSpace) {
+        let registry = npcs.lock().unwrap();
+        for actor in &mut self.actors {
+            if let ActorSource::WorldNpc { xyz, .. } = &mut actor.source
+                && let Some(location) = registry.npc_position(space, actor.game_id)
+            {
+                *xyz = location;
+                if let Some(dialog) = &mut self.active
+                    && dialog.actor == actor.game_id
+                {
+                    dialog.source = actor.source;
+                }
+            }
+        }
+    }
+
     pub fn spawn_actors(
         &mut self,
         catalog: &RuntimeCatalog,
@@ -574,17 +591,6 @@ pub async fn dispatch(
             key2 = 0;
             text_id = dialogue;
             task_id = id as u32;
-        } else if let Some(Choice::Accept(quest_id)) = choices
-            .iter()
-            .find(|choice| matches!(choice, Choice::Accept(_)))
-            && let Some(quest) = catalog
-                .quest(*quest_id)
-                .filter(|quest| quest.offer_text_id > 0)
-        {
-            dialog_type = 2;
-            key1 = quest.quest_id as u32;
-            key2 = 0;
-            text_id = quest.offer_text_id;
         }
         let close_text = if dialog_type == 3 && choices.is_empty() {
             "Continue"
@@ -592,22 +598,10 @@ pub async fn dispatch(
             "Goodbye"
         };
         buttons.push(button(close_text, choices.len() as u32 + 1, 1));
-        let reward_quest = choices
-            .iter()
-            .find_map(|choice| match choice {
-                Choice::TurnIn(id) => catalog.quest(*id),
-                _ => None,
-            })
-            .or_else(|| {
-                (dialog_type == 2)
-                    .then(|| {
-                        choices.iter().find_map(|choice| match choice {
-                            Choice::Accept(id) => catalog.quest(*id),
-                            _ => None,
-                        })
-                    })
-                    .flatten()
-            });
+        let reward_quest = choices.iter().find_map(|choice| match choice {
+            Choice::TurnIn(id) => catalog.quest(*id),
+            _ => None,
+        });
         let rewards = reward_quest
             .map(|quest| dialog_reward(quest, visit.character().Class, snapshot.progression.level))
             .into_iter()
@@ -675,6 +669,36 @@ pub async fn dispatch(
                 }
                 Choice::SkillTrainer => {
                     frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
+                }
+                Choice::ViewOffer(quest_id) => {
+                    if let Some(quest) = catalog.quest(quest_id) {
+                        let title = safe_title(&quest.title, quest_id);
+                        visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
+                        let id = visit.dialogs.next_id;
+                        let packet = S_DIALOG {
+                            Buttons: vec![
+                                button(&format!("Accept {title}"), 1, 2),
+                                button("Goodbye", 2, 1),
+                            ],
+                            QuestRewards: vec![dialog_reward(
+                                quest,
+                                visit.character().Class,
+                                visit.character().Level,
+                            )],
+                            GameId: dialog.actor,
+                            Type: 2,
+                            Key1: quest_id as u32,
+                            TextId: quest.offer_text_id,
+                            Id: id,
+                            ..Default::default()
+                        };
+                        visit.dialogs.active = Some(Dialog {
+                            id,
+                            choices: vec![Choice::Accept(quest_id)],
+                            ..dialog
+                        });
+                        return Ok(vec![packet.encode()?]);
+                    }
                 }
                 Choice::Accept(quest_id) => {
                     if accept_quest(db.clone(), &catalog, visit, quest_id, dialog.npc).await? {
@@ -767,12 +791,15 @@ fn build_choices(
         if choices.len() == 5 || !can_offer(quest, &existing) {
             continue;
         }
-        choices.push(Choice::Accept(quest.quest_id));
-        buttons.push(button(
-            &format!("Accept {}", safe_title(&quest.title, quest.quest_id)),
-            choices.len() as u32,
-            2,
-        ));
+        let title = safe_title(&quest.title, quest.quest_id);
+        let label = if quest.offer_text_id > 0 {
+            choices.push(Choice::ViewOffer(quest.quest_id));
+            title
+        } else {
+            choices.push(Choice::Accept(quest.quest_id));
+            format!("Accept {title}")
+        };
+        buttons.push(button(&label, choices.len() as u32, 2));
     }
     (choices, buttons)
 }

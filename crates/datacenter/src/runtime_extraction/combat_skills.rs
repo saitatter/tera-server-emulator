@@ -276,6 +276,7 @@ fn player(
             .collect(),
         redirect_skill_id,
         mp_cost: cost.integer("mp", 0).max(0),
+        stamina_cost: Some(cost.integer("st", 0).max(0)).filter(|&cost| cost != 0),
         cooldown_ms: condition.integer("coolTime", 0).max(0),
         max_stacks: condition.integer("maxStack", 1).max(1),
         cooldown_group: 0,

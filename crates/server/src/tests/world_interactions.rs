@@ -487,17 +487,28 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(world_villagers.Npcs.len(), 1);
     assert_eq!(world_villagers.Npcs[0].Template, 93);
 
-    // Open Quest Giver dialog: offer text, reward preview filtered to class 0, accept + services.
+    // NPC contact opens the menu. Choosing the quest displays the offer and its rewards.
     client
         .send(C_NPC_CONTACT {
             GameId: giver.GameId,
         })
         .await;
+    let menu = client.receive::<S_DIALOG>().await;
+    assert_eq!((menu.Type, menu.Key1), (0, 93));
+    assert_eq!(menu.Buttons[0].Text, "Meet Guide");
+    assert_eq!(menu.Buttons[1].Text, "Open Bank");
+    assert_eq!(menu.Buttons[2].Text, "Tactics & Skills");
+    assert!(menu.QuestRewards.is_empty());
+    client
+        .send(C_DIALOG {
+            Id: menu.Id,
+            Index: menu.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
     let offer = client.receive::<S_DIALOG>().await;
     assert_eq!((offer.Type, offer.Key1, offer.TextId), (2, 2001, 200101));
     assert_eq!(offer.Buttons[0].Text, "Accept Meet Guide");
-    assert_eq!(offer.Buttons[1].Text, "Open Bank");
-    assert_eq!(offer.Buttons[2].Text, "Tactics & Skills");
     assert_eq!(offer.QuestRewards.len(), 1);
     assert_eq!(
         offer.QuestRewards[0]
@@ -690,6 +701,7 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
             "QuestId": 4001,
             "FirstTask": 1,
             "LastTask": 1,
+            "DespawnAfterWork": false,
             "PrepareMs": 120,
             "SocialMotionId": 78,
             "StartScriptId": 101,
@@ -708,7 +720,10 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     let work = client.receive::<S_SPAWN_WORKOBJECT>().await;
     assert_eq!(work.TemplateId, 81809);
     let ready = client.receive::<S_SET_WORKOBJECT>().await;
-    assert_eq!((ready.GameId, ready.State), (work.GameId, 2));
+    assert_eq!(
+        (ready.GameId, ready.State, work.Status),
+        (work.GameId, 0, 0)
+    );
 
     // Prepare work object.
     client
@@ -725,7 +740,7 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     assert_eq!(social.Animation, 78);
 
     // After 120ms: done, social cancel, end script, inventory grant, journal refresh,
-    // despawn work object, and play movie 3002.
+    // play movie 3002 and disable the used object while keeping its model.
     let done = client.receive::<S_PREPARE_DONE_WORKOBJECT>().await;
     assert!(done.Success);
     client.expect(opcode::S_SOCIAL_CANCEL).await;
@@ -740,8 +755,17 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     assert_eq!(after_work.Quests[0].Step, 2);
     let movie = client.receive::<S_PLAY_MOVIE>().await;
     assert_eq!(movie.Movie, 3002);
-    let despawn = client.receive::<S_DESPAWN_WORKOBJECT>().await;
-    assert_eq!(despawn.GameId, work.GameId);
+    let inactive = client.receive::<S_SET_WORKOBJECT>().await;
+    assert_eq!((inactive.GameId, inactive.State), (work.GameId, 2));
+    client
+        .send(C_PREPARE_WORKOBJECT {
+            GameId: work.GameId,
+        })
+        .await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
 
     // Acknowledge movie end -> triggers Task 3 (Teleport to zone 9827) and auto-completes 4001.
     client

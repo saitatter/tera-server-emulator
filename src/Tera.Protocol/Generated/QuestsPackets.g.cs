@@ -1867,3 +1867,55 @@ public sealed record CAnsQuestSharePacket
         };
     }
 }
+
+public sealed record SStartProducePacket
+{
+    public long DurationMs { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_START_PRODUCE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteInt64(DurationMs);
+        return writer.ToArray();
+    }
+
+    public static SStartProducePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        long v_DurationMs = reader.ReadInt64();
+        return new SStartProducePacket
+        {
+            DurationMs = v_DurationMs,
+        };
+    }
+}
+
+public sealed record SEndProducePacket
+{
+    public bool Success { get; init; }
+
+    public const GameOpcode DefaultOpcode = GameOpcode.S_END_PRODUCE;
+
+    public byte[] Encode() => Encode((ushort)DefaultOpcode);
+
+    public byte[] Encode(ushort opcode)
+    {
+        var writer = new PacketWriter(opcode, 128);
+        writer.WriteBool(Success);
+        return writer.ToArray();
+    }
+
+    public static SEndProducePacket Decode(ReadOnlySpan<byte> fullPacket)
+    {
+        var reader = new PacketReader(fullPacket);
+        bool v_Success = reader.ReadBool();
+        return new SEndProducePacket
+        {
+            Success = v_Success,
+        };
+    }
+}

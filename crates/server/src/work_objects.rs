@@ -27,6 +27,9 @@ use crate::{
 };
 
 const WORK_RANGE_SQ: f32 = 350.0 * 350.0;
+const WORK_READY: u32 = 0;
+const WORK_BUSY: u32 = 1;
+const WORK_INACTIVE: u32 = 2;
 static NEXT_WORK_ID: AtomicU64 = AtomicU64::new(0x0000_E000_0000_0001);
 
 struct VisibleWork {
@@ -34,6 +37,7 @@ struct VisibleWork {
     template: QuestWorkObject,
     position: QuestPosition,
     in_use: bool,
+    available: bool,
 }
 
 struct ActivePrepare {
@@ -192,13 +196,41 @@ pub async fn sync(
         }
     }
 
-    // Despawn work objects no longer needed.
+    // Keep scenery in the current visit when its authored flag allows it.
     let mut retained = Vec::new();
-    for existing in visit.work_objects.visible.drain(..) {
+    for mut existing in visit.work_objects.visible.drain(..) {
         if let Some(pos) = desired.iter().position(|(t, p)| {
             t.template_id == existing.template.template_id && *p == existing.position
         }) {
             desired.remove(pos);
+            if !existing.available {
+                existing.available = true;
+                frames.push(
+                    S_SET_WORKOBJECT {
+                        GameId: existing.game_id,
+                        State: WORK_READY,
+                    }
+                    .encode()?,
+                );
+            }
+            retained.push(existing);
+        } else if existing.template.stays_after_work()
+            && existing.position.zone_id == zone
+            && rows.iter().any(|row| {
+                row.id == existing.template.quest_id
+                    && (row.completed || row.step == 0 || row.step > existing.template.last_task)
+            })
+        {
+            if existing.available {
+                existing.available = false;
+                frames.push(
+                    S_SET_WORKOBJECT {
+                        GameId: existing.game_id,
+                        State: WORK_INACTIVE,
+                    }
+                    .encode()?,
+                );
+            }
             retained.push(existing);
         } else {
             if visit
@@ -230,6 +262,7 @@ pub async fn sync(
                 X: position.x,
                 Y: position.y,
                 Z: position.z,
+                Status: WORK_READY as i32,
                 ..Default::default()
             }
             .encode()?,
@@ -237,7 +270,7 @@ pub async fn sync(
         frames.push(
             S_SET_WORKOBJECT {
                 GameId: game_id,
-                State: 2,
+                State: WORK_READY,
             }
             .encode()?,
         );
@@ -246,6 +279,7 @@ pub async fn sync(
             template,
             position,
             in_use: false,
+            available: true,
         });
     }
 
@@ -262,7 +296,10 @@ pub fn prepare_visual_npc(visit: &mut Visit, npc: QuestNpc) -> io::Result<Option
         .visible
         .iter()
         .find(|w| {
-            !w.in_use && w.template.visual_npc == Some(npc) && in_range(zone, xyz, w.position)
+            w.available
+                && !w.in_use
+                && w.template.visual_npc == Some(npc)
+                && in_range(zone, xyz, w.position)
         })
         .map(|w| w.game_id)
     else {
@@ -278,7 +315,7 @@ fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u
         .work_objects
         .visible
         .iter_mut()
-        .find(|w| w.game_id == target_game_id && !w.in_use)
+        .find(|w| w.game_id == target_game_id && w.available && !w.in_use)
     else {
         return Ok(Vec::new());
     };
@@ -297,7 +334,7 @@ fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u
     let mut frames = vec![
         S_SET_WORKOBJECT {
             GameId: game_id,
-            State: 1,
+            State: WORK_BUSY,
         }
         .encode()?,
         S_PREPARE_WORKOBJECT {
@@ -562,12 +599,12 @@ pub async fn tick(
         .work_objects
         .visible
         .iter()
-        .any(|w| w.game_id == active.game_id)
+        .any(|w| w.game_id == active.game_id && w.available)
     {
         frames.push(
             S_SET_WORKOBJECT {
                 GameId: active.game_id,
-                State: 2,
+                State: WORK_READY,
             }
             .encode()?,
         );

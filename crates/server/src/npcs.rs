@@ -236,6 +236,7 @@ pub struct DamageResult {
     pub xyz: [f32; 3],
     pub hp: i64,
     pub max_hp: i64,
+    pub applied_damage: i64,
     pub killed: bool,
     pub newly_aggroed: bool,
     pub aggro_target_game_id: u64,
@@ -562,6 +563,11 @@ impl NpcRegistry {
         (npc.space == space && npc.alive).then_some((npc.hp, npc.max_hp, npc.can_be_attacked()))
     }
 
+    pub fn npc_position(&self, space: WorldSpace, npc_id: u64) -> Option<[f32; 3]> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then_some(npc.xyz)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn find_targets(
         &self,
@@ -633,8 +639,8 @@ impl NpcRegistry {
         if npc.space != space || !npc.alive || !npc.can_be_attacked() {
             return None;
         }
-        let damage = damage.max(1);
-        npc.hp = (npc.hp - damage).max(0);
+        let applied_damage = damage.max(1).min(npc.hp);
+        npc.hp -= applied_damage;
         let killed = npc.hp == 0;
         let newly_aggroed = !killed && !npc.passive && npc.aggro_target != Some(attacker_char_id);
         if killed {
@@ -654,6 +660,7 @@ impl NpcRegistry {
             xyz: npc.xyz,
             hp: npc.hp,
             max_hp: npc.max_hp,
+            applied_damage,
             killed,
             newly_aggroed,
             aggro_target_game_id,
@@ -873,20 +880,24 @@ impl NpcRegistry {
                 }
                 continue;
             }
-            if npc.passive && npc.aggro_target.is_none() && npc.active_attack.is_none() {
+            if npc.alert_target.is_none()
+                && npc.aggro_target.is_none()
+                && npc.active_attack.is_none()
+            {
                 npc.patrol(&online, now);
-            }
-            if !npc.can_be_attacked() {
-                continue;
             }
 
             // Alert & aggressive perception when idle.
-            if npc.aggro_target.is_none() && !npc.passive {
-                let aggro_radius = if npc.template.behavior.aggressive {
-                    npc.template.behavior.aggro_radius.max(0.0)
-                } else {
-                    0.0
-                };
+            if npc.aggro_target.is_none()
+                && ((!npc.passive && npc.can_be_attacked())
+                    || npc.template.behavior.passive_caution)
+            {
+                let aggro_radius =
+                    if !npc.passive && npc.can_be_attacked() && npc.template.behavior.aggressive {
+                        npc.template.behavior.aggro_radius.max(0.0)
+                    } else {
+                        0.0
+                    };
                 let alert_radius = npc.template.behavior.alert_radius.max(0.0);
                 let aggro_sq = aggro_radius * aggro_radius;
                 let alert_sq = alert_radius * alert_radius;

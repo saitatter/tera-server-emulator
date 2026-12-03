@@ -62,12 +62,18 @@ pub struct SkillAnimSeq {
 pub struct PlayerSkill {
     pub template_id: u32,
     pub skill_id: u32,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "null_to_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub categories: Vec<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub redirect_skill_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub mp_cost: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamina_cost: Option<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub cooldown_ms: i32,
     #[serde(default = "default_one")]
@@ -148,6 +154,8 @@ fn default_ten_thousand() -> u32 {
 pub struct NpcBehaviorRule {
     #[serde(alias = "aggressive", default)]
     pub aggressive: bool,
+    #[serde(alias = "passiveCaution", default)]
+    pub passive_caution: bool,
     #[serde(alias = "aggroRadius", default)]
     pub aggro_radius: f32,
     #[serde(alias = "alertRadius", default)]
@@ -205,6 +213,7 @@ impl Default for NpcBehaviorRule {
     fn default() -> Self {
         Self {
             aggressive: false,
+            passive_caution: false,
             aggro_radius: 0.0,
             alert_radius: 0.0,
             alert_angle: 360.0,
@@ -650,6 +659,16 @@ struct WorldContentFile {
     npc_placements: Vec<WorldNpcPlacement>,
     #[serde(default)]
     npc_perceptions: Vec<WorldNpcPerception>,
+    #[serde(default)]
+    npc_patrols: Vec<WorldNpcPatrol>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcPatrol {
+    npc: WorldNpcKey,
+    zone_id: i32,
+    points: Vec<[f32; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -674,6 +693,8 @@ struct WorldPerceptionSpec {
     view_angle: f32,
     #[serde(default)]
     aggressive: bool,
+    #[serde(default)]
+    passive_caution: bool,
     #[serde(default)]
     leash_range: f32,
 }
@@ -779,6 +800,26 @@ impl CombatCatalog {
                 });
             }
         }
+        for route in content.npc_patrols {
+            if route.points.is_empty()
+                || route
+                    .points
+                    .iter()
+                    .flatten()
+                    .any(|value| !value.is_finite())
+            {
+                continue;
+            }
+            let Some(spawns) = self.spawns_by_zone.get_mut(&route.zone_id) else {
+                continue;
+            };
+            for spawn in spawns.iter_mut().filter(|spawn| {
+                spawn.npc.hunting_zone_id == route.npc.hunting_zone_id
+                    && spawn.npc.template_id == route.npc.template_id
+            }) {
+                spawn.patrol_points.clone_from(&route.points);
+            }
+        }
         for entry in content.npc_perceptions {
             let key = QuestNpc {
                 hunting_zone_id: entry.npc.hunting_zone_id,
@@ -794,6 +835,7 @@ impl CombatCatalog {
             npc.behavior.alert_angle = entry.perception.alert_angle.clamp(1.0, 360.0);
             npc.behavior.view_angle = entry.perception.view_angle.clamp(1.0, 360.0);
             npc.behavior.aggressive = entry.perception.aggressive;
+            npc.behavior.passive_caution = entry.perception.passive_caution;
             npc.behavior.aggro_radius = if entry.perception.aggressive {
                 entry.perception.view_radius.max(0.0)
             } else {

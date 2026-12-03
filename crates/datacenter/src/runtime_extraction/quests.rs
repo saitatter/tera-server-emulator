@@ -176,6 +176,10 @@ struct Task {
     granted_items: Vec<QuestItemAmount>,
     restored_items: Vec<QuestItemAmount>,
     complete_abnormality_id: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    item_use_duration_ms: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    item_use_social: u32,
     #[serde(skip)]
     source_task_name: String,
 }
@@ -236,7 +240,7 @@ struct Reader<'a> {
     dialogues: HashMap<(i32, i32), Vec<Dialogue>>,
     compensation: HashMap<i32, Vec<Node<'a>>>,
     geography: super::quest_geography::Geography<'a>,
-    sticky_grass_recipe: Option<Vec<QuestItemAmount>>,
+    sticky_grass_recipe: Option<QuestItemRecipe>,
     direct_documents: HashSet<u32>,
 }
 
@@ -376,9 +380,9 @@ impl<'a> Reader<'a> {
         }
         tasks.sort_by_key(|task| task.id);
         if quest_id == 59902
-            && let Some(ingredients) = &self.sticky_grass_recipe
+            && let Some(recipe) = &self.sticky_grass_recipe
         {
-            apply_sticky_grass_actions(&mut tasks, ingredients);
+            apply_sticky_grass_actions(&mut tasks, recipe);
         }
         let sample_deliveries: HashSet<_> = tasks
             .iter()
@@ -507,6 +511,8 @@ impl<'a> Reader<'a> {
                 Vec::new()
             },
             restored_items: Vec::new(),
+            item_use_duration_ms: 0,
+            item_use_social: 0,
             complete_abnormality_id: body.number_at("완료시이상상태적용")?.max(0) as u32,
             objectives,
             source_task_name: name,
@@ -788,7 +794,17 @@ fn read_reward(compensation: Node<'_>) -> io::Result<Option<QuestReward>> {
     Ok(None)
 }
 
-fn sticky_grass_recipe(doc: &Document) -> io::Result<Option<Vec<QuestItemAmount>>> {
+struct QuestItemRecipe {
+    ingredients: Vec<QuestItemAmount>,
+    duration_ms: u32,
+    social: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+fn sticky_grass_recipe(doc: &Document) -> io::Result<Option<QuestItemRecipe>> {
     for sheet in sheets(doc, "ItemMixData")? {
         for recipe in Node::new(doc, sheet).children()? {
             if recipe.number::<i32>("itemMixId")? != Some(801) {
@@ -819,13 +835,20 @@ fn sticky_grass_recipe(doc: &Document) -> io::Result<Option<Vec<QuestItemAmount>
                         .iter()
                         .any(|entry| entry.item_id == *id && entry.amount == 1)
                 }))
-            .then_some(ingredients));
+            .then_some(QuestItemRecipe {
+                ingredients,
+                duration_ms: recipe
+                    .number::<u32>("progressTime")?
+                    .unwrap_or_default()
+                    .saturating_mul(1_000),
+                social: recipe.number::<u32>("progressSocial")?.unwrap_or_default(),
+            }));
         }
     }
     Ok(None)
 }
 
-fn apply_sticky_grass_actions(tasks: &mut [Task], ingredients: &[QuestItemAmount]) {
+fn apply_sticky_grass_actions(tasks: &mut [Task], recipe: &QuestItemRecipe) {
     let gather = tasks.iter().position(|task| {
         task.id == 6
             && task.kind == Kind::Gather
@@ -856,7 +879,9 @@ fn apply_sticky_grass_actions(tasks: &mut [Task], ingredients: &[QuestItemAmount
     }
     tasks[gather].restored_items = vec![amount(81252), amount(81255)];
     tasks[usage].kind = Kind::UseItem;
-    tasks[usage].consumed_items = ingredients.to_vec();
+    tasks[usage].consumed_items = recipe.ingredients.clone();
+    tasks[usage].item_use_duration_ms = recipe.duration_ms;
+    tasks[usage].item_use_social = recipe.social;
     tasks[usage].granted_items = vec![amount(81253)];
     tasks[delivery].kind = Kind::DeliverItem;
     tasks[delivery].consumed_items = vec![amount(81253), amount(81252)];

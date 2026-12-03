@@ -69,6 +69,8 @@ The catalog also writes `npcs.tsv`, `spawns.tsv` and `ambient_npcs.json`. The NP
 
 Ambient placement follows the existing territory projection. A compact, terrain-relative triangular fence supplies the spawn center, a nearby standard spawn identifies the continent and the NPC's authored direction supplies the packed heading. Patrol points use binary32 fused interpolation to match the verified .NET baseline. Idle noncombat NPCs follow same-zone waypoints in catalog order. Patrol speed and pause are emulator defaults. [Reference interpolation](https://github.com/dotnet/runtime/blob/v9.0.10/src/libraries/System.Private.CoreLib/src/System/Runtime/Intrinsics/VectorMath.cs#L704-L709)
 
+The world-content overlay can supply an `npcPatrols` entry with `npc`, `zoneId` and ordered XYZ `points` when coordinates are missing from the catalog. Moving villagers use their current position for dialog range. An `npcPerceptions` entry can enable `passiveCaution` for a non-aggressive creature with an authored alert radius.
+
 The quest projection combines `Quest`, `StrSheet_Quest`, `QuestDialog` and `QuestCompensationData` into `quests.json`. It retains task links, objective groups, localized titles, dialogue references and class-filtered rewards. The projection preserves the existing tutorial rule for the Sticky Grass recipe. `unsupported_quests.json` lists each unsupported quest and task ID with its source task name.
 
 Quest start checks require all projected completion prerequisites. A supported untimed document task has one authored item, no linked skill, and no extra reward or territory condition. The item instance is checked when recording progress in SQLite. Quest documents remain in inventory.

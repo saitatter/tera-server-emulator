@@ -2,7 +2,7 @@
 use crate::merchant::Merchant;
 use crate::{
     actors,
-    combat::CombatState,
+    combat::{self, CombatState},
     companions,
     dialog::Dialogs,
     gathering::Gathering,
@@ -47,6 +47,7 @@ pub struct Visit {
     pub enchant_contract: Option<(i32, u64)>,
     pub merchant: Option<Merchant>,
     pub gathering: Gathering,
+    pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
     pub dialogs: Dialogs,
     pub combat: CombatState,
     pub work_objects: WorkObjects,
@@ -151,6 +152,7 @@ impl Visit {
                 enchant_contract: None,
                 merchant: None,
                 gathering: Gathering::default(),
+                pending_recipe: None,
                 dialogs: Dialogs::default(),
                 combat: CombatState::default(),
                 work_objects: WorkObjects::default(),
@@ -458,6 +460,19 @@ impl Visit {
         }
     }
 
+    pub(crate) fn combat_speed_bonus(&self) -> i32 {
+        if !self.combat.in_combat() {
+            return 0;
+        }
+        let now = tokio::time::Instant::now();
+        self.abnormalities
+            .iter()
+            .filter(|(_, deadline)| **deadline > now)
+            .fold(0_i32, |speed, (&id, _)| {
+                speed.saturating_add(self.catalog.abnormality_stats(id).combat_speed_bonus)
+            })
+    }
+
     pub fn build_stat_update(&self) -> S_PLAYER_STAT_UPDATE {
         let vitals = self.vitals();
         let level = self.character().Level.max(1);
@@ -492,7 +507,9 @@ impl Visit {
             .fold(passive_speed, |speed, (&id, _)| {
                 speed.saturating_add(self.catalog.abnormality_stats(id).speed_bonus)
             });
-        let speed = speed.saturating_add(if self.mount_id != 0 { 130 } else { 0 });
+        let speed = speed
+            .saturating_add(self.combat_speed_bonus())
+            .saturating_add(if self.mount_id != 0 { 130 } else { 0 });
         S_PLAYER_STAT_UPDATE {
             Hp: vitals.hp,
             Mp: vitals.mp,
@@ -521,8 +538,8 @@ impl Visit {
             Alive: vitals.hp > 0,
             Condition: 120,
             ConditionMax: 120,
-            Stamina: 1000,
-            StaminaMax: 1000,
+            Stamina: self.combat.re(),
+            StaminaMax: combat::MAX_RE,
             ItemLevel: self.stat_inputs.item_level,
             ItemLevelInventory: self.stat_inputs.item_level,
             AdventureCoins: 1000,
@@ -541,8 +558,8 @@ impl Visit {
             frame(opcode::S_GUARD_PK_POLICY, &[1])?,
             self.build_stat_update().encode()?,
             S_PLAYER_CHANGE_STAMINA {
-                Current: 1000,
-                Max: 1000,
+                Current: self.combat.re(),
+                Max: combat::MAX_RE,
                 ..Default::default()
             }
             .encode()?,
@@ -635,6 +652,7 @@ impl Visit {
         self.state.xyz = xyz;
         self.state.heading = heading;
         self.work_objects.clear();
+        self.pending_recipe = None;
         self.visible_npcs.clear();
         Ok(vec![
             S_LOAD_TOPO {
@@ -702,7 +720,11 @@ impl Visit {
         };
         self.broadcast_space_except(&frame);
         let effect = self.catalog.abnormality_stats(id);
-        if effect.power_bonus != 0 || effect.endurance_bonus != 0 || effect.speed_bonus != 0 {
+        if effect.power_bonus != 0
+            || effect.endurance_bonus != 0
+            || effect.speed_bonus != 0
+            || effect.combat_speed_bonus != 0
+        {
             self.sync_combat_stats();
             return Ok(vec![frame, self.build_stat_update().encode()?]);
         }
@@ -724,7 +746,10 @@ impl Visit {
         let mut frames = Vec::with_capacity(expired.len());
         let refresh = expired.iter().any(|&id| {
             let effect = self.catalog.abnormality_stats(id);
-            effect.power_bonus != 0 || effect.endurance_bonus != 0 || effect.speed_bonus != 0
+            effect.power_bonus != 0
+                || effect.endurance_bonus != 0
+                || effect.speed_bonus != 0
+                || effect.combat_speed_bonus != 0
         });
         for id in expired {
             self.abnormalities.remove(&id);

@@ -432,7 +432,7 @@ fn total_atk(attrs: &Attributes) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Area power as the reference server stores it: a share of `totalAtk` when the authored
+/// Area power: a share of `totalAtk` when the authored
 /// `Effect@atk` lies in `[0, 1]` and `totalAtk` is positive, otherwise the raw value.
 pub(crate) fn hit_power(total_atk: f64, atk: f32) -> f64 {
     let atk = f64::from(atk);

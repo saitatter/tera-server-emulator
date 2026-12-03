@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Skill damage as the reference server computes it.
+//! Skill damage.
 //!
-//! The order of operations and the balance constants come from the TW `100.02` server
-//! datasheets (`WorldData`, `UserData`, `NpcData`). GF `115.02` ships skill coefficients and
-//! NPC attack and defence but strips these tables, so they are reproduced here as the
-//! reference baseline. The engine has no packet or world access; callers supply the stats
-//! and a random source.
+//! Skill coefficients and NPC attack and defence come from the GF `115.02` DataCenter. Class
+//! base stats live in `assets/game/combat/class_stats.tsv` and the combat constants below.
+//! The engine has no packet or world access; callers supply the stats and a random source.
 //!
 //! One hit:
 //! 1. Critical chance = direction adjust × (critical factor / critical resist) × skill
@@ -56,7 +54,7 @@ pub fn critical_size_rate(target: Target) -> f64 {
     }
 }
 
-/// Per-class `UserData` base stats from `assets/game/combat/class_stats.tsv`.
+/// Per-class base stats from `assets/game/combat/class_stats.tsv`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClassBase {
     /// `Stat@atk` (Power).
@@ -127,8 +125,8 @@ pub fn class_base(class: i32) -> ClassBase {
         .unwrap_or(table[0])
 }
 
-/// The `NpcData` `Critical` and `CriticalAdjust` used by most templates. GF strips the
-/// per-template values, so this is the default for every NPC.
+/// NPC critical stats and direction adjust. The GF DataCenter has no per-template values,
+/// so every NPC uses these.
 pub const NPC_CRITICAL_FACTOR: f32 = 30.0;
 pub const NPC_CRITICAL_RESIST: f32 = 180.0;
 pub const NPC_CRITICAL_POWER: f32 = 1.5;
@@ -433,7 +431,7 @@ pub fn defence(defender: &Defender, ignore_defence_rate: f64) -> f64 {
     (basic * (1.0 - ignore_defence_rate.clamp(0.0, 1.0))).max(1.0)
 }
 
-/// Damage of one hit. A hit without power deals no damage, as on the reference server.
+/// Damage of one hit. A hit without power deals no damage.
 pub fn resolve(
     attacker: &Attacker,
     defender: &Defender,

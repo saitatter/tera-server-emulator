@@ -42,6 +42,40 @@ pub struct RuntimeCatalog {
     crests: HashMap<i32, Crest>,
     passivities: HashMap<i32, Passivity>,
     crest_points: std::collections::BTreeMap<i32, i32>,
+    achievements: Vec<Achievement>,
+}
+
+/// An achievement whose single condition is completing a quest.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Achievement {
+    pub id: i32,
+    #[serde(default)]
+    pub classes: String,
+    #[serde(default)]
+    pub quest_id: i32,
+    #[serde(default)]
+    pub reward_items: Vec<QuestRewardItem>,
+}
+
+impl Achievement {
+    /// Empty and `common` class lists apply to every class.
+    pub fn eligible(&self, class: i32) -> bool {
+        let classes = self.classes.trim();
+        classes.is_empty()
+            || classes.eq_ignore_ascii_case("common")
+            || classes
+                .split([',', '|'])
+                .filter_map(|name| crate::runtime_extraction::class_index(name.trim()))
+                .any(|index| index == class)
+    }
+}
+
+/// A class skill the character has not reached yet.
+pub struct LearnableSkill {
+    pub skill_id: u64,
+    pub is_active: bool,
+    pub required_level: i32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -333,7 +367,7 @@ pub struct QuestReward {
     pub items: Vec<QuestRewardItem>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestRewardItem {
     pub item_id: u32,
@@ -711,6 +745,7 @@ impl RuntimeCatalog {
                 .map(|effect| (effect.id, effect))
                 .collect(),
             crest_points: read_json(&directory.join("crest_max_points.json"))?,
+            achievements: read_json(&directory.join("achievements.json"))?,
         })
     }
 
@@ -1215,6 +1250,39 @@ impl RuntimeCatalog {
             })
             .min_by(|(left, _), (right, _)| left.total_cmp(right))
             .map(|(_, storefront)| storefront)
+    }
+
+    pub fn achievements(&self, class: i32) -> impl Iterator<Item = &Achievement> {
+        self.achievements
+            .iter()
+            .filter(move |achievement| achievement.eligible(class))
+    }
+
+    /// Class skills above `level` for the race and gender, in catalog order.
+    pub fn upcoming_skills(
+        &self,
+        class: i32,
+        level: i32,
+        race: i32,
+        gender: i32,
+    ) -> Vec<LearnableSkill> {
+        let mut seen = std::collections::HashSet::new();
+        [class, -1]
+            .into_iter()
+            .filter_map(|class| self.class_skills.get(&class))
+            .flatten()
+            .filter(|skill| {
+                skill.required_level > level
+                    && (skill.race < 0 || skill.race == race)
+                    && (skill.gender < 0 || skill.gender == gender)
+                    && seen.insert((skill.skill_id, skill.is_active))
+            })
+            .map(|skill| LearnableSkill {
+                skill_id: skill.skill_id,
+                is_active: skill.is_active,
+                required_level: skill.required_level,
+            })
+            .collect()
     }
 
     pub fn granted_skills(

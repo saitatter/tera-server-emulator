@@ -46,6 +46,8 @@ type PlaytimePacket = RawPacket<{ opcode::C_REQUEST_PLAYTIME }>;
 type SimpleTipPacket = RawPacket<{ opcode::C_SIMPLE_TIP_REPEAT_CHECK }>;
 type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
 type EventGuidePacket = RawPacket<{ opcode::C_EVENT_GUIDE }>;
+type AchievementListPacket = RawPacket<{ opcode::C_REQUEST_ACHIEVEMENT_LIST }>;
+type SkillLearnListPacket = RawPacket<{ opcode::C_SKILL_LEARN_LIST }>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
@@ -157,6 +159,8 @@ impl Registry {
             C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Services,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
+            C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
+            C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,

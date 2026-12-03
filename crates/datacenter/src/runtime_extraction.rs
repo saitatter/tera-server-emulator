@@ -127,7 +127,7 @@ fn read_position<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Option<[f32; 
     Some(position)
 }
 
-fn class_index(class: &str) -> Option<i32> {
+pub(crate) fn class_index(class: &str) -> Option<i32> {
     const CLASSES: [&str; 13] = [
         "warrior",
         "lancer",

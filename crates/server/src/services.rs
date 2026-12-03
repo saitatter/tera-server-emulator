@@ -204,6 +204,34 @@ pub async fn dispatch(
         }
         opcode::C_REQUEST_RIGHT_ITEM_LIST => Ok(vec![S_RIGHT_ITEM_LIST::default().encode()?]),
         opcode::C_EVENT_GUIDE => Ok(vec![event_guide(unix_days())?]),
+        opcode::C_REQUEST_ACHIEVEMENT_LIST => Ok(vec![achievements(db, &catalog, visit).await?]),
+        opcode::C_SKILL_LEARN_LIST => {
+            let character = visit.character();
+            let (class, level, race, gender) = (
+                character.Class,
+                character.Level,
+                character.Race,
+                character.Gender,
+            );
+            let learned = with_database(db, move |store| {
+                store.learned_skills(owner).map_err(io::Error::other)
+            })
+            .await?;
+            let skills = catalog
+                .upcoming_skills(class, level, race, gender)
+                .into_iter()
+                .filter(|skill| !learned.contains(&skill.skill_id))
+                .map(|skill| SkillLearnEntry {
+                    Id: skill.skill_id as u32,
+                    Active: skill.is_active,
+                    // The client shows this price; the server charges nothing for learning.
+                    Cost: skill.required_level.max(0) as u32 * 100,
+                    RequiredLevel: skill.required_level.max(0) as u32,
+                    ..Default::default()
+                })
+                .collect();
+            Ok(vec![S_SKILL_LEARN_LIST { Skills: skills }.encode()?])
+        }
         opcode::C_TELEPORT_TO_VILLAGE => {
             let owner = visit.character().Id;
             with_database(db, move |store| {
@@ -216,6 +244,42 @@ pub async fn dispatch(
         }
         _ => Ok(Vec::new()),
     }
+}
+
+/// Achievements for the class, completed when their quest is.
+pub async fn achievements(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+) -> io::Result<Vec<u8>> {
+    let owner = visit.character().Id;
+    let completions: std::collections::HashMap<i32, i64> = with_database(db, move |store| {
+        store
+            .quest_completion_times(owner)
+            .map_err(io::Error::other)
+    })
+    .await?
+    .into_iter()
+    .collect();
+    let eligible: Vec<_> = catalog.achievements(visit.character().Class).collect();
+    let completed: Vec<_> = eligible
+        .iter()
+        .filter_map(|achievement| {
+            let time = *completions.get(&achievement.quest_id)?;
+            Some(AchievementCompletion {
+                Id: achievement.id as u32,
+                CompletionTime: time.max(0) as u64,
+            })
+        })
+        .collect();
+    S_LOAD_ACHIEVEMENT_LIST {
+        GameId: visit.game_id(),
+        Possible: eligible.len() as u32,
+        Accomplished: completed.len() as u32,
+        Achievements: completed,
+        ..Default::default()
+    }
+    .encode()
 }
 
 fn unix_days() -> i64 {

@@ -58,7 +58,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Export full and selective lossless XML, load checksummed compact binary catalogs, run bounded parallel projection, and reuse verified builds and unchanged packed tables.
 - [x] Classify unresolved references by source availability. Resolve unambiguous work-object task scopes and derive NPC attack range from authored hit areas when available. Record remaining NPC attack range and timing fallbacks at runtime.
 - [ ] Resolve remaining source and projection gaps as evidence becomes available, including shared work-object scopes, out-of-range player skill templates and unavailable combat parameters.
-- [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
+- [x] Inventory the local GF client artifact families and map the Rust scheduling baseline. Define evidence scopes and the timing fixtures for comparing simulation designs. [Simulation research](docs/SIMULATION_RESEARCH.md)
+- [ ] Measure GF desktop behavior and production dispatch latency across movement, combat and concurrent instances. Compare simulation ownership and scheduling candidates on equivalent workloads and record the architecture decision. [Architecture gate](docs/SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)
 
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*
 - [x] .NET 9 solution scaffold under AGPL-3.0 (`Tera.Crypto`, `Tera.Protocol`, `Tera.Server`, `Tera.Portal`, `Tera.Launcher`)

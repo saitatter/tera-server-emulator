@@ -1,0 +1,53 @@
+# Simulation research and architecture gate
+
+## GF 115.02 client evidence
+
+The local executable and DataCenter match the SHA-256 values recorded for GF 115.02 x64 and DataCenter revision `387463`. The client executable is a 24,069,176-byte PE32+ image. The static PE resource inventory found nine entries, including six icons, an icon group, version information and a manifest. This inventory covers the resource table and does not establish movement, rendering or network timing. [Verified client](STATUS.md#verified-target-client)
+
+The installed `S1Game` tree contains 8,542 GPK files, 3,376 GMP files, 93 TFC files, 10 U files, 3 UPK files, 48 BIK files and 14 USM files. One alphabetically first sample per extension was checked. The GPK, GMP, TFC, U and UPK samples share the first four bytes `C1 83 2A 9E`. Their following bytes differ. The BIK and USM samples begin with `BIKi` and `CRID`. These checks identify signature families. Object layouts, placement and collision completeness, animation notification bindings and runtime consumption within each family remain open.
+
+The Party Window UI package was re-extracted from the verified installation. Its movie hash and freshly decompiled ticker and cooldown widget scripts match the retained copies. The widget observer requests a 200 ms interval while it has subscribers and computes elapsed display time from a local clock using supplied remaining and total durations. This is the requested presentation interval in static UI code. The actual frame presentation interval and action eligibility still need runtime confirmation.
+
+| Area | Evidence and scope | Open question |
+|---|---|---|
+| Movement | GF packet layouts and headless tests cover movement updates and peer notification. The Rust movement handler updates the session and online registry on packet arrival. | Measure input, displayed motion, correction and peer arrival separately on the GF desktop. Client prediction and native replication cadence remain unverified. |
+| Skills and effects | DataCenter supplies some declared cast, targeting and animation timings. Rust keeps per-session action deadlines and sends action and impact packets separately. | Match the client's animation event and visible hit to the authoritative outcome. Establish which timings are authored and which arise from dispatch or presentation. |
+| NPC and instance state | Rust owns NPC health, decisions and spawn state. Shared and solo spaces filter the same registry. The client receives entity and topology updates. | Measure wake delay, CPU cost and tail latency under simultaneous combat and multiple isolated spaces. Record GF presentation separately. |
+| Persistence | Rust commits quest steps and effects in SQLite transactions. Character location and vitals are also saved when a visit ends. | Measure persistence queue wait and work time independently of simulation and packet writes. Hold transaction and reconnect behavior constant across candidates. |
+
+## Rust baseline
+
+- The game executable schedules NPC work on a nominal 200 ms Tokio interval. Vitals run every tenth iteration. The NPC interval uses the locked Tokio version's default burst catch-up behavior. NPC updates read the standard monotonic clock. Session deadlines use Tokio's monotonic clock, so pausing Tokio time alone does not advance the NPC clock in a deterministic test. [Server loop](../crates/server/src/main.rs) · [NPC registry](../crates/server/src/npcs.rs)
+- Each connection owns its mutable visit state. The connection loop multiplexes pending combat, effect, gathering and work deadlines with inbound frames and bounded peer mailboxes. Movement forwarding can enqueue a frame immediately after validated input. The recipient connection owns encryption and socket writes. This is a distinct path from the periodic NPC loop. [Session dispatch](../crates/server/src/session/dispatch.rs) · [Peer forwarding](../crates/server/src/peers.rs)
+- The integration fixture uses an 80 ms NPC interval. It covers behavior and ordering. The transport performance example separately measures TCP echo, storage and serialization. Timing tests for the shipped server use the 200 ms production loop. [Integration fixture](../crates/server/src/tests.rs) · [Performance example](../crates/server/examples/perf.rs)
+
+## Encrypted loopback baseline
+
+The Release Rust server at commit `704e997` loaded the generated GF catalog without a world-content overlay. Each scenario collected 120 samples in each of three trials. The probes waited approximately 10 ms between samples and timed from just before writing to after decrypting the corresponding frame using a monotonic clock. The single-client movement probe sent a location update followed by a ping and used the pong as a barrier for read and dispatch order. The two-client probe timed movement from the sender before write through `S_USER_LOCATION` on a separate observer connection. Both characters occupied the same shared zone. The observer checked the expected X coordinate for each sample.
+
+| Scenario | p50 across trials | p95 across trials | p99 across trials |
+|---|---:|---:|---:|
+| Idle ping | 110–116 µs | 164–169 µs | 173–204 µs |
+| Movement followed by ping | 172–178 µs | 253–285 µs | 314–402 µs |
+| Movement received by peer | 123–135 µs | 188–218 µs | 221–243 µs |
+
+These are local transport and handler measurements. Internal deadline overshoot, simulation throughput, actual GF frame timing and behavior under representative concurrent load remain open.
+
+## Public comparison
+
+MHServerEmu at revision `1a309e5` uses a 20 Hz fixed update inside its game loop. Input is drained before the fixed update. The fixed step processes scheduled events, movement, physics, deferred lists and pending outbound messages. Its event scheduler visits millisecond buckets inside its logical frames. This gives a fixed-step comparison with finer logical event times than the step interval. [Game update](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L326) · [Event buckets](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Events/EventScheduler.cs#L149)
+
+Its property collection delegates evaluation to typed expressions and applies bounds from the prototype. That is a separate design axis from entity storage and event dispatch. Compare property lookup, modifier application and invalidation under the same combat fixture for each storage candidate. [Property evaluation](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Properties/PropertyCollection.cs#L1213)
+
+## Timing fixtures for the architecture decision
+
+Use the production Rust executable with a fixed catalog, fresh character data, the same event inputs and the same concurrent session layout for each backend. Record nominal deadline, actual dispatch start, dispatch completion and socket write completion as separate timestamps. Track enqueue-to-dispatch latency, backlog, missed deadlines, overshoot, CPU, RSS and event order.
+
+| Fixture | Input and verification |
+|---|---|
+| Idle and movement | Warm up the loaded zone. Record idle ping round-trip time. Alternate two legal nearby positions. Use a second peer to record actual movement notifications. Check packet order and visibility through a zone crossing. |
+| Combat | Start a skill with a declared delay against the same eligible target. Record logical due time, authoritative effect application and observer arrival. Test ordered deadlines with a fixed seed and with CPU load. |
+| Independent instances | Enter multiple private spaces with the same scripted input. Verify isolation, progress after reconnect, teardown and that work in one space does not delay others beyond the measured budget. |
+| Persistence and load | Repeat fixed movement and combat inputs while performing durable quest and inventory writes. Compare p50, p95, p99 and max latency along with completion order, CPU, memory and throughput. |
+
+The decision remains open. Compare the current implementation with a conventional owner per region or instance, a standalone ECS, and a hybrid. For each, profile the densities at which a periodic scan, a deadline queue, or buckets pay off. Include cancellation after instance transfer, rescheduling, repeatable simultaneous-event order and bounded catch-up. Hold behavior tests and workloads constant. Record a choice only after the load, latency, determinism and migration comparisons. An injectable monotonic clock and explicit event order are shared requirements for the experiment.

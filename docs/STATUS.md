@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Simulation research
+
+The verified GF client inventory identifies cooked resource families and confirms a 200 ms requested timer in a locally rendered cooldown widget. The production Rust loopback baseline measures transport and movement forwarding with one and two encrypted clients. Native client timing, internal combat deadline overshoot and multi-instance scaling remain open. No scheduler or entity backend has been selected. [Research notes and fixtures](SIMULATION_RESEARCH.md)
+
 ## Rust DataCenter extraction
 
 The installed GF `115.02` DataCenter SHA-256 matched the verified target below. The full export of revision `387463` contains 651 distinct sheet names, 27,356 sheet occurrences, 15,969,023 element occurrences and 58,154,661 attributes. The aggregate totals include the root. Every unclassified attribute resolved to a string candidate in this file. The raw type codes are available for further interpretation.

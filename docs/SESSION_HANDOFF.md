@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Simulation architecture evidence (2026-12-03)
+
+The verified GF client inventory now covers cooked package, script and movie families. Fresh decompilation of the Party Window ticker and cooldown widget matches the retained output. The UI requests a 200 ms observer interval, which is specific to display updates. The public research notes describe the current Rust ownership, scheduling paths and the evidence required before choosing a backend. [Simulation research](SIMULATION_RESEARCH.md)
+
+Three Release encrypted loopback trials per scenario collected 120 samples each. Idle ping p95 was 164–169 µs, movement followed by ping was 253–285 µs, and movement received by a second local client was 188–218 µs. The archived static evidence and probe sources remain local. Next measure scheduled and actual dispatch in production combat and independent instances, and capture GF desktop playback separately. The architecture decision is open. [Timing fixtures](SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)
+
 ## Gameplay Fidelity v3 DataCenter formats, incremental builds and source audit (2026-12-03)
 
 The CLI exports full or selective lossless XML, loads versioned MessagePack catalogs, projects independent tables with a bounded worker pool and reuses verified results. An unchanged source reuses the whole catalog. With changed input, the JSON tables are reprojected and the packer reuses unchanged binary tables by checksum. The synthetic pipeline changed an item level and verified 26 of 28 tables were reused while the runtime loaded the new value. [CLI architecture](ARCHITECTURE.md#runtime-catalog-generation)

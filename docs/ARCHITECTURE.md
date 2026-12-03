@@ -143,6 +143,8 @@ tera-server-emulator/
 
 ## World and Persistence Ownership
 
+The Rust scheduling and ownership baseline, GF evidence boundaries and candidate workloads are recorded in the [simulation research notes](SIMULATION_RESEARCH.md).
+
 - `GameServer` composes the same packet handlers and SQLite stores for the server executable and encrypted TCP tests. The dispatcher gates handlers by session phase.
 - `ClientSession` serializes gameplay packets, targeted GM commands, and delayed skill completions. A skill completion belongs to the action and zone visit that started it. Failed encrypted writes close the connection so subsequent packets cannot use an advanced cipher stream.
 - `WorldManager` holds the reservation for a selected character through topology loads, and separately publishes zone presence after the loading acknowledgement. Returning to the lobby or disconnecting removes zone presence, saves the character snapshot, and releases the reservation. Party membership changes are serialized with their notifications.

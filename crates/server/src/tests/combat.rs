@@ -55,12 +55,13 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     );
     client.expect(opcode::S_ACTION_END).await;
 
-    for remaining in [500, 0] {
+    // Warrior RE follows combat/stamina.tsv: 1,500 maximum, 10 % per one-second tick.
+    for remaining in [1000, 500, 0] {
         client.send(cast(20_100)).await;
         let update = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
         assert_eq!(
             (update.Current, update.Max, update.Diff),
-            (remaining, 1000, -500)
+            (remaining, 1500, -500)
         );
         client.expect(opcode::S_ACTION_STAGE).await;
         client.expect(opcode::S_ACTION_END).await;
@@ -77,7 +78,7 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     client.expect(opcode::S_ACTION_STAGE).await;
     client.expect(opcode::S_ACTION_END).await;
     let recovery = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
-    assert_eq!((recovery.Current, recovery.Diff), (75, 75));
+    assert_eq!((recovery.Current, recovery.Diff), (150, 150));
     drop(client);
     server.await.unwrap();
 }

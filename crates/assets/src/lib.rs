@@ -213,6 +213,69 @@ pub fn level_adjust(kind: &str, enemy: &str) -> LevelAdjust {
         .unwrap_or_else(|| panic!("combat/level_adjust.tsv lacks {kind}/{enemy}"))
 }
 
+/// Class resource pool (`combat/stamina.tsv`): Warrior and Lancer RE, Archer focus, and the
+/// resources other classes build in combat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClassResource {
+    pub max: i32,
+    /// Recovery tick in milliseconds.
+    pub tick_ms: u64,
+    /// Fraction of `max` recovered per tick; negative rates decay a resource built by skills.
+    pub recovery_normal: f64,
+    pub recovery_low: f64,
+}
+
+impl ClassResource {
+    /// Amount restored per tick; zero for resources that skills generate.
+    pub fn recovery_per_tick(&self) -> i32 {
+        if self.recovery_normal > 0.0 {
+            (f64::from(self.max) * self.recovery_normal).round_ties_even() as i32
+        } else {
+            0
+        }
+    }
+
+    /// Value of a fresh pool: full for regenerating resources, empty for generated ones.
+    pub fn initial(&self) -> i32 {
+        if self.recovery_normal > 0.0 {
+            self.max
+        } else {
+            0
+        }
+    }
+}
+
+/// Resource pool of a class at a level. Classes without a `Stamina` entry, or below the level
+/// that unlocks a dynamic maximum, have none.
+pub fn class_resource(class: i32, level: i32) -> Option<ClassResource> {
+    static TABLE: OnceLock<HashMap<i32, Vec<(i32, ClassResource)>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table: HashMap<i32, Vec<(i32, ClassResource)>> = HashMap::new();
+        for row in rows(table!("combat/stamina.tsv")) {
+            table.entry(row.get(0)).or_default().push((
+                row.get(2),
+                ClassResource {
+                    max: row.get(3),
+                    tick_ms: row.get(4),
+                    recovery_normal: row.get(5),
+                    recovery_low: row.get(6),
+                },
+            ));
+        }
+        for rows in table.values_mut() {
+            rows.sort_by_key(|(from, _)| *from);
+        }
+        table
+    });
+    table
+        .get(&class)?
+        .iter()
+        .rev()
+        .find(|(from, _)| *from <= level)
+        .map(|(_, resource)| *resource)
+        .filter(|resource| resource.max > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,5 +297,17 @@ mod tests {
         assert_eq!(constant("type_attack_const"), 100_000.0);
         assert_eq!(npc_critical(0, 0).critical_resist, 180.0);
         assert!(level_adjust("critical", "weak").pve > 0.0);
+    }
+
+    #[test]
+    fn class_resources_follow_level_and_class() {
+        let warrior = class_resource(0, 1).unwrap();
+        assert_eq!((warrior.max, warrior.initial()), (1500, 1500));
+        assert_eq!(warrior.recovery_per_tick(), 150);
+        assert!(class_resource(4, 65).is_none(), "sorcerer has no pool");
+        assert!(class_resource(9, 9).is_none(), "gunner unlocks at level 10");
+        let gunner = class_resource(9, 20).unwrap();
+        assert_eq!((gunner.max, gunner.initial()), (1220, 0));
+        assert_eq!(class_resource(9, 65).unwrap().max, 1500);
     }
 }

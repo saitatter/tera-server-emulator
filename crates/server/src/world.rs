@@ -2,7 +2,7 @@
 use crate::merchant::Merchant;
 use crate::{
     actors,
-    combat::{self, CombatState},
+    combat::CombatState,
     companions,
     dialog::Dialogs,
     gathering::Gathering,
@@ -539,8 +539,8 @@ impl Visit {
             Alive: vitals.hp > 0,
             Condition: 120,
             ConditionMax: 120,
-            Stamina: self.combat.re(),
-            StaminaMax: combat::MAX_RE,
+            Stamina: self.stamina().0,
+            StaminaMax: self.stamina().1,
             ItemLevel: self.stat_inputs.item_level,
             ItemLevelInventory: self.stat_inputs.item_level,
             AdventureCoins: 1000,
@@ -559,8 +559,8 @@ impl Visit {
             frame(opcode::S_GUARD_PK_POLICY, &[1])?,
             self.build_stat_update().encode()?,
             S_PLAYER_CHANGE_STAMINA {
-                Current: self.combat.re(),
-                Max: combat::MAX_RE,
+                Current: self.stamina().0,
+                Max: self.stamina().1,
                 ..Default::default()
             }
             .encode()?,
@@ -856,6 +856,17 @@ impl Visit {
             .encode()?,
         );
         Ok(frames)
+    }
+
+    /// Class resource pool at the current level (`combat/stamina.tsv`).
+    pub fn class_resource(&self) -> Option<tera_assets::ClassResource> {
+        let c = self.character();
+        tera_assets::class_resource(c.Class, c.Level)
+    }
+
+    /// Current and maximum class resource.
+    pub fn stamina(&self) -> (i32, i32) {
+        self.combat.stamina(self.class_resource())
     }
 
     pub fn template_id(&self) -> u32 {

@@ -29,10 +29,6 @@ use crate::{
 };
 
 const SKILL_TEMPLATE_MASK: u64 = 0x0FFF_FFFF;
-pub(crate) const MAX_RE: i32 = 1_000;
-const RE_RECOVERY_DELAY: Duration = Duration::from_secs(1);
-const RE_RECOVERY_PER_TICK: i32 = 75;
-const EVASIVE_ROLL: u32 = 20_100;
 const SKIRMISH_RUNNING: u32 = 9_020_100;
 const SKIRMISH_ABNORMALITY: u32 = 90_300;
 
@@ -43,7 +39,9 @@ pub struct CombatState {
     active_skill: Option<ActiveSkill>,
     pending_hits: Vec<PendingHit>,
     pending_self_buff: Option<(u32, tokio::time::Instant)>,
-    re_recovery: Option<(i32, tokio::time::Instant)>,
+    /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
+    stamina: Option<i32>,
+    stamina_due: Option<tokio::time::Instant>,
     in_combat: bool,
     last_combat_at: Option<tokio::time::Instant>,
     next_action_id: u32,
@@ -112,8 +110,12 @@ struct ActiveSkill {
 }
 
 impl CombatState {
-    pub fn re(&self) -> i32 {
-        self.re_recovery.map_or(MAX_RE, |(value, _)| value)
+    /// Current and maximum class resource for `pool`.
+    pub fn stamina(&self, pool: Option<tera_assets::ClassResource>) -> (i32, i32) {
+        pool.map_or((0, 0), |pool| {
+            let current = self.stamina.unwrap_or_else(|| pool.initial());
+            (current.clamp(0, pool.max), pool.max)
+        })
     }
 
     pub fn in_combat(&self) -> bool {
@@ -133,7 +135,7 @@ impl CombatState {
             hit,
             stance,
             self.pending_self_buff.map(|(_, due)| due),
-            self.re_recovery.map(|(_, due)| due),
+            self.stamina_due,
         ]
         .into_iter()
         .flatten()
@@ -141,10 +143,10 @@ impl CombatState {
     }
 }
 
-fn re_frame(previous: i32, current: i32) -> io::Result<Vec<u8>> {
+fn stamina_frame(previous: i32, current: i32, max: i32) -> io::Result<Vec<u8>> {
     S_PLAYER_CHANGE_STAMINA {
         Current: current,
-        Max: MAX_RE,
+        Max: max,
         Diff: current - previous,
         ..Default::default()
     }
@@ -195,17 +197,23 @@ pub async fn tick(
     let now = tokio::time::Instant::now();
     let mut frames = Vec::new();
 
-    if let Some((previous, due)) = visit.combat.re_recovery
+    if let Some(due) = visit.combat.stamina_due
         && due <= now
     {
+        let pool = visit.class_resource();
+        let (previous, max) = visit.stamina();
+        let per_tick = pool.map_or(0, |pool| pool.recovery_per_tick());
         let current = if visit.vitals().hp > 0 {
-            (previous + RE_RECOVERY_PER_TICK).min(MAX_RE)
+            (previous + per_tick).min(max)
         } else {
             previous
         };
-        visit.combat.re_recovery = (current < MAX_RE).then_some((current, now + RE_RECOVERY_DELAY));
+        visit.combat.stamina = Some(current);
+        visit.combat.stamina_due = pool
+            .filter(|_| current < max && per_tick > 0)
+            .map(|pool| now + Duration::from_millis(pool.tick_ms.max(1)));
         if current != previous {
-            frames.push(re_frame(previous, current)?);
+            frames.push(stamina_frame(previous, current, max)?);
         }
     }
     if let Some((action_id, due)) = visit.combat.pending_self_buff
@@ -934,11 +942,10 @@ async fn play_skill(
         .combat
         .player_skill(template_id, player_skill_id)
         .cloned();
-    let warrior_roll = visit.character().Class == 0
-        && player_skill_id == EVASIVE_ROLL
-        && skill_info.as_ref().is_some_and(|skill| {
-            skill.stamina_cost.is_some() || (skill.moves_caster && skill.is_non_damaging)
-        });
+    // Non-damaging evasive movement (rolls, dashes) does not enter the combat stance.
+    let evasive = skill_info.as_ref().is_some_and(|skill| {
+        skill.is_non_damaging && (skill.stamina_cost.is_some() || skill.moves_caster)
+    });
     let cooldown_info = catalog
         .combat
         .skill_cooldown(template_id, player_skill_id)
@@ -952,11 +959,10 @@ async fn play_skill(
     let stamina_cost = skill_info
         .as_ref()
         .and_then(|skill| skill.stamina_cost)
-        // Older GF catalogs did not project the Warrior roll's native RE cost.
-        .unwrap_or(if warrior_roll { 500 } else { 0 })
+        .unwrap_or(0)
         .max(0);
-    let re = visit.combat.re();
-    if mp_cost > vitals.mp || stamina_cost > re {
+    let (stamina, stamina_max) = visit.stamina();
+    if mp_cost > vitals.mp || (stamina_cost > 0 && (stamina_max == 0 || stamina_cost > stamina)) {
         return Ok(vec![
             S_CANNOT_START_SKILL {
                 SkillId: encode_action_skill_id(player_skill_id),
@@ -1036,10 +1042,16 @@ async fn play_skill(
         frames.extend(visit.apply_vitals(updated)?);
     }
     if stamina_cost > 0 {
-        let remaining = re - stamina_cost;
-        visit.combat.re_recovery =
-            Some((remaining, tokio::time::Instant::now() + RE_RECOVERY_DELAY));
-        frames.push(re_frame(re, remaining)?);
+        let remaining = stamina - stamina_cost;
+        visit.combat.stamina = Some(remaining);
+        if visit.combat.stamina_due.is_none()
+            && let Some(pool) = visit.class_resource()
+            && pool.recovery_per_tick() > 0
+        {
+            visit.combat.stamina_due =
+                Some(tokio::time::Instant::now() + Duration::from_millis(pool.tick_ms.max(1)));
+        }
+        frames.push(stamina_frame(stamina, remaining, stamina_max)?);
     }
 
     let (_, current_xyz) = visit.location();
@@ -1073,10 +1085,10 @@ async fn play_skill(
 
     let skirmish =
         player_skill_id == SKIRMISH_RUNNING && visit.character().Race == 3 && skill_info.is_some();
-    if !skirmish && !warrior_roll {
+    if !skirmish && !evasive {
         visit.combat.last_combat_at = Some(tokio::time::Instant::now());
     }
-    if !skirmish && !warrior_roll && !visit.combat.in_combat {
+    if !skirmish && !evasive && !visit.combat.in_combat {
         visit.combat.in_combat = true;
         let stance = S_USER_STATUS {
             GameId: visit.game_id(),

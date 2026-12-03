@@ -2,7 +2,7 @@
 
 ## Damage formula research, Rust progress and C# retirement start (2026-12-03)
 
-Local static analysis of the historical server reconstructed the damage pipeline order: critical chance, basic power, critical power, combined physical and magical power, defence and post-damage adjustments. GF revision `387463` ships skill coefficients (`totalAtk`, `physicalFactor`, `magicalFactor`, `skillDamageType`, `ignoreDefence`), area attack coefficients and NPC `Stat` attack and defence. Base user stats and the world combat constants are stripped from GF `UserData` and `WorldData`. The current Rust formula in `stats.rs` uses none of these inputs. The next step is a pure damage engine fed by GF data plus a gitignored local balance overlay. The research notes stay local.
+The damage pipeline order is critical chance, basic power, critical power, combined physical and magical power, defence and post-damage adjustments. GF revision `387463` ships skill coefficients (`totalAtk`, `physicalFactor`, `magicalFactor`, `skillDamageType`, `ignoreDefence`), area attack coefficients and NPC `Stat` attack and defence. Base user stats and the world combat constants are stripped from GF `UserData` and `WorldData`; curated tables in `assets/game` supply them.
 
 `cargo run -p tera-codegen -- progress` replaces the C# progress generator. It reports, per system, implemented opcodes against all GF `115.02` opcodes and the known fields in implemented packets. `Unk*` fields and `pad<N>` gaps count as unknown. Totals are 221 of 2,144 in-scope opcodes and 1,335 of 1,431 known fields, with eight anti-cheat and telemetry opcodes excluded. CI runs it with `--check`. [Progress by system](../README.md#progress-by-system)
 

@@ -1,6 +1,6 @@
 # TERA Online — Offline & LAN Server Emulator (`GF 115.02` x64)
 
-A clean-room, open-source **TERA Online** PC server emulator and custom launcher being ported from **C# (.NET 9)** to **Rust** with a **GPUI** launcher, targeting the final official PC client (**Gameforge EU `115.02` x64**).
+An open-source **TERA Online** PC server emulator and custom launcher being ported from **C# (.NET 9)** to **Rust** with a **GPUI** launcher, targeting the final official PC client (**Gameforge EU `115.02` x64**). The code is original. Curated gameplay tables in `assets/game` hold balance data that the client DataCenter does not ship, taken from publicly available TERA datasheets.
 
 Run the unmodified `TERA.exe` client locally or over LAN with native Bluehole/Pike stream cipher cryptography, typed binary packet serialization, a dependency-free `WM_COPYDATA` launcher, and automated .NET and Rust test suites.
 
@@ -272,7 +272,7 @@ See [Local gameplay rules](docs/ARCHITECTURE.md#local-gameplay-rules) for the co
 * [Architecture](docs/ARCHITECTURE.md): Solution layout and implementation rules.
 * [Roadmap](ROADMAP.md): Phased milestones from login to world gameplay.
 * [Agent Guidelines](AGENTS.md): Working instructions, evidence discipline, and commit conventions.
-* [Contributing](CONTRIBUTING.md): Clean-room AGPL-3.0 and Conventional Commits guidelines.
+* [Contributing](CONTRIBUTING.md): AGPL-3.0, data policy and Conventional Commits guidelines.
 
 ## License
 

@@ -2,11 +2,12 @@
 
 Thank you for your interest in contributing to **tera-server-emulator**.
 
-## License & Clean-Room Policy
+## License & Data Policy
 
 - All contributions are licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)).
 - Every source file should carry the header `// SPDX-License-Identifier: AGPL-3.0-only`.
-- Do **not** commit copyrighted game files (`TERA.exe`, `DataCenter_Final_*.dat`, `.gpk`/`.pak` assets, decrypted dumps, or proprietary server binaries).
+- Do **not** commit game files (`TERA.exe`, `DataCenter_Final_*.dat`, `.gpk`/`.pak` assets, decrypted dumps, or server binaries).
+- Gameplay tables the client DataCenter does not ship belong in `assets/game` as compact, curated TSV files regenerated with `tera-codegen datasheets`. Do not commit raw datasheet XML.
 
 ## Commit Convention
 

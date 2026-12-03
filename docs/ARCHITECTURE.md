@@ -133,7 +133,7 @@ tera-server-emulator/
 │   └── Tera.Protocol.Tests/  # xUnit tests (UTF-16LE offsets, linked arrays, OpcodeMap, handshake packets)
 ├── docs/                     # SESSION_HANDOFF, STATUS, PROTOCOL, ARCHITECTURE
 ├── AGENTS.md                 # Agent collaboration, evidence discipline, and semantic commit rules
-├── CONTRIBUTING.md           # Clean-room AGPL-3.0 contribution guide
+├── CONTRIBUTING.md           # AGPL-3.0 contribution and data guide
 └── ROADMAP.md                # Phased implementation milestones
 ```
 

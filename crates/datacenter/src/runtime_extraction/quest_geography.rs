@@ -7,7 +7,7 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{Document, Element, QuestPosition, Value};
+use crate::{Document, Element, QuestArea, QuestPosition, Value};
 
 use super::{
     fields,
@@ -31,20 +31,46 @@ pub(super) enum Unresolved {
     InvalidFence,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ContinentSource {
+    Tracker,
+    UniqueHuntingZone,
+    ChannelingContinent,
+    PegasusArrival,
+}
+
 pub(super) struct Geography<'a> {
     doc: &'a Document,
     continents: HashMap<i32, BTreeSet<i32>>,
+    channeling: HashMap<i32, BTreeSet<i32>>,
     territories: HashMap<(i32, i32), Option<Element<'a>>>,
+    pegasus_markers: HashMap<i32, Vec<QuestPosition>>,
 }
 
 impl<'a> Geography<'a> {
     pub(super) fn read(doc: &'a Document) -> io::Result<Self> {
         let mut continents = HashMap::<_, BTreeSet<_>>::new();
+        let mut channeling = HashMap::<_, BTreeSet<_>>::new();
         for sheet in sheets(doc, "ContinentData")? {
             for continent in Node::new(doc, sheet).named_children("Continent")? {
                 let Some(zone) = continent.number::<i32>("id")?.filter(|&id| id > 0) else {
                     continue;
                 };
+                let aliases = continent.value("inChannelingContinent")?;
+                let aliases: Option<BTreeSet<_>> = aliases
+                    .split(',')
+                    .map(|value| {
+                        value
+                            .trim()
+                            .parse::<i32>()
+                            .ok()
+                            .filter(|&id| id > 0 && id != zone)
+                    })
+                    .collect();
+                if let Some(aliases) = aliases {
+                    channeling.entry(zone).or_default().extend(aliases);
+                }
                 for hunting in continent.named_children("HuntingZone")? {
                     if let Some(id) = hunting.number::<i32>("id")?.filter(|&id| id > 0) {
                         continents.entry(id).or_default().insert(zone);
@@ -87,18 +113,44 @@ impl<'a> Geography<'a> {
                 }
             }
         }
+        let mut pegasus_markers = HashMap::<_, Vec<_>>::new();
+        for sheet in sheets(doc, "NewWorldMapData")? {
+            for world in Node::new(doc, sheet).named_children("World")? {
+                for guard in world.named_children("Guard")? {
+                    for section in guard.named_children("Section")? {
+                        for marker in section.named_children("Npc")? {
+                            if marker.value("type")? != "MARKER_PEGASUS" {
+                                continue;
+                            }
+                            let Some(zone) =
+                                marker.number::<i32>("continentId")?.filter(|&id| id > 0)
+                            else {
+                                continue;
+                            };
+                            if let Some(marker) = position(zone, &marker.value("pos")?) {
+                                pegasus_markers.entry(zone).or_default().push(marker);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Ok(Self {
             doc,
             continents,
+            channeling,
             territories,
+            pegasus_markers,
         })
     }
 
     pub(super) fn resolve(
         &self,
-        body: Node<'a>,
-        header: Node<'a>,
-    ) -> io::Result<Result<Area, Unresolved>> {
+        task: Node<'a>,
+        tasks: &[Node<'a>],
+    ) -> io::Result<Result<(Area, ContinentSource), Unresolved>> {
+        let body = task.child("Body")?;
+        let header = task.child("Header")?;
         let target = body.text("목표지역")?;
         let Some((hunting_zone, territory_id)) =
             pair::<i32, i32>(&target).filter(|&(zone, id)| zone > 0 && id > 0)
@@ -125,8 +177,24 @@ impl<'a> Geography<'a> {
                 _ => return Ok(Err(Unresolved::InvalidTrackerContinent)),
             },
         };
-        let zone_id = match continent(self.continents.get(&hunting_zone), tracker_zone) {
-            Ok(id) => id,
+        let candidates = self.continents.get(&hunting_zone);
+        let selection = continent(candidates, tracker_zone, self.channeling.get(&tracker_zone));
+        let (zone_id, via) = match selection {
+            Ok(selection) => selection,
+            Err(Unresolved::TrackerContinentMismatch) => {
+                let Some(&zone) = candidates
+                    .filter(|zones| zones.len() == 1)
+                    .and_then(BTreeSet::first)
+                else {
+                    return Ok(Err(Unresolved::TrackerContinentMismatch));
+                };
+                if !self.pegasus_markers.contains_key(&zone)
+                    || !self.arrival_delivery(task, tasks, hunting_zone, zone)?
+                {
+                    return Ok(Err(Unresolved::TrackerContinentMismatch));
+                }
+                (zone, ContinentSource::PegasusArrival)
+            }
             Err(reason) => return Ok(Err(reason)),
         };
         if !matches!(
@@ -145,20 +213,89 @@ impl<'a> Geography<'a> {
                 fence.push(point);
             }
         }
-        Ok(area(zone_id, territory_id, fence).ok_or(Unresolved::InvalidFence))
+        let Some(area) = area(zone_id, territory_id, fence) else {
+            return Ok(Err(Unresolved::InvalidFence));
+        };
+        if via == ContinentSource::PegasusArrival && !self.contains_pegasus(&area) {
+            return Ok(Err(Unresolved::TrackerContinentMismatch));
+        }
+        Ok(Ok((area, via)))
+    }
+
+    fn arrival_delivery(
+        &self,
+        task: Node<'a>,
+        tasks: &[Node<'a>],
+        hunting_zone: i32,
+        zone: i32,
+    ) -> io::Result<bool> {
+        let id = task.number::<i32>("id")?.unwrap_or(0);
+        let next = task.child("Header")?.number_at("다음Task")?;
+        if next <= id {
+            return Ok(false);
+        }
+        for &candidate in tasks {
+            if candidate.number::<i32>("id")? != Some(next) {
+                continue;
+            }
+            let header = candidate.child("Header")?;
+            if header.text("이름")? != "아이템전달Task" {
+                return Ok(false);
+            }
+            let tracker = header.number_at("ContinentId")?;
+            let recipient = candidate.child("Body")?.text("대상NPC지정")?;
+            return Ok(pair::<i32, i32>(&recipient)
+                .is_some_and(|(hunt, npc)| hunt == hunting_zone && npc > 0)
+                && (tracker == zone
+                    || self
+                        .channeling
+                        .get(&tracker)
+                        .is_some_and(|zones| zones.contains(&zone))));
+        }
+        Ok(false)
+    }
+
+    fn contains_pegasus(&self, area: &Area) -> bool {
+        let polygon = QuestArea::new(
+            area.zone_id,
+            area.territory_id,
+            area.fence.iter().map(|point| (point.x, point.y)).collect(),
+            area.min_z,
+            area.max_z,
+        );
+        self.pegasus_markers[&area.zone_id]
+            .iter()
+            .any(|marker| polygon.contains((marker.zone_id, [marker.x, marker.y, marker.z])))
     }
 }
 
-fn continent(continents: Option<&BTreeSet<i32>>, tracker_zone: i32) -> Result<i32, Unresolved> {
+fn continent(
+    continents: Option<&BTreeSet<i32>>,
+    tracker_zone: i32,
+    channeling: Option<&BTreeSet<i32>>,
+) -> Result<(i32, ContinentSource), Unresolved> {
     let continents = continents.ok_or(Unresolved::MissingContinent)?;
     if tracker_zone > 0 {
-        return continents
-            .contains(&tracker_zone)
-            .then_some(tracker_zone)
-            .ok_or(Unresolved::TrackerContinentMismatch);
+        if continents.contains(&tracker_zone) {
+            return Ok((tracker_zone, ContinentSource::Tracker));
+        }
+        if let Some(channeling) = channeling {
+            let mut matching = continents.intersection(channeling);
+            if let Some(&zone) = matching.next() {
+                return if matching.next().is_none() {
+                    Ok((zone, ContinentSource::ChannelingContinent))
+                } else {
+                    Err(Unresolved::AmbiguousContinent)
+                };
+            }
+        }
+        return Err(Unresolved::TrackerContinentMismatch);
     }
     if continents.len() == 1 {
-        Ok(*continents.first().expect("one continent"))
+        Ok((
+            *continents.first().expect("one continent"),
+            ContinentSource::UniqueHuntingZone,
+        ))
     } else {
         Err(Unresolved::AmbiguousContinent)
     }
@@ -198,14 +335,28 @@ mod tests {
     fn resolves_only_a_compatible_continent_and_non_degenerate_polygon() {
         let singleton = BTreeSet::from([5]);
         let shared = BTreeSet::from([5, 9827]);
-        assert_eq!(continent(Some(&singleton), 0), Ok(5));
-        assert_eq!(continent(Some(&shared), 9827), Ok(9827));
         assert_eq!(
-            continent(Some(&shared), 7002),
+            continent(Some(&singleton), 0, None),
+            Ok((5, ContinentSource::UniqueHuntingZone))
+        );
+        assert_eq!(
+            continent(Some(&shared), 9827, None),
+            Ok((9827, ContinentSource::Tracker))
+        );
+        assert_eq!(
+            continent(Some(&shared), 1, Some(&singleton)),
+            Ok((5, ContinentSource::ChannelingContinent))
+        );
+        assert_eq!(
+            continent(Some(&shared), 1, Some(&shared)),
+            Err(Unresolved::AmbiguousContinent)
+        );
+        assert_eq!(
+            continent(Some(&shared), 7002, None),
             Err(Unresolved::TrackerContinentMismatch)
         );
         assert_eq!(
-            continent(Some(&shared), 0),
+            continent(Some(&shared), 0, None),
             Err(Unresolved::AmbiguousContinent)
         );
         let point = |(x, y, z)| QuestPosition {

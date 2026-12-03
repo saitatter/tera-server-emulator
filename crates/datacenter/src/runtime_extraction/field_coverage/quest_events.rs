@@ -8,7 +8,7 @@ use crate::{Document, QuestPosition, cache::read_json};
 
 use super::{
     super::{
-        quest_geography::{Geography, Unresolved},
+        quest_geography::{ContinentSource, Geography, Unresolved},
         quests::{Node, pair, position},
         sheets,
     },
@@ -35,6 +35,7 @@ struct EventReport {
 #[derive(Serialize)]
 struct MovementReport {
     resolved: usize,
+    resolved_by: BTreeMap<ContinentSource, usize>,
     unresolved: BTreeMap<Unresolved, usize>,
     records: BTreeMap<String, MovementResolution>,
 }
@@ -45,6 +46,7 @@ enum MovementResolution {
     Resolved {
         zone_id: i32,
         territory_id: i32,
+        via: ContinentSource,
     },
     Unresolved {
         reason: Unresolved,
@@ -79,6 +81,7 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
     let geography = Geography::read(doc)?;
     let mut movement_resolution = MovementReport {
         resolved: 0,
+        resolved_by: BTreeMap::new(),
         unresolved: BTreeMap::new(),
         records: BTreeMap::new(),
     };
@@ -95,7 +98,8 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
         }
     }
     for (id, quest) in by_quest {
-        for task in quest.child("Tasks")?.named_children("Task")? {
+        let task_nodes = quest.child("Tasks")?.named_children("Task")?;
+        for &task in &task_nodes {
             let Some(task_id) = task.number("id")?.filter(|&id: &i32| id > 0) else {
                 continue;
             };
@@ -110,10 +114,11 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
                     let target = pair::<i32, i32>(&value);
                     let valid = target.is_some_and(|(zone, territory)| zone > 0 && territory > 0);
                     movement.insert(key, [tracker, payload(body, "목표지역", valid)?], false);
-                    let result = match geography.resolve(body, header)? {
-                        Ok(area) => MovementResolution::Resolved {
+                    let result = match geography.resolve(task, &task_nodes)? {
+                        Ok((area, via)) => MovementResolution::Resolved {
                             zone_id: area.zone_id,
                             territory_id: area.territory_id,
+                            via,
                         },
                         Err(reason) => MovementResolution::Unresolved {
                             reason,
@@ -160,7 +165,10 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
 
     for resolution in movement_resolution.records.values() {
         match resolution {
-            MovementResolution::Resolved { .. } => movement_resolution.resolved += 1,
+            MovementResolution::Resolved { via, .. } => {
+                movement_resolution.resolved += 1;
+                *movement_resolution.resolved_by.entry(*via).or_default() += 1;
+            }
             MovementResolution::Unresolved { reason, .. } => {
                 *movement_resolution.unresolved.entry(*reason).or_default() += 1;
             }

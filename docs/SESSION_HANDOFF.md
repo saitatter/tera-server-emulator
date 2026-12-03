@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Gameplay Fidelity v3 Velika movement and channeling zones (2026-12-03)
+
+GF `ContinentData.inChannelingContinent` resolves nine tracker conflicts to a unique destination world. Four have supported terrain-relative fences and five remain blocked by absolute fence heights. The Velika arrival for `59911:5` resolves separately. Its authored target contains a Pegasus map marker in zone `7005` and the following delivery points to the same hunting zone. The merged catalog projects 390 of 443 movement tasks, with 41 remaining tracker conflicts, five missing territories, five absolute-height fences and two timed tasks. [Movement projection](ARCHITECTURE.md#runtime-catalog-generation)
+
+Encrypted probes confirmed that the same coordinates leave `59911` at task 5 in zone `5` and advance it to task 6 on polygon entry in zone `7005`. The zone `7005` probe also checked outside and above the fence. An independent native-catalog run advanced `17202` from task 2 to 3 through the channeling relation. The probes started from disposable saves. Native Pegasus travel and delivery of the two items in `59911:6` remain separate parts of the Velika quest path. [Protocol evidence](PROTOCOL.md#gameplay-fidelity-evidence)
+
+The five missing territory IDs are absent from all GF `TerritoryData` sheets. Regeneration changed only five quest tasks and their coverage and integrity metadata. Formatting, Rust workspace build, Clippy, all 60 Rust tests, the .NET build and all 71 .NET tests passed.
+
 ## Gameplay Fidelity v3 native movement territories (2026-12-03)
 
 The GF `387463` catalog now projects 385 of 443 movement tasks by resolving the quest target pair through `TerritoryData` and `ContinentData`. The unresolved report records 51 tracker-zone conflicts, five missing territory records and two timed objectives. The existing `59904` area is preserved. The projected height uses the previous tutorial allowance of 230 units below the fence and 200 above it. [Resolution rules](ARCHITECTURE.md#runtime-catalog-generation)

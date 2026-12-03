@@ -63,7 +63,7 @@ impl<'a> Node<'a> {
             .map(Option::unwrap_or_default)
     }
 
-    fn value(self, key: &str) -> io::Result<String> {
+    pub(super) fn value(self, key: &str) -> io::Result<String> {
         let attrs = fields(self.doc, self.element)?;
         Ok(match attrs.value(key) {
             Some(Value::Text(s)) => s.clone(),
@@ -300,7 +300,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<BTreeMap<i32, Quest>> {
     Ok(quests)
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
     fn resolve_string(&self, reference: &str) -> Option<String> {
         let id = reference
             .strip_prefix("@quest:")?
@@ -310,7 +310,7 @@ impl Reader<'_> {
         self.strings.get(&id).cloned()
     }
 
-    fn quest(&self, sheet: Node<'_>, quest_id: i32) -> io::Result<Quest> {
+    fn quest(&self, sheet: Node<'a>, quest_id: i32) -> io::Result<Quest> {
         let header = sheet.child("Header")?;
         let start = header.child("발생조건")?;
         let mut explicit_start = false;
@@ -328,9 +328,10 @@ impl Reader<'_> {
             .map(Vec::as_slice)
             .unwrap_or_default();
         let mut tasks = Vec::new();
-        for node in sheet.child("Tasks")?.named_children("Task")? {
+        let task_nodes = sheet.child("Tasks")?.named_children("Task")?;
+        for &node in &task_nodes {
             if let Some(id) = node.number("id")?.filter(|&id| id > 0) {
-                tasks.push(self.task(node, id)?);
+                tasks.push(self.task(node, id, &task_nodes)?);
             }
         }
         tasks.sort_by_key(|task| task.id);
@@ -384,7 +385,7 @@ impl Reader<'_> {
         })
     }
 
-    fn task(&self, node: Node<'_>, id: i32) -> io::Result<Task> {
+    fn task(&self, node: Node<'a>, id: i32, task_nodes: &[Node<'a>]) -> io::Result<Task> {
         let header = node.child("Header")?;
         let body = node.child("Body")?;
         let next = header.text("다음Task")?;
@@ -407,7 +408,10 @@ impl Reader<'_> {
         };
         let name = header.text("이름")?;
         let area = if name == "PC이동Task" {
-            self.geography.resolve(body, header)?.ok()
+            self.geography
+                .resolve(node, task_nodes)?
+                .ok()
+                .map(|(area, _)| area)
         } else {
             None
         };

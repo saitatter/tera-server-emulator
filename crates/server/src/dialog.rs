@@ -701,7 +701,8 @@ pub async fn dispatch(
                     }
                 }
                 Choice::Accept(quest_id) => {
-                    if accept_quest(db.clone(), &catalog, visit, quest_id, dialog.npc).await? {
+                    if accept_quest(db.clone(), &catalog, visit, quest_id, Some(dialog.npc)).await?
+                    {
                         frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
                         let changes =
                             territory::apply(db.clone(), catalog.clone(), visit, None).await?;
@@ -901,16 +902,17 @@ fn dialog_reward(quest: &JournalQuest, class: i32, level: i32) -> DialogRewardEn
     }
 }
 
-async fn accept_quest(
+/// Accepts a quest from its start NPC, or from a share when `contact` is `None`.
+pub(crate) async fn accept_quest(
     db: Database,
     catalog: &RuntimeCatalog,
     visit: &Visit,
     quest_id: i32,
-    contact: QuestNpc,
+    contact: Option<QuestNpc>,
 ) -> io::Result<bool> {
     let Some(quest) = catalog
         .quest(quest_id)
-        .filter(|quest| quest.start_npc == Some(contact))
+        .filter(|quest| contact.is_none_or(|contact| quest.start_npc == Some(contact)))
     else {
         return Ok(false);
     };

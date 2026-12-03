@@ -15,13 +15,13 @@ Write and maintain all project documentation in English, as explicitly requested
 
 `main` is the clean source-only publication branch under **GNU AGPL-3.0**. Keep game binaries, raw extracted client assets, `DataCenter` dumps, packet captures, SQLite databases, local filesystem paths, and any third-party proprietary server references out of Git. Store machine-specific paths and local-only notes exclusively in gitignored files (e.g., `docs/LOCAL_NOTES.md`).
 
-Goal: make the final official **TERA Online PC** client (**Gameforge EU `115.02` x64**) playable with an open-source local/LAN server emulator written in **Rust**, with **GPUI** for the Windows launcher. The existing .NET solution is the behavior and interoperability baseline during the port.
+Goal: make the final official **TERA Online PC** client (**Gameforge EU `115.02` x64**) playable with an open-source local/LAN server emulator written in **Rust**, with **GPUI** for the Windows launcher. The C# solution was retired after the Rust port; Rust is the only implementation.
 
 ## Environment and configuration
 
 - Configure the local GF `115.02` client path via `--client` or `TERA_CLIENT_EXE`, and the client DataCenter path via `TERA_DATACENTER_PATH` (default relative fallback: `client/S1Game/S1Data/DataCenter_Final_EUR.dat`).
 - Keep machine-specific paths and local-only research notes in the gitignored `docs/LOCAL_NOTES.md`; never commit absolute local paths or proprietary server references to tracked files.
-- .NET SDK: `.NET 9.0` (`dotnet --list-sdks`).
+- Rust toolchain: 1.93 or later (`rustc --version`).
 
 Use the `reverse-engineer-anything` skill for shipped binary analysis when needed. Do not spawn agents unless the user or an applicable skill explicitly asks for delegation.
 
@@ -34,12 +34,12 @@ Use the `reverse-engineer-anything` skill for shipped binary analysis when neede
 
 ## Implementation route
 
-- Solution: `TeraServerEmulator.sln` (.NET 9, C#, nullable enabled, zero warnings policy).
-- Projects: `src/Tera.Crypto`, `src/Tera.Protocol`, `src/Tera.Server`, `src/Tera.Launcher`, `tests/Tera.Crypto.Tests`, `tests/Tera.Protocol.Tests`.
-- **No hardcoded integer opcodes in server handlers**: always register opcodes by canonical name in `OpcodeMap` (`C_CHECK_VERSION`, `C_LOGIN_ARBITER`, etc.) and resolve them by name or strongly-typed packet classes.
+- Workspace: `Cargo.toml` (Rust 2024 edition, `cargo clippy -D warnings` policy).
+- Crates: `crates/assets`, `crates/codegen`, `crates/crypto`, `crates/database`, `crates/datacenter`, `crates/launcher`, `crates/portal`, `crates/protocol`, `crates/server`.
+- **No hardcoded integer opcodes in server handlers**: always register opcodes by canonical name in `crates/server/src/handlers.rs` (`C_CHECK_VERSION`, `C_LOGIN_ARBITER`, etc.) and use the schema-generated packet types.
 - **No legacy or data-migration code before the first release**: change persistence schemas freely and reset local `data/` instead of writing migration shims.
-- **Headless tests first**: run `dotnet test` to verify crypto, serialization, opcode maps, and protocol flows before requesting a live client test.
-- **Never launch GUI executables (`TERA.exe` / `Tera.Launcher`) from agent background sessions**: processes started in the agent's non-interactive session do not display their window on the user's desktop. Start only headless servers (`Tera.Server`, `Tera.Portal`) and let the user run `Tera.Launcher` from their desktop PowerShell.
+- **Headless tests first**: run `cargo test --workspace --locked` to verify crypto, serialization, opcode maps, and protocol flows before requesting a live client test.
+- **Never launch GUI executables (`TERA.exe` / `tera-launcher`) from agent background sessions**: processes started in the agent's non-interactive session do not display their window on the user's desktop. Start only headless servers (`tera-server`, `tera-portal`) and let the user run `tera-launcher` from their desktop PowerShell.
 
 ## Mandatory Agent Collaboration & Synchronization Rule
 
@@ -47,7 +47,7 @@ Until the server emulator implementation is complete:
 - **10-Minute Git Sync Cycle**: During active work (once a remote `origin` is configured), check for remote changes every **10 minutes** with `git fetch origin` and integrate upstream changes cleanly. For repository owner `saitatter`, commit and push verified changes **directly to `main`** without creating a separate PR. Other contributors push to feature branches and open/update a PR targeting `main`.
 - **Semantic Commit Name Convention**: All git commits MUST strictly use the Semantic Commit / Conventional Commits format (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, etc.) with an optional scope and a clear imperative description (e.g., `feat(protocol): add GF 115.02 login packets`, `fix(crypto): set expanded_key[0] to 128 in Pike cipher`, `docs(handoff): record first live handshake`).
 - **Contributors & Branch Protection**: Force pushes (`git push --force`) are strictly prohibited on `main`. Owner `saitatter` works and pushes directly on `main` (no separate PRs required); other contributors must contribute via feature branches and Pull Requests (PRs).
-- **Never Overwrite or Lose Progress**: Always rebase cleanly, verify `dotnet build` and `dotnet test`, and never perform destructive resets. Keep documentation in English and keep all evidence updated.
+- **Never Overwrite or Lose Progress**: Always rebase cleanly, verify `cargo build --workspace` and `cargo test --workspace`, and never perform destructive resets. Keep documentation in English and keep all evidence updated.
 
 ## Known gaps
 

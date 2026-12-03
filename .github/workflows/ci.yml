@@ -24,43 +24,14 @@ jobs:
         run: cargo test -p tera-datacenter --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-  build-and-test:
-    name: Build & Test (.NET 9)
+  protocol-progress:
+    name: Protocol progress
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup .NET 9
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '9.0.x'
-
-      - name: Restore dependencies
-        run: dotnet restore TeraServerEmulator.sln
-
-      - name: Build solution (zero warnings)
-        run: dotnet build TeraServerEmulator.sln --no-restore -warnaserror
-
-      - name: Run tests
-        run: dotnet test TeraServerEmulator.sln --no-build --verbosity normal
-
-  codegen-check:
-    name: Codegen and Protocol Progress
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup .NET 9
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '9.0.x'
-
-      - name: Run Tera.Codegen (C# opcodes and packets)
-        run: dotnet run --project tools/Tera.Codegen -- all
-
-      - name: Check Rust protocol progress
+      - name: Check generated protocol progress
         run: cargo run --locked -p tera-codegen -- progress --check
 
       - name: Publish protocol progress in the run summary
@@ -71,14 +42,3 @@ jobs:
           $source = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_SHA"
           $body = $report.Groups[1].Value -replace '\]\((docs/[^)]+|ROADMAP\.md)\)', ('](' + $source + '/${1})')
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Value "## GF 115.02 protocol progress`n`n$body"
-
-      - name: Check generated diff
-        shell: pwsh
-        run: |
-          $status = git status --porcelain src/Tera.Protocol/Generated
-          if ($status) {
-            Write-Host "Generated C# files are out of date. Run 'dotnet run --project tools/Tera.Codegen -- all' and commit the changes:"
-            Write-Host $status
-            git --no-pager diff -- src/Tera.Protocol/Generated
-            exit 1
-          }

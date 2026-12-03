@@ -1620,6 +1620,7 @@ mod tests {
                 displayed: Default::default(),
                 companion: None,
                 displayed_companions: Default::default(),
+                pending_quest_share: None,
                 visible_npcs: registry.npcs.keys().copied().collect(),
             },
         );

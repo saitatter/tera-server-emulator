@@ -23,6 +23,6 @@ All commits must follow **Conventional Commits** (`type(scope): imperative summa
 ## Workflow
 
 1. Format Rust changes with the official `cargo fmt --all` command. CI checks the formatted workspace and runs Clippy.
-2. Run `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`. Verify changes against the .NET 9 baseline with `dotnet build` and `dotnet test`.
+2. Run `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 3. Keep all documentation and code comments in English.
 4. Repository owner (`saitatter`) commits directly on `main`. External contributors should open Pull Requests targeting `main`. Force pushes to `main` are prohibited.

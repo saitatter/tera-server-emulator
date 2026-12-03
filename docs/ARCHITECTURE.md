@@ -1,6 +1,6 @@
 # Architecture
 
-**tera-server-emulator** is a modular **.NET 9 (C#)** solution organized by responsibility so networking, cryptography, protocol serialization, launcher IPC, and game logic stay cleanly decoupled.
+**tera-server-emulator** is a modular **Rust** workspace organized by responsibility so networking, cryptography, protocol serialization, launcher IPC, and game logic stay cleanly decoupled.
 
 ## Rust workspace
 
@@ -67,7 +67,7 @@ An NPC attack without a usable authored range can derive its scalar reach from i
 
 The catalog also writes `npcs.tsv`, `spawns.tsv` and `ambient_npcs.json`. The NPC table combines `NpcData` stats, shapes and quest phase fields with localized names from `StrSheet_Npc`. Standard spawn coordinates come from `StrSheet_NpcLoc` and `StrSheet_NpcLocManual`. The manifest counts standard spawns whose NPC template is missing.
 
-Ambient placement follows the existing territory projection. A compact, terrain-relative triangular fence supplies the spawn center, a nearby standard spawn identifies the continent and the NPC's authored direction supplies the packed heading. Patrol points use binary32 fused interpolation to match the verified .NET baseline. Idle noncombat NPCs follow same-zone waypoints in catalog order. Patrol speed and pause are emulator defaults. [Reference interpolation](https://github.com/dotnet/runtime/blob/v9.0.10/src/libraries/System.Private.CoreLib/src/System/Runtime/Intrinsics/VectorMath.cs#L704-L709)
+Ambient placement follows the existing territory projection. A compact, terrain-relative triangular fence supplies the spawn center, a nearby standard spawn identifies the continent and the NPC's authored direction supplies the packed heading. Patrol points use binary32 fused interpolation to match the former .NET baseline. Idle noncombat NPCs follow same-zone waypoints in catalog order. Patrol speed and pause are emulator defaults. [Reference interpolation](https://github.com/dotnet/runtime/blob/v9.0.10/src/libraries/System.Private.CoreLib/src/System/Runtime/Intrinsics/VectorMath.cs#L704-L709)
 
 The world-content overlay can supply an `npcPatrols` entry with `npc`, `zoneId` and ordered XYZ `points` when coordinates are missing from the catalog. Moving villagers use their current position for dialog range. An `npcPerceptions` entry can enable `passiveCaution` for a non-aggressive creature with an authored alert radius.
 
@@ -117,20 +117,14 @@ The server replaces the JSON report at startup, every 30 seconds and at graceful
 
 Set `TERA_TRACE_WORK_TRAVEL=1` before starting the Rust server to emit a `[WorkTravel]` log line for a player departure script followed by a topology load in the same work-object response. The line contains the script ID, destination zone and monotonic interval in microseconds between the completed socket writes. With the GPUI launcher, the server log is `data/rust_server.log`. The client presentation requires desktop observation.
 
-## Solution Layout
+## Workspace Layout
 
 ```text
 tera-server-emulator/
-├── src/
-│   ├── Tera.Crypto/          # Clean-room SHA-0, 128-byte key utils, Pike stream cipher, session crypto
-│   ├── Tera.DataCenter/      # DataCenter reader & Catalog/ (Cache, Extraction, Skills/Items/World/AmbientNpcs)
-│   ├── Tera.Database/        # SQLite stores (Characters, Quests, Friends, Settings, Inventory/{Broker,Services})
-│   ├── Tera.Protocol/        # PacketReader/Writer, OpcodeMap, typed GF 115.02 packet definitions
-│   ├── Tera.Server/          # Session/, WorldHooks, Handlers/{World,Combat,Inventory,Quests}, Dispatching/
-│   └── Tera.Launcher/        # Native Avalonia UI launcher + WM_COPYDATA IPC + Protobuf ServerList encoder
-├── tests/
-│   ├── Tera.Crypto.Tests/    # xUnit tests (FIPS 180 SHA-0, Pike keystream vectors, session roundtrip)
-│   └── Tera.Protocol.Tests/  # xUnit tests (UTF-16LE offsets, linked arrays, OpcodeMap, handshake packets)
+├── assets/game/              # Curated gameplay tables (TSV) embedded by tera-assets
+├── assets/protocol/          # GF 115.02 opcode map
+├── crates/                   # assets, codegen, crypto, database, datacenter, launcher, portal, protocol, server
+├── schemas/                  # Packet schemas compiled into tera-protocol
 ├── docs/                     # SESSION_HANDOFF, STATUS, PROTOCOL, ARCHITECTURE
 ├── AGENTS.md                 # Agent collaboration, evidence discipline, and semantic commit rules
 ├── CONTRIBUTING.md           # AGPL-3.0 contribution and data guide
@@ -139,10 +133,10 @@ tera-server-emulator/
 
 ## Design Rules
 
-1. **No hardcoded integer opcodes in handlers:** Register opcodes in `OpcodeMap` and dispatch by canonical packet name or typed packet definition.
-2. **Typed packet records:** Every client/server packet lives in `Tera.Protocol.Packets` with explicit `Decode` / `Encode` methods and unit tests.
-3. **Zero external dependencies in core protocol & launcher:** `Tera.Crypto`, `Tera.Protocol`, and `Tera.Launcher` rely only on the .NET 9 BCL.
-4. **Headless-first testing:** Every crypto primitive, wire encoder/decoder, and handler flow must be covered by `dotnet test` before live client verification.
+1. **No hardcoded integer opcodes in handlers:** Register requests by canonical name in `crates/server/src/handlers.rs`; the registry checks each opcode against its packet type at compile time.
+2. **Schema-generated packets:** Every packet layout lives in `schemas/*.prot` and compiles into typed Rust codecs with round-trip fixtures.
+3. **Data over code:** Gameplay values come from the DataCenter catalog or `assets/game` tables, not literals in handlers.
+4. **Headless-first testing:** Every crypto primitive, wire encoder/decoder, and handler flow must be covered by `cargo test` before live client verification.
 
 ## World and Persistence Ownership
 

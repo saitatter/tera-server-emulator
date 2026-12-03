@@ -48,6 +48,11 @@ type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
 type EventGuidePacket = RawPacket<{ opcode::C_EVENT_GUIDE }>;
 type AchievementListPacket = RawPacket<{ opcode::C_REQUEST_ACHIEVEMENT_LIST }>;
 type SkillLearnListPacket = RawPacket<{ opcode::C_SKILL_LEARN_LIST }>;
+type StoreProductsPacket = RawPacket<{ opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIST }>;
+type FacialPacket = RawPacket<{ opcode::C_FACIAL_ATTACHMENT }>;
+type SerenGuidePacket = RawPacket<{ opcode::C_REQUEST_SEREN_GUIDE }>;
+type VillageInfoPacket = RawPacket<{ opcode::C_REQUEST_RET_VILLAGE_INFO }>;
+type ProjectileHitPacket = RawPacket<{ opcode::C_HIT_USER_PROJECTILE }>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
@@ -72,6 +77,8 @@ pub enum Handler {
     System,
     Lobby,
     Handshake,
+    /// Requests that need no reply.
+    Ignore,
 }
 
 macro_rules! register {
@@ -147,6 +154,8 @@ impl Registry {
             C_CANCEL_QUEST => C_CANCEL_QUEST => Journal,
             C_TOGGLE_TASK_INFO_WINDOW => C_TOGGLE_TASK_INFO_WINDOW => Journal,
             C_SKILL_LEARN_REQUEST => C_SKILL_LEARN_REQUEST => Journal,
+            C_REQUEST_SHARE_QUEST => C_REQUEST_SHARE_QUEST => Journal,
+            C_ANS_QUEST_SHARE => C_ANS_QUEST_SHARE => Journal,
             C_CREST_APPLY => C_CREST_APPLY => Services,
             C_CREST_APPLY_LIST => C_CREST_APPLY_LIST => Services,
             C_CREST_DISAPPLY_ALL => C_CREST_DISAPPLY_ALL => Services,
@@ -161,6 +170,7 @@ impl Registry {
             C_EVENT_GUIDE => EventGuidePacket => Services,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,
+            C_REQUEST_INGAMESTORE_PRODUCT_LIST => StoreProductsPacket => Services,
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,
@@ -197,6 +207,13 @@ impl Registry {
             C_REQUEST_GAMESTAT_PING => GameStatPingPacket => Handshake,
             C_GUARD_PK_POLICY => GuardPolicyPacket => Handshake,
             C_SERVER_TIME => ServerTimePacket => Handshake,
+            // Accepted without a reply: appearance attachments, the Seren guide and village
+            // return details need no server state, and projectile hits are resolved by the
+            // server's own collision checks.
+            C_FACIAL_ATTACHMENT => FacialPacket => Ignore,
+            C_REQUEST_SEREN_GUIDE => SerenGuidePacket => Ignore,
+            C_REQUEST_RET_VILLAGE_INFO => VillageInfoPacket => Ignore,
+            C_HIT_USER_PROJECTILE => ProjectileHitPacket => Ignore,
         }
     }
 

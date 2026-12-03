@@ -204,6 +204,13 @@ pub async fn dispatch(
         }
         opcode::C_REQUEST_RIGHT_ITEM_LIST => Ok(vec![S_RIGHT_ITEM_LIST::default().encode()?]),
         opcode::C_EVENT_GUIDE => Ok(vec![event_guide(unix_days())?]),
+        // The local server sells nothing in the native store, so the catalog is empty.
+        opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIST => Ok(vec![
+            S_INGAMESHOP_CATEGORY_BEGIN::default().encode()?,
+            S_INGAMESHOP_CATEGORY_END::default().encode()?,
+            S_INGAMESHOP_PRODUCT_BEGIN::default().encode()?,
+            S_INGAMESHOP_PRODUCT_END::default().encode()?,
+        ]),
         opcode::C_REQUEST_ACHIEVEMENT_LIST => Ok(vec![achievements(db, &catalog, visit).await?]),
         opcode::C_SKILL_LEARN_LIST => {
             let character = visit.character();

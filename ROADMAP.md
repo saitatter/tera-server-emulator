@@ -15,8 +15,10 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Generate Rust request-route coverage against the C# baseline for the README, opcode registry, and GitHub Actions summary. [Progress by system](README.md#progress-by-system)
 - [x] Replace the C# progress generator with `cargo run -p tera-codegen -- progress`. It reports per-system opcode coverage against all GF opcodes and unknown fields per implemented packet, and CI checks it with `--check`.
 - [x] Port the playtime, simple-tip, right-item list, event guide and flying-location requests to Rust. Remove the C# `Tera.Portal`, which the Rust portal replaces.
-- [ ] Port the remaining C#-only requests: achievement list, skill learn list, quest sharing, native store product list and projectile hit reports. Add an explicit ignore list for no-op requests.
-- [ ] Reach GPUI launcher multibox parity, replace the C# benchmarks, then remove the remaining .NET projects.
+- [x] Port the achievement list, skill learn list, quest sharing and the empty native store catalog. Register appearance, guide, village-info and projectile-hit requests as explicitly ignored.
+- [x] Remove the C# solution, tests, tools and benchmarks. CI runs only the Rust workspace and the protocol progress check.
+- [ ] Port the encrypted combat-deadline benchmark client to Rust; the C# client was removed with the solution.
+- [ ] Send the share prompt to party members for `C_REQUEST_SHARE_QUEST`; like the former C# handler, Rust only records the pending share.
 - [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.
 - [x] Create and list a character against SQLite through the encrypted Rust server.
 - [x] Port the basic world session through character selection, topology acknowledgement, spawn, movement persistence, and return to lobby.

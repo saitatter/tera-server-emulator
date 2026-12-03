@@ -31,6 +31,8 @@ pub struct Player {
     pub companion: Option<S_SPAWN_NPC>,
     pub displayed_companions: BTreeMap<i32, u64>,
     pub visible_npcs: HashSet<u64>,
+    /// Quest another player in the same space offered to share.
+    pub pending_quest_share: Option<i32>,
 }
 
 pub enum WorkEvent {

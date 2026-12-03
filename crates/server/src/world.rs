@@ -239,6 +239,7 @@ impl Visit {
                 displayed: Default::default(),
                 companion: None,
                 displayed_companions: Default::default(),
+                pending_quest_share: None,
                 visible_npcs: Default::default(),
             },
         );
@@ -617,6 +618,36 @@ impl Visit {
                 let _ = peer.work_mailbox.try_send(message);
             }
         }
+    }
+
+    /// Offers a quest to every other player in this space; returns how many received it.
+    pub fn share_quest(&self, quest_id: i32) -> usize {
+        let mut online = self.online.lock().unwrap();
+        let Some(sharer) = online.players.get(&self.character().Id).cloned() else {
+            return 0;
+        };
+        let peers: Vec<i32> = online
+            .players
+            .values()
+            .filter(|peer| peer.id != sharer.id && online.same_space(peer, &sharer))
+            .map(|peer| peer.id)
+            .collect();
+        for id in &peers {
+            if let Some(peer) = online.players.get_mut(id) {
+                peer.pending_quest_share = Some(quest_id);
+            }
+        }
+        peers.len()
+    }
+
+    /// Removes and returns the quest shared with this player.
+    pub fn take_quest_share(&self) -> Option<i32> {
+        self.online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.character().Id)
+            .and_then(|player| player.pending_quest_share.take())
     }
 
     pub fn set_action_position(&mut self, xyz: [f32; 3], heading: i16) {

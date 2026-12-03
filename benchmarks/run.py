@@ -23,7 +23,7 @@ args = parser.parse_args()
 with tempfile.TemporaryDirectory() as temp:
     exe = str(pathlib.Path(temp) / ("crypto.exe" if platform.system() == "Windows" else "crypto"))
     print(platform.platform(), platform.processor())
-    print(run("rustc", "--version").strip(), run("dotnet", "--version").strip())
+    print(run("rustc", "--version").strip())
     command = ["rustc", "--edition=2024", "-O", "benchmarks/crypto.rs", "-o", exe]
     def compile_rust(*flags):
         subprocess.check_call(command + list(flags), cwd=root)
@@ -44,15 +44,12 @@ with tempfile.TemporaryDirectory() as temp:
         subprocess.check_call(["llvm-profdata", "merge", "-o", str(merged), *map(str, profile.glob("*.profraw"))])
         compile_rust(*native_flags, "-C", f"profile-use={merged}")
         variants["Rust native LTO PGO"] = parse(run(exe))
-    project = "benchmarks/csharp/CryptoBench.csproj"
-    subprocess.check_call(["dotnet", "build", project, "-c", "Release", "--nologo"], cwd=root)
-    cs = parse(run("dotnet", "benchmarks/csharp/bin/Release/net9.0/CryptoBench.dll"))
-    variants["C# .NET 10"] = parse(run("dotnet", "benchmarks/csharp/bin/Release/net10.0/CryptoBench.dll"))
-    print("| Workload | Bytes | Variant | Median ns/op | .NET 9 / variant |")
+    baseline_name = "Rust portable"
+    baseline = variants[baseline_name]
+    print(f"| Workload | Bytes | Variant | Median ns/op | {baseline_name} / variant |")
     print("|---|---:|---|---:|---:|")
-    for key in cs:
-        c = statistics.median(cs[key])
-        print(f"| {key[0]} | {key[1]} | C# .NET 9 | {c*1e9:.1f} | 1.00x |")
+    for key in baseline:
+        b = statistics.median(baseline[key])
         for name, results in variants.items():
             r = statistics.median(results[key])
-            print(f"| {key[0]} | {key[1]} | {name} | {r*1e9:.1f} | {c/r:.2f}x |")
+            print(f"| {key[0]} | {key[1]} | {name} | {r*1e9:.1f} | {b/r:.2f}x |")

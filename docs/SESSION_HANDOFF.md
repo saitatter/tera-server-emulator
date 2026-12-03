@@ -1,5 +1,13 @@
 # Session Handoff
 
+## C# retirement and curated gameplay tables (2026-12-03)
+
+The repository is Rust-only. All 105 former C# request routes are registered in Rust: the achievement list, skill learn list, quest sharing and the empty native store catalog were the last ones, and appearance, guide, village-info and projectile-hit requests are explicitly ignored. The C# solution, tests, tools and benchmarks were removed, and CI runs only the Rust workspace and the protocol progress check. The encrypted combat-deadline benchmark client needs a Rust port.
+
+`tera-codegen datasheets --input <Datasheet directory>` writes compact TSV tables to `assets/game`, and `tera-assets` embeds them. The damage engine, class HP and MP and level experience use them. A new character's HP and MP therefore follow the class tables, so desktop saves keep their stored values until the next level-up or recalculation. Regenerate the local catalog (format 8) so skills carry hit power. [Gameplay tables](../assets/game/README.md)
+
+Rust formatting, workspace build, Clippy and all 77 Rust tests passed. Desktop verification of damage, HP and MP, experience and the ported routes is pending.
+
 ## Damage formula research, Rust progress and C# retirement start (2026-12-03)
 
 The damage pipeline order is critical chance, basic power, critical power, combined physical and magical power, defence and post-damage adjustments. GF revision `387463` ships skill coefficients (`totalAtk`, `physicalFactor`, `magicalFactor`, `skillDamageType`, `ignoreDefence`), area attack coefficients and NPC `Stat` attack and defence. Base user stats and the world combat constants are stripped from GF `UserData` and `WorldData`; curated tables in `assets/game` supply them.

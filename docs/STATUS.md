@@ -1,6 +1,6 @@
 # Research & Implementation Status
 
-The generated [Progress by System](../README.md#progress-by-system) table compares Rust and C# request routes. The [opcode registry](OPCODE_REGISTRY.md) lists C# requests still missing in Rust and records which opcodes have shared schemas.
+The generated [Progress by System](../README.md#progress-by-system) table reports implemented GF opcodes and known packet fields per system. The [opcode registry](OPCODE_REGISTRY.md) lists every opcode and unknown field.
 
 ## Stepstone skill and interaction follow-up
 
@@ -117,15 +117,15 @@ Rust incoming routes are declared in `crates/server/src/handlers.rs` through one
 
 | Component | Status | Notes |
 | :--- | :--- | :--- |
-| `Tera.Crypto` | Verified | SHA-0 matches FIPS 180 vectors; Pike cipher matches known keystream vectors; bidirectional session crypto tested (7/7 tests). |
-| `Tera.Launcher` | Verified (Build + IPC) | Native Avalonia UI desktop launcher (Arborea cyan/gold theme) with release changelog, server probe, 1–4 client multiboxing (per-PID `WM_COPYDATA` IPC + mutex release + window tiling), GM Console, and live IPC logs. |
-| `Tera.Server` (Transport & Lobby) | Verified (Live) | Encrypted handshake, `C_CHECK_VERSION`, `C_LOGIN_ARBITER`, character creation/selection/deletion, and world entry (`S_LOGIN`, `S_LOAD_TOPO`, `S_SPAWN_ME`). |
-| `Tera.DataCenter` | Verified (Local Artifact) | Decrypts `DataCenter_Final_EUR.dat` v387463 and caches 102 skill sets, 25,979 NPCs, 42,002 spawns, 2,591 quests, and 1,337 curated shop items (`VIPShop` + `StyleShopItemList`). The task reader recognized 3,082 single-NPC visit tasks and 980 kill tasks without unsupported conditions. |
-| `Tera.Database` | Verified (Unit + Headless) | Tests cover account slot limits, logout snapshots, inventory capacity, persisted equipment, per-objective quest counters, and atomic quest turn-in rewards. Existing local SQLite data loaded at startup. |
-| `Tera.Protocol` | Verified (Unit + Live) | 2,156 GF `115.02` opcodes registered and 199 with routes/send sites. Live traces confirm NPC contact, dialog events and selections, bag drag, collection, and the web shop request. Headless coverage includes inventory sort, shop contract replies, skill cooldowns, per-NPC marker updates, crests, tooltips, item level, blocklist enforcement, and native party contracts/leader transfer. |
+| `tera-crypto` | Verified | SHA-0 matches FIPS 180 vectors; the Pike cipher matches known keystream vectors; bidirectional session crypto is tested. |
+| `tera-launcher` | Verified (Build) | GPUI desktop launcher with server control, multiboxing, GM console and logs. Desktop IPC verification is pending. |
+| `tera-server` | Verified (Headless) | Encrypted handshake, lobby, world entry, combat with the skill damage engine, quests, inventory and social systems over encrypted loopback. All former C# request routes are registered. |
+| `tera-datacenter` | Verified (Local Artifact) | Decrypts `DataCenter_Final_EUR.dat` v387463, extracts it losslessly and builds the runtime catalog (format 8). |
+| `tera-database` | Verified (Unit + Headless) | SQLite persistence for characters, inventory, quests and services; class HP and MP come from `assets/game`. |
+| `tera-protocol` | Verified (Unit + Live) | 2,156 GF `115.02` opcodes and schema-generated codecs. |
 | World Session Lifecycle | Verified (Headless) | Single character reservation, visibility after topology acknowledgement, same-zone reload, position validation, lobby return, party cleanup, and disconnect persistence. |
 | Gameplay Systems (Combat, Loot, Quests, Social) | Verified (Partial Headless) | Encrypted loopback tests cover damage, NPC chase, viewer-scoped death/respawn, player death and revive, equipment persistence, contested loot, objective-specific quest progression, and quest marker coordinates. Official-client gameplay verification is pending. |
-| `tera-portal` (Rust) | Scaffolded | Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`. The C# `Tera.Portal` was removed on 2026-12-03. |
+| `tera-portal` | Scaffolded | Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`. |
 
 ## Gameplay Fidelity Audit
 

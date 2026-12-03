@@ -267,6 +267,38 @@ pub async fn dispatch(
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
+    if code == opcode::C_REQUEST_SHARE_QUEST {
+        let Ok(request) = C_REQUEST_SHARE_QUEST::decode(packet) else {
+            return Ok(Vec::new());
+        };
+        let active = with_database(db, move |db| {
+            Ok::<_, io::Error>(
+                db.quest_journal(owner)
+                    .map_err(io::Error::other)?
+                    .into_iter()
+                    .any(|quest| quest.id == request.QuestId && !quest.completed),
+            )
+        })
+        .await?;
+        if active {
+            visit.share_quest(request.QuestId);
+        }
+        return Ok(Vec::new());
+    }
+    if code == opcode::C_ANS_QUEST_SHARE {
+        let Ok(answer) = C_ANS_QUEST_SHARE::decode(packet) else {
+            return Ok(Vec::new());
+        };
+        let Some(quest_id) = visit.take_quest_share() else {
+            return Ok(Vec::new());
+        };
+        if answer.Accept
+            && crate::dialog::accept_quest(db.clone(), &catalog, visit, quest_id, None).await?
+        {
+            return refresh(db, catalog, visit).await;
+        }
+        return Ok(Vec::new());
+    }
     if code == opcode::C_SKILL_LEARN_REQUEST {
         let Ok(request) = C_SKILL_LEARN_REQUEST::decode(packet) else {
             return Ok(Vec::new());

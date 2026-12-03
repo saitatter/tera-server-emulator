@@ -234,7 +234,7 @@ fn world(
     };
     tsv(
         &table,
-        "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start",
+        "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize",
         |[
             zone,
             template,
@@ -250,12 +250,21 @@ fn world(
             hide_task,
             exp,
             hide_at_start,
+            attack,
+            defence,
+            size,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
             number::<i32>("shape", shape)?;
             number::<i32>("level", level)?;
             number::<i64>("HP", hp)?;
+            if !number::<f32>("attack", attack)?.is_finite()
+                || !number::<f32>("defence", defence)?.is_finite()
+                || number::<u8>("size", size)? > 2
+            {
+                return Err(invalid("invalid NPC combat stats"));
+            }
             if !number::<f32>("scale", scale)?.is_finite()
                 || !matches!(villager, "0" | "1")
                 || !matches!(hide_at_start, "0" | "1")

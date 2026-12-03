@@ -27,6 +27,9 @@ struct Template {
     hide_quest: i32,
     hide_task: i32,
     exp: i32,
+    attack: f32,
+    defence: f32,
+    size: u8,
 }
 
 impl Template {
@@ -125,13 +128,13 @@ impl WorldNpcs {
         let mut npcs = BufWriter::new(File::create_new(directory.join("npcs.tsv"))?);
         writeln!(
             npcs,
-            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize",
         )?;
         for (&(zone, template_id), npc) in &self.templates {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -142,6 +145,9 @@ impl WorldNpcs {
                 npc.hide_quest,
                 npc.hide_task,
                 npc.exp,
+                npc.attack,
+                npc.defence,
+                npc.size,
             )?;
         }
         npcs.flush()?;
@@ -226,6 +232,9 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     level: stat.integer("level", 1).max(1),
                     max_hp: stat.integer("maxHp", 1000).max(1),
                     exp: stat.integer("exp", 0).max(0),
+                    attack: non_negative(stat.float("atk", 0.0)),
+                    defence: non_negative(stat.float("def", 0.0)),
+                    size: crate::combat::NpcSize::parse(attrs.text("size")).code(),
                     name,
                     appear_quest: attrs.integer("appearQuestId", 0),
                     appear_task: attrs.integer("appearQuestTaskId", 0),
@@ -400,6 +409,14 @@ fn ambient_placements(
             patrol_points: if critter { patrol.clone() } else { Vec::new() },
         })
         .collect())
+}
+
+fn non_negative(value: f32) -> f32 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    }
 }
 
 #[cfg(test)]

@@ -6,8 +6,8 @@ use std::{
 };
 
 use crate::{
-    Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SkillAnimSeq, SkillArea,
-    SkillImpact,
+    DamageType, Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SkillAnimSeq,
+    SkillArea, SkillImpact,
     combat::{NpcAttackFallbacks, NpcSkillGroup},
 };
 
@@ -183,7 +183,12 @@ pub(super) fn valid_radius(radius: f32) -> bool {
     radius.is_finite() && radius > 0.0 && radius <= 10_000.0
 }
 
-fn read_impacts(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<Vec<SkillImpact>> {
+fn read_impacts(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+    total_atk: f64,
+) -> io::Result<Vec<SkillImpact>> {
     let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
         return Ok(Vec::new());
     };
@@ -207,6 +212,7 @@ fn read_impacts(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<Vec
                 continue;
             }
             let angle = attrs.float("rangeAngle", 360.0);
+            let effect = fields(doc, first_child(doc, Some(area), "Effect")?)?;
             let area = SkillArea {
                 radius,
                 angle: if angle > 0.0 && angle <= 360.0 {
@@ -216,6 +222,7 @@ fn read_impacts(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<Vec
                 },
                 offset: finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0),
                 max_targets: attrs.integer("maxCount", 0).clamp(0, 64),
+                atk: finite(effect.float("atk", 0.0), 0.0).max(0.0),
             };
             let areas = timings.entry(delay).or_default();
             if !areas.contains(&area) {
@@ -227,6 +234,10 @@ fn read_impacts(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<Vec
         .into_iter()
         .map(|(delay_ms, areas)| SkillImpact {
             delay_ms,
+            power: areas
+                .iter()
+                .map(|area| hit_power(total_atk, area.atk))
+                .fold(0.0, f64::max),
             areas,
             damage_multiplier: 1.0,
         })
@@ -255,7 +266,8 @@ fn player(
         0
     };
     let stages = read_stages(doc, action, rate)?;
-    let impacts = read_impacts(doc, skill, rate)?;
+    let total_atk = total_atk(attrs);
+    let impacts = read_impacts(doc, skill, rate, total_atk)?;
     // Keep the first authored area if multiple areas have the same maximum radius.
     let largest_area = impacts
         .iter()
@@ -302,6 +314,8 @@ fn player(
         physical_factor: factor("physicalFactor"),
         magical_factor: factor("magicalFactor"),
         critical_chance_basis_points: 2500,
+        total_atk,
+        damage_type: DamageType::parse(attrs.text("skillDamageType")),
         impacts,
         stage_durations_ms: stages.durations_ms,
         stage_anim_seqs: stages.animations,
@@ -372,7 +386,8 @@ fn npc(
         return Ok(None);
     }
     let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 4500);
-    let impacts = read_impacts(doc, skill, rate)?;
+    let total_atk = total_atk(attrs);
+    let impacts = read_impacts(doc, skill, rate, total_atk)?;
     let hit = impacts.first().map_or(0, |impact| impact.delay_ms);
     let hit_delay_ms = if hit > 0 {
         hit.clamp(250, 300.max(duration - 100))
@@ -396,6 +411,7 @@ fn npc(
         hit_delay_ms: hit_delay_ms as u64,
         attack_range: range.clamp(1.0, 10_000.0),
         damage_multiplier: 1.0,
+        total_atk,
         impacts,
         root_motion_distance: stages.root_motion(),
         anim_seqs: stages.animations.into_iter().next().unwrap_or_default(),
@@ -404,6 +420,27 @@ fn npc(
             range: authored_range <= 0.0 && area_range <= 0.0,
         },
     }))
+}
+
+fn total_atk(attrs: &Attributes) -> f64 {
+    attrs
+        .text("totalAtk")
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(0.0)
+}
+
+/// Area power as the reference server stores it: a share of `totalAtk` when the authored
+/// `Effect@atk` lies in `[0, 1]` and `totalAtk` is positive, otherwise the raw value.
+pub(crate) fn hit_power(total_atk: f64, atk: f32) -> f64 {
+    let atk = f64::from(atk);
+    if total_atk > 0.0 && (0.0..=1.0).contains(&atk) {
+        total_atk * atk
+    } else {
+        atk
+    }
 }
 
 pub(super) fn impact_reach(impacts: &[SkillImpact]) -> f32 {

@@ -19,8 +19,8 @@ pub use cache::{
     QuestWorkObject, RuntimeCatalog, ShopCatalogItem, WorkNpcSpawn, WorkOutcome,
 };
 pub use combat::{
-    CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, LootRule, NpcAttackFallbacks,
-    NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcSpawn, NpcTemplate, PlayerSkill,
+    CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAttackFallbacks,
+    NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcSize, NpcSpawn, NpcTemplate, PlayerSkill,
     ProjectileSpec, SkillAnimSeq, SkillArea, SkillImpact,
 };
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};

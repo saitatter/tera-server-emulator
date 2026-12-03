@@ -18,6 +18,7 @@ pub enum PlayerReason {
     MissingStageDurations,
     MissingAttackRange,
     EstimatedEvadeDistance,
+    EstimatedDamage,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]

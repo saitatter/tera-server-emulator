@@ -3,6 +3,7 @@ mod actors;
 mod combat;
 mod companions;
 mod consumables;
+mod damage;
 mod dialog;
 mod enchanting;
 mod fallbacks;

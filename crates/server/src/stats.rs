@@ -89,6 +89,15 @@ pub(crate) struct IncomingStats {
 }
 
 impl IncomingStats {
+    /// Endurance from active abnormalities.
+    pub fn endurance_bonus(&self) -> i32 {
+        let now = tokio::time::Instant::now();
+        self.endurance
+            .iter()
+            .filter(|(until, _)| *until > now)
+            .fold(0_i32, |total, &(_, delta)| total.saturating_add(delta))
+    }
+
     pub fn damage(&self, level: i32, damage: i64) -> i64 {
         let level = i64::from(level.max(1));
         let now = tokio::time::Instant::now();

@@ -18,6 +18,10 @@ pub struct SkillImpact {
     pub damage_multiplier: f32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub areas: Vec<SkillArea>,
+    /// Hit power of the strongest area at this time: `totalAtk × Effect@atk` when the share
+    /// is in `[0, 1]` and the skill has a positive `totalAtk`, otherwise the raw `Effect@atk`.
+    #[serde(default)]
+    pub power: f64,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
@@ -30,6 +34,9 @@ pub struct SkillArea {
     pub offset: f32,
     #[serde(default)]
     pub max_targets: i32,
+    /// Authored `Effect@atk`: the share of the skill's `totalAtk` dealt by this area.
+    #[serde(default)]
+    pub atk: f32,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -108,6 +115,12 @@ pub struct PlayerSkill {
     pub magical_factor: f32,
     #[serde(default = "default_crit_bp")]
     pub critical_chance_basis_points: u32,
+    /// Authored `totalAtk`.
+    #[serde(default)]
+    pub total_atk: f64,
+    /// Authored `skillDamageType`.
+    #[serde(default)]
+    pub damage_type: DamageType,
     #[serde(default, deserialize_with = "null_to_default")]
     pub impacts: Vec<SkillImpact>,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -118,6 +131,60 @@ pub struct PlayerSkill {
     pub next_skill_id: u32,
     #[serde(default)]
     pub projectile: Option<ProjectileSpec>,
+}
+
+/// `skillDamageType` of a skill.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum DamageType {
+    #[default]
+    None,
+    Physical,
+    Magical,
+}
+
+impl DamageType {
+    pub fn parse(text: &str) -> Self {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "physical" => Self::Physical,
+            "magical" => Self::Magical,
+            _ => Self::None,
+        }
+    }
+}
+
+/// NPC `size` used by the critical power multiplier.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NpcSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl NpcSize {
+    pub fn parse(text: &str) -> Self {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "small" => Self::Small,
+            "large" => Self::Large,
+            _ => Self::Medium,
+        }
+    }
+
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Small => 0,
+            Self::Medium => 1,
+            Self::Large => 2,
+        }
+    }
+
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::Small,
+            2 => Self::Large,
+            _ => Self::Medium,
+        }
+    }
 }
 
 fn default_crit_bp() -> u32 {
@@ -292,6 +359,11 @@ pub struct NpcTemplate {
     pub hide_at_task_start: bool,
     pub behavior: NpcBehaviorRule,
     pub loot: Option<Vec<LootRule>>,
+    /// Authored `Stat@atk`.
+    pub attack: f32,
+    /// Authored `Stat@def`.
+    pub defence: f32,
+    pub size: NpcSize,
 }
 
 #[derive(Clone)]
@@ -319,6 +391,9 @@ pub struct NpcAttackSkill {
     pub attack_range: f32,
     #[serde(default = "default_one_f32")]
     pub damage_multiplier: f32,
+    /// Authored `totalAtk`.
+    #[serde(default)]
+    pub total_atk: f64,
     #[serde(default, deserialize_with = "null_to_default")]
     pub impacts: Vec<SkillImpact>,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -428,6 +503,9 @@ impl CombatCatalog {
                 hide_at_task_start: false,
                 behavior: rule.behavior.clone(),
                 loot: None,
+                attack: 0.0,
+                defence: 0.0,
+                size: NpcSize::default(),
             });
             if !rule.name.is_empty() {
                 entry.name = rule.name;
@@ -538,6 +616,17 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
             .unwrap_or(0)
             .max(0);
         let hide_at_task_start = parts.get(13).is_some_and(|&s| s == "1");
+        let float = |index: usize| {
+            parts
+                .get(index)
+                .and_then(|s| s.parse::<f32>().ok())
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .unwrap_or(0.0)
+        };
+        let size = parts
+            .get(16)
+            .and_then(|s| s.parse::<u8>().ok())
+            .map_or_else(NpcSize::default, NpcSize::from_code);
         let key = QuestNpc {
             hunting_zone_id,
             template_id,
@@ -560,6 +649,9 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 hide_at_task_start,
                 behavior: NpcBehaviorRule::default(),
                 loot: None,
+                attack: float(14),
+                defence: float(15),
+                size,
             },
         );
     }

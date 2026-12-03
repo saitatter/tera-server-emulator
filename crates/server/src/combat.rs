@@ -57,9 +57,38 @@ struct PendingHit {
     skill_id: u64,
     range: f32,
     angle: f32,
-    multiplier: f32,
-    crit_bp: u32,
+    spec: HitSpec,
     target: u64,
+}
+
+/// Damage inputs of one skill impact.
+#[derive(Clone, Copy)]
+struct HitSpec {
+    /// `totalAtk × Effect@atk`; zero when the catalog lacks it.
+    power: f64,
+    physical_factor: f32,
+    magical_factor: f32,
+    damage_type: tera_datacenter::DamageType,
+    /// Estimate used without authored power.
+    legacy_multiplier: f32,
+    legacy_crit_bp: u32,
+}
+
+impl HitSpec {
+    fn new(
+        skill: Option<&tera_datacenter::PlayerSkill>,
+        power: f64,
+        legacy_multiplier: f32,
+    ) -> Self {
+        Self {
+            power,
+            physical_factor: skill.map_or(1.0, |s| s.physical_factor),
+            magical_factor: skill.map_or(1.0, |s| s.magical_factor),
+            damage_type: skill.map_or_else(Default::default, |s| s.damage_type),
+            legacy_multiplier,
+            legacy_crit_bp: skill.map_or(2500, |s| s.critical_chance_basis_points),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -226,8 +255,7 @@ pub async fn tick(
                     heading,
                     hit.range,
                     hit.angle,
-                    hit.multiplier,
-                    hit.crit_bp,
+                    hit.spec,
                     hit.target,
                     timing.map(|trace| (trace, hit.due_at.into_std(), std::time::Instant::now())),
                 )
@@ -664,8 +692,14 @@ async fn handle_release_press_skill(
                 heading,
                 range,
                 info.attack_angle,
-                mult,
-                info.critical_chance_basis_points,
+                HitSpec::new(
+                    Some(info),
+                    info.impacts
+                        .iter()
+                        .map(|impact| impact.power)
+                        .fold(0.0, f64::max),
+                    mult,
+                ),
                 0,
                 None,
             )
@@ -1179,10 +1213,7 @@ async fn play_skill(
                 1.0
             }
         }) * skill_factor;
-        let crit_bp = skill_info
-            .as_ref()
-            .map_or(2500, |s| s.critical_chance_basis_points);
-        let mut impacts: Vec<(i32, f32)> = match skill_info.as_ref() {
+        let mut impacts: Vec<(i32, f32, f64)> = match skill_info.as_ref() {
             Some(s) if !s.impacts.is_empty() => s
                 .impacts
                 .iter()
@@ -1192,19 +1223,22 @@ async fn play_skill(
                     } else {
                         1.0
                     };
-                    (i.delay_ms.max(0), m)
+                    (i.delay_ms.max(0), m, i.power)
                 })
                 .collect(),
-            Some(s) => vec![(s.hit_delay_ms.max(0), 1.0)],
-            None => vec![(0, 1.0)],
+            Some(s) => vec![(s.hit_delay_ms.max(0), 1.0, 0.0)],
+            None => vec![(0, 1.0, 0.0)],
         };
-        // Skip t=0 auto-face/lock-on targeting entries when the skill has actual delayed swing impacts.
-        if impacts.iter().any(|&(d, _)| d > 0) {
-            impacts.retain(|&(d, _)| d > 0);
+        // The reference server deals no damage from areas without power, such as the t=0
+        // lock-on entries. Without authored power, skip t=0 entries when delayed impacts exist.
+        if impacts.iter().any(|&(_, _, power)| power > 0.0) {
+            impacts.retain(|&(_, _, power)| power > 0.0);
+        } else if impacts.iter().any(|&(d, _, _)| d > 0) {
+            impacts.retain(|&(d, _, _)| d > 0);
         }
         let now_tokio = tokio::time::Instant::now();
-        for (delay_ms, impact_mult) in impacts {
-            let mult = base_mult * impact_mult;
+        for (delay_ms, impact_mult, power) in impacts {
+            let spec = HitSpec::new(skill_info.as_ref(), power, base_mult * impact_mult);
             if delay_ms > 0 {
                 visit.combat.pending_hits.push(PendingHit {
                     due_at: now_tokio + Duration::from_millis(delay_ms as u64),
@@ -1212,8 +1246,7 @@ async fn play_skill(
                     skill_id: cast.skill_id,
                     range,
                     angle,
-                    multiplier: mult,
-                    crit_bp,
+                    spec,
                     target: cast.target,
                 });
             } else {
@@ -1229,8 +1262,7 @@ async fn play_skill(
                         heading,
                         range,
                         angle,
-                        mult,
-                        crit_bp,
+                        spec,
                         cast.target,
                         None,
                     )
@@ -1255,8 +1287,7 @@ async fn resolve_skill_hits(
     heading: i16,
     range: f32,
     angle: f32,
-    multiplier: f32,
-    crit_bp: u32,
+    spec: HitSpec,
     explicit_target: u64,
     timing: Option<(
         &crate::timing::Trace,
@@ -1289,14 +1320,50 @@ async fn resolve_skill_hits(
         }
         visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
         let hit_id = visit.combat.next_hit_id;
-        // Deterministic-spread crit & variance roll seeded by hit_id.
-        let roll = hit_id.wrapping_mul(2_654_435_761) % 10_000;
-        let is_crit = roll < crit_bp;
-        let variance = i64::from(hit_id.wrapping_mul(224_682_251) % (80 + level as u32 * 15));
-        let damage =
-            visit
-                .combat_stats()
-                .outgoing_damage(level as i32, variance, multiplier, is_crit);
+        let stats = visit.combat_stats();
+        let defender = (spec.power > 0.0)
+            .then(|| npcs.lock().unwrap().defender(space, target_id, xyz))
+            .flatten();
+        let (damage, is_crit) = if let Some((defender, direction)) = defender {
+            let attacker = crate::damage::Attacker::player(
+                visit.character().Class,
+                level as i32,
+                stats.gear.min_atk,
+                stats.gear.max_atk,
+                stats.power_bonus,
+            );
+            let hit = crate::damage::Hit {
+                power: spec.power,
+                physical_factor: f64::from(spec.physical_factor),
+                magical_factor: f64::from(spec.magical_factor),
+                damage_type: spec.damage_type,
+                ignore_defence_rate: 0.0,
+                critical_rate: 1.0,
+                direction,
+            };
+            let seed = (u64::from(hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id;
+            let outcome = crate::damage::resolve(
+                &attacker,
+                &defender,
+                &hit,
+                &mut crate::damage::SplitMix(seed),
+            );
+            (outcome.amount, outcome.critical)
+        } else {
+            visit.fallback_usage.record(Fallback::PlayerSkill {
+                template_id,
+                skill_id: (skill_id & SKILL_TEMPLATE_MASK) as u32,
+                reason: PlayerReason::EstimatedDamage,
+            });
+            // Deterministic-spread crit & variance roll seeded by hit_id.
+            let roll = hit_id.wrapping_mul(2_654_435_761) % 10_000;
+            let is_crit = roll < spec.legacy_crit_bp;
+            let variance = i64::from(hit_id.wrapping_mul(224_682_251) % (80 + level as u32 * 15));
+            (
+                stats.outgoing_damage(level as i32, variance, spec.legacy_multiplier, is_crit),
+                is_crit,
+            )
+        };
         let (outcome, applied) = {
             let mut registry = npcs.lock().unwrap();
             let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {

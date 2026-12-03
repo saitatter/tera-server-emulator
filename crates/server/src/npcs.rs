@@ -75,7 +75,12 @@ pub struct ActiveNpcAttack {
     pub skill_id: u64,
     pub action_id: u32,
     pub hit_range: f32,
+    /// Estimate used when the attack has no authored power.
     pub damage: i64,
+    /// `totalAtk × Effect@atk` of the strongest impact.
+    pub power: f64,
+    /// NPC `Stat@atk` and level.
+    pub attacker: crate::damage::Attacker,
     pub hit_at: Instant,
     pub hit_applied: bool,
     pub ends_at: Instant,
@@ -626,6 +631,28 @@ impl NpcRegistry {
             .collect();
         hits.sort_by(|(a, _), (b, _)| a.total_cmp(b));
         hits.into_iter().map(|(_, id)| id).take(8).collect()
+    }
+
+    /// Combat stats of an attackable NPC and the side the attacker stands on. `None` when the
+    /// catalog has no authored defence for it.
+    pub fn defender(
+        &self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker: [f32; 3],
+    ) -> Option<(crate::damage::Defender, crate::damage::Direction)> {
+        let npc = self.npcs.get(&npc_id)?;
+        if npc.space != space || !npc.alive || npc.template.defence <= 0.0 {
+            return None;
+        }
+        Some((
+            crate::damage::Defender::npc(
+                npc.template.level,
+                npc.template.defence,
+                npc.template.size,
+            ),
+            crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
+        ))
     }
 
     pub fn apply_damage(
@@ -1193,6 +1220,14 @@ impl NpcRegistry {
                     (i64::from(npc.template.level) * 18 + 25).max(15)
                 };
                 let damage = ((base_damage as f32) * mult).round().max(10.0) as i64;
+                let power = chosen_skill.map_or(0.0, |s| {
+                    s.impacts
+                        .iter()
+                        .map(|impact| impact.power)
+                        .fold(0.0, f64::max)
+                });
+                let attacker =
+                    crate::damage::Attacker::npc(npc.template.level, npc.template.attack);
                 let space = npc.space;
                 let npc_gid = npc.game_id;
                 let npc_xyz = npc.xyz;
@@ -1215,6 +1250,8 @@ impl NpcRegistry {
                         action_id,
                         hit_range,
                         damage,
+                        power,
+                        attacker,
                         hit_at,
                         hit_applied: false,
                         ends_at: now + Duration::from_millis(duration_ms),
@@ -1317,7 +1354,37 @@ fn resolve_attack_hit(
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
         let before_hp = target.hp;
-        let damage = target.incoming_stats.damage(target.level, attack.damage);
+        let damage = if attack.power > 0.0 {
+            let defender = crate::damage::Defender::player(
+                target.class,
+                target.level,
+                target.incoming_stats.gear_defense,
+                target.incoming_stats.endurance_bonus(),
+            );
+            let hit = crate::damage::Hit {
+                power: attack.power,
+                physical_factor: 1.0,
+                magical_factor: 1.0,
+                damage_type: tera_datacenter::DamageType::None,
+                ignore_defence_rate: 0.0,
+                critical_rate: 1.0,
+                direction: crate::damage::Direction::from_positions(
+                    target_xyz,
+                    target.heading,
+                    npc_xyz,
+                ),
+            };
+            let seed = (u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id;
+            crate::damage::resolve(
+                &attack.attacker,
+                &defender,
+                &hit,
+                &mut crate::damage::SplitMix(seed),
+            )
+            .amount
+        } else {
+            target.incoming_stats.damage(target.level, attack.damage)
+        };
         target.hp = (target.hp - damage).max(0);
         if let Some((trace, dispatch)) = timing.zip(dispatch) {
             trace.record(crate::timing::Sample {
@@ -1561,6 +1628,8 @@ mod tests {
                 action_id: if cancelled { 2 } else { 1 },
                 hit_range: 100.0,
                 damage: 10,
+                power: 0.0,
+                attacker: crate::damage::Attacker::npc(1, 0.0),
                 hit_at: if cancelled { future } else { now },
                 hit_applied: false,
                 ends_at: future,

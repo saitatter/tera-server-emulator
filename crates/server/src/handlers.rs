@@ -217,14 +217,12 @@ impl Registry {
         }
     }
 
+    /// Handler groups for an opcode in declaration order; dispatch tries them until one
+    /// handles the request.
     pub fn routes(code: u16) -> impl Iterator<Item = Handler> {
         Self::entries()
             .iter()
             .filter_map(move |&(opcode, handler)| (opcode == code).then_some(handler))
-    }
-
-    pub fn has(code: u16, handler: Handler) -> bool {
-        Self::routes(code).any(|registered| registered == handler)
     }
 
     pub fn route_count() -> usize {

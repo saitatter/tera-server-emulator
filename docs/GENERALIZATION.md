@@ -29,7 +29,7 @@ Target design, comparable to the former C# `[PacketHandler]` attributes:
 3. **One dispatch loop.** `for route in Registry::routes(code) { if route.run(&mut session, &ctx, packet).await? == Handled { break } }` replaces the `if` chain, and each module keeps its own `match` over the opcodes it owns.
 4. **Generated documentation.** `tera-codegen progress` already reads `handlers.rs`; it can list the handler for every opcode in the registry.
 
-Do the migration one handler group at a time, keeping the encrypted loopback tests green after each group, starting with groups that own a single opcode set (`Social`, `Chat`, `System`) and ending with the shared contract opcodes.
+Steps 1–3 are done: `session/dispatch.rs` owns the connection event loop and a `Session` (account, visit, last character and the encrypted `Outbound` writer), and `session/routes.rs` runs one function per handler group. A group returns `Outcome::Pass` to let the next registered group answer, which is how `C_USE_ITEM` falls from consumables to inventory and the contract requests fall from enchanting to merchant to party. Next, move each route function into the module that owns its opcodes and let step 4 list them.
 
 ## Simulation cadence and ECS
 

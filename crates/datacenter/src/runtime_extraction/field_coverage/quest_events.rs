@@ -8,6 +8,7 @@ use crate::{Document, QuestPosition, cache::read_json};
 
 use super::{
     super::{
+        quest_geography::{Geography, Unresolved},
         quests::{Node, pair, position},
         sheets,
     },
@@ -19,6 +20,7 @@ type QuestRecords<const N: usize> = Records<(i32, i32), N>;
 #[derive(Serialize)]
 pub(super) struct Report {
     movement: EventReport,
+    movement_resolution: MovementReport,
     movies: EventReport,
     teleports: EventReport,
 }
@@ -28,6 +30,29 @@ struct EventReport {
     projected_event_tasks: usize,
     #[serde(flatten)]
     coverage: Section<String>,
+}
+
+#[derive(Serialize)]
+struct MovementReport {
+    resolved: usize,
+    unresolved: BTreeMap<Unresolved, usize>,
+    records: BTreeMap<String, MovementResolution>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum MovementResolution {
+    Resolved {
+        zone_id: i32,
+        territory_id: i32,
+    },
+    Unresolved {
+        reason: Unresolved,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target: Option<(i32, i32)>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tracker_continent_id: Option<i32>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -51,6 +76,12 @@ struct Task {
 }
 
 pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
+    let geography = Geography::read(doc)?;
+    let mut movement_resolution = MovementReport {
+        resolved: 0,
+        unresolved: BTreeMap::new(),
+        records: BTreeMap::new(),
+    };
     let (mut movement, mut movies, mut teleports) = (
         QuestRecords::<2>::default(),
         QuestRecords::<2>::default(),
@@ -76,9 +107,25 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
             match kind.as_str() {
                 "PC이동Task" => {
                     let value = body.text("목표지역")?;
-                    let valid = pair::<i32, i32>(&value)
-                        .is_some_and(|(zone, territory)| zone > 0 && territory > 0);
+                    let target = pair::<i32, i32>(&value);
+                    let valid = target.is_some_and(|(zone, territory)| zone > 0 && territory > 0);
                     movement.insert(key, [tracker, payload(body, "목표지역", valid)?], false);
+                    let result = match geography.resolve(body, header)? {
+                        Ok(area) => MovementResolution::Resolved {
+                            zone_id: area.zone_id,
+                            territory_id: area.territory_id,
+                        },
+                        Err(reason) => MovementResolution::Unresolved {
+                            reason,
+                            target,
+                            tracker_continent_id: header
+                                .child("ContinentId")?
+                                .number("__value__")?,
+                        },
+                    };
+                    movement_resolution
+                        .records
+                        .insert(format!("{id}:{task_id}"), result);
                 }
                 "동영상재생Task" => {
                     movies.insert(
@@ -111,6 +158,14 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
         }
     }
 
+    for resolution in movement_resolution.records.values() {
+        match resolution {
+            MovementResolution::Resolved { .. } => movement_resolution.resolved += 1,
+            MovementResolution::Unresolved { reason, .. } => {
+                *movement_resolution.unresolved.entry(*reason).or_default() += 1;
+            }
+        }
+    }
     let catalog: BTreeMap<_, _> = read_json::<Vec<Quest>>(&directory.join("quests.json"))?
         .into_iter()
         .flat_map(|quest| {
@@ -128,6 +183,7 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
             ["tracker_position", "territory"],
             |task| [task.position.is_some(), task.area.is_some()],
         ),
+        movement_resolution,
         movies: summarize(
             &movies,
             &catalog,

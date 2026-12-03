@@ -152,12 +152,12 @@ struct Objective {
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct Area {
-    zone_id: i32,
-    territory_id: i32,
-    fence: Vec<QuestPosition>,
-    min_z: f32,
-    max_z: f32,
+pub(super) struct Area {
+    pub(super) zone_id: i32,
+    pub(super) territory_id: i32,
+    pub(super) fence: Vec<QuestPosition>,
+    pub(super) min_z: f32,
+    pub(super) max_z: f32,
 }
 
 #[derive(Default, Serialize)]
@@ -233,7 +233,7 @@ struct Reader<'a> {
     strings: HashMap<i32, String>,
     dialogues: HashMap<(i32, i32), Vec<Dialogue>>,
     compensation: HashMap<i32, Vec<Node<'a>>>,
-    tutorial_fence: Vec<QuestPosition>,
+    geography: super::quest_geography::Geography<'a>,
     sticky_grass_recipe: Option<Vec<QuestItemAmount>>,
 }
 
@@ -287,7 +287,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<BTreeMap<i32, Quest>> {
         strings,
         dialogues,
         compensation,
-        tutorial_fence: tutorial_fence(doc)?,
+        geography: super::quest_geography::Geography::read(doc)?,
         sticky_grass_recipe: sticky_grass_recipe(doc)?,
     };
     let mut quests = BTreeMap::new();
@@ -330,7 +330,7 @@ impl Reader<'_> {
         let mut tasks = Vec::new();
         for node in sheet.child("Tasks")?.named_children("Task")? {
             if let Some(id) = node.number("id")?.filter(|&id| id > 0) {
-                tasks.push(self.task(node, quest_id, id)?);
+                tasks.push(self.task(node, id)?);
             }
         }
         tasks.sort_by_key(|task| task.id);
@@ -384,7 +384,7 @@ impl Reader<'_> {
         })
     }
 
-    fn task(&self, node: Node<'_>, quest_id: i32, id: i32) -> io::Result<Task> {
+    fn task(&self, node: Node<'_>, id: i32) -> io::Result<Task> {
         let header = node.child("Header")?;
         let body = node.child("Body")?;
         let next = header.text("다음Task")?;
@@ -406,41 +406,18 @@ impl Reader<'_> {
             None
         };
         let name = header.text("이름")?;
-        let area = if quest_id == 59904
-            && id == 3
-            && name == "PC이동Task"
-            && task_position.is_some_and(|pos| pos.zone_id == 9827)
-            && self.tutorial_fence.len() >= 3
-            && body.text("목표지역")? == "827,82700501"
-            && body.text("제한시간")? == "0,0"
-        {
-            Some(Area {
-                zone_id: zone,
-                territory_id: 82700501,
-                fence: self.tutorial_fence.clone(),
-                min_z: self
-                    .tutorial_fence
-                    .iter()
-                    .map(|point| point.z)
-                    .fold(f32::INFINITY, f32::min)
-                    - 230.0,
-                max_z: self
-                    .tutorial_fence
-                    .iter()
-                    .map(|point| point.z)
-                    .fold(f32::NEG_INFINITY, f32::max)
-                    + 200.0,
-            })
+        let area = if name == "PC이동Task" {
+            self.geography.resolve(body, header)?.ok()
         } else {
             None
         };
-        let (kind, objectives) =
-            if progress_conditions(body, matches!(name.as_str(), "사냥Task" | "그룹사냥Task"))?
-            {
-                (Kind::Unsupported, Vec::new())
-            } else {
-                task_objectives(body, &name, area.as_ref())?
-            };
+        let (kind, objectives) = if name != "PC이동Task"
+            && progress_conditions(body, matches!(name.as_str(), "사냥Task" | "그룹사냥Task"))?
+        {
+            (Kind::Unsupported, Vec::new())
+        } else {
+            task_objectives(body, &name, area.as_ref())?
+        };
         let kind = if objectives.is_empty() {
             Kind::Unsupported
         } else {
@@ -493,7 +470,7 @@ fn prerequisite(conditions: Node<'_>) -> io::Result<i32> {
     )
 }
 
-fn progress_conditions(body: Node<'_>, kill: bool) -> io::Result<bool> {
+pub(super) fn progress_conditions(body: Node<'_>, kill: bool) -> io::Result<bool> {
     for node in body.child("진행조건")?.children()? {
         if node.children()?.next().is_some() {
             return Ok(true);
@@ -724,32 +701,6 @@ fn read_reward(compensation: Node<'_>) -> io::Result<Option<QuestReward>> {
         }));
     }
     Ok(None)
-}
-
-fn tutorial_fence(doc: &Document) -> io::Result<Vec<QuestPosition>> {
-    for sheet in sheets(doc, "TerritoryData")? {
-        let sheet = Node::new(doc, sheet);
-        if sheet.number::<i32>("huntingZoneId")? != Some(827) {
-            continue;
-        }
-        for group in sheet.children()? {
-            for list in group.children()? {
-                for territory in list.named_children("Territory")? {
-                    if territory.number::<i32>("id")? == Some(82700501) {
-                        let mut points = Vec::new();
-                        for fence in territory.named_children("Fence")? {
-                            let Some(point) = position(9827, &fence.value("pos")?) else {
-                                return Ok(Vec::new());
-                            };
-                            points.push(point);
-                        }
-                        return Ok(points);
-                    }
-                }
-            }
-        }
-    }
-    Ok(Vec::new())
 }
 
 fn sticky_grass_recipe(doc: &Document) -> io::Result<Option<Vec<QuestItemAmount>>> {

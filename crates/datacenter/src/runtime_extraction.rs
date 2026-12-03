@@ -11,6 +11,7 @@ pub(crate) mod character_services;
 pub(crate) mod combat_skills;
 pub(crate) mod field_coverage;
 pub(crate) mod item_data;
+mod quest_geography;
 pub(crate) mod quest_objects;
 pub(crate) mod quests;
 pub(crate) mod world_npcs;

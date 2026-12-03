@@ -169,6 +169,8 @@ The GF definitions for `59903` and `59904` specify untimed solo kill credit agai
 
 ### Gameplay fidelity evidence
 
+- **Movement objectives.** The server checks the current zone, the authored territory polygon and the projected height range before crediting movement. Encrypted runs with the GF catalog and a disposable save advanced `59906` from task 1 to 2 in zone `9828` and `59910` from task 3 to 4 in zone `9829`. Moving outside or over the target footprint above its accepted height preserved the active step. Entering the accepted area persisted the new step and refreshed the quest journal. Both runs loaded the native catalog without a world-content overlay. [Movement projection](ARCHITECTURE.md#runtime-catalog-generation)
+
 - **Rust-generated quest catalog.** An encrypted loopback run used the generated GF revision `387463` catalog with a disposable database. World entry advertised quest `59901` at task 1. Contact with NPC `599:121` activated work object `81809`. Finishing its interaction moved the journal to task 3 and persisted the step. [Catalog comparison](STATUS.md#rust-datacenter-extraction)
 
 - **Quest `59906`.** `Tera.Codegen probe-quest 59906` on GF DataCenter revision `387463` reports a territory-entry start, a movement task, a movie task, and a teleport task. The movie and teleport bodies carry no effect parameters in that projection. Task 8 has a tracker position in zone `5`. The server can gate a configured movie step on a matching `C_END_MOVIE` and commit a configured teleport. GF effect parameters still need a desktop trace.

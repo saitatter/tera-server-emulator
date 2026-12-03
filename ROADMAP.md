@@ -52,7 +52,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Benchmark full DataCenter extraction, catalog generation and catalog loading on GF revision `387463`.
 - [x] Report native field availability and catalog population for NPC phases, work-object effects and teleport payloads.
 - [x] Extend field-level coverage to quest event payloads, player skill timing and projectile fields, and NPC attack timing and range.
-- [ ] Resolve movement task territory references against the native client geography and report unresolved territories.
+- [x] Project movement task territory references supported by the native client geography and report unresolved territories.
+- [ ] Resolve conflicting movement tracker zones, missing territories and timed movement objectives using version-specific evidence.
 - [ ] Evaluate XML export, compact catalogs, parallel processing and incremental builds.
 - [ ] Inventory authorized non-DataCenter artifacts and record version-specific behavior and timing evidence. Compare simulation ownership and scheduling candidates after representative workloads and timing fixtures are established.
 

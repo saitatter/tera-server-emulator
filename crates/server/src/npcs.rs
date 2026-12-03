@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::{
-    collections::{HashMap, HashSet},
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap, HashSet},
     f32::consts::PI,
     io,
     sync::{
@@ -200,6 +201,14 @@ pub struct NpcRegistry {
     next_action_id: u32,
     next_hit_id: u32,
     rng_state: u64,
+    impact_deadlines: Option<BinaryHeap<Reverse<ImpactDeadline>>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct ImpactDeadline {
+    at: Instant,
+    npc_id: u64,
+    action_id: u32,
 }
 
 pub struct VisibleWorldNpc {
@@ -211,6 +220,57 @@ pub struct VisibleWorldNpc {
 }
 
 impl NpcRegistry {
+    pub(crate) fn enable_impact_deadlines(&mut self) {
+        self.impact_deadlines = Some(BinaryHeap::new());
+    }
+
+    pub(crate) fn next_impact_deadline(&mut self) -> Option<Instant> {
+        let queue = self.impact_deadlines.as_mut()?;
+        while let Some(&Reverse(deadline)) = queue.peek() {
+            if self
+                .npcs
+                .get(&deadline.npc_id)
+                .is_some_and(|npc| deadline.matches(npc))
+            {
+                return Some(deadline.at);
+            }
+            queue.pop();
+        }
+        None
+    }
+
+    pub(crate) fn dispatch_impacts(
+        &mut self,
+        players: &Players,
+        timing: Option<&crate::timing::Trace>,
+    ) {
+        let Some(queue) = self.impact_deadlines.as_mut() else {
+            return;
+        };
+        let now = Instant::now();
+        let mut online = players.lock().unwrap();
+        while let Some(&Reverse(deadline)) = queue.peek() {
+            if deadline.at > now {
+                break;
+            }
+            queue.pop();
+            let Some(npc) = self
+                .npcs
+                .get_mut(&deadline.npc_id)
+                .filter(|npc| deadline.matches(npc))
+            else {
+                continue;
+            };
+            if let Some(attack) = npc.active_attack.as_mut() {
+                attack.hit_applied = true;
+                let attack = *attack;
+                if resolve_attack_hit(npc, attack, &mut online, &mut self.next_hit_id, timing) {
+                    npc.aggro_target = None;
+                }
+            }
+        }
+    }
+
     fn next_rand(&mut self) -> u64 {
         let mut x = if self.rng_state == 0 {
             0x9e37_79b9_7f4a_7c15
@@ -878,116 +938,16 @@ impl NpcRegistry {
                 let npc_gid = npc.game_id;
                 let npc_xyz = npc.xyz;
                 let npc_heading = npc.heading;
-                let npc_hz_u16 = npc.template.key.hunting_zone_id;
                 let npc_template_id = npc.template.key.template_id;
                 let mut target_died = false;
 
-                if !attack.hit_applied && now >= attack.hit_at {
-                    let dispatch = timing.map(|_| Instant::now());
+                if self.impact_deadlines.is_none() && !attack.hit_applied && now >= attack.hit_at {
                     attack.hit_applied = true;
-                    let hit_range_sq = attack.hit_range * attack.hit_range;
-                    if let Some(target) = online.players.get_mut(&attack.target_id)
-                        && space.contains_player(target.id, target.zone)
-                        && target.hp > 0
-                        && target.visible_npcs.contains(&npc_gid)
-                        && dist_sq_3d(npc_xyz, [target.x, target.y, target.z]) <= hit_range_sq
-                    {
-                        self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
-                        let hit_id = self.next_hit_id;
-                        let target_gid = target.game_id();
-                        let target_xyz = [target.x, target.y, target.z];
-                        let before_hp = target.hp;
-                        target.hp = (target.hp - attack.damage).max(0);
-                        if let Some((trace, dispatch)) = timing.zip(dispatch) {
-                            trace.record(crate::timing::Sample {
-                                event: "npc_hit",
-                                space: Some(space),
-                                due: attack.hit_at,
-                                dispatch,
-                                applied: Instant::now(),
-                            });
-                        }
-                        let new_hp = target.hp;
-                        let max_hp = target.max_hp;
-                        let applied = before_hp - new_hp;
-                        let died = new_hp == 0 && before_hp > 0;
-                        let target_mailbox = target.mailbox.clone();
-                        target_died = died;
-
-                        if applied > 0 {
-                            eprintln!(
-                                "[Combat] NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
-                                npc_hz_u16,
-                                npc_template_id,
-                                npc_gid,
-                                attack.target_id,
-                                applied,
-                                npc_xyz[0],
-                                npc_xyz[1],
-                                npc_xyz[2],
-                                target_xyz[0],
-                                target_xyz[1],
-                                target_xyz[2]
-                            );
-                            if let Ok(result) = (S_EACH_SKILL_RESULT {
-                                Source: npc_gid,
-                                Target: target_gid,
-                                TemplateId: npc_template_id,
-                                SkillId: attack.skill_id,
-                                OriginSkill: attack.skill_id,
-                                Id: hit_id,
-                                Value: applied,
-                                Type: 1,
-                                DamageType: 1,
-                                ..Default::default()
-                            })
-                            .encode()
-                            {
-                                broadcast_space(&online, space, &result);
-                            }
-                            if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
-                                CurHp: new_hp,
-                                MaxHp: max_hp,
-                                Diff: -applied,
-                                Type: 0,
-                                Target: target_gid,
-                                Source: npc_gid,
-                                ..Default::default()
-                            })
-                            .encode()
-                            {
-                                broadcast_space(&online, space, &hp_pkt);
-                            }
-                        }
-                        if died {
-                            if let Ok(life) = (S_CREATURE_LIFE {
-                                GameId: target_gid,
-                                X: target_xyz[0],
-                                Y: target_xyz[1],
-                                Z: target_xyz[2],
-                                Alive: false,
-                                Res: false,
-                            })
-                            .encode()
-                            {
-                                broadcast_space(&online, space, &life);
-                            }
-                            if let Ok(revive_ui) = S_SHOW_REVIVE_UI::default().encode() {
-                                let _ = target_mailbox.try_send(revive_ui);
-                            }
-                            if let Ok(clear_aggro) = (S_NPC_TARGET_USER {
-                                Target: npc_gid,
-                                Status: 0,
-                            })
-                            .encode()
-                            {
-                                let _ = target_mailbox.try_send(clear_aggro);
-                            }
-                        }
-                    }
+                    target_died =
+                        resolve_attack_hit(npc, attack, &mut online, &mut self.next_hit_id, timing);
                 }
 
-                let finished = now >= attack.ends_at;
+                let finished = attack.hit_applied && now >= attack.ends_at;
                 if let Some(npc) = self.npcs.get_mut(&npc_id) {
                     if target_died {
                         npc.aggro_target = None;
@@ -1139,16 +1099,24 @@ impl NpcRegistry {
                 self.next_action_id = self.next_action_id.wrapping_add(1).max(1);
                 let action_id = self.next_action_id;
                 if let Some(npc) = self.npcs.get_mut(&npc_id) {
+                    let hit_at = now + Duration::from_millis(hit_delay_ms);
                     npc.active_attack = Some(ActiveNpcAttack {
                         target_id,
                         skill_id,
                         action_id,
                         hit_range,
                         damage,
-                        hit_at: now + Duration::from_millis(hit_delay_ms),
+                        hit_at,
                         hit_applied: false,
                         ends_at: now + Duration::from_millis(duration_ms),
                     });
+                    if let Some(queue) = &mut self.impact_deadlines {
+                        queue.push(Reverse(ImpactDeadline {
+                            at: hit_at,
+                            npc_id,
+                            action_id,
+                        }));
+                    }
                 }
 
                 if let Ok(stage) = (S_ACTION_STAGE {
@@ -1204,6 +1172,133 @@ impl NpcRegistry {
     }
 }
 
+impl ImpactDeadline {
+    fn matches(self, npc: &SpawnedNpc) -> bool {
+        npc.alive
+            && npc.active_attack.is_some_and(|attack| {
+                !attack.hit_applied
+                    && attack.hit_at == self.at
+                    && attack.action_id == self.action_id
+            })
+    }
+}
+
+fn resolve_attack_hit(
+    npc: &SpawnedNpc,
+    attack: ActiveNpcAttack,
+    online: &mut Online,
+    next_hit_id: &mut u32,
+    timing: Option<&crate::timing::Trace>,
+) -> bool {
+    let space = npc.space;
+    let npc_gid = npc.game_id;
+    let npc_xyz = npc.xyz;
+    let npc_hz_u16 = npc.template.key.hunting_zone_id;
+    let npc_template_id = npc.template.key.template_id;
+    let dispatch = timing.map(|_| Instant::now());
+    let hit_range_sq = attack.hit_range * attack.hit_range;
+    if let Some(target) = online.players.get_mut(&attack.target_id)
+        && space.contains_player(target.id, target.zone)
+        && target.hp > 0
+        && target.visible_npcs.contains(&npc_gid)
+        && dist_sq_3d(npc_xyz, [target.x, target.y, target.z]) <= hit_range_sq
+    {
+        *next_hit_id = next_hit_id.wrapping_add(1).max(1);
+        let hit_id = *next_hit_id;
+        let target_gid = target.game_id();
+        let target_xyz = [target.x, target.y, target.z];
+        let before_hp = target.hp;
+        target.hp = (target.hp - attack.damage).max(0);
+        if let Some((trace, dispatch)) = timing.zip(dispatch) {
+            trace.record(crate::timing::Sample {
+                event: "npc_hit",
+                space: Some(space),
+                due: attack.hit_at,
+                dispatch,
+                applied: Instant::now(),
+            });
+        }
+        let new_hp = target.hp;
+        let max_hp = target.max_hp;
+        let applied = before_hp - new_hp;
+        let died = new_hp == 0 && before_hp > 0;
+        let target_mailbox = target.mailbox.clone();
+
+        if applied > 0 {
+            eprintln!(
+                "[Combat] NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
+                npc_hz_u16,
+                npc_template_id,
+                npc_gid,
+                attack.target_id,
+                applied,
+                npc_xyz[0],
+                npc_xyz[1],
+                npc_xyz[2],
+                target_xyz[0],
+                target_xyz[1],
+                target_xyz[2]
+            );
+            if let Ok(result) = (S_EACH_SKILL_RESULT {
+                Source: npc_gid,
+                Target: target_gid,
+                TemplateId: npc_template_id,
+                SkillId: attack.skill_id,
+                OriginSkill: attack.skill_id,
+                Id: hit_id,
+                Value: applied,
+                Type: 1,
+                DamageType: 1,
+                ..Default::default()
+            })
+            .encode()
+            {
+                broadcast_space(online, space, &result);
+            }
+            if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
+                CurHp: new_hp,
+                MaxHp: max_hp,
+                Diff: -applied,
+                Type: 0,
+                Target: target_gid,
+                Source: npc_gid,
+                ..Default::default()
+            })
+            .encode()
+            {
+                broadcast_space(online, space, &hp_pkt);
+            }
+        }
+        if died {
+            if let Ok(life) = (S_CREATURE_LIFE {
+                GameId: target_gid,
+                X: target_xyz[0],
+                Y: target_xyz[1],
+                Z: target_xyz[2],
+                Alive: false,
+                Res: false,
+            })
+            .encode()
+            {
+                broadcast_space(online, space, &life);
+            }
+            if let Ok(revive_ui) = S_SHOW_REVIVE_UI::default().encode() {
+                let _ = target_mailbox.try_send(revive_ui);
+            }
+            if let Ok(clear_aggro) = (S_NPC_TARGET_USER {
+                Target: npc_gid,
+                Status: 0,
+            })
+            .encode()
+            {
+                let _ = target_mailbox.try_send(clear_aggro);
+            }
+        }
+        return died;
+    }
+    false
+}
+
 pub fn broadcast_space(online: &Online, space: WorldSpace, frame: &[u8]) {
     for player in online.players.values() {
         if space.contains_player(player.id, player.zone) {
@@ -1248,4 +1343,102 @@ pub fn npc_key_exp(template: &NpcTemplate) -> i64 {
 
 pub fn npc_quest_key(template: &NpcTemplate) -> QuestNpc {
     template.key
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::online::Player;
+    use tokio::sync::mpsc;
+
+    #[test]
+    fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let rules = directory.path().join("rules.json");
+        std::fs::write(
+            &rules,
+            r#"{"Npcs":[{
+                "Npc":{"HuntingZoneId":9,"TemplateId":501},
+                "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0}]
+            }]}"#,
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::default();
+        catalog.load_gameplay_rules(&rules).unwrap();
+        let mut registry = NpcRegistry::default();
+        registry.enable_impact_deadlines();
+        for owner in 1..=3 {
+            registry.ensure_space(WorldSpace::Solo(5, owner), &catalog);
+        }
+        let (mailbox, mut inbox) = mpsc::channel(16);
+        let (work_mailbox, _work_inbox) = mpsc::channel(16);
+        let players = Players::default();
+        players.lock().unwrap().players.insert(
+            1,
+            Player {
+                id: 1,
+                name: String::new(),
+                zone: 5,
+                level: 1,
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                class: 0,
+                race: 0,
+                gender: 0,
+                hp: 100,
+                mp: 100,
+                max_hp: 100,
+                max_mp: 100,
+                mailbox,
+                work_mailbox,
+                avatar: Arc::new(S_SPAWN_USER::default()),
+                heading: 0,
+                displayed: Default::default(),
+                companion: None,
+                displayed_companions: Default::default(),
+                visible_npcs: registry.npcs.keys().copied().collect(),
+            },
+        );
+        let now = Instant::now();
+        let future = now + Duration::from_secs(30);
+        let queue = registry.impact_deadlines.as_mut().unwrap();
+        for npc in registry.npcs.values_mut() {
+            let cancelled = npc.space == WorldSpace::Solo(5, 3);
+            npc.active_attack = Some(ActiveNpcAttack {
+                target_id: 1,
+                skill_id: 1101,
+                action_id: if cancelled { 2 } else { 1 },
+                hit_range: 100.0,
+                damage: 10,
+                hit_at: if cancelled { future } else { now },
+                hit_applied: false,
+                ends_at: future,
+            });
+            let scheduled = Reverse(ImpactDeadline {
+                npc_id: npc.game_id,
+                action_id: 1,
+                at: now,
+            });
+            queue.push(scheduled);
+            queue.push(scheduled);
+            if cancelled {
+                queue.push(Reverse(ImpactDeadline {
+                    npc_id: npc.game_id,
+                    action_id: 2,
+                    at: future,
+                }));
+            }
+        }
+        assert_eq!(registry.next_impact_deadline(), Some(now));
+        registry.dispatch_impacts(&players, None);
+        registry.dispatch_impacts(&players, None);
+        assert_eq!(registry.next_impact_deadline(), Some(future));
+        assert_eq!(players.lock().unwrap().players[&1].hp, 90);
+        let hit = inbox.try_recv().unwrap();
+        assert_eq!(S_EACH_SKILL_RESULT::decode(&hit).unwrap().Value, 10);
+        let hp = inbox.try_recv().unwrap();
+        assert_eq!(S_CREATURE_CHANGE_HP::decode(&hp).unwrap().CurHp, 90);
+        assert!(inbox.try_recv().is_err());
+    }
 }

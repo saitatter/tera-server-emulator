@@ -62,7 +62,7 @@ def await_status(port, server):
     raise RuntimeError("Server did not become ready")
 
 
-def run(server_exe, client, directory, catalog, rules, instances, rounds):
+def run(server_exe, client, directory, catalog, rules, instances, rounds, impacts):
     directory.mkdir()
     game, status = ports()
     database = directory / "fixture.db"
@@ -74,6 +74,7 @@ def run(server_exe, client, directory, catalog, rules, instances, rounds):
                TERA_DB_PATH=str(database), TERA_BIND_ADDRESS="127.0.0.1",
                TERA_PORT=str(game), TERA_STATUS_PORT=str(status),
                TERA_TIMING_TRACE_PATH=str(trace),
+               TERA_NPC_IMPACT_DEADLINES="1" if impacts == "deadline" else "0",
                TERA_FALLBACK_USAGE_PATH=str(directory / "fallback_usage.json"))
     env.pop("TERA_OPCODE_MAP", None)
     with (directory / "server.log").open("wb") as log, subprocess.Popen(
@@ -139,6 +140,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=24)
     parser.add_argument("--npc-hit-delay-ms", type=int, default=350, choices=range(150, 501),
                         metavar="150..500")
+    parser.add_argument("--npc-impacts", choices=("tick", "deadline"), default="tick")
     parser.add_argument("--server", type=Path,
                         default=ROOT / "target/release" / ("tera-server.exe" if os.name == "nt" else "tera-server"))
     args = parser.parse_args()
@@ -155,8 +157,10 @@ def main():
     for instances in args.instances:
         for trial in range(1, args.trials + 1):
             directory = output / f"{instances:02d}-instances-trial-{trial}"
-            metrics = run(args.server.resolve(), client, directory, catalog, rules, instances, args.rounds)
+            metrics = run(args.server.resolve(), client, directory, catalog, rules,
+                          instances, args.rounds, args.npc_impacts)
             result = {"instances": instances, "trial": trial,
+                      "npc_impacts": args.npc_impacts,
                       "npc_hit_delay_ms": args.npc_hit_delay_ms, "events": metrics}
             runs.append(result)
             print(json.dumps(result), flush=True)

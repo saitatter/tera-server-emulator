@@ -63,6 +63,8 @@ try
 
     for (int round = 0; round < rounds; round++)
         await Task.WhenAll(peers.Select(Cast));
+    if (peers.Any(peer => peer.NpcHits == 0))
+        throw new InvalidOperationException("A private instance did not receive any NPC hits");
     Console.WriteLine($"Verified {rounds * instances} hits in {instances} private instances.");
 }
 finally
@@ -98,6 +100,9 @@ sealed class Peer(TcpClient socket, TeraSessionCrypto crypto, CancellationToken 
 {
     private readonly NetworkStream stream = socket.GetStream();
     public ulong Target { get; set; }
+    public int NpcHits { get; private set; }
+    private uint? npcAction;
+    private bool npcActionHit;
 
     public static async Task<Peer> Connect(int port, CancellationToken ct)
     {
@@ -150,8 +155,47 @@ sealed class Peer(TcpClient socket, TeraSessionCrypto crypto, CancellationToken 
             header.CopyTo(packet, 0);
             await stream.ReadExactlyAsync(packet.AsMemory(4), ct);
             crypto.Decrypt(packet.AsSpan(4));
-            if ((GameOpcode)new PacketReader(packet).Opcode == expected && (accept?.Invoke(packet) ?? true))
+            var opcode = (GameOpcode)new PacketReader(packet).Opcode;
+            if (Target != 0)
+                ObserveNpcAction(opcode, packet);
+            if (opcode == expected && (accept?.Invoke(packet) ?? true))
                 return;
+        }
+    }
+
+    private void ObserveNpcAction(GameOpcode opcode, byte[] packet)
+    {
+        switch (opcode)
+        {
+            case GameOpcode.S_ACTION_STAGE:
+                var stage = SActionStagePacket.Decode(packet);
+                if (stage.GameId == Target)
+                {
+                    if (npcAction.HasValue)
+                        throw new InvalidOperationException("NPC started a new action before the previous action ended");
+                    npcAction = stage.ActionId;
+                    npcActionHit = false;
+                }
+                break;
+            case GameOpcode.S_EACH_SKILL_RESULT:
+                var hit = SEachSkillResultPacket.Decode(packet);
+                if (hit.Source == Target)
+                {
+                    if (!npcAction.HasValue || npcActionHit || hit.Value <= 0)
+                        throw new InvalidOperationException("NPC hit was duplicated or outside its action");
+                    npcActionHit = true;
+                    NpcHits++;
+                }
+                break;
+            case GameOpcode.S_ACTION_END:
+                var end = SActionEndPacket.Decode(packet);
+                if (end.GameId == Target)
+                {
+                    if (npcAction != end.ActionId || !npcActionHit)
+                        throw new InvalidOperationException("NPC action ended before its hit");
+                    npcAction = null;
+                }
+                break;
         }
     }
 

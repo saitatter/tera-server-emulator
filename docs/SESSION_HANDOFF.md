@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Independent NPC impact prototype (2026-12-03)
+
+The opt-in `TERA_NPC_IMPACT_DEADLINES=1` path waits for the earliest pending impact within the existing NPC simulation task. It rechecks active action identity, world space, visibility, life and range. Perception, chase and action-end processing retain the existing cadence. The regression test checks duplicate, superseded and cross-instance entries. The encrypted fixture checks hit and action-end ordering.
+
+At 32 private instances, three trials with a 350 ms authored fixture delay reduced the NPC impact overshoot p95 from 59.92–60.90 ms to 12.46–13.64 ms. With the 400 ms fixture it fell from 198.41–208.72 ms to 10.31–11.11 ms. The prototype remains opt-in. Repeat with denser encounters and GF desktop observations before selecting default scheduling or ownership. [NPC impact experiment](SIMULATION_RESEARCH.md#npc-impact-deadline-prototype)
+
+Rust formatting, workspace build, Clippy, all 64 Rust tests, the .NET build and all 71 .NET tests passed.
+
 ## Combat deadline baseline for the architecture decision (2026-12-03)
 
 The Release Rust server now supports an opt-in CSV trace through `TERA_TIMING_TRACE_PATH`. The encrypted benchmark uses a synthetic catalog and checks hits in isolated solo spaces. Three trials across each of 1, 8 and 32 instances verified 2,952 player hits in total. At 32 instances the p95 overshoot was 4.77–6.10 ms for player hits and 58.28–60.39 ms for NPC hits with a 350 ms authored fixture delay. Changing only that delay to 400 ms raised the NPC p95 to 198.48–204.17 ms across three more trials. The p95 from per-attack dispatch to NPC hit application was at most 1 µs. Compare a deadline-driven NPC impact prototype against the existing tick-based impact dispatch using this fixture. [Combat timing and reproduction](SIMULATION_RESEARCH.md#combat-deadlines-and-private-instances)

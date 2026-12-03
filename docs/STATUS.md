@@ -4,6 +4,8 @@
 
 The verified GF client inventory identifies cooked resource families and confirms a 200 ms requested timer in a locally rendered cooldown widget. The production Rust loopback baseline measures transport and movement forwarding with one and two encrypted clients. The synthetic combat fixture measures dispatch and HP updates in up to 32 private instances. It identifies the current 200 ms NPC loop as the main contributor to late NPC impacts in that workload. Native client timing and denser workloads remain open. No scheduler or entity backend has been selected. [Research notes and fixtures](SIMULATION_RESEARCH.md)
 
+An opt-in NPC impact scheduler reduces overshoot in the same encrypted fixture while retaining periodic perception and chase. The 400 ms test at 32 private instances reduced p95 from 198.41–208.72 ms to 10.31–11.11 ms. [NPC impact prototype](SIMULATION_RESEARCH.md#npc-impact-deadline-prototype)
+
 ## Rust DataCenter extraction
 
 The installed GF `115.02` DataCenter SHA-256 matched the verified target below. The full export of revision `387463` contains 651 distinct sheet names, 27,356 sheet occurrences, 15,969,023 element occurrences and 58,154,661 attributes. The aggregate totals include the root. Every unclassified attribute resolved to a string candidate in this file. The raw type codes are available for further interpretation.

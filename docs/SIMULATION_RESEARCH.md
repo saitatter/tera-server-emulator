@@ -58,6 +58,26 @@ NPC tick processing measures the interval from registry-lock acquisition to tick
 
 A control changed only the NPC hit delay to 400 ms and repeated the same three trials with 32 instances. Across 409 NPC hits, p95 overshoot rose to 198.48–204.17 ms. The nominal 200 ms updates can inspect an attack just before its deadline and leave it until the following tick. The result supports testing NPC impact deadlines independently of NPC perception and chase updates. This is a scheduling hypothesis for the current Rust runtime. The fixture does not establish a GF server timing target or select an entity backend.
 
+### NPC impact deadline prototype
+
+Set `TERA_NPC_IMPACT_DEADLINES=1` to enable the experimental path. The existing NPC loop owns a min-heap of pending impacts and waits for the earliest valid deadline alongside its 200 ms update timer. An entry carries the NPC ID, active action ID and due time. Dispatch rechecks the attack and the target's current world, visibility, life and range. The attack's consumed flag prevents duplicate damage. Perception, chase and action-end processing still run on the 200 ms loop. Action end waits for the impact attempt when both timers become ready together.
+
+```powershell
+python benchmarks/combat_deadlines.py --output data/impact-tick --instances 32 --npc-impacts tick --npc-hit-delay-ms 400
+python benchmarks/combat_deadlines.py --output data/impact-deadline --instances 32 --npc-impacts deadline --npc-hit-delay-ms 400
+```
+
+The two modes share the same damage and packet path. In this stationary fixture, the harness requires one hit before every observed NPC action end and rejects duplicate or out-of-action hits. The queue stays within the current world registry ownership. Entity layout and scheduler ownership comparisons remain open.
+
+On the same Release binary, each row compares three trials at 32 private instances. The latency is the range of trial p95 values from the scheduled NPC impact to the HP update, in milliseconds.
+
+| Configured NPC impact delay | Impact checked on NPC tick | Impact scheduled at its deadline |
+|---:|---:|---:|
+| 350 ms | 59.92–60.90 | 12.46–13.64 |
+| 400 ms | 198.41–208.72 | 10.31–11.11 |
+
+With the 350 ms fixture, the independent scheduler also recorded p95 of 10.78–13.77 ms at one instance and 11.55–12.47 ms at eight instances. At 32 instances, the player-hit p95 ranged from 4.84 to 8.36 ms across the tick trials and 4.97 to 5.68 ms across the independent-deadline trials. The scenario tests one stationary NPC and one player per instance. It supports separating NPC impacts from perception and chase updates in this workload. Dense encounters, client presentation, action-end timing and host load still require separate verification before changing the default or choosing a simulation backend.
+
 ## Public comparison
 
 MHServerEmu at revision `1a309e5` uses a 20 Hz fixed update inside its game loop. Input is drained before the fixed update. The fixed step processes scheduled events, movement, physics, deferred lists and pending outbound messages. Its event scheduler visits millisecond buckets inside its logical frames. This gives a fixed-step comparison with finer logical event times than the step interval. [Game update](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L326) · [Event buckets](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Events/EventScheduler.cs#L149)

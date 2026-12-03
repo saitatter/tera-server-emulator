@@ -91,6 +91,10 @@ async fn main() -> io::Result<()> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     let parties = party::Parties::default();
     let world_npcs = npcs::WorldNpcs::default();
+    let impact_deadlines = env::var("TERA_NPC_IMPACT_DEADLINES").is_ok_and(|value| value == "1");
+    if impact_deadlines {
+        world_npcs.lock().unwrap().enable_impact_deadlines();
+    }
     let fallback_usage = Arc::new(fallbacks::Usage::default());
     let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
     let timing_path = env::var_os("TERA_TIMING_TRACE_PATH").map(std::path::PathBuf::from);
@@ -134,7 +138,21 @@ async fn main() -> io::Result<()> {
         let mut interval = tokio::time::interval(Duration::from_millis(200));
         let mut ticks: u64 = 0;
         loop {
+            let impact_at = if impact_deadlines {
+                sim_npcs.lock().unwrap().next_impact_deadline()
+            } else {
+                None
+            };
             tokio::select! {
+                _ = async {
+                    if let Some(at) = impact_at {
+                        tokio::time::sleep_until(at.into()).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    sim_npcs.lock().unwrap().dispatch_impacts(&sim_players, sim_timing.as_deref());
+                }
                 due = interval.tick() => {
                     ticks = ticks.wrapping_add(1);
                     let mut npcs = sim_npcs.lock().unwrap();

@@ -169,6 +169,8 @@ The GF definitions for `59903` and `59904` specify untimed solo kill credit agai
 
 ### Gameplay fidelity evidence
 
+- **Deadline-driven NPC impact trial.** With the experimental NPC impact scheduler, the encrypted benchmark verified that an observed stationary NPC hit arrived once between its action start and end. Late or invalid attacks are revalidated against current server state before damage is applied. The production default still uses periodic NPC impact checks. [NPC impact prototype](SIMULATION_RESEARCH.md#npc-impact-deadline-prototype)
+
 - **Combat deadline baseline.** The encrypted synthetic fixture verified one target per private instance and waited for each player hit and action end. The Release server traced the scheduled impact, dispatch start and authoritative HP update separately. At 32 instances with 350 ms NPC attack delays, NPC deadline overshoot had a p95 of 58.28–60.39 ms across three trials. Those measurements happened inside the server before client presentation. [Combat timing](SIMULATION_RESEARCH.md#combat-deadlines-and-private-instances)
 
 - **Movement timing baseline.** On the Release Rust server with the GF catalog, three encrypted loopback trials each forwarded 120 movement updates between two loaded characters in the same shared zone. Each received `S_USER_LOCATION` matched the expected X coordinate. The client-to-client p95 ranged from 188 to 218 µs. Timing began before the sender wrote and ended after the observer decoded the frame. GF desktop presentation and the internal NPC update cadence were outside this measurement. [Timing baseline](SIMULATION_RESEARCH.md#encrypted-loopback-baseline)

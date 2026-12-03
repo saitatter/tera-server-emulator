@@ -1,0 +1,9 @@
+kind	enemy	pve	pve_max	pvp	pvp_max
+damage	strong	0.03	0.8	0	0
+damage	strong_light_party	0.03	0.8	0	0
+damage	strong_solo	0.03	0.8	0	0
+damage	weak	0.03	0.8	0	0
+critical	strong	0.005	0.15	0.03	0.15
+critical	strong_light_party	0.0025	0.15	0.03	0.15
+critical	strong_solo	0.0025	0.15	0.03	0.15
+critical	weak	0.015	0.15	0.015	0.15

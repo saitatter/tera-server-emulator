@@ -295,7 +295,12 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
     alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
     alice.send(use_potion(6550, 100)).await;
     let hp = alice.receive::<S_CREATURE_CHANGE_HP>().await;
-    assert_eq!((hp.CurHp, hp.MaxHp, hp.Diff), (3830, 5660, 2830));
+    let max_hp = tera_database::class_max_vitals(0, 1).0;
+    let healed = (1000 + max_hp / 2).min(max_hp);
+    assert_eq!(
+        (hp.CurHp, hp.MaxHp, hp.Diff),
+        (healed, max_hp, healed - 1000)
+    );
     alice.expect(opcode::S_PLAYER_CHANGE_MP).await;
     assert_eq!(alice.receive::<S_START_COOLTIME_ITEM>().await.Cooldown, 10);
     alice.expect(opcode::S_INVEN_USERDATA).await;
@@ -309,7 +314,12 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
     alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
     alice.send(use_potion(6552, 101)).await;
     let mp = alice.receive::<S_PLAYER_CHANGE_MP>().await;
-    assert_eq!((mp.Current, mp.Max, mp.Diff), (1100, 2000, 1000));
+    let max_mp = tera_database::class_max_vitals(0, 1).1;
+    let restored = (100 + max_mp / 2).min(max_mp);
+    assert_eq!(
+        (mp.Current, mp.Max, mp.Diff),
+        (restored, max_mp, restored - 100)
+    );
     alice.expect(opcode::S_START_COOLTIME_ITEM).await;
     alice.expect(opcode::S_INVEN_USERDATA).await;
     let bag = alice.receive::<S_ITEMLIST>().await;
@@ -325,7 +335,7 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
             Ok((row.get(0)?, row.get(1)?))
         })
         .unwrap();
-    assert_eq!(saved, (3830, 1100));
+    assert_eq!(saved, (healed, restored));
 }
 
 #[tokio::test]
@@ -362,8 +372,16 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
         ..Default::default()
     };
     alice.send(request.clone()).await;
-    assert_eq!(alice.receive::<S_CREATURE_CHANGE_HP>().await.CurHp, 3830);
-    assert_eq!(alice.receive::<S_PLAYER_CHANGE_MP>().await.Current, 1100);
+    let max_hp = tera_database::class_max_vitals(0, 1).0;
+    assert_eq!(
+        alice.receive::<S_CREATURE_CHANGE_HP>().await.CurHp,
+        (1000 + max_hp / 2).min(max_hp)
+    );
+    let max_mp = tera_database::class_max_vitals(0, 1).1;
+    assert_eq!(
+        alice.receive::<S_PLAYER_CHANGE_MP>().await.Current,
+        (100 + max_mp / 2).min(max_mp)
+    );
     assert_eq!(alice.receive::<S_START_COOLTIME_ITEM>().await.Cooldown, 25);
     alice.expect(opcode::S_INVEN_USERDATA).await;
     assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Amount, 1);

@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/assets",
     "crates/codegen",
     "crates/crypto",
     "crates/database",

@@ -281,7 +281,8 @@ async fn verify_onboarding(npc_count: usize) {
     let list = client.receive::<S_GET_USER_LIST>().await;
     assert_eq!(list.Characters.len(), 1);
     let ch = &list.Characters[0];
-    assert_eq!((ch.Hp, ch.Mp), (5890, 2000));
+    let (max_hp, max_mp) = tera_database::class_max_vitals(3, 1);
+    assert_eq!((ch.Hp, ch.Mp), (max_hp, max_mp));
     let eq = |index: usize| {
         u32::from_le_bytes(ch.Equipment[index * 4..index * 4 + 4].try_into().unwrap())
     };
@@ -304,11 +305,11 @@ async fn verify_onboarding(npc_count: usize) {
     let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
     assert_eq!(
         (stats.Hp, stats.MaxHp, stats.Mp, stats.MaxMp),
-        (5890, 5890, 2000, 2000)
+        (max_hp, max_hp, max_mp, max_mp)
     );
     client.expect(opcode::S_PLAYER_CHANGE_STAMINA).await;
     let mp_pkt = client.receive::<S_PLAYER_CHANGE_MP>().await;
-    assert_eq!((mp_pkt.Current, mp_pkt.Max), (2000, 2000));
+    assert_eq!((mp_pkt.Current, mp_pkt.Max), (max_mp, max_mp));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!(bag.Items.len(), 2);

@@ -3,134 +3,40 @@
 //! Skill damage.
 //!
 //! Skill coefficients and NPC attack and defence come from the GF `115.02` DataCenter. Class
-//! base stats live in `assets/game/combat/class_stats.tsv` and the combat constants below.
-//! The engine has no packet or world access; callers supply the stats and a random source.
+//! stats, NPC critical stats, level adjustments and combat constants come from the curated
+//! tables in `assets/game` (see `tera-assets`). The engine has no packet or world access;
+//! callers supply the stats and a random source.
 //!
 //! One hit:
 //! 1. Critical chance = direction adjust × (critical factor / critical resist) × skill
 //!    critical rate × [`CRITICAL_CHANCE`] + level-gap adjust, rolled against `[0, 1)`.
-//! 2. Basic power = attack roll × weapon rate (players only) × hit power × (1 + attack × 1%).
+//! 2. Basic power = attack roll × weapon rate (players only) × hit power × (1 + attack × rate).
 //!    Hit power is `totalAtk × Effect@atk`.
-//! 3. Critical power = attacker critical power, times the target-size multiplier for players.
-//! 4. Combined power = physical and magical attack × skill factors / [`TYPE_ATTACK_CONST`],
-//!    reduced by `typeDef / (typeDef + TYPE_DEFENCE_CONST)`.
-//! 5. Defence = max(1, raw defence ^ [`DEFENCE_EXPONENT`] × (1 − ignore-defence rate)).
+//! 3. Critical power = attacker critical power, times the target-size rate for players.
+//! 4. Combined power = physical and magical attack × skill factors / type attack constant,
+//!    reduced by `typeDef / (typeDef + type defence constant)`.
+//! 5. Defence = max(1, raw defence ^ exponent × (1 − ignore-defence rate)).
 //! 6. Damage = basic × critical power × (1 + combined) / defence.
 
+use tera_assets::{class_stats, constant, level_adjust, npc_critical};
 use tera_datacenter::{DamageType, NpcSize};
 
-/// `Atk@adj*`: weapon attack multiplier, identical for every weapon type.
-pub const WEAPON_ATTACK_RATE: f64 = 3.0;
-/// `Atk@statRate`: share of the attack stat (power for players) added per point.
-pub const ATTACK_STAT_RATE: f64 = 0.01;
-/// `Def@adj*`: endurance multiplier, identical for every armor type.
-pub const ENDURANCE_DEFENCE_RATE: f64 = 0.01;
 /// Constant term added to the endurance part of player defence.
 pub const ENDURANCE_DEFENCE_BASE: f64 = 0.5;
-/// `Def@powAdjust`.
-pub const DEFENCE_EXPONENT: f64 = 1.0;
-/// `SkillDamageTypeConstant@skillDamageTypeAttackConst`.
-pub const TYPE_ATTACK_CONST: f64 = 100_000.0;
-/// `SkillDamageTypeConstant@skillDamageTypeDefenceConst` (GF ships the same value).
-pub const TYPE_DEFENCE_CONST: f64 = 100_000.0;
-/// `IgnoreDefence@maxIgnoreDefence`: lower bound of type defence after penetration.
-pub const MAX_IGNORE_DEFENCE: f64 = 33_333.0;
 /// Scale applied to the critical factor ratio.
 pub const CRITICAL_CHANCE: f64 = 0.178;
 /// Floor of critical power.
 pub const MIN_CRITICAL_POWER: f64 = 0.1;
-/// `LevelAdjust/Critical/WeakEnemy@pve` and `@pveMax`: bonus per level above the target.
-pub const WEAK_ENEMY_CRITICAL: (f64, f64) = (0.015, 0.15);
-/// `LevelAdjust/Critical/StrongEnemy@pve` and `@pveMax`: penalty per level below the target.
-pub const STRONG_ENEMY_CRITICAL: (f64, f64) = (0.005, 0.15);
 
-/// `Critical@player`, `npcLarge`, `npcMedium`, `npcSmall`: critical power multiplier by target
-/// when the attacker is a player.
+/// Critical power rate by target when the attacker is a player.
 pub fn critical_size_rate(target: Target) -> f64 {
-    match target {
-        Target::Player => 0.7,
-        Target::Npc(NpcSize::Large) => 0.9,
-        Target::Npc(NpcSize::Medium | NpcSize::Small) => 1.0,
-    }
-}
-
-/// Per-class base stats from `assets/game/combat/class_stats.tsv`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ClassBase {
-    /// `Stat@atk` (Power).
-    pub power: f32,
-    /// `Stat@def` (Endurance).
-    pub endurance: f32,
-    /// `Critical@str` (critical factor).
-    pub critical_factor: f32,
-    /// `Critical@res` (critical resist).
-    pub critical_resist: f32,
-    /// `Critical@powRate`.
-    pub critical_power: f32,
-    /// `Critical@physicalPowRate`.
-    pub physical_critical_power: f32,
-    /// `Critical@magicalPowRate`.
-    pub magical_critical_power: f32,
-    /// `PveCriticalAdjust` front, side and back when this class is hit.
-    pub direction_adjust: [f64; 3],
-}
-
-const CLASS_STATS: &str = include_str!("../../../assets/game/combat/class_stats.tsv");
-
-fn class_table() -> &'static [ClassBase] {
-    static TABLE: std::sync::OnceLock<Vec<ClassBase>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut rows = Vec::new();
-        for line in CLASS_STATS
-            .lines()
-            .skip(1)
-            .filter(|line| !line.trim().is_empty())
-        {
-            let cells: Vec<&str> = line.split('\t').collect();
-            let number = |index: usize| -> f32 {
-                cells
-                    .get(index)
-                    .and_then(|cell| cell.trim().parse().ok())
-                    .unwrap_or_else(|| {
-                        panic!("class_stats.tsv: invalid column {index} in `{line}`")
-                    })
-            };
-            let class: usize = number(0) as usize;
-            assert_eq!(
-                class,
-                rows.len(),
-                "class_stats.tsv rows must follow class IDs"
-            );
-            rows.push(ClassBase {
-                power: number(2),
-                endurance: number(3),
-                critical_factor: number(4),
-                critical_resist: number(5),
-                critical_power: number(6),
-                physical_critical_power: number(7),
-                magical_critical_power: number(8),
-                direction_adjust: [9, 10, 11].map(|index| f64::from(number(index))),
-            });
-        }
-        rows
+    constant(match target {
+        Target::Player => "critical_size_player",
+        Target::Npc(NpcSize::Large) => "critical_size_large",
+        Target::Npc(NpcSize::Medium) => "critical_size_medium",
+        Target::Npc(NpcSize::Small) => "critical_size_small",
     })
 }
-
-pub fn class_base(class: i32) -> ClassBase {
-    let table = class_table();
-    usize::try_from(class)
-        .ok()
-        .and_then(|index| table.get(index))
-        .copied()
-        .unwrap_or(table[0])
-}
-
-/// NPC critical stats and direction adjust. The GF DataCenter has no per-template values,
-/// so every NPC uses these.
-pub const NPC_CRITICAL_FACTOR: f32 = 30.0;
-pub const NPC_CRITICAL_RESIST: f32 = 180.0;
-pub const NPC_CRITICAL_POWER: f32 = 1.5;
-pub const NPC_DIRECTION_ADJUST: [f64; 3] = [1.0, 1.2, 1.6];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -204,30 +110,31 @@ pub struct Attacker {
 
 impl Attacker {
     pub fn player(class: i32, level: i32, min_attack: i32, max_attack: i32, power: i32) -> Self {
-        let base = class_base(class);
+        let base = class_stats(class);
         Self {
             kind: AttackerKind::Player {
                 min_attack: min_attack.max(0),
                 max_attack: max_attack.max(min_attack).max(0),
             },
             level,
-            attack: f64::from(base.power) + f64::from(power),
-            critical_factor: f64::from(base.critical_factor),
-            critical_power: f64::from(base.critical_power),
-            physical_critical_power: f64::from(base.physical_critical_power),
-            magical_critical_power: f64::from(base.magical_critical_power),
+            attack: base.power + f64::from(power),
+            critical_factor: base.critical_factor,
+            critical_power: base.critical_power,
+            physical_critical_power: base.physical_critical_power,
+            magical_critical_power: base.magical_critical_power,
             physical_attack: 0.0,
             magical_attack: 0.0,
         }
     }
 
-    pub fn npc(level: i32, attack: f32) -> Self {
+    pub fn npc(hunting_zone_id: u16, template_id: u32, level: i32, attack: f32) -> Self {
+        let critical = npc_critical(hunting_zone_id, template_id);
         Self {
             kind: AttackerKind::Npc,
             level,
             attack: f64::from(attack),
-            critical_factor: f64::from(NPC_CRITICAL_FACTOR),
-            critical_power: f64::from(NPC_CRITICAL_POWER),
+            critical_factor: critical.critical_factor,
+            critical_power: critical.critical_power,
             physical_critical_power: 1.0,
             magical_critical_power: 1.0,
             physical_attack: 0.0,
@@ -258,29 +165,36 @@ pub struct Defender {
 
 impl Defender {
     pub fn player(class: i32, level: i32, gear_defence: i32, endurance_bonus: i32) -> Self {
-        let base = class_base(class);
+        let base = class_stats(class);
         Self {
             kind: DefenderKind::Player {
-                endurance: f64::from(base.endurance) + f64::from(endurance_bonus),
+                endurance: base.endurance + f64::from(endurance_bonus),
                 gear_defence: gear_defence.max(0),
             },
             level,
-            critical_resist: f64::from(base.critical_resist),
+            critical_resist: base.critical_resist,
             direction_adjust: base.direction_adjust,
             physical_defence: 0.0,
             magical_defence: 0.0,
         }
     }
 
-    pub fn npc(level: i32, defence: f32, size: NpcSize) -> Self {
+    pub fn npc(
+        hunting_zone_id: u16,
+        template_id: u32,
+        level: i32,
+        defence: f32,
+        size: NpcSize,
+    ) -> Self {
+        let critical = npc_critical(hunting_zone_id, template_id);
         Self {
             kind: DefenderKind::Npc {
                 defence: f64::from(defence),
                 size,
             },
             level,
-            critical_resist: f64::from(NPC_CRITICAL_RESIST),
-            direction_adjust: NPC_DIRECTION_ADJUST,
+            critical_resist: critical.critical_resist,
+            direction_adjust: critical.direction_adjust,
             physical_defence: 0.0,
             magical_defence: 0.0,
         }
@@ -351,20 +265,22 @@ pub fn critical_chance(attacker: &Attacker, defender: &Defender, hit: &Hit) -> f
         * ratio
         * hit.critical_rate
         * CRITICAL_CHANCE;
-    base + level_adjust(attacker, defender)
+    base + critical_level_adjust(attacker, defender)
 }
 
 /// Players gain critical chance against lower-level NPCs and lose it against higher-level ones.
 /// The penalty sign for higher-level targets is inferred from the table names.
-fn level_adjust(attacker: &Attacker, defender: &Defender) -> f64 {
+fn critical_level_adjust(attacker: &Attacker, defender: &Defender) -> f64 {
     if !attacker.is_player() || matches!(defender.kind, DefenderKind::Player { .. }) {
         return 0.0;
     }
     let gap = f64::from(attacker.level - defender.level);
     if gap > 0.0 {
-        (gap * WEAK_ENEMY_CRITICAL.0).min(WEAK_ENEMY_CRITICAL.1)
+        let weak = level_adjust("critical", "weak");
+        (gap * weak.pve).min(weak.pve_max)
     } else if gap < 0.0 {
-        -(-gap * STRONG_ENEMY_CRITICAL.0).min(STRONG_ENEMY_CRITICAL.1)
+        let strong = level_adjust("critical", "strong");
+        -(-gap * strong.pve).min(strong.pve_max)
     } else {
         0.0
     }
@@ -390,18 +306,18 @@ fn basic_power(attacker: &Attacker, hit: &Hit, roll: &mut impl Roll) -> f64 {
         AttackerKind::Player {
             min_attack,
             max_attack,
-        } => f64::from(roll.between(min_attack, max_attack)) * WEAPON_ATTACK_RATE,
+        } => f64::from(roll.between(min_attack, max_attack)) * constant("weapon_attack_rate"),
         AttackerKind::Npc => 1.0,
     };
-    weapon * hit.power * (1.0 + attacker.attack * ATTACK_STAT_RATE)
+    weapon * hit.power * (1.0 + attacker.attack * constant("attack_stat_rate"))
 }
 
 fn combined_power(
     attacker: &Attacker,
     defender: &Defender,
     hit: &Hit,
-    critical: f64,
-    crit: bool,
+    critical_rate: f64,
+    critical: bool,
 ) -> f64 {
     let attack = attacker.magical_attack * hit.magical_factor
         + attacker.physical_attack * hit.physical_factor;
@@ -410,10 +326,11 @@ fn combined_power(
         DamageType::Magical => (attacker.magical_critical_power, defender.magical_defence),
         DamageType::None => (1.0, 0.0),
     };
-    let type_power = if crit { type_power.max(1.0) } else { 1.0 };
-    let type_defence = type_defence.max(-MAX_IGNORE_DEFENCE);
-    (attack * type_power / critical / TYPE_ATTACK_CONST)
-        * (1.0 - type_defence / (type_defence + TYPE_DEFENCE_CONST))
+    let type_power = if critical { type_power.max(1.0) } else { 1.0 };
+    let type_defence = type_defence.max(-constant("max_ignore_defence"));
+    let defence_const = constant("type_defence_const");
+    (attack * type_power / critical_rate / constant("type_attack_const"))
+        * (1.0 - type_defence / (type_defence + defence_const))
 }
 
 pub fn defence(defender: &Defender, ignore_defence_rate: f64) -> f64 {
@@ -422,12 +339,12 @@ pub fn defence(defender: &Defender, ignore_defence_rate: f64) -> f64 {
             endurance,
             gear_defence,
         } => {
-            (endurance * ENDURANCE_DEFENCE_RATE + ENDURANCE_DEFENCE_BASE)
+            (endurance * constant("endurance_defence_rate") + ENDURANCE_DEFENCE_BASE)
                 * (f64::from(gear_defence) + 1.0)
         }
         DefenderKind::Npc { defence, .. } => defence,
     };
-    let basic = raw.max(0.0).powf(DEFENCE_EXPONENT).max(1.0);
+    let basic = raw.max(0.0).powf(constant("defence_exponent")).max(1.0);
     (basic * (1.0 - ignore_defence_rate.clamp(0.0, 1.0))).max(1.0)
 }
 
@@ -488,34 +405,26 @@ mod tests {
         }
     }
 
+    fn varkas() -> Defender {
+        Defender::npc(827, 5019, 2, 30.24, NpcSize::Medium)
+    }
+
     #[test]
-    fn warrior_combo_against_varkas_matches_the_reference_order_of_magnitude() {
+    fn warrior_combo_against_varkas() {
         // Level 3 Warrior with a 38-attack dual sword and Combo Attack 01
         // (`totalAtk` 8.7556 × `Effect@atk` 0.5) against Varkas (def 30.24, level 2).
         let warrior = Attacker::player(0, 3, 38, 38, 0);
-        let varkas = Defender::npc(2, 30.24, NpcSize::Medium);
-        let normal = resolve(
-            &warrior,
-            &varkas,
-            &hit(8.7556 * 0.5, Direction::Front),
-            &mut Fixed(vec![0.99]),
-        );
+        let combo = hit(8.7556 * 0.5, Direction::Front);
         // 38 × 3 × (8.7556 × 0.5) × 1.58 / 30.24 = 26.07
         assert_eq!(
-            normal,
+            resolve(&warrior, &varkas(), &combo, &mut Fixed(vec![0.99])),
             Outcome {
                 amount: 26,
                 critical: false
             }
         );
-        let critical = resolve(
-            &warrior,
-            &varkas,
-            &hit(8.7556 * 0.5, Direction::Front),
-            &mut Fixed(vec![0.0]),
-        );
         assert_eq!(
-            critical,
+            resolve(&warrior, &varkas(), &combo, &mut Fixed(vec![0.0])),
             Outcome {
                 amount: 52,
                 critical: true
@@ -526,9 +435,8 @@ mod tests {
     #[test]
     fn critical_chance_uses_direction_ratio_and_level_gap() {
         let warrior = Attacker::player(0, 3, 38, 38, 0);
-        let varkas = Defender::npc(2, 30.24, NpcSize::Medium);
-        let front = critical_chance(&warrior, &varkas, &hit(1.0, Direction::Front));
-        let back = critical_chance(&warrior, &varkas, &hit(1.0, Direction::Back));
+        let front = critical_chance(&warrior, &varkas(), &hit(1.0, Direction::Front));
+        let back = critical_chance(&warrior, &varkas(), &hit(1.0, Direction::Back));
         let ratio = 52.0 / 180.0 * CRITICAL_CHANCE;
         assert!((front - (ratio + 0.015)).abs() < 1e-9);
         assert!((back - (1.6 * ratio + 0.015)).abs() < 1e-9);
@@ -537,11 +445,11 @@ mod tests {
     #[test]
     fn npc_hits_use_npc_attack_and_player_endurance_defence() {
         // Varkas `Stat@atk` 70 with a `totalAtk` 3393.57 hit against a Warrior wearing 88 defence.
-        let varkas = Attacker::npc(2, 70.0);
+        let attacker = Attacker::npc(827, 5019, 2, 70.0);
         let warrior = Defender::player(0, 3, 88, 0);
         assert!((defence(&warrior, 0.0) - 1.3 * 89.0).abs() < 1e-9);
         let outcome = resolve(
-            &varkas,
+            &attacker,
             &warrior,
             &hit(3393.57, Direction::Front),
             &mut Fixed(vec![0.99]),
@@ -559,7 +467,7 @@ mod tests {
     #[test]
     fn powerless_hits_and_directions() {
         let warrior = Attacker::player(0, 1, 10, 20, 0);
-        let npc = Defender::npc(1, 10.0, NpcSize::Small);
+        let npc = Defender::npc(0, 0, 1, 10.0, NpcSize::Small);
         assert_eq!(
             resolve(
                 &warrior,
@@ -582,6 +490,5 @@ mod tests {
             Direction::from_positions([0.0; 3], 0, [0.0, 100.0, 0.0]),
             Direction::Side
         );
-        assert_eq!(class_base(99), class_base(0));
     }
 }

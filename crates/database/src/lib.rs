@@ -35,31 +35,12 @@ pub struct Selected {
 pub const CHARACTER_LIMIT: i32 = 8;
 
 /// Base and per-level HP and MP from the ClassBaseStats profiles (13 classes).
+/// Maximum HP and MP from `assets/game/progression/class_levels.tsv`.
 pub fn class_max_vitals(class: i32, level: i32) -> (i64, i32) {
-    const BASE_POOLS: [(i64, i64, i32, i32); 13] = [
-        (5100, 560, 1900, 100),
-        (5600, 620, 1900, 100),
-        (4900, 540, 1900, 100),
-        (5300, 590, 1900, 100),
-        (4500, 500, 1900, 100),
-        (4700, 510, 1900, 100),
-        (4600, 490, 2200, 120),
-        (4600, 490, 2200, 120),
-        (4850, 530, 1900, 100),
-        (4950, 540, 1900, 100),
-        (5500, 610, 1900, 100),
-        (4650, 505, 1950, 100),
-        (5000, 550, 1900, 100),
-    ];
-    let level = level.clamp(1, 70);
-    let (base_hp, hp_per_level, base_mp, mp_per_level) = BASE_POOLS
-        .get(class as usize)
-        .copied()
-        .unwrap_or((4500, 500, 1900, 100));
-    (
-        base_hp + i64::from(level) * hp_per_level,
-        base_mp + level * mp_per_level,
-    )
+    let level = level.clamp(1, tera_assets::max_level());
+    tera_assets::class_vitals(class, level)
+        .or_else(|| tera_assets::class_vitals(0, level))
+        .unwrap_or((1, 1))
 }
 
 impl Store {
@@ -350,8 +331,8 @@ mod tests {
             .unwrap();
 
         let before = db.list("acc").unwrap();
-        assert_eq!((before[0].Hp, before[0].Mp), (5890, 2000));
-        assert_eq!((before[1].Hp, before[1].Mp), (5090, 2320));
+        assert_eq!((before[0].Hp, before[0].Mp), class_max_vitals(3, 1));
+        assert_eq!((before[1].Hp, before[1].Mp), class_max_vitals(6, 1));
 
         db.ensure_starter_equipment(berserker_id, 3).unwrap();
         db.ensure_starter_items(berserker_id).unwrap();

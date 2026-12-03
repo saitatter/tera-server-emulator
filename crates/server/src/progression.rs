@@ -11,17 +11,20 @@ pub(crate) fn calculate_progression(
     let old_level = current.level;
     let mut level = old_level;
     let mut exp = current.exp;
-    if gained_exp > 0 && level < 70 {
+    let max_level = tera_assets::max_level();
+    if gained_exp > 0 && level < max_level {
         exp = exp.saturating_add(gained_exp);
-        while level < 70 {
-            let threshold = (500.0 * f64::from(level.max(1)).powf(2.2)).round_ties_even() as i64;
+        while level < max_level {
+            let Some(threshold) = tera_assets::exp_to_next(level.max(1)) else {
+                break;
+            };
             if exp < threshold {
                 break;
             }
             exp -= threshold;
             level += 1;
         }
-        if level == 70 {
+        if level == max_level {
             exp = 0;
         }
     }
@@ -45,7 +48,13 @@ mod tests {
 
     #[test]
     fn experience_crosses_exact_and_multiple_thresholds() {
-        for (gained, level, exp) in [(499, 1, 499), (500, 2, 0), (2800, 3, 3)] {
+        let first = tera_assets::exp_to_next(1).unwrap();
+        let second = tera_assets::exp_to_next(2).unwrap();
+        for (gained, level, exp) in [
+            (first - 1, 1, first - 1),
+            (first, 2, 0),
+            (first + second + 3, 3, 3),
+        ] {
             let current = CharacterProgression {
                 level: 1,
                 exp: 0,

@@ -647,6 +647,8 @@ impl NpcRegistry {
         }
         Some((
             crate::damage::Defender::npc(
+                npc.template.key.hunting_zone_id,
+                npc.template.key.template_id,
                 npc.template.level,
                 npc.template.defence,
                 npc.template.size,
@@ -1226,8 +1228,12 @@ impl NpcRegistry {
                         .map(|impact| impact.power)
                         .fold(0.0, f64::max)
                 });
-                let attacker =
-                    crate::damage::Attacker::npc(npc.template.level, npc.template.attack);
+                let attacker = crate::damage::Attacker::npc(
+                    npc.template.key.hunting_zone_id,
+                    npc.template.key.template_id,
+                    npc.template.level,
+                    npc.template.attack,
+                );
                 let space = npc.space;
                 let npc_gid = npc.game_id;
                 let npc_xyz = npc.xyz;
@@ -1629,7 +1635,7 @@ mod tests {
                 hit_range: 100.0,
                 damage: 10,
                 power: 0.0,
-                attacker: crate::damage::Attacker::npc(1, 0.0),
+                attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0),
                 hit_at: if cancelled { future } else { now },
                 hit_applied: false,
                 ends_at: future,

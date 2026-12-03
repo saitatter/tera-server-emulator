@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Curated gameplay tables for `assets/game`.
+//!
+//! `tera-codegen datasheets --input <Datasheet directory>` reads the XML sheets and writes compact
+//! TSV tables that the client DataCenter does not ship. Each table keeps only the columns the
+//! server uses, sorted by key, so regeneration is deterministic and diffs stay readable.
+
+use std::{
+    collections::BTreeMap,
+    fmt::Write,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use roxmltree::{Document, Node};
+
+/// GF class IDs by datasheet class name.
+const CLASSES: [&str; 13] = [
+    "warrior",
+    "lancer",
+    "slayer",
+    "berserker",
+    "sorcerer",
+    "archer",
+    "priest",
+    "elementalist",
+    "soulless",
+    "engineer",
+    "fighter",
+    "assassin",
+    "glaiver",
+];
+
+/// Display names used in the tables, indexed like [`CLASSES`].
+const CLASS_NAMES: [&str; 13] = [
+    "warrior",
+    "lancer",
+    "slayer",
+    "berserker",
+    "sorcerer",
+    "archer",
+    "priest",
+    "mystic",
+    "reaper",
+    "gunner",
+    "brawler",
+    "ninja",
+    "valkyrie",
+];
+
+pub struct Table {
+    pub path: &'static str,
+    pub content: String,
+}
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
+fn read(directory: &Path, name: &str) -> io::Result<String> {
+    let text = fs::read_to_string(directory.join(name))
+        .map_err(|error| invalid(format!("{name}: {error}")))?;
+    Ok(text.trim_start_matches('\u{feff}').to_owned())
+}
+
+fn parse(text: &str) -> io::Result<Document<'_>> {
+    Document::parse(text).map_err(|error| invalid(error.to_string()))
+}
+
+fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
+    node.children().find(|child| child.has_tag_name(name))
+}
+
+fn path<'a, 'i>(node: Node<'a, 'i>, names: &[&str]) -> io::Result<Node<'a, 'i>> {
+    names.iter().try_fold(node, |node, name| {
+        child(node, name).ok_or_else(|| invalid(format!("missing element {name}")))
+    })
+}
+
+fn attr<'a>(node: Node<'a, '_>, name: &str) -> io::Result<&'a str> {
+    node.attribute(name)
+        .map(str::trim)
+        .ok_or_else(|| invalid(format!("{} lacks {name}", node.tag_name().name())))
+}
+
+/// Number formatted without a trailing `.0` and with trailing zeros trimmed.
+fn number(node: Node<'_, '_>, name: &str) -> io::Result<String> {
+    let text = attr(node, name)?;
+    let value: f64 = text
+        .parse()
+        .map_err(|_| invalid(format!("{name}=\"{text}\" is not a number")))?;
+    Ok(format_number(value))
+}
+
+fn number_or(node: Node<'_, '_>, name: &str, fallback: f64) -> io::Result<String> {
+    match node.attribute(name) {
+        Some(_) => number(node, name),
+        None => Ok(format_number(fallback)),
+    }
+}
+
+fn format_number(value: f64) -> String {
+    let text = format!("{value:.6}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".to_owned()
+    } else {
+        text.to_owned()
+    }
+}
+
+fn tsv(header: &[&str], rows: impl IntoIterator<Item = Vec<String>>) -> String {
+    let mut out = header.join("\t");
+    out.push('\n');
+    for row in rows {
+        out.push_str(&row.join("\t"));
+        out.push('\n');
+    }
+    out
+}
+
+pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
+    let user = read(directory, "UserData.xml")?;
+    let user = parse(&user)?;
+    let world = read(directory, "WorldData.xml")?;
+    let world = parse(&world)?;
+    let root = world.root_element();
+    let mut tables = vec![
+        class_stats(&user)?,
+        class_levels(&user)?,
+        constants(root)?,
+        level_adjust(root)?,
+        target_count_adjust(root)?,
+        levels(root)?,
+        exp_level_gap(root)?,
+    ];
+    tables.push(npc_critical(directory)?);
+    Ok(tables)
+}
+
+/// First template of each class, checked against every other template of that class.
+fn templates_by_class<'a, 'i>(user: &'a Document<'i>) -> io::Result<Vec<Vec<Node<'a, 'i>>>> {
+    let mut classes = vec![Vec::new(); CLASSES.len()];
+    for template in user
+        .root_element()
+        .children()
+        .filter(|node| node.has_tag_name("Template"))
+    {
+        let class = attr(template, "class")?;
+        let index = CLASSES
+            .iter()
+            .position(|name| class.eq_ignore_ascii_case(name))
+            .ok_or_else(|| invalid(format!("unknown class {class}")))?;
+        classes[index].push(template);
+    }
+    if let Some(index) = classes.iter().position(Vec::is_empty) {
+        return Err(invalid(format!("no template for class {}", CLASSES[index])));
+    }
+    Ok(classes)
+}
+
+fn class_stats(user: &Document<'_>) -> io::Result<Table> {
+    let mut rows = Vec::new();
+    for (index, templates) in templates_by_class(user)?.into_iter().enumerate() {
+        let mut variants = Vec::new();
+        for template in templates {
+            let stat = path(template, &["Stat"])?;
+            let critical = path(template, &["Critical"])?;
+            let adjust = path(template, &["PveCriticalAdjust"])?;
+            let row = vec![
+                number(stat, "atk")?,
+                number(stat, "def")?,
+                number_or(stat, "attackSpeed", 100.0)?,
+                number(critical, "str")?,
+                number(critical, "res")?,
+                number(critical, "powRate")?,
+                number(critical, "physicalPowRate")?,
+                number(critical, "magicalPowRate")?,
+                number(adjust, "front")?,
+                number(adjust, "right")?,
+                number(adjust, "back")?,
+            ];
+            if number(adjust, "right")? != number(adjust, "left")? {
+                return Err(invalid("PveCriticalAdjust left and right differ"));
+            }
+            variants.push(row);
+        }
+        variants.dedup();
+        if variants.windows(2).any(|pair| pair[0] != pair[1]) {
+            return Err(invalid(format!(
+                "{} templates disagree on combat stats",
+                CLASSES[index]
+            )));
+        }
+        let mut row = vec![index.to_string(), CLASS_NAMES[index].to_owned()];
+        row.extend(variants.swap_remove(0));
+        rows.push(row);
+    }
+    Ok(Table {
+        path: "combat/class_stats.tsv",
+        content: tsv(
+            &[
+                "class",
+                "name",
+                "power",
+                "endurance",
+                "attack_speed",
+                "critical_factor",
+                "critical_resist",
+                "critical_power",
+                "physical_critical_power",
+                "magical_critical_power",
+                "front",
+                "side",
+                "back",
+            ],
+            rows,
+        ),
+    })
+}
+
+fn class_levels(user: &Document<'_>) -> io::Result<Table> {
+    let mut rows = Vec::new();
+    for (index, templates) in templates_by_class(user)?.into_iter().enumerate() {
+        let mut table: Option<BTreeMap<i32, (String, String)>> = None;
+        for template in templates {
+            let mut levels = BTreeMap::new();
+            for row in path(template, &["StatByLevelTable"])?
+                .children()
+                .filter(|node| node.has_tag_name("StatByLevel"))
+            {
+                let level: i32 = attr(row, "level")?
+                    .parse()
+                    .map_err(|_| invalid("invalid StatByLevel level"))?;
+                levels.insert(level, (number(row, "maxHp")?, number(row, "maxMp")?));
+            }
+            match &table {
+                None => table = Some(levels),
+                Some(existing) if *existing != levels => {
+                    return Err(invalid(format!(
+                        "{} templates disagree on HP or MP",
+                        CLASSES[index]
+                    )));
+                }
+                Some(_) => {}
+            }
+        }
+        for (level, (hp, mp)) in table.unwrap_or_default() {
+            rows.push(vec![index.to_string(), level.to_string(), hp, mp]);
+        }
+    }
+    Ok(Table {
+        path: "progression/class_levels.tsv",
+        content: tsv(&["class", "level", "max_hp", "max_mp"], rows),
+    })
+}
+
+fn constants(root: Node<'_, '_>) -> io::Result<Table> {
+    let mut rows = Vec::new();
+    let mut add = |key: &str, element: &[&str], attribute: &str| -> io::Result<()> {
+        let node = path(root, element)?;
+        rows.push(vec![key.to_owned(), number(node, attribute)?]);
+        Ok(())
+    };
+    add("critical_damage_rate", &["Critical"], "damageRate")?;
+    add("critical_size_player", &["Critical"], "player")?;
+    add("critical_size_large", &["Critical"], "npcLarge")?;
+    add("critical_size_medium", &["Critical"], "npcMedium")?;
+    add("critical_size_small", &["Critical"], "npcSmall")?;
+    add("critical_size_other", &["Critical"], "elseCreature")?;
+    add("critical_heal_power", &["Critical"], "healPowerRate")?;
+    add("attack_stat_rate", &["Atk"], "statRate")?;
+    add("weapon_attack_rate", &["Atk"], "adjDual")?;
+    add("endurance_defence_rate", &["Def"], "adjMail")?;
+    add("defence_exponent", &["Def"], "powAdjust")?;
+    add(
+        "type_attack_const",
+        &["SkillDamageTypeConstant"],
+        "skillDamageTypeAttackConst",
+    )?;
+    add(
+        "type_defence_const",
+        &["SkillDamageTypeConstant"],
+        "skillDamageTypeDefenceConst",
+    )?;
+    add(
+        "damage_penetration_const",
+        &["IgnoreDefence"],
+        "damagePenetrationConst",
+    )?;
+    add(
+        "max_damage_penetration",
+        &["IgnoreDefence"],
+        "maxDamagePenetration",
+    )?;
+    add("max_ignore_defence", &["IgnoreDefence"], "maxIgnoreDefence")?;
+    add(
+        "hit_count_damage_a",
+        &["DamageFormula"],
+        "hitCountDamageRevisionA",
+    )?;
+    add(
+        "hit_count_damage_b",
+        &["DamageFormula"],
+        "hitCountDamageRevisionB",
+    )?;
+    add(
+        "untargeted_pc_damage_small",
+        &["HitDamageAdjustForPC"],
+        "bySmallNpc",
+    )?;
+    add(
+        "untargeted_pc_damage_medium",
+        &["HitDamageAdjustForPC"],
+        "byMediumNpc",
+    )?;
+    add(
+        "untargeted_pc_damage_large",
+        &["HitDamageAdjustForPC"],
+        "byLargeNpc",
+    )?;
+    add(
+        "hp_recovery_interval_ms",
+        &["UserHpRecovery"],
+        "recoveryInterval",
+    )?;
+    add("hp_recovery_rate", &["UserHpRecovery"], "recoveryRate")?;
+    add(
+        "combat_timeout_pve_ms",
+        &["UserCombatStatus"],
+        "timeoutOnPve",
+    )?;
+    add(
+        "combat_timeout_pvp_ms",
+        &["UserCombatStatus"],
+        "timeoutOnPvp",
+    )?;
+    add("warning_hp_ratio", &["UserWarningHp"], "percent")?;
+    add("loot_distance", &["DroppedItem"], "lootingDistance")?;
+    add(
+        "loot_ownership_sec",
+        &["DroppedItem"],
+        "ownershipGuaranteeSec",
+    )?;
+    add("loot_despawn_sec", &["DroppedItem"], "spawnGuaranteeSec")?;
+    add("aggro_return_distance", &["Aggro"], "returnDistance")?;
+    add("aggro_check_interval_ms", &["Aggro"], "aggroCheckInterval")?;
+    add(
+        "max_skill_attack_advantage_level",
+        &["LevelAdjust", "MaxSkillAtkAdvantage"],
+        "applyLevel",
+    )?;
+    rows.sort();
+    Ok(Table {
+        path: "combat/constants.tsv",
+        content: tsv(&["key", "value"], rows),
+    })
+}
+
+fn level_adjust(root: Node<'_, '_>) -> io::Result<Table> {
+    let mut rows = Vec::new();
+    for (kind, element) in [("damage", "Damage"), ("critical", "Critical")] {
+        let section = path(root, &["LevelAdjust", element])?;
+        for (enemy, name) in [
+            ("strong", "StrongEnemy"),
+            ("strong_light_party", "StrongEnemyLightParty"),
+            ("strong_solo", "StrongEnemySolo"),
+            ("weak", "WeakEnemy"),
+        ] {
+            let node = path(section, &[name])?;
+            rows.push(vec![
+                kind.to_owned(),
+                enemy.to_owned(),
+                number(node, "pve")?,
+                number(node, "pveMax")?,
+                number(node, "pvp")?,
+                number(node, "pvpMax")?,
+            ]);
+        }
+    }
+    Ok(Table {
+        path: "combat/level_adjust.tsv",
+        content: tsv(&["kind", "enemy", "pve", "pve_max", "pvp", "pvp_max"], rows),
+    })
+}
+
+fn target_count_adjust(root: Node<'_, '_>) -> io::Result<Table> {
+    let rows = path(root, &["DamageAdjust"])?
+        .children()
+        .filter(|node| node.has_tag_name("Adjust"))
+        .map(|node| {
+            Ok(vec![
+                number(node, "targetCount")?,
+                number(node, "normalAtk")?,
+                number(node, "pierceAtk")?,
+            ])
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(Table {
+        path: "combat/target_count_adjust.tsv",
+        content: tsv(&["targets", "normal", "pierce"], rows),
+    })
+}
+
+fn levels(root: Node<'_, '_>) -> io::Result<Table> {
+    let rows = path(root, &["StatByLevel"])?
+        .children()
+        .filter(|node| node.has_tag_name("Stat"))
+        .map(|node| Ok(vec![number(node, "level")?, number(node, "expNeeded")?]))
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(Table {
+        path: "progression/levels.tsv",
+        content: tsv(&["level", "exp_to_next"], rows),
+    })
+}
+
+fn exp_level_gap(root: Node<'_, '_>) -> io::Result<Table> {
+    let exp = path(root, &["LevelAdjust", "Exp"])?;
+    let rows = exp
+        .children()
+        .filter(|node| node.has_tag_name("WeakEnemy"))
+        .map(|node| {
+            Ok(vec![
+                number(node, "levelGap")?,
+                number(node, "expAdjust")?,
+                number(node, "goldBagAdjust")?,
+                number(node, "itemBagAdjust")?,
+            ])
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(Table {
+        path: "progression/exp_level_gap.tsv",
+        content: tsv(
+            &["level_gap", "exp_penalty", "gold_penalty", "item_penalty"],
+            rows,
+        ),
+    })
+}
+
+/// NPC critical stats. The first row (zone 0, template 0) is the most common value; other rows
+/// list only templates that differ from it.
+fn npc_critical(directory: &Path) -> io::Result<Table> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("NpcData_") && name.ends_with(".xml"))
+        })
+        .collect();
+    paths.sort();
+    let mut stats = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(zone) = root
+            .attribute("huntingZoneId")
+            .and_then(|z| z.trim().parse::<i32>().ok())
+        else {
+            continue;
+        };
+        for template in root.children().filter(|node| node.has_tag_name("Template")) {
+            let Some(id) = template
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            let (Some(critical), Some(adjust)) = (
+                child(template, "Critical"),
+                child(template, "CriticalAdjust"),
+            ) else {
+                continue;
+            };
+            let row = vec![
+                number(critical, "str")?,
+                number(critical, "res")?,
+                number(critical, "powRate")?,
+                number(adjust, "front")?,
+                number(adjust, "right")?,
+                number(adjust, "back")?,
+            ];
+            stats.insert((zone, id), row);
+        }
+    }
+    let mut counts: BTreeMap<&Vec<String>, usize> = BTreeMap::new();
+    for row in stats.values() {
+        *counts.entry(row).or_default() += 1;
+    }
+    let default = counts
+        .iter()
+        .max_by_key(|(row, count)| (**count, std::cmp::Reverse(*row)))
+        .map(|(row, _)| (*row).clone())
+        .ok_or_else(|| invalid("no NPC critical stats"))?;
+    let mut rows = vec![{
+        let mut row = vec!["0".to_owned(), "0".to_owned()];
+        row.extend(default.clone());
+        row
+    }];
+    for ((zone, id), row) in &stats {
+        if *row != default {
+            let mut out = vec![zone.to_string(), id.to_string()];
+            out.extend(row.clone());
+            rows.push(out);
+        }
+    }
+    Ok(Table {
+        path: "combat/npc_critical.tsv",
+        content: tsv(
+            &[
+                "hunting_zone_id",
+                "template_id",
+                "critical_factor",
+                "critical_resist",
+                "critical_power",
+                "front",
+                "side",
+                "back",
+            ],
+            rows,
+        ),
+    })
+}
+
+/// Writes the tables under `assets/game`, or reports stale ones with `check`.
+pub fn run(root: &Path, input: &Path, check: bool) -> io::Result<bool> {
+    let output = root.join("assets/game");
+    let mut stale = Vec::new();
+    for table in generate(input)? {
+        let target = output.join(table.path);
+        let current = fs::read_to_string(&target)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        if current == table.content {
+            continue;
+        }
+        if check {
+            stale.push(table.path);
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&target, &table.content)?;
+        let mut line = String::new();
+        let _ = write!(line, "[datasheets] wrote {}", table.path);
+        println!("{line}");
+    }
+    if !stale.is_empty() {
+        eprintln!("stale tables: {}", stale.join(", "));
+    }
+    Ok(stale.is_empty())
+}

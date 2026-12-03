@@ -4647,8 +4647,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tera-assets"
+version = "0.1.0"
+
+[[package]]
 name = "tera-codegen"
 version = "0.1.0"
+dependencies = [
+ "roxmltree",
+]
 
 [[package]]
 name = "tera-crypto"
@@ -4659,6 +4666,7 @@ name = "tera-database"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
+ "tera-assets",
  "tera-protocol",
 ]
 
@@ -4712,6 +4720,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tera-assets",
  "tera-crypto",
  "tera-database",
  "tera-datacenter",

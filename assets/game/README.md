@@ -1,0 +1,18 @@
+# Gameplay tables
+
+Compact TSV tables for gameplay data that the GF `115.02` client DataCenter does not ship. The `tera-assets` crate embeds them at compile time. Regenerate them from a datasheet directory with:
+
+```powershell
+cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
+```
+
+| Table | Contents |
+| --- | --- |
+| `combat/class_stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, and directional critical adjustment |
+| `combat/constants.tsv` | Named combat, recovery, loot and aggro constants |
+| `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
+| `combat/npc_critical.tsv` | NPC critical stats; the `0 0` row is the default for unlisted templates |
+| `combat/target_count_adjust.tsv` | Damage share by number of targets hit |
+| `progression/class_levels.tsv` | Maximum HP and MP by class and level |
+| `progression/levels.tsv` | Experience to the next level |
+| `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |

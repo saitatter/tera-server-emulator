@@ -6,6 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
+[dependencies]
+roxmltree = "0.20"
+
 [[bin]]
 name = "tera-codegen"
 path = "src/main.rs"

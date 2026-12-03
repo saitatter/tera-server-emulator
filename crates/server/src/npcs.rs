@@ -20,7 +20,7 @@ use tera_protocol::{packets::*, wire::Packet};
 
 use crate::{
     fallbacks::{Fallback, NpcReason, Usage},
-    online::{Online, Players, game_id},
+    online::{Online, Player, Players, game_id},
 };
 
 pub const GOLD_ITEM_ID: u32 = 20_000_000;
@@ -861,10 +861,14 @@ impl NpcRegistry {
         fallback_usage: &Usage,
         timing: Option<&crate::timing::Trace>,
     ) {
+        let _tick = tera_profile::scope!("npc.tick");
         let now = Instant::now();
+        let lock = tera_profile::scope!("npc.tick.lock_players");
         let mut online = players.lock().unwrap();
+        lock.stop();
 
         // 1. Expire old loot drops.
+        let drops = tera_profile::scope!("npc.tick.drops");
         let expired_drops: Vec<(u64, WorldSpace)> = self
             .drops
             .iter()
@@ -878,13 +882,31 @@ impl NpcRegistry {
             }
         }
 
+        drops.stop();
+
+        // Player positions cannot change while the tick holds the player lock.
+        let index = tera_profile::scope!("npc.tick.index_players");
+        let mut by_zone: HashMap<i32, Vec<(i32, [f32; 3])>> = HashMap::new();
+        for player in online.players.values() {
+            by_zone
+                .entry(player.zone)
+                .or_default()
+                .push((player.id, [player.x, player.y, player.z]));
+        }
+        index.stop();
+
         // 2. Update NPCs (respawns, perception, chase, leash, retaliation attacks).
-        let npc_ids: Vec<u64> = self.npcs.keys().copied().collect();
-        for npc_id in npc_ids {
-            let Some(npc) = self.npcs.get_mut(&npc_id) else {
-                continue;
-            };
+        let _npcs = tera_profile::scope!("npc.tick.npcs");
+        let Self {
+            npcs,
+            next_action_id,
+            next_hit_id,
+            impact_deadlines,
+            ..
+        } = self;
+        for (&npc_id, npc) in npcs.iter_mut() {
             if !npc.alive {
+                let _respawn = tera_profile::scope!("npc.tick.npcs.respawn");
                 if npc.respawn_at.is_some_and(|at| now >= at) {
                     npc.alive = true;
                     npc.hp = npc.max_hp;
@@ -913,10 +935,12 @@ impl NpcRegistry {
                 && npc.aggro_target.is_none()
                 && npc.active_attack.is_none()
             {
+                let _patrol = tera_profile::scope!("npc.tick.npcs.patrol");
                 npc.patrol(&online, now);
             }
 
             // Alert & aggressive perception when idle.
+            let perception = tera_profile::scope!("npc.tick.npcs.perception");
             if npc.aggro_target.is_none()
                 && ((!npc.passive && npc.can_be_attacked())
                     || npc.template.behavior.passive_caution)
@@ -931,20 +955,20 @@ impl NpcRegistry {
                 let aggro_sq = aggro_radius * aggro_radius;
                 let alert_sq = alert_radius * alert_radius;
 
+                // The nearest perceivable player within the larger radius is also the nearest
+                // within the smaller one whenever any player is inside it.
+                let nearest = (aggro_sq.max(alert_sq) > 0.0)
+                    .then(|| {
+                        let candidates = by_zone
+                            .get(&npc.space.zone_id())
+                            .map_or(&[][..], Vec::as_slice);
+                        nearest_perceiving(&online, candidates, npc, aggro_sq.max(alert_sq))
+                    })
+                    .flatten();
                 if aggro_radius > 0.0
-                    && let Some(spot) = online
-                        .players
-                        .values()
-                        .filter(|p| {
-                            npc.space.contains_player(p.id, p.zone)
-                                && p.hp > 0
-                                && p.visible_npcs.contains(&npc.game_id)
-                        })
-                        .filter(|p| dist_sq_3d(npc.xyz, [p.x, p.y, p.z]) <= aggro_sq)
-                        .min_by(|a, b| {
-                            dist_sq_3d(npc.xyz, [a.x, a.y, a.z])
-                                .total_cmp(&dist_sq_3d(npc.xyz, [b.x, b.y, b.z]))
-                        })
+                    && let Some(spot) = nearest
+                        .filter(|&(_, distance)| distance <= aggro_sq)
+                        .map(|(player, _)| player)
                 {
                     let heading = heading_toward(npc.xyz, [spot.x, spot.y, spot.z]);
                     npc.alert_target = None;
@@ -990,19 +1014,9 @@ impl NpcRegistry {
                         let _ = spot.mailbox.try_send(frame);
                     }
                 } else if alert_radius > 0.0 {
-                    if let Some(spot) = online
-                        .players
-                        .values()
-                        .filter(|p| {
-                            npc.space.contains_player(p.id, p.zone)
-                                && p.hp > 0
-                                && p.visible_npcs.contains(&npc.game_id)
-                        })
-                        .filter(|p| dist_sq_3d(npc.xyz, [p.x, p.y, p.z]) <= alert_sq)
-                        .min_by(|a, b| {
-                            dist_sq_3d(npc.xyz, [a.x, a.y, a.z])
-                                .total_cmp(&dist_sq_3d(npc.xyz, [b.x, b.y, b.z]))
-                        })
+                    if let Some(spot) = nearest
+                        .filter(|&(_, distance)| distance <= alert_sq)
+                        .map(|(player, _)| player)
                     {
                         let heading = heading_toward(npc.xyz, [spot.x, spot.y, spot.z]);
                         let heading_delta = i32::from(heading.wrapping_sub(npc.heading)).abs();
@@ -1074,8 +1088,11 @@ impl NpcRegistry {
                 }
             }
 
+            perception.stop();
+
             // Resolve an in-flight NPC attack animation (delayed impact + delayed S_ACTION_END).
             if let Some(mut attack) = npc.active_attack {
+                let _attack = tera_profile::scope!("npc.tick.npcs.attack");
                 let space = npc.space;
                 let npc_gid = npc.game_id;
                 let npc_xyz = npc.xyz;
@@ -1083,19 +1100,16 @@ impl NpcRegistry {
                 let npc_template_id = npc.template.key.template_id;
                 let mut target_died = false;
 
-                if self.impact_deadlines.is_none() && !attack.hit_applied && now >= attack.hit_at {
+                if impact_deadlines.is_none() && !attack.hit_applied && now >= attack.hit_at {
                     attack.hit_applied = true;
-                    target_died =
-                        resolve_attack_hit(npc, attack, &mut online, &mut self.next_hit_id, timing);
+                    target_died = resolve_attack_hit(npc, attack, &mut online, next_hit_id, timing);
                 }
 
                 let finished = attack.hit_applied && now >= attack.ends_at;
-                if let Some(npc) = self.npcs.get_mut(&npc_id) {
-                    if target_died {
-                        npc.aggro_target = None;
-                    }
-                    npc.active_attack = if finished { None } else { Some(attack) };
+                if target_died {
+                    npc.aggro_target = None;
                 }
+                npc.active_attack = if finished { None } else { Some(attack) };
                 if finished
                     && let Ok(end) = (S_ACTION_END {
                         GameId: npc_gid,
@@ -1118,6 +1132,7 @@ impl NpcRegistry {
             let Some(target_id) = npc.aggro_target else {
                 continue;
             };
+            let _engage = tera_profile::scope!("npc.tick.npcs.engage");
             let leash_sq = npc.template.behavior.leash_range.max(300.0).powi(2);
             let target_pos = online
                 .players
@@ -1246,9 +1261,9 @@ impl NpcRegistry {
                     | (u64::from(raw_skill_id) & 0xFFFF);
                 let target_gid = game_id(target_id);
                 npc.next_attack_at = Some(now + cooldown);
-                self.next_action_id = self.next_action_id.wrapping_add(1).max(1);
-                let action_id = self.next_action_id;
-                if let Some(npc) = self.npcs.get_mut(&npc_id) {
+                *next_action_id = next_action_id.wrapping_add(1).max(1);
+                let action_id = *next_action_id;
+                {
                     let hit_at = now + Duration::from_millis(hit_delay_ms);
                     npc.active_attack = Some(ActiveNpcAttack {
                         target_id,
@@ -1262,7 +1277,7 @@ impl NpcRegistry {
                         hit_applied: false,
                         ends_at: now + Duration::from_millis(duration_ms),
                     });
-                    if let Some(queue) = &mut self.impact_deadlines {
+                    if let Some(queue) = impact_deadlines {
                         queue.push(Reverse(ImpactDeadline {
                             at: hit_at,
                             npc_id,
@@ -1502,6 +1517,33 @@ pub(crate) fn dist_sq_2d(a: [f32; 3], b: [f32; 3]) -> f32 {
     let dx = a[0] - b[0];
     let dy = a[1] - b[1];
     dx * dx + dy * dy
+}
+
+/// Nearest living player within `radius_sq` that shares the NPC's world space and sees it.
+/// `candidates` are the player IDs and positions in the NPC's zone, in player ID order, so ties
+/// resolve to the lowest ID as a scan of the online map would.
+fn nearest_perceiving<'a>(
+    online: &'a Online,
+    candidates: &[(i32, [f32; 3])],
+    npc: &SpawnedNpc,
+    radius_sq: f32,
+) -> Option<(&'a Player, f32)> {
+    candidates
+        .iter()
+        .map(|&(id, xyz)| (id, dist_sq_3d(npc.xyz, xyz)))
+        .filter(|&(_, distance)| distance <= radius_sq)
+        .filter_map(|(id, distance)| {
+            online
+                .players
+                .get(&id)
+                .filter(|p| {
+                    npc.space.contains_player(p.id, p.zone)
+                        && p.hp > 0
+                        && p.visible_npcs.contains(&npc.game_id)
+                })
+                .map(|player| (player, distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 fn dist_sq_3d(a: [f32; 3], b: [f32; 3]) -> f32 {

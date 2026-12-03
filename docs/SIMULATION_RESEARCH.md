@@ -106,6 +106,23 @@ Parallel vectors were no faster than the existing structs. Each candidate check 
 
 ECS storage would not reduce this cost. The measured gains come from indexing players by space and from the extra work in the tick. Both apply to the current registry.
 
+### Profile and optimization
+
+The [profiler](PROFILING.md) split the production tick by step. Perception took 69–71 % of the tick at 9,600 NPCs with five players per space and at 30,000 NPCs. Each idle NPC scanned every online player twice, once for the aggro radius and once for the alert radius, and checked the visible-NPC set before the distance. The NPC loop also collected every ID and looked each NPC up again, which took 20–43 % of the tick.
+
+The tick now indexes player positions by zone once, under the player lock it already holds. Each NPC makes one scan within its larger radius, checking distance before space, life and visibility. The nearest player within the larger radius is also the nearest within the smaller one whenever a player is inside it, so aggro and alert keep their previous targets. Ties still resolve to the lowest player ID. The loop iterates the NPC map directly.
+
+Unprofiled microseconds per tick, three runs each:
+
+| Spaces × NPCs × players per space | Before | After |
+|---|---:|---:|
+| 1 × 1,000 × 10 | 171–198 | 20.5–21.9 |
+| 32 × 300 × 1 | 900–1,092 | 141–182 |
+| 32 × 300 × 5 | 4,256–6,160 | 176–195 |
+| 100 × 300 × 2 | 16,129–18,866 | 1,105–1,236 |
+
+The production tick is now faster than the reference `aos`, `soa` and `soa+bucket` passes, because those still test visibility before distance. With profiling enabled at 30,000 NPCs, the remaining time is perception (28 %), patrol checks (16 %) and loop overhead (56 %), most of which is the profiler's own per-NPC clock reads.
+
 ## Public comparison
 
 MHServerEmu at revision `1a309e5` uses a 20 Hz fixed update inside its game loop. Input is drained before the fixed update. The fixed step processes scheduled events, movement, physics, deferred lists and pending outbound messages. Its event scheduler visits millisecond buckets inside its logical frames. This gives a fixed-step comparison with finer logical event times than the step interval. [Game update](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L326) · [Event buckets](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Events/EventScheduler.cs#L149)

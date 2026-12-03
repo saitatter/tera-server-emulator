@@ -20,7 +20,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Port the encrypted combat-deadline benchmark client to Rust; the C# client was removed with the solution.
 - [x] Replace the dispatch `if` chain with ordered routes and drive class resources from `combat/stamina.tsv`.
 - [ ] Replace the remaining per-ID special cases following the [generalization plan](docs/GENERALIZATION.md).
-- [ ] Index online players by world space for NPC perception and profile the rest of `NpcRegistry::tick`. [Storage benchmark](docs/SIMULATION_RESEARCH.md#npc-storage-layout-and-the-ecs-question)
+- [x] Index online players by world space for NPC perception and profile `NpcRegistry::tick` with the reusable [profiler](docs/PROFILING.md). [Storage benchmark](docs/SIMULATION_RESEARCH.md#npc-storage-layout-and-the-ecs-question)
 - [ ] Send the share prompt to party members for `C_REQUEST_SHARE_QUEST`; like the former C# handler, Rust only records the pending share.
 - [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.
 - [x] Create and list a character against SQLite through the encrypted Rust server.

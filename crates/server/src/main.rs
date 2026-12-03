@@ -99,6 +99,7 @@ async fn main() -> io::Result<()> {
     }
     let fallback_usage = Arc::new(fallbacks::Usage::default());
     let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
+    let profile_path = tera_profile::enable_from_env("TERA_PROFILE_PATH");
     let timing_path = env::var_os("TERA_TIMING_TRACE_PATH").map(std::path::PathBuf::from);
     let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
     let fallback_path = std::path::PathBuf::from(
@@ -153,14 +154,21 @@ async fn main() -> io::Result<()> {
                         std::future::pending::<()>().await;
                     }
                 } => {
-                    sim_npcs.lock().unwrap().dispatch_impacts(&sim_players, sim_timing.as_deref());
+                    let _impacts = tera_profile::scope!("npc.impacts");
+                    let lock = tera_profile::scope!("npc.impacts.lock_npcs");
+                    let mut npcs = sim_npcs.lock().unwrap();
+                    lock.stop();
+                    npcs.dispatch_impacts(&sim_players, sim_timing.as_deref());
                 }
                 due = interval.tick() => {
                     ticks = ticks.wrapping_add(1);
+                    let lock = tera_profile::scope!("npc.lock_npcs");
                     let mut npcs = sim_npcs.lock().unwrap();
+                    lock.stop();
                     let dispatch = sim_timing.as_ref().map(|_| std::time::Instant::now());
                     npcs.tick(&sim_players, &sim_fallbacks, sim_timing.as_deref());
                     if ticks.is_multiple_of(10) {
+                        let _regen = tera_profile::scope!("npc.regenerate_vitals");
                         npcs.regenerate_vitals(&sim_players);
                     }
                     let applied = dispatch.map(|_| std::time::Instant::now());
@@ -233,6 +241,10 @@ async fn main() -> io::Result<()> {
     let _ = report_task.await;
     fallbacks::save(fallback_path, fallback_usage).await;
     status_task.abort();
+    if let Some(path) = profile_path {
+        tera_profile::write_csv(&path)?;
+        eprint!("{}", tera_profile::report());
+    }
     if let Some((trace, path)) = timing.zip(timing_path) {
         trace.save(&path)?;
     }

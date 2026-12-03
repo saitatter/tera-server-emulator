@@ -40,4 +40,4 @@ Recommendation:
 1. Make the NPC impact-deadline queue the default after a dense-encounter run confirms the result.
 2. Move NPC perception, chase and regeneration to the same per-space deadline queue so idle spaces do not wake.
 3. Keep the current ownership (connection tasks plus a shared NPC registry). The [storage benchmark](SIMULATION_RESEARCH.md#npc-storage-layout-and-the-ecs-question) found parallel-vector (ECS-style) storage no faster than the current structs. Grouping players by space was about 3× faster at 100 spaces, and the production tick takes four to six times as long as its perception work alone.
-4. Index online players by world space and profile the rest of `NpcRegistry::tick` before reconsidering an ECS. Re-evaluate after the data-driven skill and effect engines exist, because those define the component set.
+4. Done: the tick indexes players by zone and scans once per NPC, 5–24× faster in the benchmark ([profile](SIMULATION_RESEARCH.md#profile-and-optimization)). Reconsider an ECS only after a profile shows storage as the cost. Re-evaluate after the data-driven skill and effect engines exist, because those define the component set.

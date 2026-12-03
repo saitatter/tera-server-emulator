@@ -123,7 +123,7 @@ Set `TERA_TRACE_WORK_TRAVEL=1` before starting the Rust server to emit a `[WorkT
 tera-server-emulator/
 ├── assets/game/              # Curated gameplay tables (TSV) embedded by tera-assets
 ├── assets/protocol/          # GF 115.02 opcode map
-├── crates/                   # assets, codegen, crypto, database, datacenter, launcher, portal, protocol, server
+├── crates/                   # assets, codegen, crypto, database, datacenter, launcher, portal, profile, protocol, server
 ├── schemas/                  # Packet schemas compiled into tera-protocol
 ├── docs/                     # SESSION_HANDOFF, STATUS, PROTOCOL, ARCHITECTURE
 ├── AGENTS.md                 # Agent collaboration, evidence discipline, and semantic commit rules

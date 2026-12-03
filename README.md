@@ -199,6 +199,7 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 * **Gameplay tables (`tera-assets`)**: Curated TSV tables in `assets/game` for class stats, combat constants, HP/MP and experience.
 * **Launcher (`tera-launcher`)**: GPUI desktop launcher with server control, multiboxing, GM console and logs.
 * **Portal (`tera-portal`)**: HTTP endpoint serving `/serverlist.xml` and `/health`.
+* **Profiler (`tera-profile`)**: Named scopes with a hierarchical report, enabled with `TERA_PROFILE_PATH`. [Profiling](docs/PROFILING.md)
 
 ## Architecture & Codebase
 
@@ -215,6 +216,7 @@ tera-server-emulator/
 │   ├── datacenter/           # DataCenter reader, extraction, runtime catalog
 │   ├── launcher/             # GPUI launcher
 │   ├── portal/               # HTTP portal
+│   ├── profile/              # Named-scope profiler
 │   ├── protocol/             # Opcodes and schema-generated packet codecs
 │   └── server/               # Game server
 ├── schemas/                  # Shared packet schemas

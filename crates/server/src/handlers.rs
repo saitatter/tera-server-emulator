@@ -81,6 +81,36 @@ pub enum Handler {
     Ignore,
 }
 
+impl Handler {
+    /// Profiling scope name of the handler group.
+    pub fn scope(self) -> &'static str {
+        match self {
+            Self::SelectUser => "session.route.select_user",
+            Self::WorldVisit => "session.route.world_visit",
+            Self::Combat => "session.route.combat",
+            Self::NpcDialog => "session.route.npc_dialog",
+            Self::WorkObject => "session.route.work_object",
+            Self::Gathering => "session.route.gathering",
+            Self::Consumable => "session.route.consumable",
+            Self::Enchanting => "session.route.enchanting",
+            Self::Merchant => "session.route.merchant",
+            Self::Inventory => "session.route.inventory",
+            Self::Journal => "session.route.journal",
+            Self::Services => "session.route.services",
+            Self::AccountSettings => "session.route.account_settings",
+            Self::UserSettings => "session.route.user_settings",
+            Self::SectionVisit => "session.route.section_visit",
+            Self::Social => "session.route.social",
+            Self::Chat => "session.route.chat",
+            Self::Party => "session.route.party",
+            Self::System => "session.route.system",
+            Self::Lobby => "session.route.lobby",
+            Self::Handshake => "session.route.handshake",
+            Self::Ignore => "session.route.ignore",
+        }
+    }
+}
+
 macro_rules! register {
     ($($opcode:ident => $packet:ty => $handler:ident),+ $(,)?) => {{
         const _: () = {

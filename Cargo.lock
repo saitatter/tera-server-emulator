@@ -4707,6 +4707,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tera-profile"
+version = "0.1.0"
+
+[[package]]
 name = "tera-protocol"
 version = "0.1.0"
 
@@ -4724,6 +4728,7 @@ dependencies = [
  "tera-crypto",
  "tera-database",
  "tera-datacenter",
+ "tera-profile",
  "tera-protocol",
  "tokio",
 ]

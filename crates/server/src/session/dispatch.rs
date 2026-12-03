@@ -159,6 +159,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             }
                         }
                         _ = wait_until(active.combat.deadline()) => {
+                            let _combat = tera_profile::scope!("session.combat_tick");
                             for reply in combat::tick(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active, ctx.timing.as_deref()).await? {
                                 session.out.send(reply).await?;
                             }
@@ -183,7 +184,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             continue;
         };
         packet[2..4].copy_from_slice(&code.to_le_bytes());
+        let _request = tera_profile::scope!("session.request");
         for handler in handlers::Registry::routes(code) {
+            let _route = tera_profile::span(handler.scope());
             if routes::run(handler, &mut session, &ctx, code, &mut packet).await?
                 == Outcome::Handled
             {

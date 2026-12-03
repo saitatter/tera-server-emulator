@@ -31,7 +31,32 @@ The Release Rust server at commit `704e997` loaded the generated GF catalog with
 | Movement followed by ping | 172–178 µs | 253–285 µs | 314–402 µs |
 | Movement received by peer | 123–135 µs | 188–218 µs | 221–243 µs |
 
-These are local transport and handler measurements. Internal deadline overshoot, simulation throughput, actual GF frame timing and behavior under representative concurrent load remain open.
+These are local transport and handler measurements. Actual GF frame timing and behavior under representative concurrent load remain open.
+
+## Combat deadlines and private instances
+
+The production server can record three monotonic timestamps per event when `TERA_TIMING_TRACE_PATH` is set. For damage events these are the stored due time, dispatch start and the timestamp immediately after the HP update. For NPC ticks they are the scheduled interval wake, entry after acquiring the NPC registry lock and the end of the tick including scheduled vitals work. The server buffers up to 65,536 samples and writes the CSV on graceful shutdown. The CSV records event type, shared or solo scope, zone and timestamps. Its final row contains the dropped sample count. Ordinary operation does not allocate the trace or read the extra timing clocks.
+
+The reproducible fixture uses the Release Rust server with synthetic data, one character and one NPC per private instance, and the same configured hit delays for all loads. The player's attack has a 90 ms impact delay. The NPC attack has a 350 ms impact delay and is evaluated by the nominal 200 ms NPC loop. Each round starts one player cast per instance, verifies its target and damage through the encrypted connection and waits for the corresponding action to end. A new process and SQLite database are used for each trial.
+
+```powershell
+cargo build --release --locked -p tera-server
+python benchmarks/combat_deadlines.py --output data/combat-deadlines
+```
+
+By default this runs three trials each with 1, 8 and 32 instances and 24 rounds per trial. It writes raw CSV files and a summary with p50, p95, p99 and max. The command accepts `--instances`, `--trials` and `--rounds` to change the workload. Use a new output directory. Counts and scope are checked before a trial is summarized. Damage times describe authoritative server state. Socket delivery and GF desktop presentation require separate measurements.
+
+The table gives the range of p95 values across three trials for each instance count. Latencies are in milliseconds. Each trial used 24 player casts per instance.
+
+| Private instances | Player hits | NPC hits | Player hit due to HP update | NPC hit due to HP update | NPC tick processing |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 72 | 12 | 4.92–6.02 | 55.75–59.07 | 0.22–0.24 |
+| 8 | 576 | 112 | 4.66–6.44 | 58.19–59.70 | 0.45–0.51 |
+| 32 | 2,304 | 454 | 4.77–6.10 | 58.28–60.39 | 1.17–2.25 |
+
+NPC tick processing measures the interval from registry-lock acquisition to tick completion. At 32 instances the p95 from the intended tick wake to that lock acquisition was 14.48–15.30 ms. Across the baseline trials the p95 from NPC hit dispatch to HP update was at most 1 µs. The NPC hit overshoot was concentrated before the per-attack dispatch started. The fixture uses one NPC per instance. Dense encounters and production-sized load remain to be measured.
+
+A control changed only the NPC hit delay to 400 ms and repeated the same three trials with 32 instances. Across 409 NPC hits, p95 overshoot rose to 198.48–204.17 ms. The nominal 200 ms updates can inspect an attack just before its deadline and leave it until the following tick. The result supports testing NPC impact deadlines independently of NPC perception and chase updates. This is a scheduling hypothesis for the current Rust runtime. The fixture does not establish a GF server timing target or select an entity backend.
 
 ## Public comparison
 

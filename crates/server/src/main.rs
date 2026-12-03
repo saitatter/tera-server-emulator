@@ -25,6 +25,7 @@ mod social;
 mod territory;
 #[cfg(test)]
 mod tests;
+mod timing;
 mod vitals;
 mod work_objects;
 mod world;
@@ -92,6 +93,8 @@ async fn main() -> io::Result<()> {
     let world_npcs = npcs::WorldNpcs::default();
     let fallback_usage = Arc::new(fallbacks::Usage::default());
     let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
+    let timing_path = env::var_os("TERA_TIMING_TRACE_PATH").map(std::path::PathBuf::from);
+    let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
     let fallback_path = std::path::PathBuf::from(
         env::var_os("TERA_FALLBACK_USAGE_PATH")
             .unwrap_or_else(|| "data/fallback_usage.json".into()),
@@ -125,18 +128,25 @@ async fn main() -> io::Result<()> {
     let sim_npcs = world_npcs.clone();
     let sim_players = players.clone();
     let sim_fallbacks = fallback_usage.clone();
+    let sim_timing = timing.clone();
     let mut sim_close = closing.subscribe();
     let sim_task = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_millis(200));
         let mut ticks: u64 = 0;
         loop {
             tokio::select! {
-                _ = interval.tick() => {
+                due = interval.tick() => {
                     ticks = ticks.wrapping_add(1);
                     let mut npcs = sim_npcs.lock().unwrap();
-                    npcs.tick(&sim_players, &sim_fallbacks);
+                    let dispatch = sim_timing.as_ref().map(|_| std::time::Instant::now());
+                    npcs.tick(&sim_players, &sim_fallbacks, sim_timing.as_deref());
                     if ticks.is_multiple_of(10) {
                         npcs.regenerate_vitals(&sim_players);
+                    }
+                    let applied = dispatch.map(|_| std::time::Instant::now());
+                    drop(npcs);
+                    if let Some(((trace, dispatch), applied)) = sim_timing.as_ref().zip(dispatch).zip(applied) {
+                        trace.record(timing::Sample { event: "npc_tick", space: None, due: due.into_std(), dispatch, applied });
                     }
                 }
                 _ = sim_close.changed() => break,
@@ -178,6 +188,7 @@ async fn main() -> io::Result<()> {
             catalog: catalog.clone(),
             fallback_usage: fallback_usage.clone(),
             trace_work_travel,
+            timing: timing.clone(),
             status_port,
         };
         let mut signal = closing.subscribe();
@@ -202,5 +213,8 @@ async fn main() -> io::Result<()> {
     let _ = report_task.await;
     fallbacks::save(fallback_path, fallback_usage).await;
     status_task.abort();
+    if let Some((trace, path)) = timing.zip(timing_path) {
+        trace.save(&path)?;
+    }
     Ok(())
 }

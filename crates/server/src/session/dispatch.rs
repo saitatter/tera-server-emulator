@@ -31,6 +31,7 @@ pub(crate) struct ServerContext {
     pub(crate) catalog: Arc<RuntimeCatalog>,
     pub(crate) fallback_usage: Arc<crate::fallbacks::Usage>,
     pub(crate) trace_work_travel: bool,
+    pub(crate) timing: Option<Arc<crate::timing::Trace>>,
     pub(crate) status_port: u16,
 }
 
@@ -45,6 +46,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         catalog,
         fallback_usage,
         trace_work_travel,
+        timing,
         status_port,
     } = ctx;
     let name = name.as_ref();
@@ -122,7 +124,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             }
                         }
                         _ = wait_until(active.combat.deadline()) => {
-                            for reply in combat::tick(db.clone(), catalog.clone(), npcs.clone(), active).await? {
+                            for reply in combat::tick(db.clone(), catalog.clone(), npcs.clone(), active, timing.as_deref()).await? {
                                 send_frame(&mut writer, &mut crypto.outbound, opcodes, reply).await?;
                             }
                         }

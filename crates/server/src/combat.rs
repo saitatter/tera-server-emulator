@@ -126,6 +126,7 @@ pub async fn tick(
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
     visit: &mut Visit,
+    timing: Option<&crate::timing::Trace>,
 ) -> io::Result<Vec<Vec<u8>>> {
     let now = tokio::time::Instant::now();
     let mut frames = Vec::new();
@@ -164,6 +165,7 @@ pub async fn tick(
                     hit.multiplier,
                     hit.crit_bp,
                     hit.target,
+                    timing.map(|trace| (trace, hit.due_at.into_std(), std::time::Instant::now())),
                 )
                 .await?,
             );
@@ -597,6 +599,7 @@ async fn handle_release_press_skill(
                 mult,
                 info.critical_chance_basis_points,
                 0,
+                None,
             )
             .await?,
         );
@@ -1128,6 +1131,7 @@ async fn play_skill(
                         mult,
                         crit_bp,
                         cast.target,
+                        None,
                     )
                     .await?,
                 );
@@ -1153,6 +1157,11 @@ async fn resolve_skill_hits(
     multiplier: f32,
     crit_bp: u32,
     explicit_target: u64,
+    timing: Option<(
+        &crate::timing::Trace,
+        std::time::Instant,
+        std::time::Instant,
+    )>,
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
     let mut kills = Vec::new();
@@ -1187,13 +1196,22 @@ async fn resolve_skill_hits(
         let damage = ((raw_base as f32 * multiplier) * if is_crit { 2.0 } else { 1.0 })
             .round()
             .max(1.0) as i64;
-        let Some(outcome) = npcs
-            .lock()
-            .unwrap()
-            .apply_damage(space, target_id, char_id, damage)
-        else {
-            continue;
+        let (outcome, applied) = {
+            let mut registry = npcs.lock().unwrap();
+            let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {
+                continue;
+            };
+            (outcome, timing.map(|_| std::time::Instant::now()))
         };
+        if let Some(((trace, due, dispatch), applied)) = timing.zip(applied) {
+            trace.record(crate::timing::Sample {
+                event: "player_hit",
+                space: Some(space),
+                due,
+                dispatch,
+                applied,
+            });
+        }
         let hit_pkt = S_EACH_SKILL_RESULT {
             Source: visit.game_id(),
             Target: outcome.npc_id,

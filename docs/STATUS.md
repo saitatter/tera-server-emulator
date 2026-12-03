@@ -2,7 +2,7 @@
 
 ## Simulation research
 
-The verified GF client inventory identifies cooked resource families and confirms a 200 ms requested timer in a locally rendered cooldown widget. The production Rust loopback baseline measures transport and movement forwarding with one and two encrypted clients. Native client timing, internal combat deadline overshoot and multi-instance scaling remain open. No scheduler or entity backend has been selected. [Research notes and fixtures](SIMULATION_RESEARCH.md)
+The verified GF client inventory identifies cooked resource families and confirms a 200 ms requested timer in a locally rendered cooldown widget. The production Rust loopback baseline measures transport and movement forwarding with one and two encrypted clients. The synthetic combat fixture measures dispatch and HP updates in up to 32 private instances. It identifies the current 200 ms NPC loop as the main contributor to late NPC impacts in that workload. Native client timing and denser workloads remain open. No scheduler or entity backend has been selected. [Research notes and fixtures](SIMULATION_RESEARCH.md)
 
 ## Rust DataCenter extraction
 

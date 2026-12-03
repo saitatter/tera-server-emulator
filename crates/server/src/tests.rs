@@ -201,7 +201,10 @@ async fn host_test_world_observed(
             let mut interval = tokio::time::interval(Duration::from_millis(80));
             loop {
                 interval.tick().await;
-                sim_npcs.lock().unwrap().tick(&sim_players, &sim_fallbacks);
+                sim_npcs
+                    .lock()
+                    .unwrap()
+                    .tick(&sim_players, &sim_fallbacks, None);
             }
         });
         let mut sessions = JoinSet::new();
@@ -217,6 +220,7 @@ async fn host_test_world_observed(
                 catalog: catalog.clone(),
                 fallback_usage: fallback_usage.clone(),
                 trace_work_travel: false,
+                timing: None,
                 status_port: 7802,
             };
             sessions.spawn(async move { serve(socket, ctx).await });

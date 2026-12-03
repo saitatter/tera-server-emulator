@@ -662,7 +662,12 @@ impl NpcRegistry {
         }
     }
 
-    pub fn tick(&mut self, players: &Players, fallback_usage: &Usage) {
+    pub fn tick(
+        &mut self,
+        players: &Players,
+        fallback_usage: &Usage,
+        timing: Option<&crate::timing::Trace>,
+    ) {
         let now = Instant::now();
         let mut online = players.lock().unwrap();
 
@@ -878,6 +883,7 @@ impl NpcRegistry {
                 let mut target_died = false;
 
                 if !attack.hit_applied && now >= attack.hit_at {
+                    let dispatch = timing.map(|_| Instant::now());
                     attack.hit_applied = true;
                     let hit_range_sq = attack.hit_range * attack.hit_range;
                     if let Some(target) = online.players.get_mut(&attack.target_id)
@@ -892,6 +898,15 @@ impl NpcRegistry {
                         let target_xyz = [target.x, target.y, target.z];
                         let before_hp = target.hp;
                         target.hp = (target.hp - attack.damage).max(0);
+                        if let Some((trace, dispatch)) = timing.zip(dispatch) {
+                            trace.record(crate::timing::Sample {
+                                event: "npc_hit",
+                                space: Some(space),
+                                due: attack.hit_at,
+                                dispatch,
+                                applied: Instant::now(),
+                            });
+                        }
                         let new_hp = target.hp;
                         let max_hp = target.max_hp;
                         let applied = before_hp - new_hp;

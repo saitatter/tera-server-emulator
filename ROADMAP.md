@@ -59,7 +59,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Classify unresolved references by source availability. Resolve unambiguous work-object task scopes and derive NPC attack range from authored hit areas when available. Record remaining NPC attack range and timing fallbacks at runtime.
 - [ ] Resolve remaining source and projection gaps as evidence becomes available, including shared work-object scopes, out-of-range player skill templates and unavailable combat parameters.
 - [x] Inventory the local GF client artifact families and map the Rust scheduling baseline. Define evidence scopes and the timing fixtures for comparing simulation designs. [Simulation research](docs/SIMULATION_RESEARCH.md)
-- [ ] Measure GF desktop behavior and production dispatch latency across movement, combat and concurrent instances. Compare simulation ownership and scheduling candidates on equivalent workloads and record the architecture decision. [Architecture gate](docs/SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)
+- [x] Measure combat deadline dispatch and effect application in the production Rust executable across 1, 8 and 32 private instances using a repeatable encrypted fixture. [Combat timing](docs/SIMULATION_RESEARCH.md#combat-deadlines-and-private-instances)
+- [ ] Measure GF desktop presentation and denser production workloads. Compare independently scheduled NPC impacts, simulation ownership and entity storage on equivalent workloads and record the architecture decision. [Architecture gate](docs/SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)
 
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*
 - [x] .NET 9 solution scaffold under AGPL-3.0 (`Tera.Crypto`, `Tera.Protocol`, `Tera.Server`, `Tera.Portal`, `Tera.Launcher`)

@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Combat deadline baseline for the architecture decision (2026-12-03)
+
+The Release Rust server now supports an opt-in CSV trace through `TERA_TIMING_TRACE_PATH`. The encrypted benchmark uses a synthetic catalog and checks hits in isolated solo spaces. Three trials across each of 1, 8 and 32 instances verified 2,952 player hits in total. At 32 instances the p95 overshoot was 4.77–6.10 ms for player hits and 58.28–60.39 ms for NPC hits with a 350 ms authored fixture delay. Changing only that delay to 400 ms raised the NPC p95 to 198.48–204.17 ms across three more trials. The p95 from per-attack dispatch to NPC hit application was at most 1 µs. Compare a deadline-driven NPC impact prototype against the existing tick-based impact dispatch using this fixture. [Combat timing and reproduction](SIMULATION_RESEARCH.md#combat-deadlines-and-private-instances)
+
+Rust formatting, workspace build, Clippy, all 63 Rust tests, the .NET build and all 71 .NET tests passed. The fixture uses one NPC per instance. Dense combat, large concurrent workloads and GF desktop observations remain separate checkpoints before selecting a backend.
+
 ## Simulation architecture evidence (2026-12-03)
 
 The verified GF client inventory now covers cooked package, script and movie families. Fresh decompilation of the Party Window ticker and cooldown widget matches the retained output. The UI requests a 200 ms observer interval, which is specific to display updates. The public research notes describe the current Rust ownership, scheduling paths and the evidence required before choosing a backend. [Simulation research](SIMULATION_RESEARCH.md)

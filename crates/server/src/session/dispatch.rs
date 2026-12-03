@@ -539,6 +539,19 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                 opcode::C_CANCEL_RETURN_TO_LOBBY if visit.is_some() => {
                     vec![S_CANCEL_RETURN_TO_LOBBY::default().encode()?]
                 }
+                // Local servers report unlimited play time (type 6, zero seconds).
+                opcode::C_REQUEST_PLAYTIME => vec![frame(
+                    opcode::S_REMAIN_PLAY_TIME,
+                    &[6, 0, 0, 0, 0, 0, 0, 0],
+                )?],
+                opcode::C_SIMPLE_TIP_REPEAT_CHECK => {
+                    let tip = packet
+                        .get(4..8)
+                        .map_or([0; 4], |b| [b[0], b[1], b[2], b[3]]);
+                    let mut body = tip.to_vec();
+                    body.push(0);
+                    vec![frame(opcode::S_SIMPLE_TIP_REPEAT_CHECK, &body)?]
+                }
                 _ => Vec::new(),
             }
         } else {

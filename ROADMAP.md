@@ -13,6 +13,10 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Compile the GF opcode registry and typed codecs from the shared schemas, verify against the C# encoders, port SHA-0 and Pike, and exercise encrypted arbiter login.
 - [x] Centralize Rust incoming route declarations in a compile-checked opcode, packet-type, and handler-group registry. Use official `rustfmt` and remove the custom spacing tool.
 - [x] Generate Rust request-route coverage against the C# baseline for the README, opcode registry, and GitHub Actions summary. [Progress by system](README.md#progress-by-system)
+- [x] Replace the C# progress generator with `cargo run -p tera-codegen -- progress`. It reports per-system opcode coverage against all GF opcodes and unknown fields per implemented packet, and CI checks it with `--check`.
+- [x] Port the playtime, simple-tip, right-item list, event guide and flying-location requests to Rust. Remove the C# `Tera.Portal`, which the Rust portal replaces.
+- [ ] Port the remaining C#-only requests: achievement list, skill learn list, quest sharing, native store product list and projectile hit reports. Add an explicit ignore list for no-op requests.
+- [ ] Reach GPUI launcher multibox parity, replace the C# benchmarks, then remove the remaining .NET projects.
 - [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.
 - [x] Create and list a character against SQLite through the encrypted Rust server.
 - [x] Port the basic world session through character selection, topology acknowledgement, spawn, movement persistence, and return to lobby.
@@ -63,6 +67,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Measure combat deadline dispatch and effect application in the production Rust executable across 1, 8 and 32 private instances using a repeatable encrypted fixture. [Combat timing](docs/SIMULATION_RESEARCH.md#combat-deadlines-and-private-instances)
 - [x] Prototype independently scheduled NPC impacts and compare them against tick-based impacts on the same encrypted combat fixture. [NPC impact prototype](docs/SIMULATION_RESEARCH.md#npc-impact-deadline-prototype)
 - [ ] Measure GF desktop presentation and denser production workloads. Compare simulation ownership and entity storage on equivalent workloads and record the architecture decision. [Architecture gate](docs/SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)
+- [x] Reconstruct the order of the historical server damage pipeline from local static analysis: critical chance, basic power, critical power, combined physical and magical power, defence and post-damage adjustments. Inventory which inputs GF `387463` ships. Skill coefficients and NPC attack and defence are present. Base user stats and world combat constants are stripped. The research notes stay local.
+- [ ] Implement a pure damage engine with injectable RNG. Import skill `totalAtk`, damage type, ignore-defence, area attack coefficients and NPC attack and defence from GF, and load stripped balance values from a gitignored local overlay. Replace the fixed critical multiplier and level-based damage. Verify Varkas and desktop damage numbers.
 
 ## Phase 1 — Transport, Crypto & Launcher *(Complete)*
 - [x] .NET 9 solution scaffold under AGPL-3.0 (`Tera.Crypto`, `Tera.Protocol`, `Tera.Server`, `Tera.Portal`, `Tera.Launcher`)

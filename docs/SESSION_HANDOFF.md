@@ -1,5 +1,15 @@
 # Session Handoff
 
+## Damage formula research, Rust progress and C# retirement start (2026-12-03)
+
+Local static analysis of the historical server reconstructed the damage pipeline order: critical chance, basic power, critical power, combined physical and magical power, defence and post-damage adjustments. GF revision `387463` ships skill coefficients (`totalAtk`, `physicalFactor`, `magicalFactor`, `skillDamageType`, `ignoreDefence`), area attack coefficients and NPC `Stat` attack and defence. Base user stats and the world combat constants are stripped from GF `UserData` and `WorldData`. The current Rust formula in `stats.rs` uses none of these inputs. The next step is a pure damage engine fed by GF data plus a gitignored local balance overlay. The research notes stay local.
+
+`cargo run -p tera-codegen -- progress` replaces the C# progress generator. It reports, per system, implemented opcodes against all GF `115.02` opcodes and the known fields in implemented packets. `Unk*` fields and `pad<N>` gaps count as unknown. Totals are 221 of 2,144 in-scope opcodes and 1,335 of 1,431 known fields, with eight anti-cheat and telemetry opcodes excluded. CI runs it with `--check`. [Progress by system](../README.md#progress-by-system)
+
+Rust now handles `C_REQUEST_PLAYTIME`, `C_SIMPLE_TIP_REPEAT_CHECK`, `C_REQUEST_RIGHT_ITEM_LIST`, `C_EVENT_GUIDE` and `C_PLAYER_FLYING_LOCATION`. The C# `Tera.Portal` was removed because `tera-portal` serves the same endpoints. Remaining C#-only requests are the achievement list, skill learn list, quest sharing, native store product list and projectile hit reports, plus three no-op requests. The updated fidelity roadmap lists the retirement order and the generalization targets. Desktop verification of the new routes is pending. [Roadmap](../ROADMAP.md#rust-migration)
+
+Rust formatting, workspace build, Clippy, all 72 Rust tests, the .NET build and all 71 .NET tests passed.
+
 ## Stepstone desktop report (2026-12-03)
 
 The Castanic Warrior report identified missing Skirmish Running effects and unlimited Evasive Roll. Rust now starts the Skirmish Running self-buff at the authored targeting time, applies the speed bonus in combat, and spends the native 500 RE on Warrior rolls. The RE recovery rate is an emulator estimate. The encrypted fixture checks the buff, the cooldown packet's zero charge fields, two consecutive rolls, rejection with insufficient RE, and recovery.

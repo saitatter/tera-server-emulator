@@ -941,6 +941,39 @@ impl Visit {
                 }
                 Ok(vec![])
             }
+            opcode::C_PLAYER_FLYING_LOCATION if self.entered => {
+                let request = C_PLAYER_FLYING_LOCATION::decode(packet)?;
+                let xyz = [request.X, request.Y, request.Z];
+                if xyz
+                    .iter()
+                    .any(|value| !value.is_finite() || value.abs() > 1_000_000.0)
+                {
+                    return Ok(Vec::new());
+                }
+                let heading =
+                    (request.DirY.atan2(request.DirX) * (32_768.0 / std::f32::consts::PI)) as i16;
+                self.set_action_position(xyz, heading);
+                let flight = S_USER_FLYING_LOCATION {
+                    GameId: self.game_id(),
+                    Type: request.Type,
+                    X: request.X,
+                    Y: request.Y,
+                    Z: request.Z,
+                    DestX: request.DestX,
+                    DestY: request.DestY,
+                    DestZ: request.DestZ,
+                    ControlX: request.ControlX,
+                    ControlY: request.ControlY,
+                    ControlZ: request.ControlZ,
+                    DirectionX: request.DirX,
+                    DirectionY: request.DirY,
+                    DirectionZ: request.DirZ,
+                    ..Default::default()
+                }
+                .encode()?;
+                self.broadcast_space_except(&flight);
+                Ok(Vec::new())
+            }
             opcode::C_RETURN_TO_LOBBY => Ok(vec![
                 S_PREPARE_RETURN_TO_LOBBY { Time: 0 }.encode()?,
                 frame(opcode::S_RETURN_TO_LOBBY, &[])?,

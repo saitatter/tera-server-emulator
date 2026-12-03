@@ -202,6 +202,8 @@ pub async fn dispatch(
                 .encode()?,
             ])
         }
+        opcode::C_REQUEST_RIGHT_ITEM_LIST => Ok(vec![S_RIGHT_ITEM_LIST::default().encode()?]),
+        opcode::C_EVENT_GUIDE => Ok(vec![event_guide(unix_days())?]),
         opcode::C_TELEPORT_TO_VILLAGE => {
             let owner = visit.character().Id;
             with_database(db, move |store| {
@@ -213,5 +215,83 @@ pub async fn dispatch(
             visit.teleport_to(SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ, 0)
         }
         _ => Ok(Vec::new()),
+    }
+}
+
+fn unix_days() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| (elapsed.as_secs() / 86_400) as i64)
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// Year and month for days since 1970-01-01.
+fn civil_month(days: i64) -> (i64, i64) {
+    let days = days + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    (year_of_era + era * 400 + i64::from(month <= 2), month)
+}
+
+/// Attendance calendar for the current UTC month in Monday-first weeks, with no rewards.
+fn event_guide(today: i64) -> io::Result<Vec<u8>> {
+    let (year, month) = civil_month(today);
+    let first = days_from_civil(year, month, 1);
+    let next = if month == 12 {
+        days_from_civil(year + 1, 1, 1)
+    } else {
+        days_from_civil(year, month + 1, 1)
+    };
+    // 1970-01-01 was a Thursday, which is index 3 in a Monday-first week.
+    let mut week = first - (first + 3).rem_euclid(7);
+    let mut weeks = Vec::new();
+    while week < next {
+        weeks.push(AttendanceWeek {
+            Days: vec![AttendanceDay::default(); 7],
+            Time: week * 86_400,
+        });
+        week += 7;
+    }
+    S_EVENT_GUIDE {
+        Weeks: weeks,
+        ..Default::default()
+    }
+    .encode()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn civil_dates_round_trip_and_event_guide_covers_the_month() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(civil_month(days_from_civil(2026, 12, 3)), (2026, 12));
+        assert_eq!(civil_month(days_from_civil(2024, 2, 29)), (2024, 2));
+        // December 2026 starts on a Tuesday, so the calendar starts on Monday 30 November
+        // and needs five weeks to reach 31 December.
+        let today = days_from_civil(2026, 12, 3);
+        let packet = S_EVENT_GUIDE::decode(&event_guide(today).unwrap()).unwrap();
+        assert_eq!(packet.Weeks.len(), 5);
+        assert_eq!(packet.Weeks[0].Time, days_from_civil(2026, 11, 30) * 86_400);
+        assert!(packet.Weeks.iter().all(|week| week.Days.len() == 7));
     }
 }

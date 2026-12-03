@@ -42,6 +42,10 @@ type GuardPolicyPacket = RawPacket<{ opcode::C_GUARD_PK_POLICY }>;
 type ServerTimePacket = RawPacket<{ opcode::C_SERVER_TIME }>;
 type DashLocationPacket = RawPacket<{ opcode::C_NOTIFY_LOCATION_IN_DASH }>;
 type WebShopPacket = RawPacket<{ opcode::C_SHOW_AWESOMIUMWEB_SHOP }>;
+type PlaytimePacket = RawPacket<{ opcode::C_REQUEST_PLAYTIME }>;
+type SimpleTipPacket = RawPacket<{ opcode::C_SIMPLE_TIP_REPEAT_CHECK }>;
+type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
+type EventGuidePacket = RawPacket<{ opcode::C_EVENT_GUIDE }>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
@@ -95,6 +99,7 @@ impl Registry {
             C_SET_VISIBLE_RANGE => C_SET_VISIBLE_RANGE => WorldVisit,
             C_SOCIAL => C_SOCIAL => WorldVisit,
             C_UNMOUNT_VEHICLE => C_UNMOUNT_VEHICLE => WorldVisit,
+            C_PLAYER_FLYING_LOCATION => C_PLAYER_FLYING_LOCATION => WorldVisit,
             C_START_SKILL => C_START_SKILL => Combat,
             C_START_INSTANCE_SKILL => C_START_INSTANCE_SKILL => Combat,
             C_START_INSTANCE_SKILL_EX => C_START_INSTANCE_SKILL_EX => Combat,
@@ -150,6 +155,8 @@ impl Registry {
             C_SHOW_AWESOMIUMWEB_SHOP => WebShopPacket => Services,
             C_REQUEST_COUPON_LIST => C_REQUEST_COUPON_LIST => Services,
             C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Services,
+            C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
+            C_EVENT_GUIDE => EventGuidePacket => Services,
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,
@@ -172,6 +179,8 @@ impl Registry {
             C_EXIT => ExitPacket => System,
             C_CANCEL_EXIT => CancelExitPacket => System,
             C_CANCEL_RETURN_TO_LOBBY => CancelLobbyPacket => System,
+            C_REQUEST_PLAYTIME => PlaytimePacket => System,
+            C_SIMPLE_TIP_REPEAT_CHECK => SimpleTipPacket => System,
             C_GET_USER_LIST => GetUserListPacket => Lobby,
             C_CAN_CREATE_USER => CanCreateUserPacket => Lobby,
             C_CHECK_USERNAME => C_CHECK_USERNAME => Lobby,

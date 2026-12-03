@@ -35,7 +35,7 @@ Use the `reverse-engineer-anything` skill for shipped binary analysis when neede
 ## Implementation route
 
 - Solution: `TeraServerEmulator.sln` (.NET 9, C#, nullable enabled, zero warnings policy).
-- Projects: `src/Tera.Crypto`, `src/Tera.Protocol`, `src/Tera.Server`, `src/Tera.Portal`, `src/Tera.Launcher`, `tests/Tera.Crypto.Tests`, `tests/Tera.Protocol.Tests`.
+- Projects: `src/Tera.Crypto`, `src/Tera.Protocol`, `src/Tera.Server`, `src/Tera.Launcher`, `tests/Tera.Crypto.Tests`, `tests/Tera.Protocol.Tests`.
 - **No hardcoded integer opcodes in server handlers**: always register opcodes by canonical name in `OpcodeMap` (`C_CHECK_VERSION`, `C_LOGIN_ARBITER`, etc.) and resolve them by name or strongly-typed packet classes.
 - **No legacy or data-migration code before the first release**: change persistence schemas freely and reset local `data/` instead of writing migration shims.
 - **Headless tests first**: run `dotnet test` to verify crypto, serialization, opcode maps, and protocol flows before requesting a live client test.

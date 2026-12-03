@@ -57,8 +57,11 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      - name: Run Tera.Codegen (opcodes, packets, progress)
+      - name: Run Tera.Codegen (C# opcodes and packets)
         run: dotnet run --project tools/Tera.Codegen -- all
+
+      - name: Check Rust protocol progress
+        run: cargo run --locked -p tera-codegen -- progress --check
 
       - name: Publish protocol progress in the run summary
         shell: pwsh
@@ -72,10 +75,10 @@ jobs:
       - name: Check generated diff
         shell: pwsh
         run: |
-          $status = git status --porcelain README.md docs/OPCODE_REGISTRY.md src/Tera.Protocol/Generated
+          $status = git status --porcelain src/Tera.Protocol/Generated
           if ($status) {
-            Write-Host "Generated files are out of date. Run 'dotnet run --project tools/Tera.Codegen -- all' and commit the changes:"
+            Write-Host "Generated C# files are out of date. Run 'dotnet run --project tools/Tera.Codegen -- all' and commit the changes:"
             Write-Host $status
-            git --no-pager diff -- README.md docs/OPCODE_REGISTRY.md src/Tera.Protocol/Generated
+            git --no-pager diff -- src/Tera.Protocol/Generated
             exit 1
           }

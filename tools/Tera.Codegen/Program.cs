@@ -19,9 +19,6 @@ switch (command)
     case "gen-packets":
         PacketGenerator.GenerateAll(schemasDir, packetsOut);
         break;
-    case "gen-progress":
-        ProgressGenerator.Generate(repoRoot);
-        break;
     case "extract-dc-key":
     {
         var extracted = DataCenterKeyExtractor.ExtractFromRunningTera();
@@ -232,10 +229,9 @@ switch (command)
     case "all":
         OpcodeGenerator.Generate(tsvPath, opcodeOut);
         PacketGenerator.GenerateAll(schemasDir, packetsOut);
-        ProgressGenerator.Generate(repoRoot);
         break;
     default:
-        Console.Error.WriteLine($"Unknown command '{command}'. Use: gen-opcodes | gen-packets | gen-progress | all");
+        Console.Error.WriteLine($"Unknown command '{command}'. Use: gen-opcodes | gen-packets | all");
         return 1;
 }
 

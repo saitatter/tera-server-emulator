@@ -4647,6 +4647,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tera-codegen"
+version = "0.1.0"
+
+[[package]]
 name = "tera-crypto"
 version = "0.1.0"
 

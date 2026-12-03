@@ -125,7 +125,7 @@ Rust incoming routes are declared in `crates/server/src/handlers.rs` through one
 | `Tera.Protocol` | Verified (Unit + Live) | 2,156 GF `115.02` opcodes registered and 199 with routes/send sites. Live traces confirm NPC contact, dialog events and selections, bag drag, collection, and the web shop request. Headless coverage includes inventory sort, shop contract replies, skill cooldowns, per-NPC marker updates, crests, tooltips, item level, blocklist enforcement, and native party contracts/leader transfer. |
 | World Session Lifecycle | Verified (Headless) | Single character reservation, visibility after topology acknowledgement, same-zone reload, position validation, lobby return, party cleanup, and disconnect persistence. |
 | Gameplay Systems (Combat, Loot, Quests, Social) | Verified (Partial Headless) | Encrypted loopback tests cover damage, NPC chase, viewer-scoped death/respawn, player death and revive, equipment persistence, contested loot, objective-specific quest progression, and quest marker coordinates. Official-client gameplay verification is pending. |
-| `Tera.Portal` | Scaffolded | Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`. |
+| `tera-portal` (Rust) | Scaffolded | Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`. The C# `Tera.Portal` was removed on 2026-12-03. |
 
 ## Gameplay Fidelity Audit
 

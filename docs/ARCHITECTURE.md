@@ -127,7 +127,6 @@ tera-server-emulator/
 │   ├── Tera.Database/        # SQLite stores (Characters, Quests, Friends, Settings, Inventory/{Broker,Services})
 │   ├── Tera.Protocol/        # PacketReader/Writer, OpcodeMap, typed GF 115.02 packet definitions
 │   ├── Tera.Server/          # Session/, WorldHooks, Handlers/{World,Combat,Inventory,Quests}, Dispatching/
-│   ├── Tera.Portal/          # Minimal HTTP Portal (/serverlist.xml, /health)
 │   └── Tera.Launcher/        # Native Avalonia UI launcher + WM_COPYDATA IPC + Protobuf ServerList encoder
 ├── tests/
 │   ├── Tera.Crypto.Tests/    # xUnit tests (FIPS 180 SHA-0, Pike keystream vectors, session roundtrip)

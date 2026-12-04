@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Tutorial quest skip (2026-12-04)
+
+- The GF client offers a quest skip on its own; the server does not add a dialog button for it. GF DataCenter `QuestJumpGroup` has two groups. Group 1 (`groupStringId` 701) lists the Stepstone chain `59901, 59902, 59903, 59904, 59905, 59906, 59909, 59910, 59911, 59912`, and group 2 (702) lists `50501`–`50531`. `StrSheet_Quest` 601 is "Skip this for now", and 602 asks "Do you want to skip {GroupString}? If you've completed all related quests, you'll get your reward. (You'll have then also completed the last quest.)"
+- The NPC greeting movie (`VillagerHello`) adds a skip button under a quest row whose fourth field is 1, and the quest tracker has the same button. The client sets that field only when the quest belongs to a jump group and an account flag is on. The `S_GET_USER_LIST` handler clears the flag and sets it when any character entry has `Level >= 70`.
+- All local characters are level 1–4, so the button never appears. This is GF behaviour, not a missing field in our `S_DIALOG`.
+- Confirming the popup sends `C_JUMP_QUEST` (32970, 8 bytes: header and a 32-bit group ID). The server has no handler yet, and the TW 100.02 server export has none either, so the feature postdates our reference. `S_JUMP_QUEST_RESULT` (50610) is in the opcode map; its client decoder and layout are not mapped yet.
+- Open: map the `S_JUMP_QUEST_RESULT` decoder, decide what a skip grants (complete every quest in the group with its rewards, per string 602, and the final destination), then add a handler and an encrypted test. A desktop check needs a level 70 character on the account.
+
 ## NPC movement destinations and boss telegraphs (2026-12-04)
 
 - The Argon Predator walk looked broken. The packet trace showed one `S_NPC_LOCATION` every 186–212 ms, each with a 40-unit destination equal to the position after one tick. The client finishes each segment before the next packet arrives, so the run animation kept stopping and restarting. The historical server starts path moves toward a creature or location, so the client receives the destination where the move ends. NPC chase, return, patrol, wander and flee now send that end point (chase: the approach point short of the target). The server position still advances per tick. A new encrypted test checks a chase destination more than 300 units ahead.

@@ -248,11 +248,12 @@ fn read_text(node: Option<Node<'_, '_>>, expected: &str) -> io::Result<Text> {
             utf16: None,
         });
     };
-    let digits = hex.as_bytes().chunks_exact(4);
-    if !digits.remainder().is_empty() {
+    let (digits, remainder) = hex.as_bytes().as_chunks::<4>();
+    if !remainder.is_empty() {
         return Err(invalid("Invalid XML UTF-16 length"));
     }
     let units = digits
+        .iter()
         .map(|digits| {
             std::str::from_utf8(digits)
                 .ok()

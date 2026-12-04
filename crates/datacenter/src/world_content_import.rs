@@ -319,8 +319,10 @@ fn xml_text(path: &Path) -> io::Result<String> {
             u16::from_be_bytes
         };
         let units: Vec<_> = data
-            .chunks_exact(2)
-            .map(|pair| decode([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| decode(pair))
             .collect();
         String::from_utf16(&units).map_err(io::Error::other)?
     } else {

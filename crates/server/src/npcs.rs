@@ -244,6 +244,9 @@ pub struct SpawnedNpc {
     patrol_points: Vec<[f32; 3]>,
     patrol_index: usize,
     next_patrol_at: Option<Instant>,
+    /// Destination of the current peace-state random move.
+    wander_target: Option<[f32; 3]>,
+    wander_rng: crate::damage::SplitMix,
     pub alert_target: Option<i32>,
     /// Walking back to the spawn point after losing the target (FSM return state).
     returning: bool,
@@ -343,6 +346,112 @@ impl SpawnedNpc {
             .encode()
             {
                 broadcast_space(online, self.space, &frame);
+            }
+        }
+    }
+
+    /// Peace-state behaviour: the historical `RandomMove` when the AI defines one, otherwise
+    /// the authored patrol route.
+    fn idle(&mut self, online: &Online, now: Instant) {
+        if self.template.behavior.random_move.is_some() {
+            self.wander(online, now);
+        } else {
+            self.patrol(online, now);
+        }
+    }
+
+    fn wander(&mut self, online: &Online, now: Instant) {
+        use crate::damage::Roll;
+        let Some(spec) = self.template.behavior.random_move.clone() else {
+            return;
+        };
+        let viewers: Vec<_> = online
+            .players
+            .values()
+            .filter(|player| {
+                self.space.contains_player(player.id, player.zone)
+                    && player.visible_npcs.contains(&self.game_id)
+            })
+            .collect();
+        if viewers.is_empty() {
+            return;
+        }
+        if let Some(target) = self.wander_target {
+            let from = self.xyz;
+            let distance = dist_sq_2d(from, target).sqrt();
+            if distance <= NPC_PATROL_STEP {
+                self.wander_target = None;
+            }
+            if distance <= 0.01 {
+                return;
+            }
+            self.xyz = if distance <= NPC_PATROL_STEP {
+                target
+            } else {
+                let fraction = NPC_PATROL_STEP / distance;
+                std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
+            };
+            self.heading = heading_toward(from, target);
+            if let Ok(frame) = (S_NPC_LOCATION {
+                GameId: self.game_id,
+                X: from[0],
+                Y: from[1],
+                Z: from[2],
+                Heading: self.heading,
+                Speed: NPC_PATROL_SPEED,
+                DestX: self.xyz[0],
+                DestY: self.xyz[1],
+                DestZ: self.xyz[2],
+                MoveType: 0,
+            })
+            .encode()
+            {
+                for viewer in &viewers {
+                    let _ = viewer.mailbox.try_send(frame.clone());
+                }
+            }
+            return;
+        }
+        let interval = Duration::from_millis(spec.check_interval_ms.max(500));
+        let due = *self.next_patrol_at.get_or_insert(now + interval);
+        if now < due {
+            return;
+        }
+        self.next_patrol_at = Some(now + interval);
+        let rng = &mut self.wander_rng;
+        if rng.unit() < f64::from(spec.move_probability) {
+            let span = (spec.max_distance - spec.min_distance).max(0.0);
+            let step = spec.min_distance + span * rng.unit() as f32;
+            let angle = rng.unit() as f32 * std::f32::consts::TAU;
+            let mut target = [
+                self.xyz[0] + step * angle.cos(),
+                self.xyz[1] + step * angle.sin(),
+                self.xyz[2],
+            ];
+            // Stay inside the move radius around the spawn point.
+            let radius = spec.radius.max(0.0);
+            let from_spawn = dist_sq_2d(target, self.spawn_xyz).sqrt();
+            if from_spawn > radius && from_spawn > 0.0 {
+                let scale = radius / from_spawn;
+                target = [
+                    self.spawn_xyz[0] + (target[0] - self.spawn_xyz[0]) * scale,
+                    self.spawn_xyz[1] + (target[1] - self.spawn_xyz[1]) * scale,
+                    self.xyz[2],
+                ];
+            }
+            self.wander_target = Some(target);
+        } else if !spec.socials.is_empty() && rng.unit() < f64::from(spec.social_probability) {
+            let social = spec.socials[rng.between(0, spec.socials.len() as i32 - 1) as usize];
+            if let Ok(frame) = (S_SOCIAL {
+                Target: self.game_id,
+                Animation: social,
+                ..Default::default()
+            })
+            .encode()
+            {
+                for viewer in &viewers {
+                    let _ = viewer.mailbox.try_send(frame.clone());
+                }
             }
         }
     }
@@ -627,6 +736,8 @@ impl NpcRegistry {
                 patrol_points: spawn.patrol_points.clone(),
                 patrol_index: 0,
                 next_patrol_at: None,
+                wander_target: None,
+                wander_rng: crate::damage::SplitMix(id),
                 alert_target: None,
                 returning: false,
                 engage_after: None,
@@ -1176,7 +1287,7 @@ impl NpcRegistry {
                 && npc.active_attack.is_none()
             {
                 let _patrol = tera_profile::scope!("npc.tick.npcs.patrol");
-                npc.patrol(&online, now);
+                npc.idle(&online, now);
             }
 
             // Alert & aggressive perception when idle.
@@ -1185,8 +1296,9 @@ impl NpcRegistry {
                 && !npc.returning
                 && npc.engage_after.is_none_or(|at| now >= at)
                 && !debug_passive(npc.template.key)
-                && ((!npc.passive && npc.can_be_attacked())
-                    || npc.template.behavior.passive_caution)
+                // Ambient spawns never start a fight, but like the historical caution state
+                // they still turn toward and watch a player inside their alert radius.
+                && (npc.can_be_attacked() || npc.template.behavior.passive_caution)
             {
                 let aggro_radius =
                     if !npc.passive && npc.can_be_attacked() && npc.template.behavior.aggressive {

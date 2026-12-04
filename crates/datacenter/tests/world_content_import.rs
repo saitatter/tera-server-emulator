@@ -55,8 +55,22 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
         r#"<NpcData>
         <Template id="1" shapeId="31" appearQuestId="700" appearQuestTaskId="5" hideQuestId="700" hideQuestTaskId="5"/>
         <Template id="2" shapeId="32" appearQuestId="700" appearQuestTaskId="5"/>
-        <Template id="3" shapeId="33"/>
+        <Template id="3" shapeId="33" aiid="54"/>
     </NpcData>"#,
+    );
+    write(
+        &source,
+        "AIData_77.xml",
+        r#"<AIData huntingZoneId="77">
+        <Ai id="54">
+            <PeaceState checkInterval="5000">
+                <RandomMove moveMinDistance="50" moveMaxDistance="150" probSocial="0.3" moveRadius="200" probMove="0.5">
+                    <Social motionId="2"/>
+                    <Social motionId="3"/>
+                </RandomMove>
+            </PeaceState>
+        </Ai>
+    </AIData>"#,
     );
     write(
         &source,
@@ -126,13 +140,21 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
     assert_eq!(
         report,
         serde_json::json!({
-            "added_npc_phases":1,"added_npc_placements":0,"added_perception_profiles":1,"added_work_effects":2,
+            "added_npc_phases":1,"added_npc_placements":0,"added_npc_random_moves":1,"added_perception_profiles":1,"added_work_effects":2,
             "skipped_npc_phases":1,"incompatible_work_templates":[9103],
             "remapped_work_windows":[9101],"unsupported_work_effects":[9104]
         })
     );
     let output = fs::read(&output_path).unwrap();
     let content: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(
+        content["npcRandomMoves"],
+        serde_json::json!([{
+            "npc": {"huntingZoneId": 77, "templateId": 3},
+            "checkIntervalMs": 5000, "moveProbability": 0.5, "socialProbability": 0.3,
+            "minDistance": 50.0, "maxDistance": 150.0, "radius": 200.0, "socials": [2, 3]
+        }])
+    );
     let phase = content["npcPhases"]
         .as_array()
         .unwrap()

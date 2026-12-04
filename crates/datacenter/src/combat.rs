@@ -256,6 +256,25 @@ pub struct NpcBehaviorRule {
     pub attack_priority: Vec<u32>,
     #[serde(alias = "attackPhases", default)]
     pub attack_phases: Vec<NpcAttackPhase>,
+    /// Historical peace-state `RandomMove` from the NPC's AI.
+    #[serde(skip)]
+    pub random_move: Option<NpcRandomMove>,
+}
+
+/// Peace-state wandering: every `check_interval_ms` the NPC walks a random
+/// `min_distance..=max_distance` step inside `radius` of its spawn with `move_probability`,
+/// otherwise plays one of `socials` with `social_probability`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcRandomMove {
+    pub check_interval_ms: u64,
+    pub move_probability: f32,
+    pub social_probability: f32,
+    pub min_distance: f32,
+    pub max_distance: f32,
+    pub radius: f32,
+    #[serde(default)]
+    pub socials: Vec<u32>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -304,6 +323,7 @@ impl Default for NpcBehaviorRule {
             attack_cooldown_ms: default_attack_cooldown_ms(),
             attack_priority: Vec::new(),
             attack_phases: Vec::new(),
+            random_move: None,
         }
     }
 }
@@ -780,6 +800,16 @@ struct WorldContentFile {
     npc_perceptions: Vec<WorldNpcPerception>,
     #[serde(default)]
     npc_patrols: Vec<WorldNpcPatrol>,
+    #[serde(default)]
+    npc_random_moves: Vec<WorldNpcRandomMove>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcRandomMove {
+    npc: WorldNpcKey,
+    #[serde(flatten)]
+    random_move: NpcRandomMove,
 }
 
 #[derive(Deserialize)]
@@ -962,6 +992,15 @@ impl CombatCatalog {
             };
             if entry.perception.leash_range > 0.0 {
                 npc.behavior.leash_range = entry.perception.leash_range;
+            }
+        }
+        for entry in content.npc_random_moves {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            if let Some(npc) = self.npcs.get_mut(&key) {
+                npc.behavior.random_move = Some(entry.random_move);
             }
         }
         Ok(())

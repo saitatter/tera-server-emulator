@@ -21,6 +21,7 @@ const DEFAULTS: &str = include_str!("../../../config/world_content.json");
 pub struct Report {
     added_npc_phases: usize,
     added_npc_placements: usize,
+    added_npc_random_moves: usize,
     added_perception_profiles: usize,
     added_work_effects: usize,
     skipped_npc_phases: usize,
@@ -78,6 +79,9 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     let before = placements.len();
     import_placements(directory, &catalog, &phases, &mut placements)?;
     report.added_npc_placements = placements.len() - before;
+
+    let random_moves = import_random_moves(directory, &catalog)?;
+    report.added_npc_random_moves = random_moves.len();
 
     let teleport_text = xml_text(&directory.join("TeleportData.xml"))?;
     let teleport_doc = xml(&teleport_text, &directory.join("TeleportData.xml"))?;
@@ -154,6 +158,7 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
 
     defaults["npcPhases"] = Value::Array(phases.into_values().collect());
     defaults["npcPlacements"] = Value::Array(placements.into_values().collect());
+    defaults["npcRandomMoves"] = Value::Array(random_moves);
     defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
     defaults["workEffects"] = Value::Array(effects.into_values().collect());
     defaults["teleports"] = Value::Array(teleports.into_values().collect());
@@ -372,6 +377,98 @@ fn import_phases(
         }
     }
     Ok(shapes)
+}
+
+/// Reads each template's peace-state `RandomMove` from its AI (`NpcData@aiid` into
+/// `AIData_<zone>`): wandering distance, radius, probabilities and social motions.
+fn import_random_moves(directory: &Path, catalog: &RuntimeCatalog) -> io::Result<Vec<Value>> {
+    let mut moves = Vec::new();
+    for (zone, path) in files(directory, "NpcData_")? {
+        let ai_path = directory.join(format!("AIData_{zone}.xml"));
+        if !ai_path.exists() {
+            continue;
+        }
+        let ai_text = xml_text(&ai_path)?;
+        let ai_doc = xml(&ai_text, &ai_path)?;
+        let mut peace = HashMap::new();
+        for ai in children(ai_doc.root_element(), "Ai") {
+            let Some(state) = children(ai, "PeaceState").next() else {
+                continue;
+            };
+            let Some(random) = children(state, "RandomMove").next() else {
+                continue;
+            };
+            let value = |row: Node, field| {
+                row.attribute(field)
+                    .and_then(|text| text.trim().parse::<f64>().ok())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+            };
+            let (move_probability, social_probability) =
+                (value(random, "probMove"), value(random, "probSocial"));
+            let interval = value(state, "checkInterval");
+            if move_probability <= 0.0 && social_probability <= 0.0 || interval <= 0.0 {
+                continue;
+            }
+            let socials: Vec<_> = children(random, "Social")
+                .map(|social| integer(social, "motionId"))
+                .filter(|&id| id > 0)
+                .collect();
+            peace.insert(
+                integer(ai, "id"),
+                json!({
+                    "checkIntervalMs": interval as u64,
+                    "moveProbability": move_probability,
+                    "socialProbability": social_probability,
+                    "minDistance": value(random, "moveMinDistance"),
+                    "maxDistance": value(random, "moveMaxDistance"),
+                    "radius": value(random, "moveRadius"),
+                    "socials": socials,
+                }),
+            );
+        }
+        // Territory rows may override the template AI and pin the NPC in peace.
+        let mut placed = HashMap::<i32, (HashSet<i32>, bool)>::new();
+        let territory = directory.join(format!("TerritoryData_{zone}.xml"));
+        if territory.exists() {
+            let text = xml_text(&territory)?;
+            for row in xml(&text, &territory)?
+                .descendants()
+                .filter(|row| row.has_tag_name("Npc"))
+            {
+                let entry = placed.entry(integer(row, "npcTemplateId")).or_default();
+                if let Some(ai) = row.attribute("ai").and_then(|id| id.trim().parse().ok()) {
+                    entry.0.insert(ai);
+                }
+                entry.1 |= row
+                    .attribute("peaceStateNoMoving")
+                    .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+            }
+        }
+        let source = xml_text(&path)?;
+        for row in children(xml(&source, &path)?.root_element(), "Template") {
+            let key = (zone, integer(row, "id"));
+            if npc(key).is_none_or(|npc| catalog.combat.npc(npc).is_none()) {
+                continue;
+            }
+            let (ais, pinned) = placed.remove(&key.1).unwrap_or_default();
+            let ai = if ais.len() == 1 {
+                ais.into_iter().next()
+            } else {
+                row.attribute("aiid")
+                    .and_then(|id| id.trim().parse::<i32>().ok())
+            };
+            if let Some(spec) = ai.and_then(|id| peace.get(&id)) {
+                let mut entry = spec.clone();
+                entry["npc"] = npc_json(key);
+                if pinned {
+                    entry["moveProbability"] = json!(0.0);
+                }
+                moves.push(entry);
+            }
+        }
+    }
+    Ok(moves)
 }
 
 /// Places quest-phased NPCs (such as the floating objective markers) whose spawn the client

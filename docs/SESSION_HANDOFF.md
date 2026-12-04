@@ -1,5 +1,16 @@
 # Session Handoff
 
+## Critter caution and historical peace wandering (2026-12-04)
+
+The mole `599:124` stands at its TW position (within a few units, same height); its half-buried look is its idle pose. It never showed the grey `!` on approach because ambient spawns skipped perception entirely. Ambient spawns now enter the caution state (`S_NPC_STATUS` 1 toward the player) inside their alert radius, and only aggressive NPCs start a fight. The mole's TW perception gives an alert radius of 250.
+
+The historical mole AI 54 wanders in peace: every 5 s it walks 50 to 150 units inside 200 units of its spawn with probability 0.5, otherwise plays social 2 or 3 with probability 0.3. `import-world-content` now writes `npcRandomMoves` from each template's AI `PeaceState/RandomMove`, preferring the territory row's `ai` and zeroing movement where the row sets `peaceStateNoMoving`. NPCs with a random move use it instead of the synthesized fence patrol. The local content has 14,231 entries; in zone 599, 15 of 71 move.
+
+The interaction volume is the only collision the client builds for Tiaran's Root, which matches the desktop report of a small solid circle.
+
+Rust formatting, Clippy and all Rust tests passed.
+
+
 ## Quest objective markers and the world content import (2026-12-04)
 
 The yellow arrow over Tiaran's Root is not drawn for the work object. TW places a marker NPC `599:205` (race `marker`, shape 730250, 150 units up) at each root, visible from 59901 task 1 through task 2, and `599:196` over the thorn bushes for 59902 tasks 2 to 3. GF keeps both templates but strips their quest phases and lists no spawn for them.

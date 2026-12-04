@@ -20,8 +20,8 @@ pub use cache::{
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAttackFallbacks,
-    NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcSize, NpcSpawn, NpcTemplate, PlayerSkill,
-    ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillImpact,
+    NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate,
+    PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillImpact,
 };
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{

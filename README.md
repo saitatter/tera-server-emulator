@@ -276,20 +276,33 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 * [Rust](https://rustup.rs/) 1.93 or later
 * Extracted **TERA GF `115.02` (x64)** client
 
-### 1. Start the Game Server
+### 1. Generate the Runtime Catalog
+
+Run these commands from the repository root before starting the server for the first time. Replace `<path-to-tera>` with the folder containing `Client`.
+
 ```powershell
-$env:TERA_DATACENTER_PATH = "<path-to-tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat"
-cargo run --release -p tera-server
+$dataCenter = "<path-to-tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat"
+cargo run --release --locked -p tera-datacenter -- extract --input "$dataCenter" --output data/extracted-115
+cargo run --release --locked -p tera-datacenter -- catalog --input data/extracted-115 --output data/game_data
 ```
+
+Use new output directories when regenerating. The server requires a `catalog_manifest.json` for the current catalog format. If you generate the catalog outside `data/game_data`, set `TERA_GAME_DATA_PATH` to that directory in the PowerShell window that starts the server. See [runtime catalog generation](docs/ARCHITECTURE.md#runtime-catalog-generation) for more options.
+
+### 2. Start the Game Server
+
+```powershell
+cargo run --release --locked -p tera-server
+```
+
 *Listens on `127.0.0.1:7801` with built-in GF `115.02` opcodes.*
 
-### 2. Launch Unmodified `TERA.exe`
-From a desktop PowerShell window:
+### 3. Launch Unmodified `TERA.exe`
+Leave the server running and open another desktop PowerShell window in the repository root.
 ```powershell
-cargo run --release -p tera-launcher -- --client "<path-to-tera>\Client\Binaries\TERA.exe"
+cargo run --release --locked -p tera-launcher -- --client "<path-to-tera>\Client\Binaries\TERA.exe"
 ```
 
-### 3. Optional Portal HTTP Endpoint
+### 4. Optional Portal HTTP Endpoint
 ```powershell
 cargo run -p tera-portal
 ```

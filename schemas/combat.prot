@@ -362,3 +362,22 @@ packet S_SKILL_CATEGORY {
     bool Enabled = true;
     float Unk = 0.0f;
 }
+
+# Lock-on targeting (GF 115.02; historical server reads target at +4, a 32-bit value at
+# +12 and the skill at +16 of the 24-byte request). The reply repeats them with a result.
+packet C_CAN_LOCKON_TARGET {
+    uint64 Target;
+    uint32 Unk;
+    uint64 SkillId;
+}
+packet S_CAN_LOCKON_TARGET {
+    uint64 Target;
+    uint32 Unk;
+    uint64 SkillId;
+    bool Success;
+}
+# 20-byte request: target at +4, skill at +12.
+packet C_CANCEL_LOCKON_TARGET {
+    uint64 Target;
+    uint64 SkillId;
+}

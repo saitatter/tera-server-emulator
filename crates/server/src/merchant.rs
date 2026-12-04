@@ -85,6 +85,37 @@ impl Merchant {
         Ok(vec![self.basket(game_id)?])
     }
 
+    /// Removes `amount` of `item` from the purchases, newest lines first, like the historical
+    /// server's removal by template.
+    fn remove_purchase(
+        &mut self,
+        item: u32,
+        amount: u32,
+        game_id: u64,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let removed = remove_lines(&mut self.purchases, purchase_line, |_| true, item, amount);
+        self.cost -= removed;
+        Ok(vec![self.basket(game_id)?])
+    }
+
+    fn remove_sale(
+        &mut self,
+        item: u32,
+        amount: u32,
+        db_id: u64,
+        game_id: u64,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let removed = remove_lines(
+            &mut self.sales,
+            sale_line,
+            |(_, stack)| db_id == 0 || stack.db_id as u64 == db_id,
+            item,
+            amount,
+        );
+        self.profit -= removed;
+        Ok(vec![self.basket(game_id)?])
+    }
+
     async fn add_sale(
         &mut self,
         db: Database,
@@ -148,6 +179,56 @@ impl Merchant {
         self.profit = profit;
         Ok(vec![self.basket(game_id)?])
     }
+}
+
+/// Takes up to `amount` of `item` from the newest eligible lines and returns their value.
+/// Nothing changes when the eligible lines hold less than `amount`.
+fn remove_lines<T>(
+    lines: &mut Vec<T>,
+    view: fn(&mut T) -> &mut BasketLine,
+    eligible: impl Fn(&T) -> bool,
+    item: u32,
+    amount: u32,
+) -> i64 {
+    let mut held = 0_u64;
+    for row in lines.iter_mut() {
+        if eligible(row) && view(row).item == item {
+            held += u64::from(view(row).amount);
+        }
+    }
+    if amount == 0 || held < u64::from(amount) {
+        return 0;
+    }
+    let mut left = amount;
+    let mut value = 0;
+    for index in (0..lines.len()).rev() {
+        if left == 0 {
+            break;
+        }
+        if !eligible(&lines[index]) {
+            continue;
+        }
+        let row = view(&mut lines[index]);
+        if row.item != item {
+            continue;
+        }
+        let taken = row.amount.min(left);
+        row.amount -= taken;
+        left -= taken;
+        value += i64::from(row.price) * i64::from(taken);
+        if row.amount == 0 {
+            lines.remove(index);
+        }
+    }
+    value
+}
+
+fn purchase_line(line: &mut BasketLine) -> &mut BasketLine {
+    line
+}
+
+fn sale_line(row: &mut (BasketLine, SaleStack)) -> &mut BasketLine {
+    &mut row.0
 }
 
 fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
@@ -269,6 +350,20 @@ pub async fn dispatch(
                 return Ok(Some(Vec::new()));
             }
             merchant.add_sale(db, owner, game_id, request).await?
+        }
+        opcode::C_STORE_BUY_DEL_BASKET => {
+            let request = C_STORE_BUY_DEL_BASKET::decode(packet)?;
+            if !merchant.available(request.GameId, request.ContractId, game_id) {
+                return Ok(Some(Vec::new()));
+            }
+            merchant.remove_purchase(request.ItemId, request.Amount, game_id)?
+        }
+        opcode::C_STORE_SELL_DEL_BASKET => {
+            let request = C_STORE_SELL_DEL_BASKET::decode(packet)?;
+            if !merchant.available(request.GameId, request.ContractId, game_id) {
+                return Ok(Some(Vec::new()));
+            }
+            merchant.remove_sale(request.ItemId, request.Amount, request.DbId, game_id)?
         }
         opcode::C_STORE_COMMIT => {
             let request = C_STORE_COMMIT::decode(packet)?;

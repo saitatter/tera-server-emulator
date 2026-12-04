@@ -89,7 +89,7 @@ impl WorldSpace {
         }
     }
 
-    fn contains_player(self, player_id: i32, player_zone: i32) -> bool {
+    pub(crate) fn contains_player(self, player_id: i32, player_zone: i32) -> bool {
         match self {
             Self::Shared(zone) => player_zone == zone,
             Self::Solo(zone, owner) => player_zone == zone && player_id == owner,
@@ -272,6 +272,7 @@ impl NpcRegistry {
         range: f32,
         angle_deg: f32,
         explicit_target: u64,
+        explicit_locked: bool,
     ) -> Vec<u64> {
         let range = if range > 0.0 { range } else { 220.0 };
         let range_sq = range * range;
@@ -281,7 +282,7 @@ impl NpcRegistry {
             && npc.space == space
             && npc.alive
             && npc.can_be_attacked()
-            && dist_sq_3d(npc.xyz, origin) <= (range + 80.0).powi(2)
+            && (explicit_locked || dist_sq_3d(npc.xyz, origin) <= (range + 80.0).powi(2))
         {
             return vec![explicit_target];
         }

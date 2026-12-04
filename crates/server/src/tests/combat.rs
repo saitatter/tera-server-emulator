@@ -1440,3 +1440,107 @@ async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_
     drop(client);
     server.await.unwrap();
 }
+
+/// Reads frames until one of type `P` arrives.
+async fn receive_next<P: Packet>(client: &mut TestClient) -> P {
+    loop {
+        let bytes = tokio::time::timeout(
+            Duration::from_secs(3),
+            read_frame(&mut client.stream, &mut client.crypto.inbound),
+        )
+        .await
+        .expect("response deadline")
+        .unwrap();
+        if field_u16(&bytes, 2).unwrap() == P::OPCODE {
+            return P::decode(&bytes).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101, "SkillId": 10100, "AttackRange": 100.0, "AttackAngle": 360.0,
+            "StageDurationsMs": [150]
+        }]"#,
+    )
+    .unwrap();
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 501},
+            "Name": "Distant Slime", "Level": 2, "MaxHp": 100000,
+            "Spawns": [{"ZoneId": 5, "X": 17160.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+
+    let lock = C_CAN_LOCKON_TARGET {
+        Target: mob.GameId,
+        Unk: 3,
+        SkillId: (1u64 << 28) | 10100,
+    };
+    client.send(lock.clone()).await;
+    let accepted = receive_next::<S_CAN_LOCKON_TARGET>(&mut client).await;
+    assert_eq!(
+        (
+            accepted.Target,
+            accepted.Unk,
+            accepted.SkillId,
+            accepted.Success
+        ),
+        (mob.GameId, 3, lock.SkillId, true)
+    );
+    client.send(lock.clone()).await;
+    assert!(
+        !receive_next::<S_CAN_LOCKON_TARGET>(&mut client)
+            .await
+            .Success
+    );
+    client
+        .send(C_CAN_LOCKON_TARGET {
+            Target: 0xDEAD,
+            ..lock.clone()
+        })
+        .await;
+    assert!(
+        !receive_next::<S_CAN_LOCKON_TARGET>(&mut client)
+            .await
+            .Success
+    );
+
+    // The mob stands 900 units away, far outside the 100-unit area, yet the locked target is hit.
+    client
+        .send(C_START_TARGETED_SKILL {
+            Targets: vec![TargetedSkillTarget {
+                GameId: mob.GameId,
+                HitCylinderId: 0,
+            }],
+            SkillId: lock.SkillId,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16260.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let hit = receive_next::<S_EACH_SKILL_RESULT>(&mut client).await;
+    assert_eq!(hit.Target, mob.GameId);
+    assert!(hit.Value > 0);
+
+    drop(client);
+    server.await.unwrap();
+}

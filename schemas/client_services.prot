@@ -198,6 +198,24 @@ struct StoreBasketItem {
     uint32 Price = 0;
 }
 
+# Basket removal: the historical server removes `Amount` of `ItemId`, newest lines first.
+packet C_STORE_BUY_DEL_BASKET {
+    pad<8> Prefix;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    uint32 Amount;
+}
+# 40-byte request; the trailing 64-bit value names the inventory item.
+packet C_STORE_SELL_DEL_BASKET {
+    pad<8> Prefix;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    uint32 Amount;
+    uint64 DbId;
+}
+
 packet S_STORE_BASKET {
     array<StoreBasketItem> BuyItems;
     array<StoreBasketItem> SellItems;

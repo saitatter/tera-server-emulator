@@ -47,6 +47,11 @@ pub struct CombatState {
     last_combat_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,
+    /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
+    locked_targets: Vec<u64>,
+    /// Lock-on targets of the last targeted cast. Their distance was accepted at lock time, so
+    /// impacts reach them wherever they stand.
+    fired_locks: HashSet<u64>,
 }
 
 #[derive(Clone, Copy)]
@@ -168,6 +173,8 @@ struct SkillCast {
     dest: [f32; 3],
     target: u64,
     held_input: bool,
+    /// Lock-on targets of a targeted cast; each receives the skill's impacts.
+    targets: Vec<u64>,
 }
 
 fn to_wire_anim_seq(stages: &[Vec<SkillAnimSeq>], stage_index: usize) -> Vec<ActionStageAnimSeq> {
@@ -468,6 +475,12 @@ pub async fn dispatch(
             }
             Ok(frames)
         }
+        opcode::C_CAN_LOCKON_TARGET => handle_lockon(npcs, visit, packet),
+        opcode::C_CANCEL_LOCKON_TARGET => {
+            let req = C_CANCEL_LOCKON_TARGET::decode(packet)?;
+            visit.combat.locked_targets.retain(|&id| id != req.Target);
+            Ok(Vec::new())
+        }
         opcode::C_TRY_LOOT_DROPITEM => handle_loot(db, catalog, npcs, visit, packet).await,
         opcode::C_REVIVE_NOW => handle_revive(db, visit, packet).await,
         opcode::C_CANCEL_SKILL => handle_cancel_skill(visit, packet),
@@ -489,6 +502,7 @@ pub async fn dispatch(
                     dest: [req.DestX, req.DestY, req.DestZ],
                     target: req.Target,
                     held_input: false,
+                    targets: Vec::new(),
                 },
             )
             .await
@@ -518,6 +532,7 @@ pub async fn dispatch(
                     dest,
                     target,
                     held_input: false,
+                    targets: Vec::new(),
                 },
             )
             .await
@@ -537,6 +552,7 @@ pub async fn dispatch(
                     dest: [req.DestX, req.DestY, req.DestZ],
                     target: 0,
                     held_input: false,
+                    targets: Vec::new(),
                 },
             )
             .await
@@ -566,13 +582,28 @@ pub async fn dispatch(
                     dest,
                     target,
                     held_input: false,
+                    targets: Vec::new(),
                 },
             )
             .await
         }
         opcode::C_START_TARGETED_SKILL => {
             let req = C_START_TARGETED_SKILL::decode(packet)?;
-            let target = req.Targets.first().map_or(0, |t| t.GameId);
+            // The historical server fires a lock-on skill at the targets it accepted.
+            let locked = std::mem::take(&mut visit.combat.locked_targets);
+            let mut targets: Vec<u64> = req
+                .Targets
+                .iter()
+                .map(|t| t.GameId)
+                .filter(|id| *id != 0 && (locked.is_empty() || locked.contains(id)))
+                .collect();
+            targets.dedup();
+            visit.combat.fired_locks = if locked.is_empty() {
+                HashSet::new()
+            } else {
+                targets.iter().copied().collect()
+            };
+            let target = targets.first().copied().unwrap_or(0);
             play_skill(
                 db,
                 catalog,
@@ -586,6 +617,7 @@ pub async fn dispatch(
                     dest: [req.DestX, req.DestY, req.DestZ],
                     target,
                     held_input: false,
+                    targets,
                 },
             )
             .await
@@ -611,6 +643,7 @@ pub async fn dispatch(
                     dest: [req.X, req.Y, req.Z],
                     target: 0,
                     held_input: true,
+                    targets: Vec::new(),
                 },
             )
             .await
@@ -636,6 +669,7 @@ pub async fn dispatch(
                     dest: xyz,
                     target: 0,
                     held_input: false,
+                    targets: Vec::new(),
                 },
             )
             .await
@@ -720,6 +754,7 @@ async fn handle_release_press_skill(
                         dest: xyz,
                         target: 0,
                         held_input: false,
+                        targets: Vec::new(),
                     },
                 )
                 .await?,
@@ -781,6 +816,40 @@ async fn handle_release_press_skill(
     visit.broadcast_space_except(&end);
     frames.push(end);
     Ok(frames)
+}
+
+/// Most targets one lock-on skill can hold; the client enforces each skill's own limit.
+const MAX_LOCKED_TARGETS: usize = 16;
+
+/// Accepts a lock-on target the caster can see: a living enemy NPC, or a player in the same
+/// space for supportive lock-ons. A target is locked once.
+fn handle_lockon(npcs: WorldNpcs, visit: &mut Visit, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+    let req = C_CAN_LOCKON_TARGET::decode(packet)?;
+    let space = visit.world_space();
+    let target = req.Target;
+    let valid_npc = visit.visible_npcs.contains(&target)
+        && npcs
+            .lock()
+            .unwrap()
+            .npc_hp(space, target)
+            .is_some_and(|(hp, _, enemy)| hp > 0 && enemy);
+    let valid_player = target == visit.game_id() || visit.sees_player(target);
+    let success = visit.vitals().hp > 0
+        && (valid_npc || valid_player)
+        && !visit.combat.locked_targets.contains(&target)
+        && visit.combat.locked_targets.len() < MAX_LOCKED_TARGETS;
+    if success {
+        visit.combat.locked_targets.push(target);
+    }
+    Ok(vec![
+        S_CAN_LOCKON_TARGET {
+            Target: target,
+            Unk: req.Unk,
+            SkillId: req.SkillId,
+            Success: success,
+        }
+        .encode()?,
+    ])
 }
 
 fn handle_cancel_skill(visit: &mut Visit, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
@@ -1333,7 +1402,16 @@ async fn play_skill(
             impacts.retain(|&(d, _, _)| d > 0);
         }
         let now_tokio = tokio::time::Instant::now();
-        for (delay_ms, impact_mult, power) in impacts {
+        let hit_targets = if cast.targets.is_empty() {
+            vec![cast.target]
+        } else {
+            cast.targets.clone()
+        };
+        let impact_hits: Vec<_> = impacts
+            .into_iter()
+            .flat_map(|impact| hit_targets.iter().map(move |&target| (impact, target)))
+            .collect();
+        for ((delay_ms, impact_mult, power), target) in impact_hits {
             let spec = HitSpec::new(skill_info.as_ref(), power, base_mult * impact_mult);
             if delay_ms > 0 {
                 visit.combat.pending_hits.push(PendingHit {
@@ -1343,7 +1421,7 @@ async fn play_skill(
                     range,
                     angle,
                     spec,
-                    target: cast.target,
+                    target,
                 });
             } else {
                 frames.extend(
@@ -1359,7 +1437,7 @@ async fn play_skill(
                         range,
                         angle,
                         spec,
-                        cast.target,
+                        target,
                         None,
                     )
                     .await?,
@@ -1405,6 +1483,7 @@ async fn resolve_skill_hits(
         range,
         angle,
         explicit_target,
+        visit.combat.fired_locks.contains(&explicit_target),
     );
     for target_id in targets {
         if let Some(aid) = action_id

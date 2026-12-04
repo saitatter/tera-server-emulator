@@ -608,6 +608,17 @@ impl Visit {
         )
     }
 
+    /// Whether the living player with `target` game ID shares this player's world space.
+    pub fn sees_player(&self, target: u64) -> bool {
+        let online = self.online.lock().unwrap();
+        let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
+        online.players.values().any(|player| {
+            game_id(player.id) == target
+                && player.hp > 0
+                && space.contains_player(player.id, player.zone)
+        })
+    }
+
     pub fn broadcast_space_except(&self, frame: &[u8]) {
         let online = self.online.lock().unwrap();
         let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);

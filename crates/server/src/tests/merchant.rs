@@ -76,6 +76,59 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
     alice.send(buy.clone()).await;
     let basket = alice.receive::<S_STORE_BASKET>().await;
     assert_eq!((basket.Cost, basket.Profit), (1200, 80));
+
+    // Removal takes the amount from the newest lines of that item and keeps the rest.
+    alice
+        .send(C_STORE_BUY_ADD_BASKET {
+            Amount: 1,
+            ..buy.clone()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await.Cost, 1800);
+    let remove_buy = C_STORE_BUY_DEL_BASKET {
+        GameId: game_id,
+        ContractId: contract.Id,
+        ItemId: 299010,
+        Amount: 2,
+    };
+    alice.send(remove_buy.clone()).await;
+    let basket = alice.receive::<S_STORE_BASKET>().await;
+    assert_eq!(
+        (
+            basket.Cost,
+            basket.BuyItems.len(),
+            basket.BuyItems[0].Amount
+        ),
+        (600, 1, 1)
+    );
+    alice
+        .send(C_STORE_BUY_DEL_BASKET {
+            Amount: 5,
+            ..remove_buy.clone()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await.Cost, 600);
+    alice
+        .send(C_STORE_BUY_ADD_BASKET {
+            Amount: 1,
+            ..buy.clone()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await.Cost, 1200);
+    alice
+        .send(C_STORE_SELL_DEL_BASKET {
+            GameId: game_id,
+            ContractId: contract.Id,
+            ItemId: 299011,
+            Amount: 2,
+            DbId: 100,
+        })
+        .await;
+    let basket = alice.receive::<S_STORE_BASKET>().await;
+    assert!(basket.SellItems.is_empty() && basket.Profit == 0);
+    alice.send(sale.clone()).await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await.Profit, 80);
+
     alice.send(commit.clone()).await;
     alice.expect(opcode::S_INVEN_USERDATA).await;
     let bag = alice.receive::<S_ITEMLIST>().await;

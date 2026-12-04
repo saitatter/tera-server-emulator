@@ -1,5 +1,14 @@
 # Session Handoff
 
+## Launcher options, GM catalog, emu-launcher repository and local-only anchors (2026-12-04)
+
+- The launcher kit now lives in [`saitatter/emu-launcher`](https://github.com/saitatter/emu-launcher) and `tera-launcher` depends on tag `v0.2.0`. For simultaneous local work, use the untracked `.cargo/config.toml` `[patch]` override from that repository's README.
+- New Server Options page: the `TERA_*` switches from `catalog.rs`, grouped as world/network, desktop test switches, diagnostics and data paths. The launcher sets each active switch on the local server and removes inactive ones, so the page is authoritative. The News page summarizes the active switches.
+- New GM Commands page: searchable catalog, parameter fields with ranges, a command line with `;` macros, pins in `data/gm_pins.json`, a target character picker and a reply log. `!announce`, `!gold`, `!item` and `!mail` go to `/api/gm/command`; `!mount`, `!buff`, `!companion` and `!passive` are chat-only and are copied to the clipboard.
+- The DarkBlood repository gained a Rust launcher on the same kit and is moving from Python to Rust.
+- Tracked files no longer carry binary addresses or historical server symbol names (AGENTS.md rule); the removed anchors are in `docs/LOCAL_NOTES.md`. Older commits still contain them, and removing them would need a history rewrite with a force push.
+- Workspace Clippy and tests passed and the release launcher was rebuilt. Desktop checks remain for the inputs, Server Options with a started server, GM sends to a chosen character, and pins.
+
 ## Shared emu-launcher kit and editable launcher fields (2026-12-04)
 
 The user wants the TERA launcher to match the DarkBlood launcher's layout 1:1, with colors exposed as a per-game theme, and a shared Rust launcher named `emu-launcher` for both projects. The comparison found these differences. DarkBlood has a Patches & Hacks tab, a GM command catalog with parameter hints, pins and macros, an updater, release-scoped changelog with commit type badges, and a latency readout. The TERA inputs were read-only text.
@@ -7,7 +16,7 @@ The user wants the TERA launcher to match the DarkBlood launcher's layout 1:1, w
 - New crates `emu-launcher-core` (configuration, changelog, probes, managed process, `Brand`, `ClientLauncher`) and `emu-launcher-ui` (`Theme`, components, `TextInput`, window shell) contain no TERA code. [Architecture](ARCHITECTURE.md#shared-launcher-kit)
 - `tera-launcher` now uses them. Host, port and account are editable. Port accepts digits only and saves on Save Config or Play. Client, client count and language apply immediately. The header pill shows the connect latency and reprobes on click. The client badge opens the executable picker. The changelog shows commit type badges, author and a scrollable page of 15 commits with an elided pager. The garbled bullet and play glyphs are fixed.
 - Workspace Clippy and tests passed and the release launcher was built. The debug `tera-launcher.exe` was locked by the running launcher. Desktop checks should cover typing, selection, paste and Tab in the inputs, Save Config, Play with the edited host and port, and the changelog scroll.
-- Next steps: add a server options tab built from the `TERA_*` switches, port the DarkBlood GM catalog, move the kit to its own repository pinned by tag, then build the DarkBlood adapter in Rust.
+- Follow-up: the server options page, GM catalog, separate kit repository and DarkBlood launcher are done; see the entry above.
 
 ## Combat AI, mana and quest protocol follow-up (2026-12-04)
 

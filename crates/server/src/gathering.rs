@@ -41,6 +41,8 @@ struct QuestNode {
     position: QuestPosition,
     visible_id: Option<u64>,
     respawn: Instant,
+    /// An active quest task collects this template, so the player may gather it.
+    needed: bool,
 }
 
 enum AttemptTarget {
@@ -224,12 +226,13 @@ pub async fn sync_quest_collections(
         }
     }
     let mut frames = Vec::new();
-    // Despawn quest collections no longer needed by any active Gather quest.
+    // The historical server places quest collections in the world for everyone; only an active
+    // task lets a player gather them. A gathered node despawns alone and respawns later, so the
+    // other nodes stay when the task advances.
     let mut kept = Vec::with_capacity(visit.gathering.quest_nodes.len());
-    let mut existing_templates = HashSet::new();
-    for node in visit.gathering.quest_nodes.drain(..) {
-        if desired_ids.contains(&node.template_id) && node.position.zone_id == zone {
-            existing_templates.insert(node.template_id);
+    for mut node in visit.gathering.quest_nodes.drain(..) {
+        if node.position.zone_id == zone {
+            node.needed = desired_ids.contains(&node.template_id);
             kept.push(node);
         } else if let Some(id) = node.visible_id {
             frames.push(
@@ -242,20 +245,21 @@ pub async fn sync_quest_collections(
         }
     }
     visit.gathering.quest_nodes = kept;
-    // Cancel active quest gather attempt if quest nodes were rebuilt.
-    if matches!(
-        visit.gathering.attempt.as_ref().map(|a| &a.target),
-        Some(AttemptTarget::Quest(_))
-    ) {
+    // Cancel an attempt on a node the player no longer needs.
+    if let Some(AttemptTarget::Quest(slot)) = visit.gathering.attempt.as_ref().map(|a| &a.target)
+        && !visit.gathering.quest_nodes[*slot].needed
+    {
         visit.gathering.attempt = None;
     }
     let now = Instant::now();
-    for template_id in desired_ids {
-        if existing_templates.contains(&template_id) {
-            continue;
-        }
-        for &position in catalog.quest_collection(template_id) {
-            if position.zone_id != zone {
+    for (template_id, positions) in catalog.quest_collections() {
+        for &position in positions.iter().filter(|p| p.zone_id == zone) {
+            if visit
+                .gathering
+                .quest_nodes
+                .iter()
+                .any(|node| node.template_id == template_id && node.position == position)
+            {
                 continue;
             }
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -275,6 +279,7 @@ pub async fn sync_quest_collections(
                 position,
                 visible_id: Some(id),
                 respawn: now,
+                needed: desired_ids.contains(&template_id),
             });
         }
     }
@@ -340,7 +345,7 @@ pub fn dispatch(visit: &mut Visit, code: u16, packet: &[u8]) -> io::Result<Vec<V
         .quest_nodes
         .iter()
         .enumerate()
-        .find(|(_, node)| node.visible_id == Some(id) && node.in_range(location))
+        .find(|(_, node)| node.needed && node.visible_id == Some(id) && node.in_range(location))
     {
         let duration = Duration::from_millis(QUEST_GATHER_MS);
         visit.gathering.attempt = Some(Attempt {

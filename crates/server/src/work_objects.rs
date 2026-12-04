@@ -171,7 +171,8 @@ pub async fn sync(
     .await?;
 
     let (zone, _) = visit.location();
-    let mut desired: Vec<(QuestWorkObject, QuestPosition)> = Vec::new();
+    // (template, position, interactive). Objects of an active work task are interactive.
+    let mut desired: Vec<(QuestWorkObject, QuestPosition, bool)> = Vec::new();
     for row in rows.iter().filter(|r| !r.completed && r.step > 0) {
         let Some(quest) = catalog.quest(row.id) else {
             continue;
@@ -187,7 +188,7 @@ pub async fn sync(
                     && task.id <= work.last_task
                 {
                     for &pos in work.locations.iter().filter(|p| p.zone_id == zone) {
-                        desired.push((work.clone(), pos));
+                        desired.push((work.clone(), pos, true));
                     }
                 }
             }
@@ -203,38 +204,39 @@ pub async fn sync(
             );
         }
     }
+    // The historical server places these objects permanently in their territory, so every
+    // player sees them; only the quest decides whether they can be used. Objects that despawn
+    // after their work keep following the task window.
+    for work in catalog
+        .work_objects()
+        .filter(|work| work.stays_after_work())
+    {
+        for &pos in work.locations.iter().filter(|p| p.zone_id == zone) {
+            if !desired
+                .iter()
+                .any(|(t, p, _)| t.template_id == work.template_id && *p == pos)
+            {
+                desired.push((work.clone(), pos, false));
+            }
+        }
+    }
 
-    // Keep scenery in the current visit when its authored flag allows it.
     let mut retained = Vec::new();
     for mut existing in visit.work_objects.visible.drain(..) {
-        if let Some(pos) = desired.iter().position(|(t, p)| {
+        if let Some(index) = desired.iter().position(|(t, p, _)| {
             t.template_id == existing.template.template_id && *p == existing.position
         }) {
-            desired.remove(pos);
-            if !existing.available {
-                existing.available = true;
+            let (_, _, interactive) = desired.remove(index);
+            if existing.available != interactive && !existing.in_use {
+                existing.available = interactive;
                 frames.push(
                     S_SET_WORKOBJECT {
                         GameId: existing.game_id,
-                        State: WORK_READY,
-                    }
-                    .encode()?,
-                );
-            }
-            retained.push(existing);
-        } else if existing.template.stays_after_work()
-            && existing.position.zone_id == zone
-            && rows.iter().any(|row| {
-                row.id == existing.template.quest_id
-                    && (row.completed || row.step == 0 || row.step > existing.template.last_task)
-            })
-        {
-            if existing.available {
-                existing.available = false;
-                frames.push(
-                    S_SET_WORKOBJECT {
-                        GameId: existing.game_id,
-                        State: WORK_INACTIVE,
+                        State: if interactive {
+                            WORK_READY
+                        } else {
+                            WORK_INACTIVE
+                        },
                     }
                     .encode()?,
                 );
@@ -261,8 +263,13 @@ pub async fn sync(
     visit.work_objects.visible = retained;
 
     // Spawn newly required work objects.
-    for (template, position) in desired {
+    for (template, position, interactive) in desired {
         let game_id = NEXT_WORK_ID.fetch_add(1, Ordering::Relaxed);
+        let state = if interactive {
+            WORK_READY
+        } else {
+            WORK_INACTIVE
+        };
         frames.push(
             S_SPAWN_WORKOBJECT {
                 GameId: game_id,
@@ -273,7 +280,7 @@ pub async fn sync(
                 Heading: catalog
                     .work_object_heading(template.template_id, position)
                     .unwrap_or_default(),
-                Status: WORK_READY as i32,
+                Status: state as i32,
                 ..Default::default()
             }
             .encode()?,
@@ -281,7 +288,7 @@ pub async fn sync(
         frames.push(
             S_SET_WORKOBJECT {
                 GameId: game_id,
-                State: WORK_READY,
+                State: state,
             }
             .encode()?,
         );
@@ -290,7 +297,7 @@ pub async fn sync(
             template,
             position,
             in_use: false,
-            available: true,
+            available: interactive,
         });
     }
 

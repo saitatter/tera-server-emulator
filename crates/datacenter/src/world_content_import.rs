@@ -405,6 +405,17 @@ fn phase_matches(
     })
 }
 
+/// GF shortened some historical quests (59902 ends at task 10, 59905 at task 2) while NPC rows
+/// still name the later historical tasks. A boundary after the last GF task can only be reached by
+/// completing the quest, so it becomes the quest-completion boundary (task 0) instead of dropping
+/// the whole phase and leaving the NPC visible from the start.
+fn past_last_task(catalog: &RuntimeCatalog, (quest, task): (i32, i32)) -> (i32, i32) {
+    match catalog.quest(quest) {
+        Some(entry) if task > 0 && entry.tasks.iter().all(|entry| entry.id < task) => (quest, 0),
+        _ => (quest, task),
+    }
+}
+
 fn import_phases(
     directory: &Path,
     catalog: &RuntimeCatalog,
@@ -418,11 +429,17 @@ fn import_phases(
             let key = (zone, integer(row, "id"));
             let shape = integer(row, "shapeId");
             shapes.entry(key).or_insert(shape);
-            let appear = (
-                integer(row, "appearQuestId"),
-                integer(row, "appearQuestTaskId"),
+            let appear = past_last_task(
+                catalog,
+                (
+                    integer(row, "appearQuestId"),
+                    integer(row, "appearQuestTaskId"),
+                ),
             );
-            let hide = (integer(row, "hideQuestId"), integer(row, "hideQuestTaskId"));
+            let hide = past_last_task(
+                catalog,
+                (integer(row, "hideQuestId"), integer(row, "hideQuestTaskId")),
+            );
             if phases.contains_key(&key) || appear.0 <= 0 && hide.0 <= 0 {
                 continue;
             }

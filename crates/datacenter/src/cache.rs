@@ -1088,6 +1088,10 @@ impl RuntimeCatalog {
         self.work_objects.get(&template_id)
     }
 
+    pub fn work_objects(&self) -> impl Iterator<Item = &QuestWorkObject> {
+        self.work_objects.values()
+    }
+
     pub fn work_object_heading(&self, template_id: i32, pos: QuestPosition) -> Option<i16> {
         self.work_headings
             .get(&template_id)?
@@ -1178,6 +1182,13 @@ impl RuntimeCatalog {
             }
         }
         (cooldown, mp_delta)
+    }
+
+    /// Every quest collection template with its placements.
+    pub fn quest_collections(&self) -> impl Iterator<Item = (i32, &[QuestPosition])> {
+        self.quest_collections
+            .iter()
+            .map(|(&template, positions)| (template, positions.as_slice()))
     }
 
     pub fn quest_collection(&self, template_id: i32) -> &[QuestPosition] {

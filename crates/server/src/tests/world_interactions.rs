@@ -1070,3 +1070,127 @@ async fn moving_cancels_work_object_preparation() {
     let store = Store::open(&path).unwrap();
     assert_eq!(store.quest_journal(1).unwrap()[0].step, 1);
 }
+
+#[tokio::test]
+async fn quest_collections_stay_in_the_world_and_only_the_gathered_node_leaves() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":4014,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":5,"NextId":2,"Objectives":[{"CollectionId":43,"RequiredCount":1}]},
+            {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
+        ]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quest_collections.json"),
+        r#"[{"TemplateId":43,"Locations":[
+            {"ZoneId":5,"X":16270,"Y":1253,"Z":-4410},
+            {"ZoneId":5,"X":16280,"Y":1253,"Z":-4410}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+
+    // Without the quest the grass is visible but cannot be gathered.
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let first = client.receive::<S_SPAWN_COLLECTION>().await;
+    let second = client.receive::<S_SPAWN_COLLECTION>().await;
+    client
+        .send(C_COLLECTION_PICKSTART {
+            GameId: first.GameId,
+        })
+        .await;
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(300),
+            receive_next::<S_COLLECTION_PICKSTART>(&mut client)
+        )
+        .await
+        .is_err()
+    );
+    drop(client);
+
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4014,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let first = client.receive::<S_SPAWN_COLLECTION>().await;
+    let second_id = client.receive::<S_SPAWN_COLLECTION>().await.GameId;
+    assert_ne!(second_id, second.GameId);
+    client
+        .send(C_COLLECTION_PICKSTART {
+            GameId: first.GameId,
+        })
+        .await;
+    client.expect(opcode::S_COLLECTION_PICKSTART).await;
+    assert_eq!(client.receive::<S_COLLECTION_PICKEND>().await.Type, 3);
+    assert_eq!(
+        client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
+        first.GameId
+    );
+    assert_eq!(next_quest_snapshot(&mut client).await.Quests.len(), 1);
+    // The task advanced, yet the other node stays in the world.
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(500),
+            receive_next::<S_DESPAWN_COLLECTION>(&mut client)
+        )
+        .await
+        .is_err()
+    );
+    server.abort();
+}
+
+async fn receive_next<P: Packet>(client: &mut TestClient) -> P {
+    loop {
+        let bytes = read_frame(&mut client.stream, &mut client.crypto.inbound)
+            .await
+            .unwrap();
+        if field_u16(&bytes, 2).unwrap() == P::OPCODE {
+            return P::decode(&bytes).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn persistent_work_objects_are_visible_before_their_quest() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    std::fs::write(
+        temp.path().join("work_objects.json"),
+        r#"[{"TemplateId":81809,"QuestId":59901,"FirstTask":2,"LastTask":2,"DespawnAfterWork":false,"PrepareMs":100,
+             "Locations":[{"ZoneId":5,"X":16290,"Y":1253,"Z":-4410}]},
+            {"TemplateId":81810,"QuestId":59901,"FirstTask":2,"LastTask":2,"PrepareMs":100,
+             "Locations":[{"ZoneId":5,"X":16295,"Y":1253,"Z":-4410}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    // Tiaran's Root stays in the world without interaction; the object that despawns after its
+    // work keeps following the task window and is not sent.
+    let root = client.receive::<S_SPAWN_WORKOBJECT>().await;
+    assert_eq!((root.TemplateId, root.Status), (81809, 0));
+    assert_eq!(client.receive::<S_SET_WORKOBJECT>().await.State, 0);
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(300),
+            receive_next::<S_SPAWN_WORKOBJECT>(&mut client)
+        )
+        .await
+        .is_err()
+    );
+    server.abort();
+}

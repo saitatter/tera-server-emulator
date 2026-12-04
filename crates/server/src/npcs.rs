@@ -91,6 +91,10 @@ const NPC_STATUS_RETURN: i32 = 3;
 /// Gap left between an NPC and its target when root motion is shortened to reach it.
 const ROOT_MOTION_STOP_SHORT: f32 = 40.0;
 const NPC_RUN_SPEED: i16 = 160;
+/// `S_NPC_LOCATION` movement types used by the historical server: every walk, chase or
+/// return step is 0 and a stop or turn in place is 7. Type 2 is never sent for NPCs.
+const NPC_MOVE_WALK: i32 = 0;
+const NPC_MOVE_STOP: i32 = 7;
 const NPC_STEP_UNITS: f32 = 36.0;
 /// Distance covered per tick while returning home (faster than a chase step).
 const NPC_RETURN_STEP_UNITS: f32 = 72.0;
@@ -329,7 +333,11 @@ impl SpawnedNpc {
             DestX: self.xyz[0],
             DestY: self.xyz[1],
             DestZ: self.xyz[2],
-            MoveType: if arrived { 0 } else { 2 },
+            MoveType: if arrived {
+                NPC_MOVE_STOP
+            } else {
+                NPC_MOVE_WALK
+            },
         })
         .encode()
         {
@@ -402,7 +410,7 @@ impl SpawnedNpc {
                 DestX: self.xyz[0],
                 DestY: self.xyz[1],
                 DestZ: self.xyz[2],
-                MoveType: 0,
+                MoveType: NPC_MOVE_WALK,
             })
             .encode()
             {
@@ -501,7 +509,7 @@ impl SpawnedNpc {
             DestX: self.xyz[0],
             DestY: self.xyz[1],
             DestZ: self.xyz[2],
-            MoveType: 0,
+            MoveType: NPC_MOVE_WALK,
         })
         .encode()
         {
@@ -1340,7 +1348,7 @@ impl NpcRegistry {
                             DestX: npc.xyz[0],
                             DestY: npc.xyz[1],
                             DestZ: npc.xyz[2],
-                            MoveType: 0,
+                            MoveType: NPC_MOVE_STOP,
                         })
                         .encode()
                         {
@@ -1389,7 +1397,7 @@ impl NpcRegistry {
                                     DestX: npc.xyz[0],
                                     DestY: npc.xyz[1],
                                     DestZ: npc.xyz[2],
-                                    MoveType: 0,
+                                    MoveType: NPC_MOVE_STOP,
                                 })
                                 .encode()
                                 {
@@ -1421,7 +1429,7 @@ impl NpcRegistry {
                                 DestX: npc.xyz[0],
                                 DestY: npc.xyz[1],
                                 DestZ: npc.xyz[2],
-                                MoveType: 0,
+                                MoveType: NPC_MOVE_STOP,
                             })
                             .encode()
                             {
@@ -1537,9 +1545,11 @@ impl NpcRegistry {
                         && p.visible_npcs.contains(&npc.game_id)
                 })
                 .map(|p| [p.x, p.y, p.z]);
-            let Some(target_xyz) =
-                target_pos.filter(|&pos| dist_sq_3d(npc.spawn_xyz, pos) <= leash_sq)
-            else {
+            // Like the historical `returnDistance`, the leash limits how far the NPC itself
+            // strays from its spawn; measuring the target instead made an NPC at home drop a
+            // player standing at the edge of its view radius in the same tick it engaged.
+            let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
+            let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
                 // Lost target or exceeded leash: clear aggro and return to spawn.
                 npc.aggro_target = None;
                 npc.active_attack = None;
@@ -1776,7 +1786,7 @@ impl NpcRegistry {
                     DestX: npc.xyz[0],
                     DestY: npc.xyz[1],
                     DestZ: npc.xyz[2],
-                    MoveType: 2,
+                    MoveType: NPC_MOVE_WALK,
                 })
                 .encode()
                 {

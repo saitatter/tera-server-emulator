@@ -1,5 +1,16 @@
 # Session Handoff
 
+## NPC movement type and leash from the NPC's own position (2026-12-04)
+
+Desktop runs narrowed the Argon Predator problem: it stays visible while it wanders in peace and vanishes as soon as it chases. Our chase and return steps sent `S_NPC_LOCATION` with move type 2. Every historical NPC move (`MoveToCreature`, `MoveToLocation`, `MoveAwayFromCreature`, behaviour ticks) sends type 0, and stops send 7; type 2 never appears. Walks, chases and returns now send 0, and stops or turns in place send 7.
+
+The trace also showed the boss entering combat and dropping its target in the same tick when the player stood at the edge of its 3,000-unit view radius, because the leash measured the player's distance from the spawn. The leash now limits how far the NPC itself strays from its spawn, like the historical `returnDistance`.
+
+The client's own render settings were already at maximum, and memory reads showed the boss object still present while invisible.
+
+Rust formatting, Clippy and all Rust tests passed.
+
+
 ## Login arbiter reply for the damage meter add-on (2026-12-04)
 
 Windows logged `Tera.DamageMeter.API.exe`, the client's bundled add-on, crashing on every login: `S_LOGIN_ARBITER.CreateFromBinaryReader` ran out of data. The server sent five handwritten bytes. The add-on reads `Passed`, `Waiting`, `Result1`, `Result2`, `SubscriptionFeeType`, `PveServer` and `ExpLimitLevel` (19 bytes), so the packet is now a schema packet with those fields. The two client exits during probed sessions left no Windows error report, which points to the client's protection ending the process rather than a crash; the boss probe now uses fewer hooks.

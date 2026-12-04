@@ -30,22 +30,43 @@ const MANA_POTION_ID: u32 = 6551;
 const AOI_RADIUS_SQ: f32 = 1_200.0 * 1_200.0;
 const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
 const NPC_STATUS_COMBAT: i32 = 2;
-/// NPC templates listed in `TERA_DEBUG_PASSIVE_NPCS` (`zone:template,...`) never acquire a
-/// target by perception, so a desktop session can observe them idle.
-fn debug_passive(key: QuestNpc) -> bool {
-    static PASSIVE: std::sync::OnceLock<HashSet<(u16, u32)>> = std::sync::OnceLock::new();
-    PASSIVE
-        .get_or_init(|| {
+/// NPC templates that never acquire a target by perception, so a desktop session can observe
+/// them idle. Seeded from `TERA_DEBUG_PASSIVE_NPCS` (`zone:template,...`) and toggled with the
+/// `!passive zone:template` chat command.
+fn passive_set() -> &'static Mutex<HashSet<(u16, u32)>> {
+    static PASSIVE: std::sync::OnceLock<Mutex<HashSet<(u16, u32)>>> = std::sync::OnceLock::new();
+    PASSIVE.get_or_init(|| {
+        Mutex::new(
             std::env::var("TERA_DEBUG_PASSIVE_NPCS")
                 .unwrap_or_default()
                 .split(',')
-                .filter_map(|entry| {
-                    let (zone, template) = entry.trim().split_once(':')?;
-                    Some((zone.parse().ok()?, template.parse().ok()?))
-                })
-                .collect()
-        })
+                .filter_map(parse_npc_key)
+                .collect(),
+        )
+    })
+}
+
+fn parse_npc_key(entry: &str) -> Option<(u16, u32)> {
+    let (zone, template) = entry.trim().split_once(':')?;
+    Some((zone.parse().ok()?, template.parse().ok()?))
+}
+
+fn debug_passive(key: QuestNpc) -> bool {
+    passive_set()
+        .lock()
+        .unwrap()
         .contains(&(key.hunting_zone_id, key.template_id))
+}
+
+/// Toggles a `zone:template` entry; returns whether it is now passive.
+pub fn toggle_debug_passive(entry: &str) -> Option<bool> {
+    let key = parse_npc_key(entry)?;
+    let mut set = passive_set().lock().unwrap();
+    Some(if set.remove(&key) {
+        false
+    } else {
+        set.insert(key)
+    })
 }
 
 /// Gap left between an NPC and its target when root motion is shortened to reach it.

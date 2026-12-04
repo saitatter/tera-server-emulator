@@ -599,6 +599,11 @@ fn world_chat_command(visit: &mut world::Visit, text: &str) -> io::Result<Option
                 .unwrap_or(0);
             Ok(Some(visit.set_mount(id, 0)?))
         }
+        Some("!passive") => {
+            let state = parts.next().and_then(crate::npcs::toggle_debug_passive);
+            eprintln!("[Debug] passive NPC toggle: {state:?}");
+            Ok(Some(Vec::new()))
+        }
         Some("!buff") => {
             let Some(id) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
                 return Ok(Some(Vec::new()));

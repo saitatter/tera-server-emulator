@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Back Dash direction and multi-stage NPC skills (2026-12-04)
+
+The second trace showed two problems. The Sorcerer Back Dash `70100` was sent with a zero-length sequence that moved 100 units forward. The Argon Predator vanished after the long jumps `1109` and `1110`, because Rust sent only the take-off stage. Catalog format 10 takes sequence lengths from `AnimationData` clips, makes backward clips (`moveDir` 32767) negative and multiplies root motion by the XY rate. Rust plays every NPC stage. Back Dash is now −200 units over 757 ms, and `1109` lands 700 units away in its second stage. The local `data/game_data` holds format 10. [Protocol](PROTOCOL.md#boss-gauge-root-motion-and-npc-hit-areas-2026-12-04)
+
+Desktop checks: Back Dash for Sorcerer and other classes, and the Argon Predator long jump landing visibly.
+
+Rust formatting, Clippy and all Rust tests passed. A release server started with the format 10 catalog.
+
 ## Boss gauge, AnimationData root motion and NPC hit areas (2026-12-04)
 
 The first packet trace from the Argon Predator fight explained three reports. The client requested the boss gauge and got no answer, so the boss showed one HP bar. The boss used only its jump attack `1102`. The client moved it with the animation's root motion, and `S_ACTION_END` 1.5 s before the 5.7 s clip ended snapped it back to the start. No `S_DESPAWN_NPC` was sent.
@@ -15,7 +23,6 @@ Fixes:
 The local `data/game_data` now holds the format 9 catalog, and the format 8 catalog is kept as `data/game_data.v8-backup`.
 
 Still missing compared with the reference server:
-- NPC skills with several stages play only the first stage.
 - Only the first impact of an NPC attack deals damage.
 - NPC skill choice ignores `AIData` conditions.
 - `encounterSpawns` are not implemented.

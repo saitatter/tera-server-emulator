@@ -397,8 +397,12 @@ pub struct NpcAttackSkill {
     pub total_atk: f64,
     #[serde(default, deserialize_with = "null_to_default")]
     pub impacts: Vec<SkillImpact>,
+    /// Duration of each authored stage in milliseconds.
     #[serde(default, deserialize_with = "null_to_default")]
-    pub anim_seqs: Vec<SkillAnimSeq>,
+    pub stage_durations_ms: Vec<i32>,
+    /// Animation sequences of each stage.
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
     #[serde(default)]
     pub root_motion_distance: f32,
     #[serde(default, skip_serializing_if = "NpcAttackFallbacks::is_empty")]

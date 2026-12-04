@@ -92,6 +92,24 @@ pub struct ActiveNpcAttack {
     pub start_xyz: [f32; 3],
     pub heading: i16,
     pub started_at: Instant,
+    /// Stages after the first, as (stage index, start time, animation), latest first.
+    pub later_stages: Vec<(u32, Instant, Vec<ActionStageAnimSeq>)>,
+    pub target_xyz: [f32; 3],
+}
+
+/// Wire form of authored animation sequences; empty when the stage has no root motion.
+fn wire_anim_seq(seqs: &[tera_datacenter::SkillAnimSeq]) -> Vec<ActionStageAnimSeq> {
+    if !seqs.iter().any(|seq| seq.distance.abs() > 0.01) {
+        return Vec::new();
+    }
+    seqs.iter()
+        .map(|seq| ActionStageAnimSeq {
+            Duration: seq.duration_ms,
+            XyRate: seq.xy_rate,
+            ZRate: seq.z_rate,
+            Distance: seq.distance,
+        })
+        .collect()
 }
 
 /// Unit radius added to authored areas for the target's body.
@@ -1181,6 +1199,39 @@ impl NpcRegistry {
                 let npc_template_id = npc.template.key.template_id;
                 let mut target_died = false;
 
+                while attack
+                    .later_stages
+                    .last()
+                    .is_some_and(|(_, at, _)| *at <= now)
+                {
+                    let (index, _, seqs) = attack.later_stages.pop().unwrap();
+                    let xyz = attack.position_at(now);
+                    if let Ok(stage) = (S_ACTION_STAGE {
+                        AnimSeq: seqs,
+                        GameId: npc_gid,
+                        X: xyz[0],
+                        Y: xyz[1],
+                        Z: xyz[2],
+                        Heading: attack.heading,
+                        TemplateId: npc_template_id,
+                        SkillId: attack.skill_id,
+                        Stage: index,
+                        Speed: 1.0,
+                        ProjectileSpeed: 1.0,
+                        ActionId: attack.action_id,
+                        EffectScale: 1.0,
+                        DestX: attack.target_xyz[0],
+                        DestY: attack.target_xyz[1],
+                        DestZ: attack.target_xyz[2],
+                        Target: game_id(attack.target_id),
+                        ..Default::default()
+                    })
+                    .encode()
+                    {
+                        broadcast_space(&online, space, &stage);
+                    }
+                }
+
                 if impact_deadlines.is_none() && !attack.hit_applied && now >= attack.hit_at {
                     attack.hit_applied = true;
                     target_died =
@@ -1347,26 +1398,22 @@ impl NpcRegistry {
                     | ((npc_hz & 0xFFF) << 16)
                     | (u64::from(raw_skill_id) & 0xFFFF);
                 let target_gid = game_id(target_id);
-                let anim_seq: Vec<ActionStageAnimSeq> = chosen_skill
-                    .filter(|s| s.anim_seqs.iter().any(|seq| seq.distance.abs() > 0.01))
-                    .map(|s| {
-                        s.anim_seqs
-                            .iter()
-                            .map(|seq| ActionStageAnimSeq {
-                                Duration: seq.duration_ms,
-                                XyRate: seq.xy_rate,
-                                ZRate: seq.z_rate,
-                                Distance: seq.distance,
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let travel: f32 = chosen_skill.map_or(0.0, |s| {
-                    s.anim_seqs
-                        .iter()
-                        .map(|seq| seq.distance * seq.xy_rate)
-                        .sum()
-                });
+                // Every authored stage is played in order; later stages start when the previous
+                // stage's duration has elapsed (a jump's landing is its own stage).
+                let mut stages: Vec<(Duration, Vec<ActionStageAnimSeq>)> = Vec::new();
+                let mut stage_offset = Duration::ZERO;
+                if let Some(skill) = chosen_skill {
+                    for (index, seqs) in skill.stage_anim_seqs.iter().enumerate() {
+                        stages.push((stage_offset, wire_anim_seq(seqs)));
+                        let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
+                        stage_offset += Duration::from_millis(stage_ms.clamp(0, 10_000) as u64);
+                    }
+                }
+                if stages.is_empty() {
+                    stages.push((Duration::ZERO, Vec::new()));
+                }
+                let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
+                let travel: f32 = chosen_skill.map_or(0.0, |s| s.root_motion_distance);
                 let rad = f32::from(npc.heading) * (PI / 32_768.0);
                 let end_xyz = [
                     npc.xyz[0] + rad.cos() * travel,
@@ -1399,6 +1446,13 @@ impl NpcRegistry {
                         start_xyz: npc_xyz,
                         heading: npc_heading,
                         started_at: now,
+                        later_stages: stages
+                            .drain(1..)
+                            .enumerate()
+                            .map(|(index, (offset, seqs))| (index as u32 + 1, now + offset, seqs))
+                            .rev()
+                            .collect(),
+                        target_xyz,
                     });
                     if let Some(queue) = impact_deadlines {
                         queue.push(Reverse(ImpactDeadline {
@@ -1409,8 +1463,9 @@ impl NpcRegistry {
                     }
                 }
 
+                let first_seq = stages.pop().map(|(_, seqs)| seqs).unwrap_or_default();
                 if let Ok(stage) = (S_ACTION_STAGE {
-                    AnimSeq: anim_seq,
+                    AnimSeq: first_seq,
                     GameId: npc_gid,
                     X: npc_xyz[0],
                     Y: npc_xyz[1],
@@ -1813,6 +1868,8 @@ mod tests {
                 start_xyz: npc.xyz,
                 heading: 0,
                 started_at: now,
+                later_stages: Vec::new(),
+                target_xyz: npc.xyz,
             });
             let scheduled = Reverse(ImpactDeadline {
                 npc_id: npc.game_id,

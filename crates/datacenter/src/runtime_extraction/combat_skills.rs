@@ -11,6 +11,8 @@ use crate::{
     combat::{NpcAttackFallbacks, NpcSkillGroup},
 };
 
+use std::f32::consts::PI;
+
 use super::{Attributes, fields, first_child, sheets};
 
 pub(crate) struct CombatSkills {
@@ -18,9 +20,17 @@ pub(crate) struct CombatSkills {
     pub(crate) npcs: Vec<NpcSkillGroup>,
 }
 
-/// Root-motion distance of each animation, keyed by lowercase animation set and name
-/// (`AnimationData/AnimSet/Animation`). `moveDistance7` is the distance at the end of the clip.
-pub(super) struct AnimationDistances(HashMap<(String, String), f32>);
+/// Root motion of an animation clip (`AnimationData/AnimSet/Animation`).
+#[derive(Clone, Copy)]
+pub(super) struct Clip {
+    /// Distance at the end of the clip (`moveDistance7`), negative when `moveDir` points
+    /// backwards.
+    distance: f32,
+    duration_ms: i32,
+}
+
+/// Animation clips keyed by lowercase animation set and name.
+pub(super) struct AnimationDistances(HashMap<(String, String), Clip>);
 
 impl AnimationDistances {
     pub(super) fn read(doc: &Document) -> io::Result<Self> {
@@ -33,23 +43,30 @@ impl AnimationDistances {
                 let set_name = fields(doc, Some(set))?.text("name").to_ascii_lowercase();
                 for animation in doc.children(set)? {
                     let attrs = fields(doc, Some(animation))?;
-                    if !attrs.flag("rootMotion") {
-                        continue;
+                    let mut distance = if attrs.flag("rootMotion") {
+                        finite(attrs.float("moveDistance7", 0.0), 0.0)
+                    } else {
+                        0.0
+                    };
+                    // `moveDir` is a heading offset; a backward clip moves against the facing.
+                    let direction = attrs.integer("moveDir", 0) as f32 * PI / 32_768.0;
+                    if direction.cos() < 0.0 {
+                        distance = -distance;
                     }
-                    let distance = finite(attrs.float("moveDistance7", 0.0), 0.0);
-                    if distance.abs() > 0.01 {
-                        distances.insert(
-                            (set_name.clone(), attrs.text("name").to_ascii_lowercase()),
+                    distances.insert(
+                        (set_name.clone(), attrs.text("name").to_ascii_lowercase()),
+                        Clip {
                             distance,
-                        );
-                    }
+                            duration_ms: attrs.integer("animDuration", 0).max(0),
+                        },
+                    );
                 }
             }
         }
         Ok(Self(distances))
     }
 
-    fn get(&self, set: &str, name: &str) -> Option<f32> {
+    fn get(&self, set: &str, name: &str) -> Option<Clip> {
         self.0
             .get(&(set.to_ascii_lowercase(), name.to_ascii_lowercase()))
             .copied()
@@ -142,7 +159,7 @@ impl Stages {
             .animations
             .iter()
             .flatten()
-            .map(|seq| seq.distance)
+            .map(|seq| seq.distance * seq.xy_rate)
             .sum();
         finite(distance, 0.0).clamp(-800.0, 800.0)
     }
@@ -172,7 +189,14 @@ pub(super) fn read_stages(
                 continue;
             }
             let attrs = fields(doc, Some(seq))?;
-            let duration = attrs.integer("duration", 0);
+            let clip =
+                clips.and_then(|index| index.get(attrs.text("animSet"), attrs.text("animName")));
+            let anim_rate = finite(attrs.float("animRate", 1.0), 1.0).max(0.01);
+            // Sequences without an authored length play the whole clip at `animRate`.
+            let duration = match attrs.integer("duration", 0) {
+                0 => clip.map_or(0, |clip| round_ms(clip.duration_ms as f32 / anim_rate)),
+                authored => authored,
+            };
             let read_only = attrs.float_or_text("readOnlyDuration");
             result.has_duration_fields |=
                 attrs.value("duration").is_some() || attrs.value("readOnlyDuration").is_some();
@@ -198,9 +222,7 @@ pub(super) fn read_stages(
             let distance = if authored.abs() > 0.01 {
                 authored
             } else {
-                clips
-                    .and_then(|index| index.get(attrs.text("animSet"), attrs.text("animName")))
-                    .unwrap_or(0.0)
+                clip.map_or(0.0, |clip| clip.distance)
             };
             if seq_ms > 0 || distance.abs() > 0.01 {
                 animations.push(SkillAnimSeq {
@@ -465,7 +487,8 @@ fn npc(
         total_atk,
         impacts,
         root_motion_distance: stages.root_motion(),
-        anim_seqs: stages.animations.into_iter().next().unwrap_or_default(),
+        stage_durations_ms: stages.durations_ms.clone(),
+        stage_anim_seqs: stages.animations,
         fallbacks: NpcAttackFallbacks {
             hit_delay: hit <= 0,
             range: authored_range <= 0.0 && area_range <= 0.0,
@@ -608,6 +631,6 @@ mod tests {
         assert_eq!(npc["fields"]["hit_delay_ms"]["fallback"], 9);
         assert_eq!(npc["fields"]["attack_range"]["fallback"], 9);
         assert_eq!(group.skills[8].duration_ms, 720);
-        assert_eq!(group.skills[8].anim_seqs[0].duration_ms, 720);
+        assert_eq!(group.skills[8].stage_anim_seqs[0][0].duration_ms, 720);
     }
 }

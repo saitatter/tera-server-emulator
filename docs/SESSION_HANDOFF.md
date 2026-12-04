@@ -1,5 +1,15 @@
 # Session Handoff
 
+## Unpacked client evidence: boss gauge, work objects, item mix (2026-12-04)
+
+An unpacked memory image of the running GF client, with string and DataCenter-query inventories, a full DataCenter XML extraction and all UI movies, now exists locally. Paths and tools are listed only in `docs/LOCAL_NOTES.md`. Static reading of that image gave these results:
+
+- **Boss gauge:** the GF boss gauge reads only `range`, `canDouble`, `eraseWhenDead`, `hideHPBar` and `Effect` from `BossGage`. The UI draws stacked HP layers only in a player-wide "infinity" mode, not from boss data. A single Argon Predator bar is therefore the expected GF behaviour, and no server change can add segments.
+- **Quest work objects:** the client treats a work object as active when its `isForQuestId` quest is in the journal and the current `S_QUEST_INFO.Step` lies between `firstTaskId` and `lastTaskId`, or when it has no quest. The emulator already sends the task id as `Step`. The collision cylinder from `WorkObjectShape` is always applied. GF data has no guide effect for work objects, so the yellow arrow must come from another system. It is still unidentified.
+- **Needle and Thread:** this `MIX_DISPOSAL` item with `itemMixId 801` must use a merge-item contract (type 33). The client reads the ItemMix progress time, result and materials itself. The emulator's `S_START_PRODUCE` opens the artisan production panel instead. The start packet for contract type 33 is still unknown.
+
+No code changed in this entry.
+
 ## Consumable and caster-buff effects from the DataCenter (2026-12-04)
 
 Consumables now use their linked common skill. The skill's `HpDiff`, `MpDiff` and abnormalities replace the hardcoded 50 % HP and MP rule, which had also treated HP potion `6552` as an MP potion. Player skills apply caster abnormalities from `Targeting` areas of type `me` and `abnormalityOnShot`, replacing the Castanic-only Skirmish Running constant. The local `data/game_data` holds catalog format 11. [Audit](GENERALIZATION.md#second-pass-2026-12-04)

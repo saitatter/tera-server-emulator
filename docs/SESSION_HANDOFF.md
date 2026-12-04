@@ -1,5 +1,18 @@
 # Session Handoff
 
+## Reference audit: lock-on, merchant basket, kill counts and hunt-and-deliver quests (2026-12-04)
+
+The user asked to align inventory, questing and combat with the historical server. The findings and the remaining gaps are in [Reference audit](REFERENCE_AUDIT.md).
+
+- **Lock-on:** the server answers `C_CAN_LOCKON_TARGET`, drops targets on cancel, and `C_START_TARGETED_SKILL` hits every accepted target.
+- **Merchant:** items can be removed from the buy and sell baskets.
+- **Kill quests:** objective progress was capped at 1, so 701 kill tasks needing more kills could not complete. They now count to their required number.
+- **Hunt-and-deliver quests:** `사냥전달Task` is supported (kind 11): collect from the listed monsters, then deliver to the NPC. `assets/game/quest/hunt_credit.tsv` restores the per-monster chance that GF strips. Blocked quests dropped from 1,501 to 1,101 of 2,591. The local catalog was rebuilt (previous: `data/game_data.v13c-backup`).
+- The Counter crash fix (one entry per animation sequence) is in the same local catalog and still needs a desktop retest.
+- Workspace Clippy and 89 tests passed, and the release server was rebuilt.
+- Desktop checks: an Archer or Sorcerer lock-on skill on several mobs, removing items from a merchant basket, a kill quest needing several kills, and a hunt-and-deliver quest (for example quest 223) through its delivery.
+- Next: repeatable, condition, branch and counted gather quest tasks. Then revive cancellation and reaction positions, then dismantling and warehouse sorting.
+
 ## Brawler Counter crash, Quick Dash cooldown, lobby item level, caution `!` and marker timing (2026-12-04)
 
 The user reported five desktop problems with a new Brawler. [Protocol](PROTOCOL.md#change-skills-chain-cooldowns-lobby-item-level-caution-and-marker-windows-2026-12-04)

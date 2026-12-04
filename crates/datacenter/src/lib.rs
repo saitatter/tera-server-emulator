@@ -16,7 +16,7 @@ use aes::{
     cipher::{BlockEncrypt, KeyInit},
 };
 pub use cache::{
-    Achievement, EncounterSpawn, JournalQuest, JournalTask, LearnableSkill, QuestNpc,
+    Achievement, EncounterSpawn, HUNT_DELIVER, JournalQuest, JournalTask, LearnableSkill, QuestNpc,
     QuestPosition, QuestReward, QuestRewardItem, QuestWorkObject, RuntimeCatalog, ShopCatalogItem,
     WorkNpcSpawn, WorkOutcome,
 };

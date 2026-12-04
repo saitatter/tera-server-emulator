@@ -138,7 +138,105 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
         mana(&user)?,
     ];
     tables.push(npc_critical(directory)?);
+    tables.push(hunt_credit(directory)?);
     Ok(tables)
+}
+
+/// Quest item chances of hunt-and-deliver tasks (`사냥전달Task`). Each `아이템작성` row of a task
+/// is one objective; its monsters grant the item with `수여확률` percent. Only chances below
+/// 100 are listed, so an absent row means every kill counts.
+fn hunt_credit(directory: &Path) -> io::Result<Table> {
+    let quests = directory.join("QuestData");
+    let mut paths: Vec<PathBuf> = fs::read_dir(&quests)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "quest"))
+        .collect();
+    paths.sort();
+    let mut rows = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(quest) = root
+            .attribute("id")
+            .and_then(|id| id.trim().parse::<i32>().ok())
+        else {
+            continue;
+        };
+        for task in root.descendants().filter(|node| node.has_tag_name("Task")) {
+            let Some(header) = child(task, "Header") else {
+                continue;
+            };
+            if child(header, "이름")
+                .and_then(|name| name.text())
+                .map(str::trim)
+                != Some("사냥전달Task")
+            {
+                continue;
+            }
+            let Some(task_id) = task
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            let Some(items) = child(task, "Body").and_then(|body| child(body, "아이템작성"))
+            else {
+                continue;
+            };
+            for (objective, item) in items.children().filter(Node::is_element).enumerate() {
+                let Some(monsters) = child(item, "몬스터지정") else {
+                    continue;
+                };
+                for monster in monsters.children().filter(Node::is_element) {
+                    let text = |name| {
+                        child(monster, name)
+                            .and_then(|node| node.text())
+                            .map(str::trim)
+                            .unwrap_or_default()
+                    };
+                    let Some((zone, template)) = text("몬스터Id").split_once(',') else {
+                        continue;
+                    };
+                    let (Ok(zone), Ok(template), Ok(percent)) = (
+                        zone.trim().parse::<u16>(),
+                        template.trim().parse::<u32>(),
+                        text("수여확률").parse::<u8>(),
+                    ) else {
+                        continue;
+                    };
+                    if (1..100).contains(&percent) {
+                        rows.entry((quest, task_id, objective, zone, template))
+                            .or_insert(percent);
+                    }
+                }
+            }
+        }
+    }
+    Ok(Table {
+        path: "quest/hunt_credit.tsv",
+        content: tsv(
+            &[
+                "quest_id",
+                "task_id",
+                "objective",
+                "hunting_zone_id",
+                "template_id",
+                "percent",
+            ],
+            rows.into_iter()
+                .map(|((quest, task, objective, zone, template), percent)| {
+                    vec![
+                        quest.to_string(),
+                        task.to_string(),
+                        objective.to_string(),
+                        zone.to_string(),
+                        template.to_string(),
+                        percent.to_string(),
+                    ]
+                }),
+        ),
+    })
 }
 
 fn mana(user: &Document<'_>) -> io::Result<Table> {

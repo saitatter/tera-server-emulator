@@ -1145,10 +1145,11 @@ async fn credit_contact_objectives(
             let Some(task) = quest.task(row.step) else {
                 continue;
             };
-            if !matches!(task.kind(), 1 | 4 | 7) {
-                continue;
-            }
-            let credits = task.contact_credits(contact);
+            let credits = match task.kind() {
+                1 | 4 | 7 => task.contact_credits(contact),
+                tera_datacenter::HUNT_DELIVER => task.delivery_credits(contact, row.progress),
+                _ => continue,
+            };
             if credits.is_empty() {
                 continue;
             }

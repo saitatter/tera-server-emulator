@@ -18,3 +18,4 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 | `progression/class_levels.tsv` | Maximum HP and MP by class and level |
 | `progression/levels.tsv` | Experience to the next level |
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
+| `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |

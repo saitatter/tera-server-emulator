@@ -1782,7 +1782,24 @@ async fn credit_kill_objectives(
                 let Some(task) = quest.task(row.step) else {
                     continue;
                 };
-                let credits = task.kill_credits(killed);
+                // Hunt-and-deliver kills grant their quest item with the monster's chance.
+                let credits: Vec<_> = task
+                    .kill_credits(killed)
+                    .into_iter()
+                    .filter(|&(index, _)| {
+                        // The GF DataCenter strips `수여확률`; the curated table restores it.
+                        let percent = task.kill_credit_percent(index, killed).min(
+                            tera_assets::hunt_credit_percent(
+                                row.id,
+                                task.id,
+                                index,
+                                killed.hunting_zone_id,
+                                killed.template_id,
+                            ),
+                        );
+                        percent >= 100 || getrandom::u32().map_or(true, |roll| roll % 100 < percent)
+                    })
+                    .collect();
                 if credits.is_empty() {
                     continue;
                 }

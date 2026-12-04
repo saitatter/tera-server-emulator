@@ -184,6 +184,33 @@ pub fn npc_critical(hunting_zone_id: u16, template_id: u32) -> NpcCritical {
         .unwrap_or_else(|| panic!("combat/npc_critical.tsv lacks the default row"))
 }
 
+/// Chance in percent that a kill of the NPC grants the item of a hunt-and-deliver objective
+/// (`quest/hunt_credit.tsv`); every kill counts when the table has no row.
+pub fn hunt_credit_percent(
+    quest_id: i32,
+    task_id: i32,
+    objective: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+) -> u32 {
+    type Key = (i32, i32, i32, u16, u32);
+    static TABLE: OnceLock<HashMap<Key, u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("quest/hunt_credit.tsv"))
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4)),
+                        row.get(5),
+                    )
+                })
+                .collect()
+        })
+        .get(&(quest_id, task_id, objective, hunting_zone_id, template_id))
+        .copied()
+        .unwrap_or(100)
+}
+
 /// Level-gap adjustment (`combat/level_adjust.tsv`): per-level PvE rate and cap.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelAdjust {

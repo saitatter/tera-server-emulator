@@ -131,6 +131,8 @@ enum Kind {
     UseItem,
     DeliverItem,
     ReachArea,
+    /// `사냥전달Task`; the cache's `HUNT_DELIVER`.
+    HuntDeliver = 11,
 }
 
 impl Serialize for Kind {
@@ -148,6 +150,8 @@ struct Objective {
     collection_id: i32,
     item_id: u32,
     territory_id: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    credit_percents: Vec<u8>,
 }
 
 #[derive(Serialize)]
@@ -403,7 +407,13 @@ impl<'a> Reader<'a> {
                 task.kind = Kind::Unsupported;
                 task.objectives.clear();
             }
-            if let Some(speaker) = task.objectives.iter().flat_map(|goal| &goal.targets).next() {
+            // A hunt-and-deliver task speaks through its delivery NPC, not its monsters.
+            let speaker = if task.kind == Kind::HuntDeliver {
+                task.objectives.last().and_then(|goal| goal.targets.first())
+            } else {
+                task.objectives.iter().flat_map(|goal| &goal.targets).next()
+            };
+            if let Some(speaker) = speaker {
                 task.dialog_text_id = dialogue
                     .iter()
                     .filter(|row| row.speaker == Some(*speaker) && row.id > 1)
@@ -650,6 +660,7 @@ fn task_objectives(
                 })
                 .collect(),
         ),
+        "사냥전달Task" => (Kind::HuntDeliver, hunt_delivery(body)?),
         "찔러준아이템전달Task" => {
             let count = body.number_at("전달수량")?;
             let objectives = body
@@ -667,6 +678,57 @@ fn task_objectives(
         _ => (Kind::Unsupported, Vec::new()),
     };
     Ok(result)
+}
+
+/// Each `아이템작성` row collects `전달수량` quest items from its monsters, each kill granting one
+/// with the monster's `수여확률` percent. A final objective delivers them to `대상NPC지정`.
+fn hunt_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
+    let Some(delivery) = body.npc("대상NPC지정")? else {
+        return Ok(Vec::new());
+    };
+    let mut objectives = Vec::new();
+    for item in body.child("아이템작성")?.children()? {
+        let count = item.number_at("전달수량")?;
+        let mut targets = Vec::new();
+        let mut credit_percents = Vec::new();
+        for monster in item.child("몬스터지정")?.children()? {
+            let Some(npc) = monster.npc("몬스터Id")? else {
+                return Ok(Vec::new());
+            };
+            let percent = match monster.text("수여확률")?.trim() {
+                "" => 100,
+                text => match text.parse::<u8>() {
+                    Ok(percent @ 1..=100) => percent,
+                    _ => return Ok(Vec::new()),
+                },
+            };
+            if !targets.contains(&npc) {
+                targets.push(npc);
+                credit_percents.push(percent);
+            }
+        }
+        if count <= 0 || targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        if credit_percents.iter().all(|&percent| percent == 100) {
+            credit_percents.clear();
+        }
+        objectives.push(Objective {
+            targets,
+            required_count: count,
+            credit_percents,
+            ..Objective::default()
+        });
+    }
+    if objectives.is_empty() {
+        return Ok(Vec::new());
+    }
+    objectives.push(Objective {
+        targets: vec![delivery],
+        required_count: 1,
+        ..Objective::default()
+    });
+    Ok(objectives)
 }
 
 fn gather(body: Node<'_>) -> io::Result<Option<Objective>> {

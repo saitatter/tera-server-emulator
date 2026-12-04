@@ -375,6 +375,9 @@ struct JournalObjective {
     item_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     territory_id: i32,
+    /// Hunt-and-deliver credit chance per target in percent (`수여확률`); empty means always.
+    #[serde(default, deserialize_with = "null_to_default")]
+    credit_percents: Vec<u8>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -425,6 +428,7 @@ impl JournalQuest {
         let task = self.final_task()?;
         match task.kind {
             1 | 4 | 7 => task.objectives.first()?.targets.first().copied(),
+            HUNT_DELIVER => task.delivery_npc(),
             3 | 9 | 10 => None,
             _ => self.start_npc,
         }
@@ -487,9 +491,54 @@ impl JournalQuest {
     }
 }
 
+/// Hunt-and-deliver task (`사냥전달Task`): kills of the listed monsters grant quest items, and
+/// the last objective is their delivery to an NPC once every collection objective is full.
+pub const HUNT_DELIVER: u8 = 11;
+
 impl JournalTask {
     pub fn kind(&self) -> u8 {
         self.kind
+    }
+
+    /// The delivery NPC of a hunt-and-deliver task.
+    pub fn delivery_npc(&self) -> Option<QuestNpc> {
+        (self.kind == HUNT_DELIVER)
+            .then(|| self.objectives.last()?.targets.first().copied())
+            .flatten()
+    }
+
+    /// Items a hunt-and-deliver task collects before its delivery.
+    pub fn collect_target(&self) -> i32 {
+        self.objectives
+            .iter()
+            .take(self.objectives.len().saturating_sub(1))
+            .map(|objective| objective.required_count.max(0))
+            .sum()
+    }
+
+    /// Objectives the client tracks: a hunt-and-deliver task shows only its collections.
+    pub fn tracked_objectives(&self) -> usize {
+        if self.kind == HUNT_DELIVER {
+            self.objectives.len().saturating_sub(1)
+        } else {
+            self.objectives.len()
+        }
+    }
+
+    /// Chance in percent that killing `npc` credits objective `index`.
+    pub fn kill_credit_percent(&self, index: i32, npc: QuestNpc) -> u32 {
+        let Some(objective) = usize::try_from(index)
+            .ok()
+            .and_then(|index| self.objectives.get(index))
+        else {
+            return 0;
+        };
+        objective
+            .targets
+            .iter()
+            .position(|&target| target == npc)
+            .and_then(|position| objective.credit_percents.get(position))
+            .map_or(100, |&percent| u32::from(percent).min(100))
     }
 
     pub fn dialog_text_id(&self) -> u32 {
@@ -511,9 +560,26 @@ impl JournalTask {
     pub fn incomplete_target_npcs(&self, counts: &[i32]) -> Vec<QuestNpc> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
+        if self.kind == HUNT_DELIVER {
+            let collections = self.objectives.len().saturating_sub(1);
+            let collected =
+                self.objectives[..collections]
+                    .iter()
+                    .enumerate()
+                    .all(|(index, goal)| {
+                        counts.get(index).copied().unwrap_or(0) >= goal.required_count
+                    });
+            if collected {
+                return self.delivery_npc().into_iter().collect();
+            }
+        }
         for (index, objective) in self.objectives.iter().enumerate() {
-            if self.kind == 2 && counts.get(index).copied().unwrap_or(0) >= objective.required_count
+            if matches!(self.kind, 2 | HUNT_DELIVER)
+                && counts.get(index).copied().unwrap_or(0) >= objective.required_count
             {
+                continue;
+            }
+            if self.kind == HUNT_DELIVER && index + 1 == self.objectives.len() {
                 continue;
             }
             for &npc in &objective.targets {
@@ -583,18 +649,30 @@ impl JournalTask {
             .collect()
     }
 
+    /// Objectives a kill of `npc` advances, with each objective's required count as the cap.
     pub fn kill_credits(&self, npc: QuestNpc) -> Vec<(i32, i32)> {
-        if self.kind != 2 {
-            return Vec::new();
-        }
+        let collections = match self.kind {
+            2 => self.objectives.len(),
+            HUNT_DELIVER => self.objectives.len().saturating_sub(1),
+            _ => return Vec::new(),
+        };
         self.objectives
             .iter()
+            .take(collections)
             .enumerate()
             .filter(|(_, objective)| {
                 objective.targets.contains(&npc) && objective.required_count > 0
             })
-            .map(|(index, _)| (index as i32, 1))
+            .map(|(index, objective)| (index as i32, objective.required_count))
             .collect()
+    }
+
+    /// The delivery credit of a hunt-and-deliver task, once `progress` holds every item.
+    pub fn delivery_credits(&self, npc: QuestNpc, progress: i32) -> Vec<(i32, i32)> {
+        if self.delivery_npc() != Some(npc) || progress < self.collect_target() {
+            return Vec::new();
+        }
+        vec![(self.objectives.len() as i32 - 1, 1)]
     }
 
     pub fn collection_ids(&self) -> impl Iterator<Item = i32> + '_ {
@@ -1233,6 +1311,7 @@ impl RuntimeCatalog {
                             collection_id: 0,
                             item_id: 0,
                             territory_id,
+                            credit_percents: Vec::new(),
                         });
                     } else {
                         for obj in &mut task.objectives {
@@ -1434,5 +1513,57 @@ pub(crate) fn read_json<T: Default + DeserializeOwned>(path: &Path) -> io::Resul
         Ok(value) => Ok(value),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod journal_task_tests {
+    use super::*;
+
+    fn quest(json: &str) -> JournalQuest {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn kill_credits_cap_each_objective_at_its_required_count() {
+        let quest = quest(
+            r#"{"QuestId":1,"IsMission":false,"Tasks":[{"Id":1,"Kind":2,"Objectives":[
+                {"Targets":[{"HuntingZoneId":2,"TemplateId":7}],"RequiredCount":5}]}]}"#,
+        );
+        let wolf = QuestNpc {
+            hunting_zone_id: 2,
+            template_id: 7,
+        };
+        assert_eq!(quest.task(1).unwrap().kill_credits(wolf), [(0, 5)]);
+    }
+
+    #[test]
+    fn hunt_delivery_collects_then_delivers_to_its_npc() {
+        let quest = quest(
+            r#"{"QuestId":223,"IsMission":false,"Tasks":[{"Id":1,"Kind":11,"Objectives":[
+                {"Targets":[{"HuntingZoneId":2,"TemplateId":57},{"HuntingZoneId":2,"TemplateId":7}],
+                 "RequiredCount":7,"CreditPercents":[90,80]},
+                {"Targets":[{"HuntingZoneId":202,"TemplateId":1031}],"RequiredCount":1}]}]}"#,
+        );
+        let task = quest.task(1).unwrap();
+        let monster = QuestNpc {
+            hunting_zone_id: 2,
+            template_id: 7,
+        };
+        let npc = QuestNpc {
+            hunting_zone_id: 202,
+            template_id: 1031,
+        };
+        assert_eq!(task.kill_credits(monster), [(0, 7)]);
+        assert!(task.kill_credits(npc).is_empty());
+        assert_eq!(task.kill_credit_percent(0, monster), 80);
+        assert_eq!(task.target_count(), Some(8));
+        assert_eq!(task.tracked_objectives(), 1);
+        assert!(task.delivery_credits(npc, 6).is_empty());
+        assert_eq!(task.delivery_credits(npc, 7), [(1, 1)]);
+        assert!(task.delivery_credits(monster, 7).is_empty());
+        assert_eq!(task.incomplete_target_npcs(&[3, 0]).len(), 2);
+        assert!(task.incomplete_target_npcs(&[7, 0]) == [npc]);
+        assert!(quest.turn_in_npc() == Some(npc));
     }
 }

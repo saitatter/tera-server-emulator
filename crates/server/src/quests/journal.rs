@@ -114,6 +114,8 @@ fn snapshot(
         }
         // Work object tasks carry no dialog entry: the historical server lists only the
         // task's NPC targets, and the client marks the task's objects from its own quest data.
+        // A hunt-and-deliver task tracks its collections; the delivery is not a client goal.
+        counts.truncate(task.tracked_objectives());
         let entry = QuestInfoEntry {
             Dialogs: dialogs,
             Id: row.id,

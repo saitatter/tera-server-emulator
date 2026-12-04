@@ -92,3 +92,15 @@ packet S_GET_USER_LIST {
     int32 ExpireHour1;
     int32 ExpireHour2 = 24;
 }
+
+# S_LOGIN_ARBITER (GF 115.02): field names from the client's damage meter add-on reader, which
+# expects all 19 bytes and fails on shorter replies.
+packet S_LOGIN_ARBITER {
+    bool Passed = true;
+    bool Waiting = false;
+    int32 Result1 = 0;
+    int32 Result2 = 0;
+    int32 SubscriptionFeeType = 0;
+    bool PveServer = false;
+    int32 ExpLimitLevel = 0;
+}

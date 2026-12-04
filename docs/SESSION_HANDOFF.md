@@ -1,5 +1,10 @@
 # Session Handoff
 
+## Login arbiter reply for the damage meter add-on (2026-12-04)
+
+Windows logged `Tera.DamageMeter.API.exe`, the client's bundled add-on, crashing on every login: `S_LOGIN_ARBITER.CreateFromBinaryReader` ran out of data. The server sent five handwritten bytes. The add-on reads `Passed`, `Waiting`, `Result1`, `Result2`, `SubscriptionFeeType`, `PveServer` and `ExpLimitLevel` (19 bytes), so the packet is now a schema packet with those fields. The two client exits during probed sessions left no Windows error report, which points to the client's protection ending the process rather than a crash; the boss probe now uses fewer hooks.
+
+
 ## Critter caution and historical peace wandering (2026-12-04)
 
 The mole `599:124` stands at its TW position (within a few units, same height); its half-buried look is its idle pose. It never showed the grey `!` on approach because ambient spawns skipped perception entirely. Ambient spawns now enter the caution state (`S_NPC_STATUS` 1 toward the player) inside their alert radius, and only aggressive NPCs start a fight. The mole's TW perception gives an alert radius of 250.

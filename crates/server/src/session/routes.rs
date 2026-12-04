@@ -571,10 +571,12 @@ async fn handshake(
                     .chain([0])
                     .flat_map(u16::to_le_bytes),
             );
+            let mut arbiter = Vec::new();
+            tera_protocol::wire::Record::write(&S_LOGIN_ARBITER::default(), &mut arbiter)?;
             vec![
                 (opcode::S_LOADING_SCREEN_CONTROL_INFO, vec![0]),
                 (opcode::S_REMAIN_PLAY_TIME, vec![6, 0, 0, 0, 0, 0, 0, 0]),
-                (opcode::S_LOGIN_ARBITER, vec![1, 0, 0, 0, 0]),
+                (opcode::S_LOGIN_ARBITER, arbiter),
                 (opcode::S_LOGIN_ACCOUNT_INFO, info),
             ]
         }

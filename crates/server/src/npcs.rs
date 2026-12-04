@@ -28,8 +28,21 @@ pub const GOLD_ITEM_ID: u32 = 20_000_000;
 const HEALTH_POTION_ID: u32 = 6550;
 /// Minor Replenishment Potable (`MpDiff`); 6550–6552 are HP potions.
 const MANA_POTION_ID: u32 = 6560;
-const AOI_RADIUS_SQ: f32 = 1_200.0 * 1_200.0;
-const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
+/// Area-of-interest cell edge. The historical server shares objects across the 3×3 block of
+/// cells around a player, or 5×5 for `isWideBroadcaster` templates, so one cell is the distance
+/// at which an NPC is always visible.
+const AOI_CELL: f32 = 2_048.0;
+/// Extra distance before a visible NPC is removed again, so walking along a boundary does not
+/// spawn and despawn the same NPC repeatedly.
+const AOI_DESPAWN_MARGIN: f32 = 512.0;
+
+/// Squared spawn and despawn distances for a template.
+fn aoi_ranges_sq(template: &NpcTemplate) -> (f32, f32) {
+    let cells = if template.wide_broadcaster { 2.0 } else { 1.0 };
+    let spawn = AOI_CELL * cells;
+    let despawn = spawn + AOI_DESPAWN_MARGIN;
+    (spawn * spawn, despawn * despawn)
+}
 const NPC_STATUS_COMBAT: i32 = 2;
 /// NPC templates that never acquire a target by perception, so a desktop session can observe
 /// them idle. Seeded from `TERA_DEBUG_PASSIVE_NPCS` (`zone:template,...`) and toggled with the
@@ -719,13 +732,14 @@ impl NpcRegistry {
                 continue;
             }
             let d2 = dist_sq_2d(npc.xyz, origin);
-            if d2 > AOI_DESPAWN_SQ {
+            let (spawn_sq, despawn_sq) = aoi_ranges_sq(&npc.template);
+            if d2 > despawn_sq {
                 if already_visible.remove(&npc.game_id) {
                     despawned.push((npc.game_id, npc.xyz));
                 }
                 continue;
             }
-            if d2 <= AOI_RADIUS_SQ && already_visible.insert(npc.game_id) {
+            if d2 <= spawn_sq && already_visible.insert(npc.game_id) {
                 if npc.aggro_target.is_none() {
                     npc.engage_after = Some(Instant::now() + NPC_SPAWN_GRACE);
                 }

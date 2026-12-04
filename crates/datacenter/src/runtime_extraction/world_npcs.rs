@@ -30,6 +30,7 @@ struct Template {
     attack: f32,
     defence: f32,
     size: u8,
+    wide_broadcaster: bool,
 }
 
 impl Template {
@@ -134,7 +135,7 @@ impl WorldNpcs {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -148,6 +149,7 @@ impl WorldNpcs {
                 npc.attack,
                 npc.defence,
                 npc.size,
+                u8::from(npc.wide_broadcaster),
             )?;
         }
         npcs.flush()?;
@@ -235,6 +237,10 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     attack: non_negative(stat.float("atk", 0.0)),
                     defence: non_negative(stat.float("def", 0.0)),
                     size: crate::combat::NpcSize::parse(attrs.text("size")).code(),
+                    wide_broadcaster: matches!(
+                        attrs.value("isWideBroadcaster"),
+                        Some(Value::Bool(true))
+                    ),
                     name,
                     appear_quest: attrs.integer("appearQuestId", 0),
                     appear_task: attrs.integer("appearQuestTaskId", 0),

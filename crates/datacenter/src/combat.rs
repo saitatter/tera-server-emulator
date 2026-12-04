@@ -376,6 +376,8 @@ pub struct NpcTemplate {
     /// Authored `Stat@def`.
     pub defence: f32,
     pub size: NpcSize,
+    /// `isWideBroadcaster`: seen from twice the normal area-of-interest distance.
+    pub wide_broadcaster: bool,
 }
 
 #[derive(Clone)]
@@ -522,6 +524,7 @@ impl CombatCatalog {
                 attack: 0.0,
                 defence: 0.0,
                 size: NpcSize::default(),
+                wide_broadcaster: false,
             });
             if !rule.name.is_empty() {
                 entry.name = rule.name;
@@ -668,6 +671,7 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 attack: float(14),
                 defence: float(15),
                 size,
+                wide_broadcaster: parts.get(17).is_some_and(|&s| s == "1"),
             },
         );
     }

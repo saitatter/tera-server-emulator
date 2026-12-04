@@ -1,10 +1,20 @@
 # Session Handoff
 
+## NPC visibility follows the historical area-of-interest grid (2026-12-04)
+
+The Argon Predator vanished because the server sent `S_DESPAWN_NPC` while it chased the player at 1,520 units, beyond the fixed 1,500 unit despawn radius. Its home was later about 2,100 units away, so it never respawned. The historical server shares objects across the 3×3 block of 2,048-unit cells around a player, or 5×5 for templates with `isWideBroadcaster`. NPCs now spawn within one cell (2,048) and wide broadcasters within two cells (4,096), with a 512-unit despawn margin. The catalog (format 12) carries `isWideBroadcaster` from `NpcData`; GF marks 3,634 templates, including the Argon Predator. The local `data/game_data` holds format 12; format 11 is kept as `data/game_data.v11-backup`.
+
+Movement and status frames for NPCs still go to every player in the space, including players who cannot see the NPC. This is harmless but differs from the historical area-of-interest broadcast.
+
+A Frida script that logs the client's boss gauge calls and every UI invocation is ready locally for the next desktop session; see `docs/LOCAL_NOTES.md`.
+
+Rust formatting, Clippy and all Rust tests passed. The release server was rebuilt.
+
 ## Unpacked client evidence: boss gauge, work objects, item mix (2026-12-04)
 
 An unpacked memory image of the running GF client, with string and DataCenter-query inventories, a full DataCenter XML extraction and all UI movies, now exists locally. Paths and tools are listed only in `docs/LOCAL_NOTES.md`. Static reading of that image gave these results:
 
-- **Boss gauge:** the GF boss gauge reads only `range`, `canDouble`, `eraseWhenDead`, `hideHPBar` and `Effect` from `BossGage`. The UI draws stacked HP layers only in a player-wide "infinity" mode, not from boss data. A single Argon Predator bar is therefore the expected GF behaviour, and no server change can add segments.
+- **Boss gauge:** the GF boss gauge reads only `range`, `canDouble`, `eraseWhenDead`, `hideHPBar` and `Effect` from `BossGage`. The UI's colour-layer mode is a fixed 100,000,000 HP training mode, not the normal boss bar. A desktop screenshot of the official server shows `X10` next to a `100%` Argon Predator bar. In the UI that marker can only be the `mStack` element set by `OnGame_GageBoss_SetStack`, and GF defines `S_BOSS_GAGE_STACK_INFO`, which the emulator never sends. The TW server sends it right after `S_BOSS_GAGE_INFO` from its weak point state. A live UI trace must establish the GF value.
 - **Quest work objects:** the client treats a work object as active when its `isForQuestId` quest is in the journal and the current `S_QUEST_INFO.Step` lies between `firstTaskId` and `lastTaskId`, or when it has no quest. The emulator already sends the task id as `Step`. The collision cylinder from `WorkObjectShape` is always applied. GF data has no guide effect for work objects, so the yellow arrow must come from another system. It is still unidentified.
 - **Needle and Thread:** this `MIX_DISPOSAL` item with `itemMixId 801` must use a merge-item contract (type 33). The client reads the ItemMix progress time, result and materials itself. The emulator's `S_START_PRODUCE` opens the artisan production panel instead. The start packet for contract type 33 is still unknown.
 

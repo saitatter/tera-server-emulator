@@ -135,6 +135,14 @@ CREATE TABLE IF NOT EXISTS quest_completion_times (
     completion_time INTEGER NOT NULL,
     PRIMARY KEY (character_id, quest_id)
 );
+CREATE TABLE IF NOT EXISTS quest_terminal_tasks (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    task_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id),
+    FOREIGN KEY (character_id, quest_id)
+        REFERENCES character_quests (character_id, quest_id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS quest_repeat_counts (
     character_id INTEGER NOT NULL,
     quest_id INTEGER NOT NULL,

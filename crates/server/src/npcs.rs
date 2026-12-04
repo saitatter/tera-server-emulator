@@ -841,6 +841,7 @@ mod tests {
                 progress: 0,
                 target_count: 1,
                 completed: false,
+                terminal_task: None,
             };
             let mut registry = NpcRegistry::default();
             let mut visible = HashSet::new();
@@ -902,6 +903,7 @@ mod tests {
             progress: 0,
             target_count: 1,
             completed: false,
+            terminal_task: None,
         };
         let result = registry.spawn_near(
             owner,

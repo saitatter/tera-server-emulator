@@ -9,7 +9,7 @@ use serde::{Serialize, Serializer};
 
 use crate::{
     Document, Element, QuestNpc, QuestPosition, QuestReward, QuestRewardItem, Value,
-    cache::QuestItemAmount,
+    cache::{QuestCollectionEntry, QuestItemAmount},
 };
 
 use super::{fields, first_child, read_position, sheets};
@@ -235,6 +235,8 @@ pub(crate) struct Quest {
     is_mission: bool,
     offer_text_id: i32,
     requires_explicit_start: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unavailable: bool,
     rewards: Vec<Option<QuestReward>>,
 }
 
@@ -280,9 +282,13 @@ struct Reader<'a> {
     geography: super::quest_geography::Geography<'a>,
     sticky_grass_recipe: Option<QuestItemRecipe>,
     direct_documents: HashSet<u32>,
+    collections: HashSet<i32>,
 }
 
-pub(crate) fn read(doc: &Document) -> io::Result<BTreeMap<i32, Quest>> {
+pub(crate) fn read(
+    doc: &Document,
+    collections: &[QuestCollectionEntry],
+) -> io::Result<BTreeMap<i32, Quest>> {
     let mut strings = HashMap::new();
     for sheet in sheets(doc, "StrSheet_Quest")? {
         for row in doc.children(sheet)? {
@@ -347,6 +353,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<BTreeMap<i32, Quest>> {
         geography: super::quest_geography::Geography::read(doc)?,
         sticky_grass_recipe: sticky_grass_recipe(doc)?,
         direct_documents,
+        collections: collections.iter().map(|entry| entry.template_id).collect(),
     };
     let mut quests = BTreeMap::new();
     for sheet in sheets(doc, "Quest")? {
@@ -392,12 +399,20 @@ impl<'a> Reader<'a> {
         self.strings.get(&id).cloned()
     }
 
-    fn branches(&self, body: Node<'a>) -> io::Result<Vec<BranchOption>> {
+    fn branches(
+        &self,
+        body: Node<'a>,
+        quest: i32,
+        task: i32,
+    ) -> io::Result<(bool, Vec<BranchOption>)> {
+        let rows: Vec<_> = body.child("분기작성")?.children()?.collect();
+        let automatic = body.text("분기유형")?.trim() == "자동";
         let mut options = Vec::new();
-        for row in body.child("분기작성")?.children()? {
+        for &row in &rows {
             let next_id = row.number_at("연결Task")?;
             if next_id <= 0 {
-                return Ok(Vec::new());
+                options.clear();
+                break;
             }
             options.push(BranchOption {
                 next_id,
@@ -405,7 +420,28 @@ impl<'a> Reader<'a> {
                 label: self.resolve_string(&row.text("선택지Text")?),
             });
         }
-        Ok(options)
+        if !options.is_empty() {
+            return Ok((automatic, options));
+        }
+        let Some(npc) = body.npc("대상NPC지정")? else {
+            return Ok((false, Vec::new()));
+        };
+        let authored =
+            tera_assets::quest_branches(quest, task, npc.hunting_zone_id, npc.template_id);
+        let Some(first) = authored.first().filter(|_| authored.len() == rows.len()) else {
+            return Ok((false, Vec::new()));
+        };
+        Ok((
+            first.automatic,
+            authored
+                .iter()
+                .map(|option| BranchOption {
+                    next_id: option.next_task,
+                    percent: option.percent,
+                    label: self.strings.get(&option.label_id).cloned(),
+                })
+                .collect(),
+        ))
     }
 
     fn quest(&self, sheet: Node<'a>, quest_id: i32) -> io::Result<Quest> {
@@ -429,11 +465,22 @@ impl<'a> Reader<'a> {
         let task_nodes = sheet.child("Tasks")?.named_children("Task")?;
         for &node in &task_nodes {
             if let Some(id) = node.number("id")?.filter(|&id| id > 0) {
-                tasks.push(self.task(node, id, &task_nodes)?);
+                tasks.push(self.task(node, quest_id, id, &task_nodes)?);
             }
         }
         tasks.sort_by_key(|task| task.id);
-        unsupport_diverging_branches(&mut tasks);
+        let mut missing_collection = false;
+        for task in tasks
+            .iter_mut()
+            .filter(|task| task.kind == Kind::GatherDeliver)
+        {
+            if !self.collections.contains(&task.objectives[0].collection_id) {
+                task.kind = Kind::Unsupported;
+                task.objectives.clear();
+                missing_collection = true;
+            }
+        }
+        let unavailable = block_unreachable_branch_endings(&mut tasks) || missing_collection;
         if quest_id == 59902
             && let Some(recipe) = &self.sticky_grass_recipe
         {
@@ -492,11 +539,18 @@ impl<'a> Reader<'a> {
             is_mission: header.text("퀘스트종류")? == "미션",
             offer_text_id: i32::from(dialogue.iter().any(|row| row.id == 1)),
             requires_explicit_start: explicit_start,
+            unavailable,
             rewards,
         })
     }
 
-    fn task(&self, node: Node<'a>, id: i32, task_nodes: &[Node<'a>]) -> io::Result<Task> {
+    fn task(
+        &self,
+        node: Node<'a>,
+        quest_id: i32,
+        id: i32,
+        task_nodes: &[Node<'a>],
+    ) -> io::Result<Task> {
         let header = node.child("Header")?;
         let body = node.child("Body")?;
         let next = header.text("다음Task")?;
@@ -543,9 +597,14 @@ impl<'a> Reader<'a> {
         } else {
             kind
         };
+        let (branch_auto, branches) = if kind == Kind::Branch {
+            self.branches(body, quest_id, id)?
+        } else {
+            (false, Vec::new())
+        };
         Ok(Task {
             id,
-            next_id,
+            next_id: if kind == Kind::Branch { None } else { next_id },
             kind,
             position: task_position,
             sample_name: if kind == Kind::DeliverWorkSample {
@@ -589,12 +648,8 @@ impl<'a> Reader<'a> {
             } else {
                 None
             },
-            branches: if kind == Kind::Branch {
-                self.branches(body)?
-            } else {
-                Vec::new()
-            },
-            branch_auto: kind == Kind::Branch && body.text("분기유형")?.trim() == "자동",
+            branches,
+            branch_auto,
             objectives,
             source_task_name: name,
         })
@@ -1184,12 +1239,10 @@ pub(crate) fn task_inventory(quests: &BTreeMap<i32, Quest>) -> (usize, Vec<Unsup
     (tasks, unsupported)
 }
 
-/// Branch paths must end in one final task: the journal keeps no record of the path taken, and
-/// the turn-in reads the final task's NPC and reward. Branches of quests with several endings,
-/// or with branches that lead nowhere, stay unsupported.
-fn unsupport_diverging_branches(tasks: &mut [Task]) {
-    if !tasks.iter().any(|task| task.kind == Kind::Branch) {
-        return;
+/// Every route from the first task must end in a supported task.
+fn block_unreachable_branch_endings(tasks: &mut [Task]) -> bool {
+    if !tasks.iter().any(|task| task.source_task_name == "분기Task") {
+        return false;
     }
     fn endings(tasks: &[Task], id: i32, path: &mut Vec<i32>, out: &mut HashSet<i32>) -> bool {
         let Some(task) = tasks.iter().find(|task| task.id == id) else {
@@ -1199,12 +1252,14 @@ fn unsupport_diverging_branches(tasks: &mut [Task]) {
             return false;
         }
         path.push(id);
-        let valid = if task.kind == Kind::Branch {
+        let valid = if task.kind == Kind::Unsupported {
+            false
+        } else if task.kind == Kind::Branch {
             !task.branches.is_empty()
                 && task
                     .branches
                     .iter()
-                    .all(|branch| endings(tasks, branch.next_id, path, out))
+                    .all(|branch| branch.next_id > id && endings(tasks, branch.next_id, path, out))
         } else {
             match task.next_id {
                 None => {
@@ -1218,17 +1273,18 @@ fn unsupport_diverging_branches(tasks: &mut [Task]) {
         valid
     }
     let mut out = HashSet::new();
-    let converges = tasks
+    let playable = tasks
         .first()
         .is_some_and(|first| endings(tasks, first.id, &mut Vec::new(), &mut out))
-        && out.len() == 1;
-    if !converges {
+        && !out.is_empty();
+    if !playable {
         for task in tasks.iter_mut().filter(|task| task.kind == Kind::Branch) {
             task.kind = Kind::Unsupported;
             task.objectives.clear();
             task.branches.clear();
         }
     }
+    !playable
 }
 
 #[cfg(test)]

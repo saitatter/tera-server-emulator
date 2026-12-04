@@ -175,6 +175,9 @@ pub struct JournalQuest {
     required_quest_ids: Vec<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub requires_explicit_start: bool,
+    #[serde(default)]
+    #[serde(alias = "BlockedBranch")]
+    unavailable: bool,
     #[serde(default, deserialize_with = "null_to_default")]
     pub auto_complete: bool,
 }
@@ -462,7 +465,11 @@ impl JournalQuest {
     }
 
     pub fn turn_in_npc(&self) -> Option<QuestNpc> {
-        let task = self.final_task()?;
+        self.turn_in_npc_at(0)
+    }
+
+    pub fn turn_in_npc_at(&self, ending: i32) -> Option<QuestNpc> {
+        let task = self.task(ending)?;
         match task.kind {
             1 | 4 | 7 => task.objectives.first()?.targets.first().copied(),
             HUNT_DELIVER | GATHER_DELIVER => task.delivery_npc(),
@@ -472,9 +479,10 @@ impl JournalQuest {
         }
     }
 
-    pub fn terminal_delivery(&self) -> Option<&JournalTask> {
-        self.final_task()
-            .filter(|task| task.kind == 7 && !task.consumed_items.is_empty())
+    pub fn terminal_delivery(&self, ending: i32) -> Option<&JournalTask> {
+        self.task(ending).filter(|task| {
+            task.kind == 7 && task.next_id.is_none() && !task.consumed_items.is_empty()
+        })
     }
 
     pub fn reward(&self, group: i32) -> Option<&QuestReward> {
@@ -482,7 +490,11 @@ impl JournalQuest {
     }
 
     pub fn final_reward(&self) -> Option<&QuestReward> {
-        let task = self.final_task()?;
+        self.final_reward_at(0)
+    }
+
+    pub fn final_reward_at(&self, ending: i32) -> Option<&QuestReward> {
+        let task = self.task(ending)?;
         self.reward(task.reward_group).or_else(|| {
             (self.rewards.len() == 1 && self.tasks.iter().all(|task| task.reward_group == 0))
                 .then(|| self.rewards[0].as_ref())
@@ -507,7 +519,7 @@ impl JournalQuest {
     }
 
     pub fn has_supported_task(&self) -> bool {
-        self.tasks.iter().any(|task| task.kind != 0)
+        !self.unavailable && self.tasks.iter().any(|task| task.kind != 0)
     }
 
     pub fn first_task(&self) -> Option<&JournalTask> {
@@ -574,16 +586,21 @@ impl JournalTask {
     /// Picks an automatic branch from `roll` in `0..100` by the branches' weights; with no
     /// weights the first branch is taken.
     pub fn automatic_branch(&self, roll: u32) -> Option<i32> {
-        let total: u32 = self.branches.iter().map(|branch| branch.percent).sum();
+        let total: u64 = self
+            .branches
+            .iter()
+            .map(|branch| u64::from(branch.percent))
+            .sum();
         if total == 0 {
             return self.branches.first().map(|branch| branch.next_id);
         }
-        let mut point = roll % 100 * total / 100;
+        let mut point = u64::from(roll % 100) * total / 100;
         for branch in &self.branches {
-            if point < branch.percent {
+            let weight = u64::from(branch.percent);
+            if point < weight {
                 return Some(branch.next_id);
             }
-            point -= branch.percent;
+            point -= weight;
         }
         self.branches.last().map(|branch| branch.next_id)
     }
@@ -1501,7 +1518,8 @@ impl RuntimeCatalog {
 
     pub fn chained_quests(&self, quest_id: i32) -> impl Iterator<Item = &JournalQuest> {
         self.quests.values().filter(move |quest| {
-            quest.prerequisites().any(|id| id == quest_id)
+            !quest.unavailable
+                && quest.prerequisites().any(|id| id == quest_id)
                 && quest.start_npc.is_none()
                 && quest.start_area.is_none()
                 && !quest.requires_explicit_start
@@ -1681,5 +1699,41 @@ mod journal_task_tests {
         assert_eq!(task.incomplete_target_npcs(&[3, 0]).len(), 2);
         assert!(task.incomplete_target_npcs(&[7, 0]) == [npc]);
         assert!(quest.turn_in_npc() == Some(npc));
+    }
+
+    #[test]
+    fn gather_delivery_requires_the_collection_count_and_the_delivery_npc() {
+        let quest = quest(
+            r#"{"QuestId":1,"IsMission":false,"Tasks":[{"Id":1,"Kind":13,"Objectives":[
+                {"CollectionId":42,"RequiredCount":3},
+                {"Targets":[{"HuntingZoneId":2,"TemplateId":7}],"RequiredCount":1}]}]}"#,
+        );
+        let task = quest.task(1).unwrap();
+        let npc = QuestNpc {
+            hunting_zone_id: 2,
+            template_id: 7,
+        };
+        assert_eq!(task.collection_ids().collect::<Vec<_>>(), [42]);
+        assert_eq!(task.gather_credits(42), [(0, 3)]);
+        assert!(task.gather_credits(43).is_empty());
+        assert!(task.delivery_credits(npc, 2).is_empty());
+        assert_eq!(task.delivery_credits(npc, 3), [(1, 1)]);
+    }
+
+    #[test]
+    fn item_and_skill_conditions_require_their_own_trigger() {
+        let quest = quest(
+            r#"{"QuestId":1,"IsMission":false,"Tasks":[
+                {"Id":1,"Kind":14,"Objectives":[{"ItemId":500,"RequiredCount":2}]},
+                {"Id":2,"Kind":15,"Objectives":[{"SkillId":500,"RequiredCount":1}]}]}"#,
+        );
+        let item = quest.task(1).unwrap();
+        let skill = quest.task(2).unwrap();
+        assert_eq!(item.condition_item_credits(500), [(0, 2)]);
+        assert!(item.condition_item_credits(501).is_empty());
+        assert!(item.learned_skill_credits(500).is_empty());
+        assert_eq!(skill.learned_skill_credits(500), [(0, 1)]);
+        assert!(skill.learned_skill_credits(501).is_empty());
+        assert!(skill.condition_item_credits(500).is_empty());
     }
 }

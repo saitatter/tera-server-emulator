@@ -1,5 +1,11 @@
 # Research & Implementation Status
 
+## Quest branches and revive cancellation
+
+The regenerated GF `387463` catalog contains 84 branch tasks across 79 quests. NPC contact resolves weighted branches or displays the authored choices. SQLite remembers the terminal task, and turn-in uses that task's NPC and reward. The extractor withholds branches with missing or unsupported paths and gather-and-deliver quests without collection placements. The catalog passed checksum validation for all 28 tables, and the release server answered a headless status request.
+
+The encrypted tests cover branch selection, counted gather delivery, item and skill conditions and the return to the death panel after declining revival. The repeat hunt limit is covered in storage tests. Desktop presentation remains open. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
+
 ## Combat AI, mana and objective updates
 
 The world overlay imports compatible normal-mode NPC attacks, including range rates, probabilities, cooldowns and supported combat-time and HP predicates. The server runs class-specific `ManaPoint` rules and sends an incremental update for kill objectives. The native item-mix contract has encrypted server coverage. Client rendering for that contract, kill markers and the opt-in boss stack packet still needs a GF desktop session. [Protocol](PROTOCOL.md#quest-kill-updates-item-mixing-and-the-boss-counter)
@@ -28,7 +34,7 @@ Equipped attack and defense feed damage, while attack, defense, impact, balance,
 
 The GF importer retains multiple completion prerequisites for 43 quests, including `340`, which requires `337` and `338`. Quest offers, direct acceptance, territory starts, and automatic follow-ups evaluate all declared requirements. The importer recognizes nine document tasks that require an owned item and leave it in the bag. An encrypted native-catalog session advanced `59909` from task 2 to task 3, rejected an invalid item instance, and ignored repeat use after the transition.
 
-Idle ambient NPCs can follow native patrol waypoints. The same headless session observed movement from NPC `599:124`. Ordered, range-eligible attack priorities and health-based priority switches passed unit tests using configured rules. Desktop movement, native boss actions, quest branches, and timed failure and reset behavior remain open. [Packet and behavior evidence](PROTOCOL.md#rust-gameplay-verification)
+Idle ambient NPCs can follow native patrol waypoints. The same headless session observed movement from NPC `599:124`. Ordered, range-eligible attack priorities and health-based priority switches passed unit tests using configured rules. Desktop movement, native boss actions, and timed failure and reset behavior remain open. [Packet and behavior evidence](PROTOCOL.md#rust-gameplay-verification)
 
 ## Simulation research
 

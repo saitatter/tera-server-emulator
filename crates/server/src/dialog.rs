@@ -4,7 +4,10 @@ use crate::quests::effects::task_item_changes;
 use std::{collections::HashMap, io, sync::Arc};
 
 use tera_database::{CharacterProgression, QuestEffects, QuestItemChange, QuestStart, SavedQuest};
-use tera_datacenter::{JournalQuest, QuestActorService, QuestNpc, QuestReward, RuntimeCatalog};
+use tera_datacenter::{
+    BRANCH, GATHER_DELIVER, HUNT_DELIVER, JournalQuest, QuestActorService, QuestNpc, QuestReward,
+    RuntimeCatalog,
+};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -54,6 +57,7 @@ enum Choice {
     ViewOffer(i32),
     Accept(i32),
     TurnIn(i32),
+    Branch { quest: i32, step: i32, next: i32 },
 }
 
 struct Dialog {
@@ -461,7 +465,7 @@ fn compute_markers(
             continue;
         };
         if row.step == 0 {
-            if let Some(turn_in) = quest.turn_in_npc() {
+            if let Some(turn_in) = quest.turn_in_npc_at(row.terminal_task.unwrap_or(0)) {
                 add(
                     turn_in,
                     if quest.is_mission {
@@ -471,16 +475,26 @@ fn compute_markers(
                     },
                 );
             }
-        } else if let Some(task) = quest.task(row.step)
-            && matches!(task.kind(), 1 | 4 | 7)
-        {
+        } else if let Some(task) = quest.task(row.step) {
             let marker = if quest.is_mission {
                 ACTIVE_MISSION_MARKER
             } else {
                 ACTIVE_QUEST_MARKER
             };
-            for target in task.target_npcs() {
-                add(target, marker);
+            match task.kind() {
+                1 | 4 | 7 | BRANCH => {
+                    for target in task.target_npcs() {
+                        add(target, marker);
+                    }
+                }
+                HUNT_DELIVER | GATHER_DELIVER => {
+                    if let Some(npc) = task.delivery_npc()
+                        && row.progress >= task.collect_target()
+                    {
+                        add(npc, marker);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -519,7 +533,11 @@ pub async fn dispatch(
         let Some(quest) = catalog.quest(quest_id) else {
             return Ok(Vec::new());
         };
-        let contact = quest.turn_in_npc();
+        let rows = snapshot(db.clone(), visit.character().Id).await?.rows;
+        let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
+            return Ok(Vec::new());
+        };
+        let contact = quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step));
         if contact.is_some_and(|contact| {
             !visit.dialogs.actors.iter().any(|actor| {
                 actor.npc == contact && Dialogs::source_in_range(&catalog, actor.source, zone, xyz)
@@ -554,12 +572,12 @@ pub async fn dispatch(
                 .flatten()
                 .and_then(|quest| {
                     quest
-                        .story_dialog(row.step, contact)
+                        .story_dialog(row.terminal_task.unwrap_or(row.step), contact)
                         .map(|task| (quest.quest_id, task.id, task.dialog_text_id()))
                 })
         });
         let mut frames =
-            credit_contact_objectives(db.clone(), catalog.clone(), visit, contact).await?;
+            credit_contact_objectives(db.clone(), catalog.clone(), visit, contact, None).await?;
         let snapshot = snapshot(db.clone(), visit.character().Id).await?;
         frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot.rows)?);
         let (mut choices, mut buttons) = build_choices(&catalog, contact, &snapshot.rows);
@@ -574,7 +592,7 @@ pub async fn dispatch(
                 QuestActorService::Banker => (Choice::Banker, "Open Bank"),
                 QuestActorService::SkillTrainer => (Choice::SkillTrainer, "Tactics & Skills"),
             };
-            if choices.len() == 5 {
+            if choices.len() >= 5 {
                 break;
             }
             choices.push(choice);
@@ -600,11 +618,20 @@ pub async fn dispatch(
         };
         buttons.push(button(close_text, choices.len() as u32 + 1, 1));
         let reward_quest = choices.iter().find_map(|choice| match choice {
-            Choice::TurnIn(id) => catalog.quest(*id),
+            Choice::TurnIn(id) => catalog
+                .quest(*id)
+                .zip(snapshot.rows.iter().find(|row| row.id == *id)),
             _ => None,
         });
         let rewards = reward_quest
-            .map(|quest| dialog_reward(quest, visit.character().Class, snapshot.progression.level))
+            .map(|(quest, row)| {
+                dialog_reward(
+                    quest,
+                    row.terminal_task.unwrap_or(row.step),
+                    visit.character().Class,
+                    snapshot.progression.level,
+                )
+            })
             .into_iter()
             .collect();
         visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
@@ -683,6 +710,7 @@ pub async fn dispatch(
                             ],
                             QuestRewards: vec![dialog_reward(
                                 quest,
+                                0,
                                 visit.character().Class,
                                 visit.character().Level,
                             )],
@@ -732,6 +760,19 @@ pub async fn dispatch(
                         .await?,
                     );
                 }
+                Choice::Branch { quest, step, next } => {
+                    frames.extend(
+                        credit_contact_objectives(
+                            db.clone(),
+                            catalog.clone(),
+                            visit,
+                            dialog.npc,
+                            Some((quest, step, next)),
+                        )
+                        .await?,
+                    );
+                    frames.extend(refresh_markers(db, catalog, visit).await?);
+                }
             }
         }
         frames.push(
@@ -768,13 +809,37 @@ fn build_choices(
     let existing: std::collections::HashMap<_, _> = rows.iter().map(|row| (row.id, row)).collect();
     let mut choices = Vec::new();
     let mut buttons = Vec::new();
+    for row in rows.iter().filter(|row| !row.completed && row.step > 0) {
+        let Some(quest) = catalog.quest(row.id) else {
+            continue;
+        };
+        let Some(task) = quest.task(row.step) else {
+            continue;
+        };
+        if task.branch_auto || task.branch_npc() != Some(contact) {
+            continue;
+        }
+        for (index, option) in task.branches.iter().enumerate() {
+            let label = option
+                .label
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+                .map_or_else(
+                    || format!("{}: Option {}", safe_title(&quest.title, row.id), index + 1),
+                    |text| safe_title(text, row.id),
+                );
+            choices.push(Choice::Branch {
+                quest: row.id,
+                step: row.step,
+                next: option.next_id,
+            });
+            buttons.push(button(&label, choices.len() as u32, 2));
+        }
+    }
     for row in rows.iter().filter(|row| !row.completed) {
         if catalog.quest(row.id).is_some_and(|quest| {
-            quest.turn_in_npc() == Some(contact)
-                && (row.step == 0
-                    || quest
-                        .terminal_delivery()
-                        .is_some_and(|task| task.id == row.step))
+            quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step)) == Some(contact)
+                && (row.step == 0 || quest.terminal_delivery(row.step).is_some())
         }) && choices.len() < 5
         {
             choices.push(Choice::TurnIn(row.id));
@@ -790,7 +855,7 @@ fn build_choices(
         }
     }
     for quest in catalog.quests_for_npc(contact) {
-        if choices.len() == 5 || !can_offer(quest, &existing) {
+        if choices.len() >= 5 || !can_offer(quest, &existing) {
             continue;
         }
         let title = safe_title(&quest.title, quest.quest_id);
@@ -863,9 +928,9 @@ fn source_services(catalog: &RuntimeCatalog, source: ActorSource) -> Vec<QuestAc
     }
 }
 
-fn dialog_reward(quest: &JournalQuest, class: i32, level: i32) -> DialogRewardEntry {
+fn dialog_reward(quest: &JournalQuest, ending: i32, class: i32, level: i32) -> DialogRewardEntry {
     let fallback;
-    let reward = match quest.final_reward() {
+    let reward = match quest.final_reward_at(ending) {
         Some(reward) => reward,
         None if quest.rewards.is_empty() => {
             fallback = QuestReward {
@@ -962,16 +1027,23 @@ async fn complete_quest(
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
     let class = visit.character().Class;
-    let Some(quest) = catalog
-        .quest(quest_id)
-        .filter(|quest| contact.is_none_or(|contact| quest.turn_in_npc() == Some(contact)))
-    else {
+    let Some(quest) = catalog.quest(quest_id) else {
         return Ok(Vec::new());
     };
-    let reward = final_reward(quest, visit.character().Level);
+    let rows = snapshot(db.clone(), owner).await?.rows;
+    let Some(expected) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
+        return Ok(Vec::new());
+    };
+    let expected_step = expected.step;
+    let expected_terminal = expected.terminal_task;
+    let ending = expected_terminal.unwrap_or(expected_step);
+    if quest.turn_in_npc_at(ending) != contact {
+        return Ok(Vec::new());
+    }
+    let reward = final_reward(quest, ending, visit.character().Level);
     let follow_catalog = catalog.clone();
     let delivery = contact
-        .and_then(|_| quest.terminal_delivery())
+        .and_then(|_| quest.terminal_delivery(ending))
         .map(|task| (task.id, task_item_changes(task)));
     let item_changes = reward_item_changes(&reward, class);
     let gained_exp = reward.exp.max(0);
@@ -998,6 +1070,9 @@ async fn complete_quest(
         let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
             return Ok((false, false, current));
         };
+        if row.step != expected_step || row.terminal_task != expected_terminal {
+            return Ok((false, false, current));
+        }
         let delivering = row.step != 0;
         let mut items = if delivering {
             let Some((_, required)) = delivery.filter(|(step, _)| *step == row.step) else {
@@ -1079,8 +1154,8 @@ async fn complete_quest(
     Ok(frames)
 }
 
-fn final_reward(quest: &JournalQuest, level: i32) -> QuestReward {
-    quest.final_reward().map_or_else(
+fn final_reward(quest: &JournalQuest, ending: i32, level: i32) -> QuestReward {
+    quest.final_reward_at(ending).map_or_else(
         || {
             if quest.rewards.is_empty() {
                 QuestReward {
@@ -1146,6 +1221,7 @@ async fn credit_contact_objectives(
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     contact: QuestNpc,
+    selection: Option<(i32, i32, i32)>,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
     let class = visit.character().Class;
@@ -1166,19 +1242,41 @@ async fn credit_contact_objectives(
             let Some(task) = quest.task(row.step) else {
                 continue;
             };
-            let credits = match task.kind() {
-                1 | 4 | 7 => task.contact_credits(contact),
-                tera_datacenter::HUNT_DELIVER | tera_datacenter::GATHER_DELIVER => {
-                    task.delivery_credits(contact, row.progress)
-                }
-                _ => continue,
+            let (credits, next_id) = if task.kind() == BRANCH && task.branch_npc() == Some(contact)
+            {
+                let next = match selection {
+                    Some((id, step, next))
+                        if !task.branch_auto
+                            && (id, step) == (row.id, row.step)
+                            && task.branches.iter().any(|option| option.next_id == next) =>
+                    {
+                        Some(next)
+                    }
+                    None if task.branch_auto => {
+                        let roll = getrandom::u32()
+                            .map_err(|error| io::Error::other(error.to_string()))?;
+                        task.automatic_branch(roll)
+                    }
+                    _ => None,
+                };
+                let Some(next) = next.filter(|&id| id > task.id && quest.task(id).is_some()) else {
+                    continue;
+                };
+                (task.contact_credits(contact), Some(next))
+            } else if selection.is_none() {
+                let credits = match task.kind() {
+                    1 | 4 | 7 => task.contact_credits(contact),
+                    HUNT_DELIVER | GATHER_DELIVER => task.delivery_credits(contact, row.progress),
+                    _ => continue,
+                };
+                (credits, task.next_id)
+            } else {
+                continue;
             };
             if credits.is_empty() {
                 continue;
             }
-            let next_task = task
-                .next_id
-                .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
+            let next_task = next_id.and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
             let is_delivery = task.kind() == 7;
             if is_delivery && (next_task.is_none() || task.consumed_items.is_empty()) {
                 // A final delivery consumes its items together with the turn-in reward.
@@ -1281,6 +1379,7 @@ mod prerequisite_tests {
             progress: 1,
             target_count: 1,
             completed: true,
+            terminal_task: None,
         };
         let second = tera_database::SavedQuest { id: 338, ..first };
         assert!(!can_offer(&quest, &[(337, &first)].into()));

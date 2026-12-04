@@ -1,12 +1,14 @@
 # Session Handoff
 
-## Quest kinds in progress: repeat, gather-deliver, condition, given-item visit, branch (2026-12-04)
+## Quest branches, objective coverage and revive cancellation (2026-12-04)
 
-Work in progress; the local catalog was NOT regenerated with these changes, and none of them has been tested on the desktop.
-
-- Done (code, workspace Clippy and 89 tests pass): repeatable hunts `반복Task` (kind 12, restart after each turn-in; the new `quest_repeat_counts` table enforces finite limits), gather-and-deliver `채집Task` (kind 13), condition tasks using an item (14) or learning a skill (15), and `찔러준아이템전달Task` as an NPC visit. `quests::credit_objectives` is now the shared credit path for kills, item use and skill learning. `assets/game/quest/hunt_credit.tsv` also covers repeatable hunts (1,090 rows).
-- Pending: branch tasks `분기Task` (kind 16). The extractor and cache support converging branches only, but the server does not handle them yet. Automatic branches must be picked with `automatic_branch` on contact in `credit_contact_objectives`. Manual branches need a `Choice::Branch` dialog button per option in `build_choices`. **Do not regenerate the catalog before this is done**: branched quests would otherwise become offerable and get stuck.
-- Then: regenerate the catalog, add tests for each new kind, desktop checks, and the rest of `docs/REFERENCE_AUDIT.md` (combat: revive cancel, reaction positions, abnormality tooltips; inventory: dismantle, warehouse sort/move, pocket expansion, presets, bind, combine, repair).
+- NPC contact picks automatic branches by weight and offers the localized choices for manual branches. The chosen route persists in SQLite. The terminal task supplies the turn-in NPC and reward when paths have separate endings.
+- GF revision `387463` preserves branch NPCs and option counts while leaving the option rows empty. The curated numeric table restores compatible links, probabilities and localization keys. The extractor checks the NPC, option count, forward links and supported tasks on every reachable route.
+- The local catalog was regenerated after the branch tests and validated across all 28 tables. It contains 84 branch tasks across 79 quests, 313 repeat hunts, 164 gather-and-deliver tasks, 71 use-item conditions, 11 learn-skill conditions and 193 additional NPC visits for granted-item delivery. It withholds 44 branch quests with missing or unsupported routes and ten quests whose required collections have no location in GF. Across 2,591 quests, the number with an unsupported task fell from 1,101 to 467.
+- Encrypted tests cover manual and weighted automatic branch choices, stale dialogs, branch-specific turn-in rewards, counted gathering and delivery, consumable use and skill learning. The storage test verifies the repeat hunt limit and reset. The GF desktop still needs to exercise these quest presentations.
+- Workspace formatting, Clippy, build and all 94 tests passed, with one benchmark ignored. The release server loaded the installed catalog and answered the status endpoint with a disposable database.
+- `C_CANCEL_REVIVE` returns the death panel for a dead character. The encrypted death test checks the reply and a later normal revive. The GF client still needs to verify the panel.
+- Next in the requested order are reaction positions and tracked buff tooltip values, then dismantling, warehouse sorting and moves, inventory expansion, presets, binding, combining and repair. See [Reference audit](REFERENCE_AUDIT.md) and [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up).
 
 ## Reference audit: lock-on, merchant basket, kill counts and hunt-and-deliver quests (2026-12-04)
 

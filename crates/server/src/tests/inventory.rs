@@ -362,6 +362,17 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("test.db");
     let db = test_store(&database);
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4014,
+                step: 1,
+                target_count: 2,
+            },
+        )
+        .unwrap();
     {
         let connection = rusqlite::Connection::open(&database).unwrap();
         connection
@@ -380,6 +391,13 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
     std::fs::write(
         temp.path().join("equipment_stats.json"),
         r#"[{"ItemId":7000,"ItemLevel":0,"CoolTimeSec":25}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":4014,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":14,"Objectives":[{"ItemId":7000,"RequiredCount":2}]}
+        ]}]"#,
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
@@ -406,6 +424,13 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
     assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Amount, 1);
     alice.expect(opcode::S_ITEMLIST).await;
     alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    alice.expect(opcode::S_CLEAR_QUEST_INFO).await;
+    alice
+        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+        .await;
+    alice.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+    alice.expect(opcode::S_QUEST_INFO).await;
+    alice.expect(opcode::S_UPDATE_QUEST).await;
     alice.send(request).await;
     alice
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
@@ -413,6 +438,9 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
     alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
     drop(alice);
     server.await.unwrap();
+    let store = Store::open(&database).unwrap();
+    let quest = &store.quest_journal(1).unwrap()[0];
+    assert_eq!((quest.step, quest.progress), (1, 1));
 }
 
 #[tokio::test]

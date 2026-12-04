@@ -120,12 +120,15 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Send localized NPC and quest dialogue keys, and persist the original client's bag drag and pocket sort
 - [x] Resolve the solo kills and village territory objectives in the next two Stepstone Isle missions
 - [x] Enforce all authored quest completion prerequisites and verify direct use of an owned quest document against the native GF catalog
-- [ ] Resolve remaining territory-triggered quest acceptance, alternative branches, timed expiry and reset. Track later Stepstone events in Phase 6
+- [x] Support automatic and manual quest branches with persisted endings, counted gather deliveries, repeat hunts and item/skill conditions.
+- [ ] Verify branch choices, repeat turn-ins, counted gathers and condition feedback in the GF desktop client. Resolve missing quest data, territory-triggered acceptance, timed expiry and reset.
 - [x] Verify straight-line NPC chase, retaliation, death, respawn, and area-of-interest visibility with two encrypted loopback clients
 - [x] Follow native ambient patrol coordinates and support configured attack priorities and health-based priority switches
 - [ ] Verify NPC movement packets in the official client and establish navigation, collision, and scripted encounter behavior
 - [ ] Map native per-skill conditions and encounter phase actions
 - [x] Verify player death and local revive, plus persisted equip/unequip and inventory refresh, through encrypted loopback
+- [x] Route revive cancellation to the ordinary death panel and verify a later normal revive in the encrypted fixture.
+- [ ] Verify the GF death panel, reaction position reporting and abnormality tooltips. Follow with dismantling, warehouse slot operations, pocket expansion, presets, binding, combining and repair.
 - [ ] Confirm death, revive, and applied equipment in the official client. Exercise a persistent solo and LAN gameplay loop
 - [x] Separate routed packets, ignored requests, schema-only entries, and mapped-only entries. Record the first gaps in progression, item, and social flows in [Protocol](docs/PROTOCOL.md#7-progression-item-and-social-evidence)
 - [x] Enforce individual skill cooldowns and charges from GF DataCenter and verify cast rejection and recharge through encrypted loopback

@@ -12,6 +12,7 @@ pub struct SavedQuest {
     pub progress: i32,
     pub target_count: i32,
     pub completed: bool,
+    pub terminal_task: Option<i32>,
 }
 
 impl Store {
@@ -66,8 +67,10 @@ impl Store {
 
     pub fn quest_journal(&self, owner: i32) -> Result<Vec<SavedQuest>> {
         let mut query = self.connection.prepare_cached(
-            "SELECT quest_id, step, progress, target_count, completed FROM character_quests
-             WHERE character_id=?1 ORDER BY quest_id",
+            "SELECT q.quest_id, q.step, q.progress, q.target_count, q.completed, t.task_id
+             FROM character_quests q LEFT JOIN quest_terminal_tasks t
+               ON t.character_id=q.character_id AND t.quest_id=q.quest_id AND q.step=0
+             WHERE q.character_id=?1 ORDER BY q.quest_id",
         )?;
         query
             .query_map([owner], |row| {
@@ -77,6 +80,7 @@ impl Store {
                     progress: row.get(2)?,
                     target_count: row.get(3)?,
                     completed: row.get(4)?,
+                    terminal_task: row.get(5)?,
                 })
             })?
             .collect()

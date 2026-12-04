@@ -2,7 +2,7 @@
 
 //! Curated gameplay tables from `assets/game`, embedded at compile time.
 //!
-//! `tera-codegen datasheets` regenerates the TSV files. Each table is parsed once on first use;
+//! `tera-codegen datasheets` regenerates the balance tables. Each table is parsed once on first use;
 //! a malformed table is a build defect, so parsing panics with the file and line.
 
 use std::{collections::HashMap, sync::OnceLock};
@@ -209,6 +209,42 @@ pub fn hunt_credit_percent(
         .get(&(quest_id, task_id, objective, hunting_zone_id, template_id))
         .copied()
         .unwrap_or(100)
+}
+
+pub struct QuestBranchOption {
+    pub automatic: bool,
+    pub next_task: i32,
+    pub percent: u32,
+    pub label_id: i32,
+}
+
+/// Authored branch choices keyed by quest, task and contact NPC.
+pub fn quest_branches(
+    quest: i32,
+    task: i32,
+    hunting_zone: u16,
+    template: u32,
+) -> &'static [QuestBranchOption] {
+    type Key = (i32, i32, u16, u32);
+    static TABLE: OnceLock<HashMap<Key, Vec<QuestBranchOption>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut entries = HashMap::<_, Vec<_>>::new();
+            for row in rows(table!("quest/branches.tsv")) {
+                entries
+                    .entry((row.get(0), row.get(1), row.get(2), row.get(3)))
+                    .or_default()
+                    .push(QuestBranchOption {
+                        automatic: row.get::<u8>(4) != 0,
+                        next_task: row.get(5),
+                        percent: row.get(6),
+                        label_id: row.get(7),
+                    });
+            }
+            entries
+        })
+        .get(&(quest, task, hunting_zone, template))
+        .map_or(&[], Vec::as_slice)
 }
 
 /// Level-gap adjustment (`combat/level_adjust.tsv`): per-level PvE rate and cap.

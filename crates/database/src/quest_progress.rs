@@ -64,7 +64,17 @@ fn read_quest(row: &Row<'_>) -> Result<SavedQuest> {
         progress: row.get(2)?,
         target_count: row.get(3)?,
         completed: row.get(4)?,
+        terminal_task: None,
     })
+}
+
+fn remember_terminal_task(tx: &Transaction<'_>, owner: i32, quest: i32, step: i32) -> Result<()> {
+    tx.execute(
+        "INSERT INTO quest_terminal_tasks (character_id,quest_id,task_id) VALUES (?1,?2,?3)
+         ON CONFLICT(character_id,quest_id) DO UPDATE SET task_id=excluded.task_id",
+        params![owner, quest, step],
+    )?;
+    Ok(())
 }
 
 fn insert_quest(tx: &Transaction<'_>, owner: i32, start: QuestStart) -> Result<bool> {
@@ -235,7 +245,7 @@ impl Store {
             (step, total, target)
         };
         let completed = advanced && transition.complete;
-        let updated = tx.query_row(
+        let mut updated = tx.query_row(
             "UPDATE character_quests SET step=?3,progress=?4,target_count=?5,completed=?6
              WHERE character_id=?1 AND quest_id=?2
              RETURNING quest_id,step,progress,target_count,completed",
@@ -244,6 +254,9 @@ impl Store {
         )?;
         if completed {
             stamp_completion(&tx, owner, quest)?;
+        } else if next == 0 {
+            remember_terminal_task(&tx, owner, quest, step)?;
+            updated.terminal_task = Some(step);
         }
         tx.commit()?;
         Ok(Some(updated))
@@ -268,7 +281,7 @@ impl Store {
         } else {
             transition.next_target_count
         };
-        let result = tx
+        let mut result = tx
             .query_row(
                 "UPDATE character_quests SET step=?4,progress=0,target_count=?5,completed=?6
                  WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0
@@ -289,6 +302,11 @@ impl Store {
         }
         if transition.complete {
             stamp_completion(&tx, owner, quest)?;
+        } else if transition.next_step == 0 {
+            remember_terminal_task(&tx, owner, quest, step)?;
+            if let Some(saved) = &mut result {
+                saved.terminal_task = Some(step);
+            }
         }
         tx.commit()?;
         Ok(result)
@@ -434,6 +452,48 @@ mod tests {
             amount,
             restore_missing: false,
         }
+    }
+
+    #[test]
+    fn repeat_turn_in_restarts_progress_and_enforces_the_saved_limit() {
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        assert!(
+            db.create(
+                "first",
+                &C_CREATE_USER {
+                    Name: "Alice".into(),
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+        );
+        let restart = start(100, 1, 1);
+        assert!(db.accept_quest(1, restart).unwrap());
+        let effects = QuestEffects {
+            items: vec![item(20, 1)],
+            ..Default::default()
+        };
+        for last in [false, true] {
+            assert!(
+                !db.repeat_quest_at_step(1, 100, 0, &effects, restart, 2)
+                    .unwrap()
+            );
+            let ready = db
+                .record_objectives(1, 100, 1, &[(0, 1)], &QuestTransition::default())
+                .unwrap()
+                .unwrap();
+            assert_eq!(ready.step, 0);
+            assert!(
+                db.repeat_quest_at_step(1, 100, 0, &effects, restart, 2)
+                    .unwrap()
+            );
+            let saved = &db.quest_journal(1).unwrap()[0];
+            assert_eq!((saved.step, saved.completed), (i32::from(!last), last));
+        }
+        assert!(
+            !db.repeat_quest_at_step(1, 100, 0, &effects, restart, 2)
+                .unwrap()
+        );
     }
 
     #[test]

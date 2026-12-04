@@ -200,9 +200,13 @@ fn project(
                     rayon::join(
                         || runtime_extraction::world_npcs::WorldNpcs::read(document),
                         || {
-                            let quests = runtime_extraction::quests::read(document)?;
+                            let collections =
+                                runtime_extraction::quest_objects::collections(document)?;
+                            let quests = runtime_extraction::quests::read(document, &collections)?;
                             let objects = runtime_extraction::quest_objects::QuestObjects::read(
-                                document, &quests,
+                                document,
+                                &quests,
+                                collections,
                             )?;
                             Ok::<_, io::Error>((quests, objects))
                         },

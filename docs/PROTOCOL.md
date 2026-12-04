@@ -1,5 +1,13 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Quest branches and combat follow-up
+
+A manual branch uses the NPC dialog and its current dialog ID and button index. The server verifies the active quest step and the authored destination before crediting contact. Automatic branches select from the same destination list by weight. An encrypted fixture selected a separate ending, then verified the saved terminal task, the displayed reward and the awarded item.
+
+The historical revive-cancel handler resets the death context and reopens the ordinary death panel. Two writers agree on the `S_SHOW_DEAD_UI` fixed layout of two 32-bit values, a boolean and two more 32-bit values. The emulator sends the default panel only while dead. Encrypted loopback verifies the cancel reply followed by a normal revive. The GF desktop still needs to confirm the panel and field values.
+
+Historical reaction reports carry a behavior ID and position. The server accepts them against the active reaction and bounds the updates to its movement. GF reaction starts and the corresponding position reports still need corroboration. The historical buff tooltip request carries a target entity and abnormality ID. Its reply uses a linked list of two 32-bit fields per entry, followed in the fixed area by the target and abnormality ID. GF value types and their mapping to active effects remain open.
+
 ## Quest kill updates, item mixing and the boss counter
 
 `S_UPDATE_QUEST` starts with linked dialog-location and goal-count arrays. Its fixed fields carry the quest ID, task ID, a collection count and a completion byte. The server sends it for quest rows changed by kill credit and preserves the full journal refresh. Encrypted loopback verifies the terminal task ID and completion byte. GF desktop marker removal remains to verify.

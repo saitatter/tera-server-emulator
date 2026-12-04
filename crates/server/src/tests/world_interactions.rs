@@ -794,6 +794,190 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     assert_eq!((items[0].template, items[0].amount), (500, 1));
 }
 
+#[tokio::test]
+async fn counted_gather_requires_two_collections_before_delivery() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4013,
+                step: 1,
+                target_count: 3,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":4013,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":13,"Objectives":[{"CollectionId":42,"RequiredCount":2},
+              {"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
+        ]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quest_collections.json"),
+        r#"[{"TemplateId":42,"Locations":[
+            {"ZoneId":5,"X":16270,"Y":1253,"Z":-4410},
+            {"ZoneId":5,"X":16280,"Y":1253,"Z":-4410}]}]"#,
+    )
+    .unwrap();
+    let rules = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules,
+        r#"{"QuestActors":[{"Name":"Guide","Template":{"HuntingZoneId":9,"TemplateId":93},
+              "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let first = client.receive::<S_SPAWN_COLLECTION>().await;
+    let second = client.receive::<S_SPAWN_COLLECTION>().await;
+    let guide = client.receive::<S_SPAWN_NPC>().await;
+    let contact = C_NPC_CONTACT {
+        GameId: guide.GameId,
+    };
+    for (node, progress) in [(first, 1), (second, 2)] {
+        client
+            .send(C_COLLECTION_PICKSTART {
+                GameId: node.GameId,
+            })
+            .await;
+        client.expect(opcode::S_COLLECTION_PICKSTART).await;
+        assert_eq!(client.receive::<S_COLLECTION_PICKEND>().await.Type, 3);
+        assert_eq!(
+            client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
+            node.GameId
+        );
+        next_quest_snapshot(&mut client).await;
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.quest_journal(1).unwrap()[0].progress, progress);
+        if progress == 1 {
+            client.send(contact.clone()).await;
+            let menu = client.receive::<S_DIALOG>().await;
+            assert_eq!(menu.Buttons[0].Text, "Goodbye");
+        }
+    }
+    assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 19);
+    client.send(contact).await;
+    next_quest_snapshot(&mut client).await;
+    assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
+    assert!(
+        client.receive::<S_DIALOG>().await.Buttons[0]
+            .Text
+            .starts_with("Complete ")
+    );
+    assert_eq!(
+        Store::open(&path).unwrap().quest_journal(1).unwrap()[0].step,
+        0
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4016,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":4016,"IsMission":false,
+            "Rewards":[{"Exp":0,"Money":0,"Items":[{"ItemId":500,"Amount":1}]},
+                       {"Exp":0,"Money":0,"Items":[{"ItemId":501,"Amount":2}]}],
+            "Tasks":[
+            {"Id":1,"Kind":16,"DialogTextId":3,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}],
+             "Branches":[{"NextId":2,"Label":"Take the road"},{"NextId":3,"Label":"Take the trail"}]},
+            {"Id":2,"Kind":1,"NextId":4,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]},
+            {"Id":3,"Kind":16,"BranchAuto":true,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}],
+             "Branches":[{"NextId":4,"Percent":0},{"NextId":5,"Percent":100}]},
+            {"Id":4,"Kind":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]},
+            {"Id":5,"Kind":1,"NextId":6,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]},
+            {"Id":6,"Kind":1,"RewardGroup":2,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
+        ]}]"#,
+    )
+    .unwrap();
+    let rules = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules,
+        r#"{"QuestActors":[{"Name":"Guide","Template":{"HuntingZoneId":9,"TemplateId":93},
+              "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let guide = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!((guide.TemplateId, guide.QuestInfo), (93, 19));
+    client.expect(opcode::S_QUEST_VILLAGER_INFO).await;
+    client.expect(opcode::S_WORLD_QUEST_VILLAGER_INFO).await;
+    let contact = C_NPC_CONTACT {
+        GameId: guide.GameId,
+    };
+    client.send(contact.clone()).await;
+    let first = client.receive::<S_DIALOG>().await;
+    client.send(contact.clone()).await;
+    let menu = client.receive::<S_DIALOG>().await;
+    assert_eq!((menu.Type, menu.QuestTaskId), (3, 1));
+    assert_eq!(menu.Buttons[0].Text, "Take the road");
+    assert_eq!(menu.Buttons[1].Text, "Take the trail");
+    for (id, index) in [(first.Id, 1), (menu.Id, 2)] {
+        client
+            .send(C_DIALOG {
+                Id: id,
+                Index: index,
+                ..Default::default()
+            })
+            .await;
+    }
+    assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 3);
+    client.expect(opcode::S_DIALOG_CLOSE).await;
+    client.send(contact.clone()).await;
+    assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 5);
+    client.receive::<S_DIALOG>().await;
+    client.send(contact.clone()).await;
+    assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 6);
+    client.receive::<S_DIALOG>().await;
+    client.send(contact).await;
+    assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 6);
+    assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
+    let turn_in = client.receive::<S_DIALOG>().await;
+    let reward = &turn_in.QuestRewards[0].Items[0];
+    assert_eq!((reward.Id, reward.Amount), (501, 2));
+    let store = Store::open(&path).unwrap();
+    let saved = &store.quest_journal(1).unwrap()[0];
+    assert_eq!((saved.step, saved.terminal_task), (0, Some(6)));
+    client
+        .send(C_DIALOG {
+            Id: turn_in.Id,
+            Index: turn_in.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
+    client.expect(opcode::S_PLAYER_CHANGE_EXP).await;
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = client.receive::<S_ITEMLIST>().await;
+    assert_eq!((bag.Items[0].Id, bag.Items[0].Amount), (501, 2));
+    assert!(store.quest_journal(1).unwrap()[0].completed);
+    server.abort();
+}
+
 async fn next_quest_snapshot(client: &mut TestClient) -> S_QUEST_INFO {
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client

@@ -8,7 +8,7 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    Document, QuestPosition, QuestWorkObject, Value,
+    Document, QuestPosition, QuestWorkObject,
     cache::{QuestCollectionEntry, QuestItemAmount},
 };
 
@@ -30,11 +30,15 @@ pub(crate) struct QuestObjects {
 }
 
 impl QuestObjects {
-    pub(crate) fn read(doc: &Document, quests: &BTreeMap<i32, quests::Quest>) -> io::Result<Self> {
+    pub(crate) fn read(
+        doc: &Document,
+        quests: &BTreeMap<i32, quests::Quest>,
+        collections: Vec<QuestCollectionEntry>,
+    ) -> io::Result<Self> {
         let teleports = teleports(doc)?;
         Ok(Self {
             work_objects: work_objects(doc, quests, &teleports)?,
-            collections: collections(doc)?,
+            collections,
             teleports: teleports.into_values().collect(),
         })
     }
@@ -243,15 +247,14 @@ fn work_objects(
     Ok(work_objects.into_values().collect())
 }
 
-fn collections(doc: &Document) -> io::Result<Vec<QuestCollectionEntry>> {
+pub(crate) fn collections(doc: &Document) -> io::Result<Vec<QuestCollectionEntry>> {
     let positions = object_positions(doc, "StrSheet_CollectionLoc")?;
     let mut collections = BTreeMap::new();
     rows(doc, "Collections", |row| {
         let template_id = row.integer("collectionId", 0);
-        if matches!(row.value("questCollection"), Some(Value::Bool(true)))
-            && let Some(locations) = positions
-                .get(&template_id)
-                .filter(|locations| !locations.is_empty())
+        if let Some(locations) = positions
+            .get(&template_id)
+            .filter(|locations| !locations.is_empty())
         {
             collections.insert(
                 template_id,

@@ -480,6 +480,13 @@ pub async fn dispatch(
         }
         opcode::C_TRY_LOOT_DROPITEM => handle_loot(db, catalog, npcs, visit, packet).await,
         opcode::C_REVIVE_NOW => handle_revive(db, visit, packet).await,
+        opcode::C_CANCEL_REVIVE => {
+            C_CANCEL_REVIVE::decode(packet)?;
+            if visit.vitals().hp > 0 {
+                return Ok(Vec::new());
+            }
+            Ok(vec![S_SHOW_DEAD_UI::default().encode()?])
+        }
         opcode::C_CANCEL_SKILL => handle_cancel_skill(visit, packet),
         opcode::C_NOTIFY_LOCATION_IN_ACTION | opcode::C_NOTIFY_LOCATION_IN_DASH => {
             handle_action_location(visit, packet)

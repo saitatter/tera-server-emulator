@@ -535,6 +535,10 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     assert_eq!((clear.Target, clear.Status), (wolf.GameId, 0));
     client.expect(opcode::S_ACTION_END).await;
 
+    client.send(C_CANCEL_REVIVE {}).await;
+    let panel = client.receive::<S_SHOW_DEAD_UI>().await;
+    assert!(!panel.AlternateRevive);
+
     // Revival restores `Revival@recoveryRateHp` of maximum HP and full MP.
     client.send(C_REVIVE_NOW { Type: 0, Id: 0 }).await;
     let revived_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
@@ -561,7 +565,26 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            QuestStart {
+                id: 4015,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":4015,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":15,"Objectives":[{"SkillId":220100,"RequiredCount":1}]}
+        ]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
 
     // Learn a new skill and verify S_SKILL_LEARN_RESULT + updated S_SKILL_LIST.
@@ -576,6 +599,13 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     assert!(learned.Success && learned.NewSkill == 220100);
     let skill_list = client.receive::<S_SKILL_LIST>().await;
     assert!(skill_list.Skills.iter().any(|s| s.Id == 220100));
+    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
+    client
+        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+        .await;
+    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+    client.expect(opcode::S_QUEST_INFO).await;
+    client.expect(opcode::S_UPDATE_QUEST).await;
 
     // Mount via !mount, then verify auto-dismount on skill cast.
     client
@@ -631,6 +661,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
 
     let store = Store::open(&path).unwrap();
     assert!(store.learned_skills(1).unwrap().contains(&220100));
+    assert_eq!(store.quest_journal(1).unwrap()[0].terminal_task, Some(1));
 }
 
 #[tokio::test]

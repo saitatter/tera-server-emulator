@@ -54,7 +54,8 @@ fn snapshot(
             }
             continue;
         }
-        let Some(task) = quest.task(row.step) else {
+        let step = row.terminal_task.unwrap_or(row.step);
+        let Some(task) = quest.task(step) else {
             continue;
         };
         let mut counts = vec![0; task.objectives()];
@@ -73,7 +74,7 @@ fn snapshot(
         }
         let mut dialogs = Vec::new();
         let targets: Vec<_> = if row.step == 0 {
-            quest.turn_in_npc().into_iter().collect()
+            quest.turn_in_npc_at(step).into_iter().collect()
         } else {
             task.incomplete_target_npcs(&counts)
                 .into_iter()

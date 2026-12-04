@@ -22,18 +22,9 @@ This audit compares the Rust server with the historical TW `100.02` server behav
 
 ### Questing
 
-Unsupported task kinds, with the number of quests that each kind alone would unlock:
+The regenerated catalog supports repeat hunts (313 tasks), gather-and-deliver (164), item-use conditions (71), skill-learning conditions (11), granted-item visits (193) and branches (84 tasks in 79 quests). The branch table stores numeric links, weights and GF localization keys. The extractor checks the quest and task IDs, contact NPC, option count and forward paths. It withholds 44 branch quests with incomplete paths and ten gather-and-deliver quests with missing placements.
 
-| Task kind | Tasks | Quests unlocked alone | Notes |
-| --- | ---: | ---: | --- |
-| `반복Task` (repeat) | 317 | 317 | Repeatable quests, mostly dailies |
-| `채집Task` (gather with a target count or timer) | 177 | 123 | Only single gathers with no timer are supported |
-| `조건Task` (condition) | 162 | 100 | Level, class or item conditions between steps |
-| `찔러준아이템전달Task` (deliver a granted item) | 193 | 82 | Only a single item delivered after a work object sample is supported |
-| `분기Task` (branch) | 149 | 67 | Choice between task paths |
-| `채집완료Task` (gather completion) | 43 | 38 | Multi-node or timed variants |
-| `동영상재생Task`, `텔레포트Task`, `PC이동Task` | 209 | 33 | Movie, teleport and move tasks outside the world-content overlay |
-| `아이템사용Task`, `사냥Task`, `사냥수집Task` | 125 | 42 | Variants with progress conditions or multiple items |
+Remaining task families include timed or multi-node gathering, unsupported conditions, movies and travel outside the world-content overlay and hunts with extra progress conditions or multiple items.
 
 - `C_SHOW_QUEST_INFO_DIALOG` is not routed. The historical server opens the quest dialog for quests started from items or the guide.
 - `C_REQUEST_QUEST_BACKUP_ITEM` is not routed. It re-issues lost quest items.
@@ -41,7 +32,7 @@ Unsupported task kinds, with the number of quests that each kind alone would unl
 
 ### Combat
 
-- `C_CANCEL_REVIVE` is not routed. It declines a pending revive.
+- `C_CANCEL_REVIVE` returns to the ordinary death panel in the encrypted fixture. The GF desktop panel still needs verification.
 - `C_NOTIFY_LOCATION_IN_REACTION` and `C_UPDATE_REACTION_POS` are not routed. The client reports positions while knocked down or staggered.
 - `C_REQUEST_ABNORMALITY_TOOLTIP_VALUE` is not routed. The client asks for buff tooltip values.
 - Lock-on accepts any visible player for supportive skills. The historical server also checks the skill's target relation, so an enemy lock-on can refuse a player.
@@ -57,6 +48,6 @@ Unsupported task kinds, with the number of quests that each kind alone would unl
 
 ## Next steps
 
-1. Questing: support repeatable quests, condition and branch tasks, and gather tasks with counts.
-2. Combat: route revive cancellation and reaction position reports.
-3. Inventory: support dismantling and warehouse sorting.
+1. Verify the newly supported quest tasks and revive cancellation on the GF desktop.
+2. Resolve and verify reaction position reports and abnormality tooltip values.
+3. Implement dismantling, warehouse sorting and moves, pocket expansion, presets, binding, combining and repair.

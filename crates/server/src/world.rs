@@ -63,6 +63,8 @@ pub struct Visit {
     pub mount_id: u32,
     abnormalities: HashMap<u32, tokio::time::Instant>,
     pub companion_tick: Option<tokio::time::Instant>,
+    /// GM protection against incoming damage, kept across zone changes.
+    damage_guard: crate::online::DamageGuard,
 }
 
 impl Drop for Visit {
@@ -169,6 +171,7 @@ impl Visit {
                 mount_id: 0,
                 abnormalities: HashMap::new(),
                 companion_tick: None,
+                damage_guard: Default::default(),
             }))
         })
         .await
@@ -251,6 +254,7 @@ impl Visit {
                 displayed_companions: Default::default(),
                 pending_quest_share: None,
                 visible_npcs: Default::default(),
+                damage_guard: self.damage_guard,
             },
         );
         online.reconcile(character.Id, false)
@@ -799,6 +803,88 @@ impl Visit {
             return Ok(vec![frame, self.build_stat_update().encode()?]);
         }
         Ok(vec![frame])
+    }
+
+    /// Ends the active abnormalities `which` selects, as if they expired now.
+    pub fn end_abnormalities(&mut self, which: impl Fn(u32) -> bool) -> io::Result<Vec<Vec<u8>>> {
+        let now = tokio::time::Instant::now();
+        let ids: Vec<u32> = self
+            .abnormalities
+            .keys()
+            .copied()
+            .filter(|&id| which(id))
+            .collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some(player) = self
+            .online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.character().Id)
+        {
+            for id in &ids {
+                player.abnormalities.insert(*id, now);
+            }
+        }
+        for id in ids {
+            self.abnormalities.insert(id, now);
+        }
+        self.expire_abnormalities()
+    }
+
+    /// Active abnormalities with their remaining milliseconds.
+    pub fn active_abnormalities(&self) -> Vec<(u32, u64)> {
+        let now = tokio::time::Instant::now();
+        let mut list: Vec<_> = self
+            .abnormalities
+            .iter()
+            .filter(|&(_, &until)| until > now)
+            .map(|(&id, &until)| (id, until.duration_since(now).as_millis() as u64))
+            .collect();
+        list.sort_unstable();
+        list
+    }
+
+    pub fn damage_guard(&self) -> crate::online::DamageGuard {
+        self.damage_guard
+    }
+
+    pub fn set_damage_guard(&mut self, guard: crate::online::DamageGuard) {
+        self.damage_guard = guard;
+        if let Some(player) = self
+            .online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.character().Id)
+        {
+            player.damage_guard = guard;
+        }
+    }
+
+    /// Names, zones and levels of every online player.
+    pub fn online_roster(&self) -> Vec<(String, i32, i32)> {
+        self.online
+            .lock()
+            .unwrap()
+            .players
+            .values()
+            .map(|player| (player.name.clone(), player.zone, player.level))
+            .collect()
+    }
+
+    /// Queues `frame` for every online player except this one.
+    pub fn broadcast_all_except(&self, frame: &[u8]) {
+        let online = self.online.lock().unwrap();
+        for player in online
+            .players
+            .values()
+            .filter(|player| player.id != self.character().Id)
+        {
+            let _ = player.mailbox.try_send(frame.to_vec());
+        }
     }
 
     pub fn abnormality_deadline(&self) -> Option<tokio::time::Instant> {

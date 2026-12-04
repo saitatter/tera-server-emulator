@@ -8,6 +8,7 @@ mod dialog;
 mod enchanting;
 mod fallbacks;
 mod gathering;
+mod gm;
 mod handlers;
 mod http;
 mod inventory;

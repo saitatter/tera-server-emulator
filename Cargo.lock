@@ -4673,6 +4673,7 @@ name = "tera-codegen"
 version = "0.1.0"
 dependencies = [
  "roxmltree",
+ "tera-assets",
 ]
 
 [[package]]
@@ -4714,6 +4715,7 @@ dependencies = [
  "gpui",
  "serde",
  "serde_json",
+ "tera-assets",
  "windows-sys 0.61.2",
  "zed-reqwest",
 ]

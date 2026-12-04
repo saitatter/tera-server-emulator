@@ -1154,6 +1154,52 @@ async fn complete_quest(
     Ok(frames)
 }
 
+/// GM completion: completes `quest_id` whatever its state and pays its final reward. Returns
+/// the frames and the experience and copper paid, or `None` when the quest is unknown or the
+/// reward does not fit in the inventory. The caller refreshes the journal.
+pub(crate) async fn force_complete_quest(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    quest_id: i32,
+) -> io::Result<Option<(Vec<Vec<u8>>, i64, i64)>> {
+    let Some(quest) = catalog.quest(quest_id) else {
+        return Ok(None);
+    };
+    let owner = visit.character().Id;
+    let class = visit.character().Class;
+    let ending = quest.task(0).map_or(0, |task| task.id);
+    let reward = final_reward(quest, ending, visit.character().Level);
+    let items = reward_item_changes(&reward, class);
+    let gained_exp = reward.exp.max(0);
+    let money = reward.money.max(0);
+    let progression = with_database(db.clone(), move |db| {
+        let current = db
+            .progression(owner)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+            })?;
+        let progression = calculate_progression(current, gained_exp, money, class);
+        let effects = QuestEffects {
+            items,
+            progression: Some(progression),
+            ..Default::default()
+        };
+        let completed = db
+            .gm_complete_quest(owner, quest_id, &effects)
+            .map_err(io::Error::other)?;
+        Ok(completed.then_some(progression))
+    })
+    .await?;
+    let Some(progression) = progression else {
+        return Ok(None);
+    };
+    let mut frames = visit.apply_progression(progression, gained_exp)?;
+    frames.extend(inventory::initial(db, catalog, visit).await?);
+    Ok(Some((frames, gained_exp, money)))
+}
+
 fn final_reward(quest: &JournalQuest, ending: i32, level: i32) -> QuestReward {
     quest.final_reward_at(ending).map_or_else(
         || {

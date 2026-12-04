@@ -7,6 +7,8 @@
 
 use std::{collections::HashMap, sync::OnceLock};
 
+pub mod gm;
+
 macro_rules! table {
     ($path:literal) => {
         (

@@ -4,7 +4,7 @@ use super::{
     transport::{accept_keys, read_frame_into, send_frame, send_work_frames},
 };
 use crate::{
-    combat, consumables, dialog, gathering, handlers, npcs, online, party, persistence,
+    combat, consumables, dialog, gathering, gm, handlers, npcs, online, party, persistence, social,
     work_objects, world,
 };
 use std::{io, sync::Arc, time::Duration};
@@ -133,6 +133,15 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         && npcs::dist_sq_2d(active.location().1, origin) <= radius * radius =>
                                 {
                                     active.apply_abnormality(id, duration_ms)?
+                                }
+                                online::WorkEvent::Gm { line, reply } => {
+                                    let outcome = gm::execute(&ctx, active, &line).await?;
+                                    let mut frames = outcome.frames;
+                                    if !outcome.message.is_empty() {
+                                        frames.extend(social::system_chat(&format!("[GM] {}", outcome.message))?);
+                                    }
+                                    let _ = reply.send(online::GmReply { ok: outcome.ok, message: outcome.message });
+                                    frames
                                 }
                                 _ => Vec::new(),
                             };

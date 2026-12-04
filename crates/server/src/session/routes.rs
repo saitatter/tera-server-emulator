@@ -7,9 +7,9 @@
 
 use super::dispatch::{ServerContext, Session};
 use crate::{
-    combat, companions, consumables, dialog, enchanting, gathering, handlers::Handler, inventory,
-    lobby, merchant, party, persistence, quests::journal, services, social, territory,
-    work_objects, world,
+    combat, consumables, dialog, enchanting, gathering, gm, handlers::Handler, inventory, lobby,
+    merchant, party, persistence, quests::journal, services, social, territory, work_objects,
+    world,
 };
 use std::{
     io,
@@ -453,11 +453,12 @@ async fn chat(session: &mut Session, ctx: &ServerContext, packet: &[u8]) -> io::
     };
     let request = C_CHAT::decode(packet)?;
     let plain = social::plain_chat(&request.Message);
-    let frames = if let Some(frames) =
-        companions::command(ctx.db.clone(), &ctx.catalog, active, plain).await?
-    {
-        frames
-    } else if let Some(frames) = world_chat_command(active, plain)? {
+    let frames = if plain.starts_with('!') {
+        let outcome = gm::execute(ctx, active, plain).await?;
+        let mut frames = outcome.frames;
+        if !outcome.message.is_empty() {
+            frames.extend(social::system_chat(&outcome.message)?);
+        }
         frames
     } else {
         social::chat(&ctx.players, &ctx.parties, active, request)?
@@ -598,34 +599,4 @@ async fn handshake(
     };
     session.out.send_all(replies).await?;
     Ok(Handled)
-}
-
-fn world_chat_command(visit: &mut world::Visit, text: &str) -> io::Result<Option<Vec<Vec<u8>>>> {
-    let mut parts = text.split_whitespace();
-    match parts.next() {
-        Some("!mount") => {
-            let id = parts
-                .next()
-                .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or(0);
-            Ok(Some(visit.set_mount(id, 0)?))
-        }
-        Some("!passive") => {
-            let state = parts.next().and_then(crate::npcs::toggle_debug_passive);
-            eprintln!("[Debug] passive NPC toggle: {state:?}");
-            Ok(Some(Vec::new()))
-        }
-        Some("!buff") => {
-            let Some(id) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
-                return Ok(Some(Vec::new()));
-            };
-            let ms = parts
-                .next()
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(10_000)
-                .clamp(50, 3_600_000);
-            Ok(Some(visit.apply_abnormality(id, ms)?))
-        }
-        _ => Ok(None),
-    }
 }

@@ -12,6 +12,11 @@ use crate::{
 };
 
 const MAX_GLYPH_POINTS: i32 = 55;
+/// Zone and position of the safe village.
+pub(crate) fn safe_village() -> (i32, [f32; 3]) {
+    (SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ)
+}
+
 const SAFE_VILLAGE_ZONE: i32 = 5;
 const SAFE_VILLAGE_XYZ: [f32; 3] = [16260.0, 1253.0, -4410.0];
 

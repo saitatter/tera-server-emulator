@@ -5,6 +5,7 @@ use emu_launcher_core::{
     gm::{Delivery, GmCommand, GmParam},
     options::{OptionCategory, OptionSpec},
 };
+use tera_assets::gm::ParamKind;
 
 fn category(id: &str, title: &str) -> OptionCategory {
     OptionCategory {
@@ -127,130 +128,38 @@ pub fn server_options() -> Vec<OptionSpec> {
     ]
 }
 
-/// Commands the server accepts from the GM bridge (`Remote`) or from the
-/// in-game chat only (`Chat`).
+/// Commands the server implements, grouped by catalog category. Every one runs through the
+/// server GM bridge inside the target character's session, so the launcher sends them all.
 pub fn gm_commands() -> Vec<GmCommand> {
-    vec![
-        GmCommand::new(
-            "!announce",
-            "Server",
-            "Broadcast a [GM] system message to every online player.",
-            Delivery::Remote,
-        )
-        .param(GmParam::text(
-            "message",
-            "Text of the announcement.",
-            "Welcome to TeraEmu!",
-        )),
-        GmCommand::new(
-            "!gold",
-            "Items",
-            "Add copper to the target's inventory.",
-            Delivery::Remote,
-        )
-        .param(GmParam::integer(
-            "amount",
-            "1 gold = 10,000 copper.",
-            1,
-            2_000_000_000,
-            "100000",
-        )),
-        GmCommand::new(
-            "!item",
-            "Items",
-            "Put an item in the target's inventory.",
-            Delivery::Remote,
-        )
-        .param(GmParam::integer(
-            "item_id",
-            "Item template ID, for example 6552 (Minor Recovery Potable).",
-            1,
-            999_999_999,
-            "6552",
-        ))
-        .param(GmParam::integer("amount", "Stack size.", 1, 9_999, "5").optional()),
-        GmCommand::new(
-            "!mail",
-            "Items",
-            "Send a parcel with an optional item and money to the target's mailbox.",
-            Delivery::Remote,
-        )
-        .param(GmParam::integer("item_id", "0 sends no item.", 0, 999_999_999, "6552").optional())
-        .param(GmParam::integer("amount", "Item count.", 1, 9_999, "5").optional())
-        .param(
-            GmParam::integer(
-                "money",
-                "Copper attached to the parcel.",
-                0,
-                2_000_000_000,
-                "1000",
+    tera_assets::gm::implemented()
+        .map(|command| {
+            command.params.iter().fold(
+                GmCommand::new(
+                    &format!("!{}", command.name),
+                    tera_assets::gm::category_title(command.category),
+                    command.summary,
+                    Delivery::Remote,
+                ),
+                |entry, param| {
+                    let spec = match param.kind {
+                        ParamKind::Integer { min, max } => GmParam::integer(
+                            param.name,
+                            &format!("{min} to {max}."),
+                            min,
+                            max,
+                            param.default,
+                        ),
+                        ParamKind::Text => GmParam::text(param.name, "Free text.", param.default),
+                    };
+                    entry.param(if param.optional {
+                        spec.optional()
+                    } else {
+                        spec
+                    })
+                },
             )
-            .optional(),
-        ),
-        GmCommand::new(
-            "!mount",
-            "Character",
-            "Summon a mount by ID, or dismount with 0.",
-            Delivery::Chat,
-        )
-        .param(GmParam::integer(
-            "mount_id",
-            "0 dismounts.",
-            0,
-            999_999,
-            "214",
-        )),
-        GmCommand::new(
-            "!buff",
-            "Character",
-            "Apply an abnormality to yourself.",
-            Delivery::Chat,
-        )
-        .param(GmParam::integer(
-            "abnormality_id",
-            "Abnormality template ID.",
-            1,
-            999_999_999,
-            "98270001",
-        ))
-        .param(
-            GmParam::integer(
-                "duration_ms",
-                "50 ms to one hour; 10 s when empty.",
-                50,
-                3_600_000,
-                "120000",
-            )
-            .optional(),
-        ),
-        GmCommand::new(
-            "!companion",
-            "Character",
-            "Summon a companion item, list them, or dismiss with 0.",
-            Delivery::Chat,
-        )
-        .param(
-            GmParam::integer(
-                "item_id",
-                "0 dismisses; empty lists the options.",
-                0,
-                999_999_999,
-                "",
-            )
-            .optional(),
-        ),
-        GmCommand::new(
-            "!passive",
-            "Debug",
-            "Toggle combat for one NPC template while testing.",
-            Delivery::Chat,
-        )
-        .param(GmParam::text(
-            "npc",
-            "hunting zone:template, for example 828:5000.",
-            "828:5000",
-        )),
-    ]
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -266,6 +175,11 @@ mod tests {
         assert!(options.iter().all(|o| o.key.starts_with("TERA_")));
         let names: HashSet<_> = gm_commands().into_iter().map(|c| c.name).collect();
         assert_eq!(names.len(), gm_commands().len());
-        assert_eq!(gm_commands()[2].compose(&[]), "!item 6552");
+        let item = gm_commands()
+            .into_iter()
+            .find(|command| command.name == "!item_add")
+            .unwrap();
+        assert_eq!(item.compose(&[]), "!item_add 6552");
+        assert_eq!(item.category, "Items & inventory");
     }
 }

@@ -1090,6 +1090,7 @@ mod tests {
                 displayed_companions: Default::default(),
                 pending_quest_share: None,
                 visible_npcs: registry.npcs.keys().copied().collect(),
+                damage_guard: Default::default(),
             },
         );
         let now = Instant::now();

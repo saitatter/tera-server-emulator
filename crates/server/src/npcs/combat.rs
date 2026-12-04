@@ -599,6 +599,7 @@ fn resolve_attack_hit(
         } else {
             target.incoming_stats.damage(target.level, impact.damage)
         };
+        let damage = target.damage_guard.limit(damage, target.hp);
         target.hp = (target.hp - damage).max(0);
         if let Some((trace, dispatch)) = timing.zip(dispatch) {
             trace.record(crate::timing::Sample {

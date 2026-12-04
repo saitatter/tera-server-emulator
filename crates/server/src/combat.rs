@@ -50,6 +50,19 @@ pub struct CombatState {
     /// Lock-on targets of the last targeted cast. Their distance was accepted at lock time, so
     /// impacts reach them wherever they stand.
     fired_locks: HashSet<u64>,
+    /// GM switch: skills ignore their cooldowns.
+    pub no_cooldown: bool,
+}
+
+impl CombatState {
+    /// Forgets every running skill cooldown and returns the client skill IDs to reset.
+    pub fn reset_cooldowns(&mut self) -> Vec<u64> {
+        self.shared_cooldowns.clear();
+        self.skill_cooldowns
+            .drain()
+            .map(|(skill, _)| encode_action_skill_id(skill))
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1245,7 +1258,7 @@ async fn play_skill(
     }
 
     let now = Instant::now();
-    if let Some(info) = &cooldown_info {
+    if let Some(info) = cooldown_info.as_ref().filter(|_| !visit.combat.no_cooldown) {
         if info.cooldown_group > 0
             && visit
                 .combat

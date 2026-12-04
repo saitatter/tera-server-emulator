@@ -624,6 +624,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
         .await;
     let mounted = client.receive::<S_MOUNT_VEHICLE>().await;
     assert_eq!((mounted.GameId, mounted.Id), (online::game_id(1), 214));
+    client.expect(opcode::S_CHAT).await;
     client
         .send(C_START_SKILL {
             SkillId: (1u64 << 28) | 10100,
@@ -653,6 +654,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
         .await;
     let begin = client.receive::<S_ABNORMALITY_BEGIN>().await;
     assert_eq!((begin.Id, begin.Duration), (98270001, 300));
+    client.expect(opcode::S_CHAT).await;
     let tooltip_request = C_REQUEST_ABNORMALITY_TOOLTIP_VALUE {
         Target: online::game_id(1),
         Id: begin.Id,
@@ -679,6 +681,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
         .await;
     let refresh = client.receive::<S_ABNORMALITY_REFRESH>().await;
     assert_eq!(refresh.Id, 98270001);
+    client.expect(opcode::S_CHAT).await;
     let ended = client.receive::<S_ABNORMALITY_END>().await;
     assert_eq!((ended.Target, ended.Id), (online::game_id(1), 98270001));
     client.send(tooltip_request).await;

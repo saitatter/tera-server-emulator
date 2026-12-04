@@ -10,6 +10,7 @@ gpui = { version = "=0.2.2", default-features = false, features = ["windows-mani
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging","Win32_System_DataExchange","Win32_System_LibraryLoader","Win32_Graphics_Gdi"] }
 serde = {version = "1", features = ["derive"]}
 serde_json = "1"
+tera-assets = { path = "../assets" }
 emu-launcher-core = { git = "https://github.com/saitatter/emu-launcher", tag = "v0.2.0" }
 emu-launcher-ui = { git = "https://github.com/saitatter/emu-launcher", tag = "v0.2.0" }
 reqwest = { package = "zed-reqwest", version = "=0.12.15-zed", default-features = false, features = ["blocking", "json"] }

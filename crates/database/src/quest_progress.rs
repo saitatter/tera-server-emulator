@@ -102,7 +102,11 @@ fn stamp_completion(tx: &Transaction<'_>, owner: i32, quest: i32) -> Result<()> 
     Ok(())
 }
 
-fn apply_effects(tx: &Transaction<'_>, owner: i32, effects: &QuestEffects) -> Result<bool> {
+pub(crate) fn apply_effects(
+    tx: &Transaction<'_>,
+    owner: i32,
+    effects: &QuestEffects,
+) -> Result<bool> {
     if !apply_quest_items(tx, owner, &effects.items)? {
         return Ok(false);
     }

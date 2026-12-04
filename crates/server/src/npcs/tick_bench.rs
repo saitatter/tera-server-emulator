@@ -60,6 +60,7 @@ fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         displayed_companions: Default::default(),
         pending_quest_share: None,
         visible_npcs: visible,
+        damage_guard: Default::default(),
     }
 }
 

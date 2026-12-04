@@ -35,6 +35,36 @@ pub struct Player {
     pub visible_npcs: HashSet<u64>,
     /// Quest another player in the same space offered to share.
     pub pending_quest_share: Option<i32>,
+    /// GM protection against incoming damage.
+    pub damage_guard: DamageGuard,
+}
+
+/// GM protection against incoming damage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DamageGuard {
+    #[default]
+    None,
+    /// HP never drops below 1.
+    Immortal,
+    /// No damage at all.
+    Invincible,
+}
+
+impl DamageGuard {
+    /// Damage left after the guard, given the current HP.
+    pub fn limit(self, damage: i64, hp: i64) -> i64 {
+        match self {
+            Self::None => damage,
+            Self::Immortal => damage.min(hp - 1).max(0),
+            Self::Invincible => 0,
+        }
+    }
+}
+
+/// Result of a GM command run inside a player's session.
+pub struct GmReply {
+    pub ok: bool,
+    pub message: String,
 }
 
 pub enum WorkEvent {
@@ -44,6 +74,11 @@ pub enum WorkEvent {
         radius: f32,
         id: u32,
         duration_ms: u64,
+    },
+    /// A GM command from the launcher bridge, run against this player's session.
+    Gm {
+        line: String,
+        reply: tokio::sync::oneshot::Sender<GmReply>,
     },
 }
 

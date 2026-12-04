@@ -20,6 +20,7 @@ use tokio::{
 
 mod combat;
 mod fallback_usage;
+mod gm;
 mod inventory;
 mod journal;
 mod merchant;
@@ -118,6 +119,16 @@ impl TestClient {
     async fn write(&mut self, mut wire: Vec<u8>) {
         self.crypto.outbound.apply(&mut wire);
         self.stream.write_all(&wire).await.unwrap();
+    }
+
+    async fn read(&mut self) -> Vec<u8> {
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            read_frame(&mut self.stream, &mut self.crypto.inbound),
+        )
+        .await
+        .expect("response deadline")
+        .unwrap()
     }
 
     async fn expect(&mut self, opcode: u16) -> Vec<u8> {

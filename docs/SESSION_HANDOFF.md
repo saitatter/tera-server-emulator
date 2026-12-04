@@ -9,6 +9,7 @@
 - Workspace formatting, Clippy, build and all 94 tests passed, with one benchmark ignored. The release server loaded the installed catalog and answered the status endpoint with a disposable database.
 - `C_CANCEL_REVIVE` returns the death panel for a dead character. The encrypted death test checks the reply and a later normal revive. The GF client still needs to verify the panel.
 - Next in the requested order are reaction positions and tracked buff tooltip values, then dismantling, warehouse sorting and moves, inventory expansion, presets, binding, combining and repair. See [Reference audit](REFERENCE_AUDIT.md) and [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up).
+- The existing GF client research includes a complete unpacked memory image, symbol and string inventories, the full DataCenter export, and UI script disassembly. Start the reaction and tooltip investigation from the confirmed GF code references to the reaction table and tooltip text. Their network call paths remain to be mapped.
 
 ## Reference audit: lock-on, merchant basket, kill counts and hunt-and-deliver quests (2026-12-04)
 

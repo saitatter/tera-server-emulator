@@ -6,6 +6,8 @@ The regenerated GF `387463` catalog contains 84 branch tasks across 79 quests. N
 
 The encrypted tests cover branch selection, counted gather delivery, item and skill conditions and the return to the death panel after declining revival. The repeat hunt limit is covered in storage tests. Desktop presentation remains open. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
 
+The retained unpacked GF client image provides confirmed native code references for reaction data and abnormality tooltip text. The packet paths remain to be traced from those references. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
+
 ## Combat AI, mana and objective updates
 
 The world overlay imports compatible normal-mode NPC attacks, including range rates, probabilities, cooldowns and supported combat-time and HP predicates. The server runs class-specific `ManaPoint` rules and sends an incremental update for kill objectives. The native item-mix contract has encrypted server coverage. Client rendering for that contract, kill markers and the opt-in boss stack packet still needs a GF desktop session. [Protocol](PROTOCOL.md#quest-kill-updates-item-mixing-and-the-boss-counter)

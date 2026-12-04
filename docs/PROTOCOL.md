@@ -8,6 +8,8 @@ The historical revive-cancel handler resets the death context and reopens the or
 
 Historical reaction reports carry a behavior ID and position. The server accepts them against the active reaction and bounds the updates to its movement. GF reaction starts and the corresponding position reports still need corroboration. The historical buff tooltip request carries a target entity and abnormality ID. Its reply uses a linked list of two 32-bit fields per entry, followed in the fixed area by the target and abnormality ID. GF value types and their mapping to active effects remain open.
 
+Disassembly of the retained unpacked GF client confirms code references to the reaction data lookup by target type and reaction ID and the abnormality tooltip text lookup by ID. These are entry points for tracing the native client code to the packet handlers.
+
 ## Quest kill updates, item mixing and the boss counter
 
 `S_UPDATE_QUEST` starts with linked dialog-location and goal-count arrays. Its fixed fields carry the quest ID, task ID, a collection count and a completion byte. The server sends it for quest rows changed by kill credit and preserves the full journal refresh. Encrypted loopback verifies the terminal task ID and completion byte. GF desktop marker removal remains to verify.

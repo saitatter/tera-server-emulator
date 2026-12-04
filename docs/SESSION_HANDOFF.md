@@ -6,6 +6,8 @@ The opening quest and movie now come from the zone's `openingQuests` rule. The c
 
 The local overlay import matched 261 work-object headings, including all three placements of Tiaran's Root. The workstation now has format 13 and the rebuilt debug and release server binaries. Both profiles answered a status request using disposable databases. The local overlay retained the configured NPC patrols. Workspace formatting, Clippy, tests and build passed.
 
+A separate two-client encrypted run used the real GF catalog and a disposable SQLite database. The character saved at task 5 received the Argon Predator about one second after entry, with 3,900 HP and movement speeds of 80/200. The character saved at task 4 received no boss during the check. The desktop client still needs to confirm presentation and combat behavior.
+
 ## NPC impacts, private encounters, and GF packet compatibility (2026-12-04)
 
 - NPC attacks resolve each authored impact using its own time, hit areas and power. Both the simulation tick and optional deadline scheduler consume impacts in order and discard the remaining hits when the target dies. Chase holds the NPC's elevation while the server has no terrain navigation. NPC action, movement, status and damage frames go to sessions that track the actor.

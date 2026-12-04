@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 use emu_launcher_ui::{components::*, shell};
-mod gm;
 mod logs;
 mod news;
 
@@ -95,7 +94,8 @@ impl Launcher {
             .h_full()
             .flex()
             .child(self.tab_button(t, Tab::News, "tab-news", "NEWS & SERVER", cx))
-            .child(self.tab_button(t, Tab::Gm, "tab-gm", "GM CONSOLE", cx))
+            .child(self.tab_button(t, Tab::Options, "tab-options", "SERVER OPTIONS", cx))
+            .child(self.tab_button(t, Tab::Gm, "tab-gm", "GM COMMANDS", cx))
             .child(self.tab_button(t, Tab::Logs, "tab-logs", "IPC & LOGS", cx));
         shell::header(t, &self.brand, emblem(t), tabs, status)
     }
@@ -136,7 +136,8 @@ impl Render for Launcher {
         let t = *cx.theme();
         let page = match self.tab {
             Tab::News => self.render_news_tab(&t, cx).into_any_element(),
-            Tab::Gm => self.render_gm_tab(&t, cx).into_any_element(),
+            Tab::Options => self.options.clone().into_any_element(),
+            Tab::Gm => self.gm.clone().into_any_element(),
             Tab::Logs => self.render_logs_tab(&t, cx).into_any_element(),
         };
         shell::window_root(&t)

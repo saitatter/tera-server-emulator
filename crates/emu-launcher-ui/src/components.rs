@@ -303,6 +303,72 @@ pub fn list_row(t: &Theme) -> Div {
         .gap(px(4.))
 }
 
+/// A checkbox square; wrap it with a clickable row to toggle it.
+pub fn checkbox(t: &Theme, checked: bool) -> Div {
+    let (bg, border) = if checked {
+        (t.accent, t.accent)
+    } else {
+        (t.bg_input, t.border_hover)
+    };
+    div()
+        .size(px(15.))
+        .flex_none()
+        .rounded(px(t.radius))
+        .bg(rgb(bg))
+        .border_1()
+        .border_color(rgb(border))
+        .text_size(px(11.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(rgb(t.on_accent))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(checked, |s| s.child("\u{2713}"))
+}
+
+/// A monospace tag naming where something is implemented or read.
+pub fn source_tag(t: &Theme, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(1.))
+        .rounded(px(t.radius))
+        .bg(rgb(t.bg_input))
+        .font_family("Consolas")
+        .text_size(px(11.))
+        .text_color(rgb(t.link))
+        .child(text.into())
+}
+
+/// A gold category heading inside a scrolling list.
+pub fn category_heading(t: &Theme, text: impl Into<SharedString>) -> Div {
+    div()
+        .pt(px(10.))
+        .pb(px(2.))
+        .px(px(4.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(rgb(t.gold))
+        .child(text.into())
+}
+
+/// A dark console box for command output and logs.
+pub fn console_box(t: &Theme) -> Div {
+    div()
+        .p(px(10.))
+        .rounded(px(t.radius))
+        .bg(rgb(t.bg_console))
+        .border_1()
+        .border_color(rgb(t.border))
+        .font_family("Consolas")
+        .text_size(px(12.))
+        .text_color(rgb(t.text_dim))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .overflow_hidden()
+}
+
 /// Page numbers for a pager: the first and last page, the current page and
 /// its neighbours, with `None` where pages are skipped. Pages are zero-based.
 pub fn page_window(current: usize, total: usize) -> Vec<Option<usize>> {

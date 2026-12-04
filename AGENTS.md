@@ -30,7 +30,7 @@ Use the `reverse-engineer-anything` skill for shipped binary analysis when neede
 - Check the client SHA-256 in `docs/STATUS.md` before relying on build-specific opcodes or structures.
 - The on-disk `TERA.exe` is packed (Themida). Do not assume static plaintext strings exist in the on-disk PE.
 - Distinguish observed behavior, static reconstruction, and hypotheses. A completed crypto handshake is not login or gameplay; a server list entry is not character select.
-- Write all code as original work under **AGPL-3.0**. Curated, compact gameplay tables in `assets/game` (TSV) may carry balance data the client DataCenter strips, taken from publicly available TERA datasheets; never commit raw datasheet dumps, binaries, decompiled code or binary addresses. Community projects (`tera-arise/arise`, `tera-toolbox/tera-data`, `almetica`, `tera-launcher-for-linux`) may be consulted as protocol documentation only.
+- Write all code as original work under **AGPL-3.0**. Curated, compact gameplay tables in `assets/game` (TSV) may carry balance data the client DataCenter strips, taken from publicly available TERA datasheets; never commit raw datasheet dumps, binaries, decompiled code or binary addresses. Tracked files must not contain memory or file addresses (VA/RVA/offsets into binaries), decompiled function or class names from proprietary server binaries, or paths into decompiled exports; describe the behavior instead ("the historical server ...") and keep the anchors only in the gitignored `docs/LOCAL_NOTES.md`. Community projects (`tera-arise/arise`, `tera-toolbox/tera-data`, `almetica`, `tera-launcher-for-linux`) may be consulted as protocol documentation only.
 
 ## Implementation route
 

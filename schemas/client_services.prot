@@ -166,7 +166,7 @@ packet S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST {
     array<StyleShopMarkProduct> Products;
 }
 
-# Native NPC Merchant store basket (contract type 9, TW 100.02 / GF 115.02 verified)
+# Native NPC Merchant store basket (contract type 9, historical server and GF 115.02)
 packet C_STORE_BUY_ADD_BASKET {
     pad<8> Prefix;
     uint64 GameId;
@@ -207,7 +207,7 @@ packet S_STORE_BASKET {
     int64 Profit = 0;
 }
 
-# Native Mail / Parcel UI (TW-100.02 WorldServer verified)
+# Native Mail / Parcel UI (historical server layout)
 packet C_LIST_PARCEL {
     int32 Type = 0;
     int32 Page = 0;

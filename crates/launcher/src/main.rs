@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod catalog;
 mod ipc;
 mod server;
 mod settings;
@@ -10,7 +11,10 @@ use emu_launcher_core::{
     probe,
     process::{ManagedProcess, tail_lines},
 };
-use emu_launcher_ui::{ActiveTheme, TextInput, TextInputEvent, Theme};
+use emu_launcher_ui::{
+    ActiveTheme, GmConsole, GmConsoleEvent, OptionsEvent, OptionsPanel, TextInput, TextInputEvent,
+    Theme,
+};
 use gpui::{prelude::*, *};
 use settings::Settings;
 use std::time::Duration;
@@ -58,6 +62,7 @@ fn tera_brand() -> Brand {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     News,
+    Options,
     Gm,
     Logs,
 }
@@ -72,6 +77,8 @@ struct Launcher {
     brand: Brand,
     settings: Settings,
     inputs: Inputs,
+    options: Entity<OptionsPanel>,
+    gm: Entity<GmConsole>,
     tab: Tab,
     message: String,
     clients: ipc::Broker,
@@ -83,7 +90,6 @@ struct Launcher {
     branch: String,
     commits: Vec<CommitEntry>,
     page: usize,
-    gm_output: Vec<String>,
     ipc_logs: Vec<String>,
     server_log_tail: Vec<String>,
     stopping: bool,
@@ -108,7 +114,40 @@ impl Launcher {
                 .placeholder("dev")
                 .max_len(32)
         });
+        let options = cx.new(|cx| {
+            OptionsPanel::new(
+                cx,
+                "SERVER OPTIONS  (TERA_* SWITCHES)",
+                catalog::option_categories(),
+                catalog::server_options(),
+                settings.server_options.clone(),
+            )
+            .note("Applied when the launcher starts the local server. Restart a running server to apply changes.")
+        });
+        let gm = cx.new(|cx| {
+            GmConsole::new(
+                cx,
+                catalog::gm_commands(),
+                format!(
+                    "Sent through the server GM bridge (http://127.0.0.1:{}/api/gm/command).",
+                    settings.status_port
+                ),
+                settings.root.join("data/gm_pins.json"),
+            )
+        });
         let subscriptions = vec![
+            cx.subscribe(&options, |view, panel, event, cx| {
+                if matches!(event, OptionsEvent::Changed) {
+                    view.settings.server_options = panel.read(cx).values();
+                    cx.notify();
+                }
+            }),
+            cx.subscribe(&gm, |view, _, event, cx| match event {
+                GmConsoleEvent::Send { commands, target } => {
+                    view.run_gm(commands.clone(), target.clone(), cx)
+                }
+                GmConsoleEvent::RefreshTargets => view.probe_now(cx),
+            }),
             cx.subscribe(&host, |view, input, event, cx| {
                 if matches!(event, TextInputEvent::Changed) {
                     view.settings.host = input.read(cx).text().trim().to_string();
@@ -136,6 +175,8 @@ impl Launcher {
                 port,
                 account,
             },
+            options,
+            gm,
             tab: Tab::News,
             message: String::new(),
             clients,
@@ -147,7 +188,6 @@ impl Launcher {
             branch: String::new(),
             commits: Vec::new(),
             page: 0,
-            gm_output: Vec::new(),
             ipc_logs: Vec::new(),
             server_log_tail: Vec::new(),
             stopping: false,
@@ -315,6 +355,11 @@ impl Launcher {
         }
     }
 
+    fn sync_gm_targets(&mut self, cx: &mut Context<Self>) {
+        let names = self.players.iter().map(|p| p.name.clone()).collect();
+        self.gm.update(cx, |gm, cx| gm.set_targets(names, cx));
+    }
+
     fn probe_now(&mut self, cx: &mut Context<Self>) {
         let host = self.settings.host.clone();
         let game_port = self.settings.port;
@@ -332,6 +377,7 @@ impl Launcher {
             let _ = view.update(cx, |view, cx| {
                 view.game_latency = latency;
                 view.apply_status(status);
+                view.sync_gm_targets(cx);
                 view.message = format!("Probe complete: {}", view.probe_summary());
                 view.log_event(format!("[Probe] {}", view.message));
                 cx.notify();
@@ -354,29 +400,35 @@ impl Launcher {
         )
     }
 
-    fn run_gm(&mut self, command: &'static str, cx: &mut Context<Self>) {
+    /// Sends GM commands one after another and reports each reply.
+    fn run_gm(&mut self, commands: Vec<String>, target: Option<String>, cx: &mut Context<Self>) {
         let port = self.settings.status_port;
-        let player = self
-            .players
-            .first()
-            .map(|p| p.name.clone())
+        let player = target
+            .or_else(|| self.players.first().map(|p| p.name.clone()))
             .unwrap_or_default();
-        self.gm_output.push(format!("> {command}"));
         let executor = cx.background_executor().clone();
         cx.spawn(async move |view, cx| {
-            let reply = executor
-                .spawn(async move { server::send_gm_command(port, &player, command) })
-                .await;
-            let _ = view.update(cx, |view, cx| {
-                let line = reply.unwrap_or_else(|error| format!("GM request failed: {error}"));
-                view.message = line.clone();
-                view.gm_output.push(format!("  {line}"));
-                if view.gm_output.len() > 60 {
-                    let drop_n = view.gm_output.len() - 60;
-                    view.gm_output.drain(..drop_n);
+            for command in commands {
+                let player = player.clone();
+                let reply = executor
+                    .spawn(async move { server::send_gm_command(port, &player, &command) })
+                    .await;
+                let failed = reply.is_err();
+                let Ok(()) = view.update(cx, |view, cx| {
+                    let (line, ok) = match reply {
+                        Ok(message) => (message, true),
+                        Err(error) => (format!("GM request failed: {error}"), false),
+                    };
+                    view.message = line.clone();
+                    view.gm.update(cx, |gm, cx| gm.push_output(line, ok, cx));
+                    cx.notify();
+                }) else {
+                    return;
+                };
+                if failed {
+                    break;
                 }
-                cx.notify();
-            });
+            }
         })
         .detach();
     }
@@ -430,6 +482,7 @@ impl Launcher {
                         }
                     }
                     view.apply_status(status);
+                    view.sync_gm_targets(cx);
                     cx.notify();
                 });
                 if updated.is_err() {

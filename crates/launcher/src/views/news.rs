@@ -17,7 +17,7 @@ impl Launcher {
                     .flex_col()
                     .gap(px(12.))
                     .child(self.server_connection(t, cx))
-                    .child(self.sessions(t)),
+                    .child(self.options_summary(t, cx)),
             )
     }
 
@@ -276,8 +276,10 @@ impl Launcher {
             )
     }
 
-    fn sessions(&self, t: &Theme) -> Div {
-        let accounts = self.settings.multibox_accounts();
+    fn options_summary(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let specs = catalog::server_options();
+        let active =
+            emu_launcher_core::options::active_labels(&specs, &self.settings.server_options);
         let players = if self.players.is_empty() {
             "none".into()
         } else {
@@ -288,31 +290,63 @@ impl Launcher {
                 .join(", ")
         };
         let server = if self.bridge_online && !self.server_name.is_empty() {
-            self.server_name.clone()
+            self.server_name.as_str()
         } else {
-            "offline".into()
+            "offline"
         };
-        let line = |text: String| {
-            div()
-                .text_size(px(12.))
-                .text_color(rgb(t.text_dim))
-                .child(text)
-        };
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .text_size(px(12.))
+            .text_color(rgb(t.text_main));
+        if active.is_empty() {
+            list = list.child(
+                div()
+                    .text_color(rgb(t.text_muted))
+                    .child("All switches at their defaults."),
+            );
+        }
+        for label in active.iter().take(4) {
+            list = list.child(div().truncate().child(format!("\u{2022} {label}")));
+        }
+        if active.len() > 4 {
+            list = list.child(format!("\u{2022} +{} more\u{2026}", active.len() - 4));
+        }
         card(t)
             .flex_1()
             .min_h_0()
-            .child(card_header(t, "MULTIBOX & SESSIONS"))
+            .child(card_header(t, "SERVER OPTIONS"))
             .child(
                 card_body()
+                    .flex_1()
+                    .min_h_0()
                     .child(
                         div()
                             .text_size(px(12.))
-                            .text_color(rgb(t.text_main))
-                            .child(format!("Launch queue: {}", accounts.join(", "))),
+                            .text_color(rgb(t.text_dim))
+                            .child(format!("{} / {} active", active.len(), specs.len())),
                     )
-                    .child(line(format!("Server: {server}")))
-                    .child(line(format!("Running clients: {}", self.running_clients)))
-                    .child(line(format!("Online characters: {players}"))),
+                    .child(list)
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(rgb(t.text_muted))
+                            .truncate()
+                            .child(format!(
+                                "{server}  \u{2022}  clients {}  \u{2022}  online: {players}",
+                                self.running_clients
+                            )),
+                    )
+                    .child(
+                        button(t, "configure-options", "Configure Server Options  \u{2192}")
+                            .text_color(rgb(t.link))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.tab = Tab::Options;
+                                cx.notify();
+                            })),
+                    ),
             )
     }
 }

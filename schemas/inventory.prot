@@ -284,7 +284,7 @@ packet S_USER_ITEMLEVEL_INFO {
     float ItemLevel = 0.0f;
 }
 
-# Native Bank / Warehouse UI (contract type 26 / 0x1a, aligned with TW-100.02 WorldServer)
+# Native Bank / Warehouse UI (contract type 26 / 0x1a, aligned with the historical server)
 packet C_VIEW_WARE {
     pad<8> Prefix;
     uint64 GameId;
@@ -338,7 +338,7 @@ packet S_VIEW_WARE_EX {
     int16 Slots = 72;
 }
 
-# Native Enchanting UI (contract type 88 / 0x58, TW-100.02 WorldServer verified)
+# Native Enchanting UI (contract type 88 / 0x58, historical server layout)
 packet C_REGISTER_ENCHANT_ITEM {
     pad<8> Prefix;
     int32 ContractId;

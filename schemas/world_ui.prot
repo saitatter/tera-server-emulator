@@ -133,7 +133,7 @@ packet S_SPAWN_USER {
     uint32 HeroSkin = 0;
 }
 
-# S_USER_EXTERNAL_CHANGE.7 (GF 115.02 / TW 100.02 verified)
+# S_USER_EXTERNAL_CHANGE.7 (GF 115.02 and historical server)
 packet S_USER_EXTERNAL_CHANGE {
     uint64 GameId;
     uint32 Weapon = 0;

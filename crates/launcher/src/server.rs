@@ -20,6 +20,13 @@ pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
         .arg("--managed")
         .env("TERA_PORT", settings.port.to_string())
         .env("TERA_STATUS_PORT", settings.status_port.to_string());
+    for spec in crate::catalog::server_options() {
+        if spec.is_active(&settings.server_options) {
+            command.env(&spec.key, spec.value(&settings.server_options));
+        } else {
+            command.env_remove(&spec.key);
+        }
+    }
     if env::var_os("TERA_DATACENTER_PATH").is_none()
         && let Some(client_root) = settings
             .client_exe_path

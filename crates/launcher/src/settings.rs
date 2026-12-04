@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use emu_launcher_core::config::JsonConfig;
+use emu_launcher_core::{config::JsonConfig, options::OptionValues};
 use serde::{Deserialize, Serialize};
 use std::{
     env, io,
@@ -17,6 +17,7 @@ pub struct Settings {
     pub language: String,
     pub account: String,
     pub client_count: usize,
+    pub server_options: OptionValues,
     #[serde(skip)]
     pub root: PathBuf,
     #[serde(skip)]
@@ -32,6 +33,7 @@ impl Default for Settings {
             language: "EUR".into(),
             account: "dev".into(),
             client_count: 1,
+            server_options: OptionValues::new(),
             root: PathBuf::new(),
             status_port: 7802,
         }

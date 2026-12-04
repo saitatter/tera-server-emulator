@@ -1,5 +1,11 @@
 # Session Handoff
 
+## NPC movement destinations and boss telegraphs (2026-12-04)
+
+- The Argon Predator walk looked broken. The packet trace showed one `S_NPC_LOCATION` every 186–212 ms, each with a 40-unit destination equal to the position after one tick. The client finishes each segment before the next packet arrives, so the run animation kept stopping and restarting. The historical server starts path moves toward a creature or location, so the client receives the destination where the move ends. NPC chase, return, patrol, wander and flee now send that end point (chase: the approach point short of the target). The server position still advances per tick. A new encrypted test checks a chase destination more than 300 units ahead.
+- Telegraphs: the Predator's GF skills have no `ShowTargetingList`; each `TargetingList` uses `showHitRange=Auto`, so the client draws hit ranges itself from the skill data when the action stage plays. The session used only `3101`, `3103` and `3105` (the non-enraged series). `3103` arrived with an empty `AnimSeq` list, while the other two carried one sequence. Which attacks lacked a telegraph, and whether the client needs the stage's sequences or target to draw them, needs a desktop observation.
+- All 98 workspace tests and Clippy passed. The running desktop server must be restarted to pick up the movement change.
+
 ## Boss gauge stack marker is disabled in GF data (2026-12-04)
 
 - Live desktop run: the GF client opened the Argon Predator gauge and received `S_BOSS_GAGE_STACK_INFO` with stacks 10, 9 and 8 as HP fell, yet no `X` marker appeared. The packet trace confirms the layout and values.

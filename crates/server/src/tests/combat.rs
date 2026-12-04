@@ -1699,3 +1699,47 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn chasing_npc_sends_the_end_of_its_approach_as_destination() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 503},
+            "Name": "Runner",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {
+                "Aggressive": true,
+                "AggroRadius": 1000.0,
+                "AlertRadius": 1100.0,
+                "AttackRange": 100.0,
+                "AttackDamage": 1,
+                "AttackCooldownMs": 500
+            },
+            "Spawns": [{"ZoneId": 5, "X": 16860.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let runner = client.receive::<S_SPAWN_NPC>().await;
+    let step = loop {
+        let movement = receive_next::<S_NPC_LOCATION>(&mut client).await;
+        if movement.GameId == runner.GameId && movement.MoveType == 0 {
+            break movement;
+        }
+    };
+    let travel = ((step.DestX - step.X).powi(2) + (step.DestY - step.Y).powi(2)).sqrt();
+    // One 200 ms tick covers at most a few dozen units; the destination is the approach end.
+    assert!(travel > 300.0, "destination only {travel} units ahead");
+    assert!(step.DestX > 16260.0 && step.DestX < step.X);
+    drop(client);
+    server.await.unwrap();
+}

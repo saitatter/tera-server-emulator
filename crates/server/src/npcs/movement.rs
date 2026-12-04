@@ -41,7 +41,17 @@ impl SpawnedNpc {
         }
     }
 
-    fn send_location(&self, online: &Online, from: [f32; 3], speed: i16, move_type: i32) {
+    /// Sends a move from `from` toward `dest`. The destination is where the current movement
+    /// ends, not the position after one tick: with a per-tick destination the client finishes
+    /// each 200 ms segment before the next packet arrives and the walk animation stutters.
+    fn send_move(
+        &self,
+        online: &Online,
+        from: [f32; 3],
+        dest: [f32; 3],
+        speed: i16,
+        move_type: i32,
+    ) {
         if let Ok(frame) = (S_NPC_LOCATION {
             GameId: self.game_id,
             X: from[0],
@@ -49,15 +59,19 @@ impl SpawnedNpc {
             Z: from[2],
             Heading: self.heading,
             Speed: speed,
-            DestX: self.xyz[0],
-            DestY: self.xyz[1],
-            DestZ: self.xyz[2],
+            DestX: dest[0],
+            DestY: dest[1],
+            DestZ: dest[2],
             MoveType: move_type,
         })
         .encode()
         {
             self.broadcast(online, &frame);
         }
+    }
+
+    fn send_location(&self, online: &Online, from: [f32; 3], speed: i16, move_type: i32) {
+        self.send_move(online, from, self.xyz, speed, move_type);
     }
 
     pub(super) fn turn(&mut self, online: &Online, heading: i16) {
@@ -91,7 +105,7 @@ impl SpawnedNpc {
         } else {
             NPC_MOVE_WALK
         };
-        self.send_location(online, from, speed, move_type);
+        self.send_move(online, from, self.spawn_xyz, speed, move_type);
         if arrived {
             self.returning = false;
             self.broadcast_status(online, NpcStatus::Peace, 0);
@@ -134,7 +148,7 @@ impl SpawnedNpc {
                 std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
             };
             self.heading = heading_toward(from, target);
-            self.send_location(online, from, speed, NPC_MOVE_WALK);
+            self.send_move(online, from, target, speed, NPC_MOVE_WALK);
             return;
         }
         let interval = Duration::from_millis(spec.check_interval_ms.max(500));
@@ -208,7 +222,7 @@ impl SpawnedNpc {
             std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
         };
         self.heading = heading_toward(from, target);
-        self.send_location(online, from, speed, NPC_MOVE_WALK);
+        self.send_move(online, from, target, speed, NPC_MOVE_WALK);
     }
 
     pub(super) fn chase(&mut self, online: &Online, target_xyz: [f32; 3], attack_range: f32) {
@@ -219,14 +233,17 @@ impl SpawnedNpc {
             return;
         }
         let speed = self.run_speed();
-        let step = distance_per_tick(speed).min((horizontal - attack_range * 0.85).max(1.0));
-        let ratio = step / horizontal;
-        self.xyz = [
-            from[0] + (target_xyz[0] - from[0]) * ratio,
-            from[1] + (target_xyz[1] - from[1]) * ratio,
-            from[2],
-        ];
-        self.send_location(online, from, speed, NPC_MOVE_WALK);
+        let remaining = (horizontal - attack_range * 0.85).max(1.0);
+        let toward = |distance: f32| {
+            let ratio = distance / horizontal;
+            [
+                from[0] + (target_xyz[0] - from[0]) * ratio,
+                from[1] + (target_xyz[1] - from[1]) * ratio,
+                from[2],
+            ]
+        };
+        self.xyz = toward(distance_per_tick(speed).min(remaining));
+        self.send_move(online, from, toward(remaining), speed, NPC_MOVE_WALK);
     }
 
     pub(super) fn flee(&mut self, online: &Online, target: [f32; 3], remaining: f32) -> f32 {
@@ -239,7 +256,12 @@ impl SpawnedNpc {
         let angle = f32::from(self.heading) * (std::f32::consts::PI / 32_768.0);
         self.xyz[0] += angle.cos() * step;
         self.xyz[1] += angle.sin() * step;
-        self.send_location(online, from, speed, NPC_MOVE_WALK);
+        let dest = [
+            from[0] + angle.cos() * remaining,
+            from[1] + angle.sin() * remaining,
+            from[2],
+        ];
+        self.send_move(online, from, dest, speed, NPC_MOVE_WALK);
         step
     }
 }

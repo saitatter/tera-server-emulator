@@ -538,8 +538,14 @@ async fn lobby(
         return Ok(Handled);
     }
     if let Some(owner) = session.account.clone()
-        && let Some(reply) =
-            lobby::dispatch(ctx.db.clone(), owner, code, std::mem::take(packet)).await?
+        && let Some(reply) = lobby::dispatch(
+            ctx.db.clone(),
+            ctx.catalog.clone(),
+            owner,
+            code,
+            std::mem::take(packet),
+        )
+        .await?
     {
         session.out.send(reply).await?;
     }

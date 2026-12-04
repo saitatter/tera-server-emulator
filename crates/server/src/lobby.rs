@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::persistence::{Database, with_database};
-use std::io;
+use std::{io, sync::Arc};
+use tera_database::Container;
+use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{frame, invalid, opcode, packets::*, wire::Packet};
 pub async fn dispatch(
     db: Database,
+    catalog: Arc<RuntimeCatalog>,
     account: String,
     code: u16,
     packet: Vec<u8>,
@@ -24,6 +27,12 @@ pub async fn dispatch(
                 }
                 if seeded {
                     characters = db.list(&account).map_err(io::Error::other)?;
+                }
+                for entry in &mut characters {
+                    let equipment = db
+                        .items(entry.Id, Container::Equipment)
+                        .map_err(io::Error::other)?;
+                    entry.ItemLevel = crate::stats::item_level(&catalog, &equipment);
                 }
                 S_GET_USER_LIST {
                     Characters: characters,

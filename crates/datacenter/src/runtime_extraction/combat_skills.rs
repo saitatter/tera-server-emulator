@@ -76,6 +76,7 @@ impl AnimationDistances {
 pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
     let animations = AnimationDistances::read(doc)?;
     let mut players = BTreeMap::new();
+    let mut connect_next = HashMap::new();
     let mut npcs = BTreeMap::<_, NpcSkillGroup>::new();
     let mut seen_attacks = HashSet::new();
     for sheet in sheets(doc, "SkillData")? {
@@ -92,6 +93,10 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
             if zone == 0 {
                 if (10_000..=20_000).contains(&template_id) {
                     let row = player(doc, skill, &attrs, template_id, skill_id, &animations)?;
+                    let next = attrs.integer("connectNextSkill", 0);
+                    if row.show_cooldown_ms > 0 && next > 0 {
+                        connect_next.insert((template_id, skill_id), next as u32);
+                    }
                     players.insert((template_id, skill_id), row);
                 }
             } else if template_id != 0
@@ -110,6 +115,29 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
                     .push(row);
             }
         }
+    }
+    // `showCoolTime` is only a cooldown when the skill opens a chain whose follow-up carries
+    // that `coolTime` (the Brawler's Quick Dash 400100 shows the 8 s of 400130). Elsewhere it
+    // is display state with no server cooldown, such as the Gunner's 100 s on Blast.
+    let chain_cooldowns: Vec<_> = players
+        .iter()
+        .filter(|(_, skill)| skill.cooldown_ms == 0 && skill.show_cooldown_ms > 0)
+        .map(|(&key, skill)| {
+            let held = connect_next.get(&key).is_some_and(|&next| {
+                players
+                    .get(&(key.0, next))
+                    .is_some_and(|follow_up| follow_up.cooldown_ms == skill.show_cooldown_ms)
+            });
+            (key, held)
+        })
+        .collect();
+    for (key, held) in chain_cooldowns {
+        if !held && let Some(skill) = players.get_mut(&key) {
+            skill.show_cooldown_ms = 0;
+        }
+    }
+    for skill in players.values_mut().filter(|skill| skill.cooldown_ms > 0) {
+        skill.show_cooldown_ms = 0;
     }
     Ok(CombatSkills {
         players: players.into_values().collect(),
@@ -414,6 +442,7 @@ fn player(
         mp_cost: cost.integer("mp", 0).max(0),
         stamina_cost: Some(cost.integer("st", 0).max(0)).filter(|&cost| cost != 0),
         cooldown_ms: condition.integer("coolTime", 0).max(0),
+        show_cooldown_ms: condition.integer("showCoolTime", 0).max(0),
         max_stacks: condition.integer("maxStack", 1).max(1),
         cooldown_group: 0,
         shared_cooldown_ms: 0,

@@ -94,6 +94,8 @@ impl HitSpec {
 struct ActiveSkill {
     action_id: u32,
     skill_id: u64,
+    /// Skill the client asked for; differs from `skill_id` when a `change` skill redirected.
+    requested_skill_id: u64,
     origin: [f32; 3],
     stage: u32,
     started_at: tokio::time::Instant,
@@ -652,8 +654,10 @@ async fn handle_release_press_skill(
     let Some(active) = visit.combat.active_skill.as_ref() else {
         return Ok(Vec::new());
     };
+    let released = req.SkillId & SKILL_TEMPLATE_MASK;
     if !active.pressed
-        || (active.skill_id & SKILL_TEMPLATE_MASK) != (req.SkillId & SKILL_TEMPLATE_MASK)
+        || ((active.skill_id & SKILL_TEMPLATE_MASK) != released
+            && (active.requested_skill_id & SKILL_TEMPLATE_MASK) != released)
     {
         return Ok(Vec::new());
     }
@@ -787,7 +791,7 @@ fn handle_cancel_skill(visit: &mut Visit, packet: &[u8]) -> io::Result<Vec<Vec<u
     let Some(active) = visit.combat.active_skill.as_ref() else {
         return Ok(Vec::new());
     };
-    if active.skill_id != req.SkillId {
+    if active.skill_id != req.SkillId && active.requested_skill_id != req.SkillId {
         return Ok(Vec::new());
     }
     let active = visit.combat.active_skill.take().unwrap();
@@ -968,7 +972,7 @@ async fn play_skill(
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
     visit: &mut Visit,
-    cast: SkillCast,
+    mut cast: SkillCast,
 ) -> io::Result<Vec<Vec<u8>>> {
     let vitals = visit.vitals();
     if vitals.hp <= 0 {
@@ -979,6 +983,20 @@ async fn play_skill(
         frames.extend(visit.set_mount(0, 0)?);
     }
     let template_id = visit.template_id();
+    let requested_skill_id = cast.skill_id;
+    let requested_template_skill = (cast.skill_id & SKILL_TEMPLATE_MASK) as u32;
+    // A `change` skill (such as the Brawler's Counter 20100) has no action of its own: it turns
+    // into its connect skill (20110). Playing it directly sends the client an action stage for a
+    // skill without stages.
+    if let Some(redirect) = catalog
+        .combat
+        .player_skill(template_id, requested_template_skill)
+        .filter(|skill| skill.redirect_skill_id != 0 && skill.stage_durations_ms.is_empty())
+        .map(|skill| skill.redirect_skill_id)
+        .filter(|&id| catalog.combat.player_skill(template_id, id).is_some())
+    {
+        cast.skill_id = encode_action_skill_id(redirect);
+    }
     let player_skill_id = (cast.skill_id & SKILL_TEMPLATE_MASK) as u32;
     let skill_info = catalog
         .combat
@@ -988,9 +1006,17 @@ async fn play_skill(
     let evasive = skill_info.as_ref().is_some_and(|skill| {
         skill.is_non_damaging && (skill.stamina_cost.is_some() || skill.moves_caster)
     });
+    // The requested skill keeps its own cooldown when it was redirected.
     let cooldown_info = catalog
         .combat
-        .skill_cooldown(template_id, player_skill_id)
+        .skill_cooldown(template_id, requested_template_skill)
+        .filter(|info| {
+            requested_template_skill == player_skill_id
+                || info.cooldown_ms > 0
+                || info.show_cooldown_ms > 0
+                || info.cooldown_group > 0
+        })
+        .or_else(|| catalog.combat.skill_cooldown(template_id, player_skill_id))
         .cloned();
 
     let mp_cost = skill_info.as_ref().map_or(0, |s| {
@@ -1029,8 +1055,14 @@ async fn play_skill(
                 .encode()?,
             ]);
         }
-        if info.cooldown_ms > 0 {
-            let cooldown_ms = (f64::from(info.cooldown_ms)
+        // Without its own `coolTime`, a skill uses the cooldown the client shows for it.
+        let base_cooldown_ms = if info.cooldown_ms > 0 {
+            info.cooldown_ms
+        } else {
+            info.show_cooldown_ms
+        };
+        if base_cooldown_ms > 0 {
+            let cooldown_ms = (f64::from(base_cooldown_ms)
                 * visit.crest_skill_modifiers(&info.categories).0)
                 .round_ties_even()
                 .max(1.0) as i32;
@@ -1220,6 +1252,7 @@ async fn play_skill(
     visit.combat.active_skill = Some(ActiveSkill {
         action_id,
         skill_id: cast.skill_id,
+        requested_skill_id,
         origin: xyz,
         stage: 0,
         started_at: now_stage,

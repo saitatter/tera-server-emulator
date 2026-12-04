@@ -69,31 +69,32 @@ impl SpawnedNpc {
                     nearest_perceiving(online, candidates, self, aggro_sq.max(alert_sq))
                 })
                 .flatten();
-            if aggro_radius > 0.0
-                && let Some(spot) = nearest
-                    .filter(|&(_, distance)| distance <= aggro_sq)
-                    .map(|(player, _)| player)
-            {
-                let heading = heading_toward(self.xyz, [spot.x, spot.y, spot.z]);
-                self.alert_target = None;
-                self.aggro_target = Some(spot.id);
-                if alert_radius > 0.0 {
-                    self.turn(online, heading);
-                }
-                self.broadcast_status(online, NpcStatus::Combat, spot.game_id());
-                if let Ok(frame) = (S_NPC_TARGET_USER {
-                    Target: self.game_id,
-                    Status: 1,
-                })
-                .encode()
+            // Like the historical peace state, an NPC that notices a player first enters
+            // caution (the `!` over its head) and only acquires a combat target on a later
+            // tick, once it is already watching that player.
+            match nearest {
+                Some((spot, distance))
+                    if aggro_radius > 0.0
+                        && distance <= aggro_sq
+                        && (alert_radius <= 0.0 || self.alert_target == Some(spot.id)) =>
                 {
-                    let _ = spot.mailbox.try_send(frame);
+                    let heading = heading_toward(self.xyz, [spot.x, spot.y, spot.z]);
+                    self.alert_target = None;
+                    self.aggro_target = Some(spot.id);
+                    if alert_radius > 0.0 {
+                        self.turn(online, heading);
+                    }
+                    self.broadcast_status(online, NpcStatus::Combat, spot.game_id());
+                    if let Ok(frame) = (S_NPC_TARGET_USER {
+                        Target: self.game_id,
+                        Status: 1,
+                    })
+                    .encode()
+                    {
+                        let _ = spot.mailbox.try_send(frame);
+                    }
                 }
-            } else if alert_radius > 0.0 {
-                if let Some(spot) = nearest
-                    .filter(|&(_, distance)| distance <= alert_sq)
-                    .map(|(player, _)| player)
-                {
+                Some((spot, _)) if alert_radius > 0.0 => {
                     let heading = heading_toward(self.xyz, [spot.x, spot.y, spot.z]);
                     let heading_delta = i32::from(heading.wrapping_sub(self.heading)).abs();
                     if self.alert_target != Some(spot.id) || heading_delta > 512 {
@@ -101,9 +102,12 @@ impl SpawnedNpc {
                         self.turn(online, heading);
                         self.broadcast_status(online, NpcStatus::Caution, spot.game_id());
                     }
-                } else if self.alert_target.take().is_some() {
-                    self.turn(online, self.spawn_heading);
-                    self.broadcast_status(online, NpcStatus::Peace, 0);
+                }
+                _ => {
+                    if self.alert_target.take().is_some() {
+                        self.turn(online, self.spawn_heading);
+                        self.broadcast_status(online, NpcStatus::Peace, 0);
+                    }
                 }
             }
         }

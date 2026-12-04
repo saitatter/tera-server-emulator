@@ -242,6 +242,25 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
                 "CooldownMs": 0,
                 "IsNonDamaging": true,
                 "StageDurationsMs": [150, 150]
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10300,
+                "RedirectSkillId": 10310,
+                "IsNonDamaging": true
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10310,
+                "IsNonDamaging": true,
+                "StageDurationsMs": [150]
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10400,
+                "ShowCooldownMs": 3000,
+                "IsNonDamaging": true,
+                "StageDurationsMs": [150]
             }
         ]"#,
     )
@@ -399,6 +418,42 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     client.send(redirected).await;
     client.expect(opcode::S_CANNOT_START_SKILL).await;
 
+    // A `change` skill without stages plays its connect skill instead of an empty action.
+    let change = C_START_SKILL {
+        SkillId: (1u64 << 28) | 10300,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16260.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+    client.send(change.clone()).await;
+    let changed = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(changed.SkillId, (1u64 << 28) | 10310);
+    let changed_end = client.receive::<S_ACTION_END>().await;
+    assert_eq!(
+        (changed_end.SkillId, changed_end.ActionId),
+        (changed.SkillId, changed.ActionId)
+    );
+
+    // A skill with only a displayed cooldown (`showCoolTime`) still starts and enforces it.
+    let dash = C_START_SKILL {
+        SkillId: (1u64 << 28) | 10400,
+        ..change
+    };
+    client.send(dash.clone()).await;
+    let dash_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(
+        (dash_cd.SkillId, dash_cd.Milliseconds),
+        (dash.SkillId, 3000)
+    );
+    client.expect(opcode::S_ACTION_STAGE).await;
+    client.expect(opcode::S_ACTION_END).await;
+    client.send(dash).await;
+    client.expect(opcode::S_CANNOT_START_SKILL).await;
+
     drop(client);
     server.await.unwrap();
 
@@ -426,6 +481,7 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
             "Behavior": {
                 "Aggressive": true,
                 "AggroRadius": 300.0,
+                "AlertRadius": 350.0,
                 "AttackRange": 250.0,
                 "AttackDamage": 99999,
                 "AttackCooldownMs": 500
@@ -447,8 +503,17 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     let wolf = client.receive::<S_SPAWN_NPC>().await;
     assert!(wolf.Aggressive);
 
-    // Simulation tick spots player, enters the combat state, marks aggro, attacks, and kills
-    // player.
+    // The first tick that spots the player turns the wolf toward it in the caution state (the
+    // `!` marker), even though the player already stands inside its aggro radius.
+    let turn = client.receive::<S_NPC_LOCATION>().await;
+    assert_eq!(turn.GameId, wolf.GameId);
+    let caution = client.receive::<S_NPC_STATUS>().await;
+    assert_eq!(
+        (caution.GameId, caution.Target != 0, caution.Status),
+        (wolf.GameId, true, 1)
+    );
+
+    // A later tick enters the combat state, marks aggro, attacks, and kills the player.
     let combat = client.receive::<S_NPC_STATUS>().await;
     assert_eq!(
         (combat.GameId, combat.Target != 0, combat.Status),

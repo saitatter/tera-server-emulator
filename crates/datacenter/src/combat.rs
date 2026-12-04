@@ -85,6 +85,10 @@ pub struct PlayerSkill {
     pub stamina_cost: Option<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub cooldown_ms: i32,
+    /// Authored `showCoolTime`: the cooldown the client displays for a skill without its own
+    /// `coolTime`, such as the first part of a chained dash whose follow-up holds the real one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub show_cooldown_ms: i32,
     #[serde(default = "default_one")]
     pub max_stacks: i32,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -307,6 +311,10 @@ fn default_respawn_ms() -> u64 {
     15_000
 }
 
+fn is_zero(value: &i32) -> bool {
+    *value == 0
+}
+
 fn default_attack_cooldown_ms() -> u64 {
     2_200
 }
@@ -394,6 +402,9 @@ pub struct NpcTemplate {
     pub hide_quest_id: i32,
     pub hide_quest_task_id: i32,
     pub hide_at_task_start: bool,
+    /// The NPC appears once its appear task is complete instead of when that task starts.
+    /// Objective markers use this window: they float over the next task's target.
+    pub appear_after_task: bool,
     pub behavior: NpcBehaviorRule,
     pub loot: Option<Vec<LootRule>>,
     /// Authored `Stat@atk`.
@@ -546,6 +557,7 @@ impl CombatCatalog {
                 hide_quest_id: 0,
                 hide_quest_task_id: 0,
                 hide_at_task_start: false,
+                appear_after_task: false,
                 behavior: rule.behavior.clone(),
                 loot: None,
                 attack: 0.0,
@@ -702,6 +714,7 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 hide_quest_id,
                 hide_quest_task_id,
                 hide_at_task_start,
+                appear_after_task: false,
                 behavior: NpcBehaviorRule::default(),
                 loot: None,
                 attack: float(14),
@@ -880,6 +893,8 @@ struct WorldNpcPhase {
     hide: Option<QuestPhaseRef>,
     #[serde(default)]
     hide_after_task: bool,
+    #[serde(default)]
+    appear_after_task: bool,
 }
 
 #[derive(Deserialize)]
@@ -943,6 +958,7 @@ impl CombatCatalog {
             if let Some(appear) = phase.appear {
                 npc.appear_quest_id = appear.quest_id;
                 npc.appear_quest_task_id = appear.task_id;
+                npc.appear_after_task = phase.appear_after_task && appear.task_id > 0;
             }
             if let Some(hide) = phase.hide {
                 npc.hide_quest_id = hide.quest_id;

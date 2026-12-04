@@ -314,7 +314,10 @@ fn is_npc_visible(template: &NpcTemplate, known: &HashMap<i32, &SavedQuest>) -> 
             return false;
         };
         let appeared = if template.appear_quest_task_id > 0 {
-            appear.completed || appear.step == 0 || appear.step >= template.appear_quest_task_id
+            appear.completed
+                || appear.step == 0
+                || appear.step > template.appear_quest_task_id
+                || (!template.appear_after_task && appear.step == template.appear_quest_task_id)
         } else {
             appear.completed
         };

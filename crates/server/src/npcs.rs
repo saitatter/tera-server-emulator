@@ -800,6 +800,71 @@ mod tests {
     use tokio::sync::mpsc;
 
     #[test]
+    fn objective_markers_appear_once_their_appear_task_is_complete() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::write(
+            root.join("npcs.tsv"),
+            "header
+9	205	730250	1	100	1	0	Marker
+9	206	31	1	100	1	0	Guide
+",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("spawns.tsv"),
+            "header
+5	9	205	0	0	0
+5	9	206	10	0	0
+",
+        )
+        .unwrap();
+        let overlay = root.join("content.json");
+        std::fs::write(
+            &overlay,
+            r#"{"npcPhases":[
+                {"npc":{"huntingZoneId":9,"templateId":205},"shapeId":730250,
+                 "appear":{"questId":700,"taskId":1},"hide":{"questId":700,"taskId":2},
+                 "hideAfterTask":true,"appearAfterTask":true},
+                {"npc":{"huntingZoneId":9,"templateId":206},"shapeId":31,
+                 "appear":{"questId":700,"taskId":1},"hide":{"questId":700,"taskId":2}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::from_cache(root).unwrap();
+        catalog.load_world_content(&overlay).unwrap();
+        let visible_at = |step| {
+            let quest = tera_database::SavedQuest {
+                id: 700,
+                step,
+                progress: 0,
+                target_count: 1,
+                completed: false,
+            };
+            let mut registry = NpcRegistry::default();
+            let mut visible = HashSet::new();
+            let result = registry.spawn_near(
+                WorldSpace::Shared(5),
+                &catalog,
+                [0.0; 3],
+                &mut visible,
+                &HashMap::from([(700, &quest)]),
+            );
+            let mut templates: Vec<_> = result
+                .spawned
+                .iter()
+                .map(|spawn| spawn.npc.template_id)
+                .collect();
+            templates.sort_unstable();
+            templates
+        };
+        // The marker floats over task 2's target only; the plain phase keeps task 1.
+        assert_eq!(visible_at(1), [206]);
+        assert_eq!(visible_at(2), [205]);
+        assert_eq!(visible_at(3), Vec::<u32>::new());
+    }
+
+    #[test]
     fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();

@@ -444,11 +444,16 @@ fn import_phases(
                     phase[name] = json!({"questId": quest, "taskId": task});
                 }
             }
-            // Objective markers (race `marker`) float over their task's targets, so they stay
-            // through the hide task: the official client shows the Tiaran's Root marker while
-            // that root is the open objective.
-            if inclusive || row.attribute("race") == Some("marker") && hide.1 > 0 {
+            // Objective markers (race `marker`) float over the target of the task after their
+            // appear task and stay through the hide task. Marker 599:205 has the window 1..2
+            // and Tiaran's Root is the objective of 59901 task 2; 599:196 (2..3) and 599:197
+            // (8..9) likewise mark the work objects of 59902 tasks 3 and 9.
+            let marker = row.attribute("race") == Some("marker") && hide.1 > 0;
+            if inclusive || marker {
                 phase["hideAfterTask"] = json!(true);
+            }
+            if marker && !inclusive && appear.1 > 0 {
+                phase["appearAfterTask"] = json!(true);
             }
             phases.insert(key, phase);
             report.added_npc_phases += 1;

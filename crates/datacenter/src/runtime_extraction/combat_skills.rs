@@ -252,14 +252,14 @@ pub(super) fn read_stages(
             } else {
                 clip.map_or(0.0, |clip| clip.distance)
             };
-            if seq_ms > 0 || distance.abs() > 0.01 {
-                animations.push(SkillAnimSeq {
-                    duration_ms: round_ms(seq_ms as f32 / rate).clamp(0, 10_000) as u32,
-                    xy_rate: finite(xy_rate, 1.0),
-                    z_rate: finite(z_rate, 1.0),
-                    distance: finite(distance, 0.0).clamp(-1000.0, 1000.0),
-                });
-            }
+            // Keep one entry per authored sequence: the client pairs the `S_ACTION_STAGE`
+            // sequences with its own, and a shorter list crashed it on the Brawler's 20110.
+            animations.push(SkillAnimSeq {
+                duration_ms: round_ms(seq_ms as f32 / rate).clamp(0, 10_000) as u32,
+                xy_rate: finite(xy_rate, 1.0),
+                z_rate: finite(z_rate, 1.0),
+                distance: finite(distance, 0.0).clamp(-1000.0, 1000.0),
+            });
         }
         let raw_ms = if sum_explicit > 0 {
             sum_explicit

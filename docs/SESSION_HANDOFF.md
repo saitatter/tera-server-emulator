@@ -4,7 +4,7 @@
 
 The user reported five desktop problems with a new Brawler. [Protocol](PROTOCOL.md#change-skills-chain-cooldowns-lobby-item-level-caution-and-marker-windows-2026-12-04)
 
-- **Counter I crashed the client.** `20100` is a `change` skill without stages that redirects to `20110`. Rust played `20100` itself. It now plays the redirect skill. No packet trace of the crash exists, so the fix rests on the DataCenter definition. Retest with `TERA_PACKET_TRACE_PATH` set if the crash remains.
+- **Counter I crashed the client.** The first fix (playing the redirect of the `change` skill `20100`) did not help. A packet trace showed that the client sends `C_PRESS_SKILL` for `20110` itself and exits on our `S_ACTION_STAGE`, which carried one animation sequence while the client's stage has two (start and guard loop). The extractor dropped looping sequences. It now keeps every sequence, and the local catalog was rebuilt (previous: `data/game_data.v13b-backup`). The server-side redirect stays for clients that send `20100`. Desktop retest pending.
 - **Quick Dash could be repeated.** `400100` only has `showCoolTime=8000`, and its follow-up `400130` holds the real 8 s cooldown. The catalog gains `ShowCooldownMs` for such chain openers. The local `data/game_data` was rebuilt with only that change, and the previous catalog is `data/game_data.v13a-backup`.
 - **Character select showed no item level.** `S_GET_USER_LIST` now fills `ItemLevel`.
 - **No `!` over monsters.** Aggressive NPCs now pass through caution before combat, as in the historical peace state.

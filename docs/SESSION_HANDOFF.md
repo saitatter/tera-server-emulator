@@ -1,5 +1,9 @@
 # Session Handoff
 
+## Argon Predator rendering experiment (2026-12-04)
+
+The fourth desktop report says the Argon Predator disappears completely, with no nameplate or effects, right after it spawns. The trace shows one `S_SPAWN_NPC`, no despawn, continuous movement toward the player and accepted hits. The client therefore removes or hides an entity it still accepts damage for. Its spawn fields match other NPCs. The boss gets `S_NPC_LOCATION`, `S_NPC_STATUS` 2 and `S_NPC_TARGET_USER` within 4 ms of its spawn because its perception radius covers the player. `TERA_DEBUG_PASSIVE_NPCS=828:5000` keeps it idle so the next desktop run can tell whether the spawn or the immediate engagement hides it. [Passive NPCs](PROFILING.md#passive-npcs-for-rendering-checks)
+
 ## Root motion aimed at the target and boss gauge fields (2026-12-04)
 
 The third trace showed the long jump `1109` carrying the Argon Predator 700 units past the player, then walking back, which looked like the boss vanishing or rendering far away. Forward NPC root motion now stops 40 units short of the target, the shortened distance is sent to the client, and each stage starts where the previous one ended. `S_BOSS_GAGE_INFO` now carries the HP change and the final byte 1, as in the TW sender. GF `BossGage` lacks the historical `layer=10` for this boss, so the segmented bar may not be available in GF. [Protocol](PROTOCOL.md#boss-gauge-root-motion-and-npc-hit-areas-2026-12-04)

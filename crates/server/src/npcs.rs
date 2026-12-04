@@ -30,6 +30,24 @@ const MANA_POTION_ID: u32 = 6551;
 const AOI_RADIUS_SQ: f32 = 1_200.0 * 1_200.0;
 const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
 const NPC_STATUS_COMBAT: i32 = 2;
+/// NPC templates listed in `TERA_DEBUG_PASSIVE_NPCS` (`zone:template,...`) never acquire a
+/// target by perception, so a desktop session can observe them idle.
+fn debug_passive(key: QuestNpc) -> bool {
+    static PASSIVE: std::sync::OnceLock<HashSet<(u16, u32)>> = std::sync::OnceLock::new();
+    PASSIVE
+        .get_or_init(|| {
+            std::env::var("TERA_DEBUG_PASSIVE_NPCS")
+                .unwrap_or_default()
+                .split(',')
+                .filter_map(|entry| {
+                    let (zone, template) = entry.trim().split_once(':')?;
+                    Some((zone.parse().ok()?, template.parse().ok()?))
+                })
+                .collect()
+        })
+        .contains(&(key.hunting_zone_id, key.template_id))
+}
+
 /// Gap left between an NPC and its target when root motion is shortened to reach it.
 const ROOT_MOTION_STOP_SHORT: f32 = 40.0;
 const NPC_RUN_SPEED: i16 = 160;
@@ -1055,6 +1073,7 @@ impl NpcRegistry {
             // Alert & aggressive perception when idle.
             let perception = tera_profile::scope!("npc.tick.npcs.perception");
             if npc.aggro_target.is_none()
+                && !debug_passive(npc.template.key)
                 && ((!npc.passive && npc.can_be_attacked())
                     || npc.template.behavior.passive_caution)
             {

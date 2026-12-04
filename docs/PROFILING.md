@@ -48,3 +48,7 @@ cargo run -p tera-launcher -- --client <path-to-TERA.exe>
 ```
 
 The server writes one TSV line per frame: milliseconds since start, connection number, direction (`C` from the client, `S` from the server), canonical opcode name, frame length and the payload in hex. The trace is a full session capture, so it stays in the gitignored `data/` directory. Use it to see what the client received when a desktop report says something appeared, vanished or showed the wrong value.
+
+## Passive NPCs for rendering checks
+
+`TERA_DEBUG_PASSIVE_NPCS` lists NPC templates as `zone:template` pairs separated by commas, for example `828:5000`. Listed NPCs never acquire a target by perception, so they stay idle until attacked. Use it with the packet trace to separate spawn problems from combat problems: an NPC that vanishes while idle points at its spawn data, one that vanishes only when it engages points at the combat packets.

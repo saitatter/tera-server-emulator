@@ -862,13 +862,14 @@ async fn moving_cancels_work_object_preparation() {
     client.expect(opcode::S_PREPARE_WORKOBJECT).await;
     client.expect(opcode::S_SOCIAL).await;
 
-    // Stepping 60 units away interrupts the 10 s preparation at once.
+    // The client reports the start of a walk from the current spot toward a distant
+    // destination; that alone interrupts the 10 s preparation.
     client
         .send(C_PLAYER_LOCATION {
-            X: 16320.0,
+            X: 16262.0,
             Y: 1253.0,
             Z: -4410.0,
-            DestX: 16320.0,
+            DestX: 16420.0,
             DestY: 1253.0,
             DestZ: -4410.0,
             ..Default::default()

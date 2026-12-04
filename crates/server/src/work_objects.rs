@@ -377,12 +377,19 @@ fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u
 
 /// Cancels a preparation when the user moves, like the historical
 /// `User::CancelPreparingWorkObject`: the object returns to ready and the social stops.
-pub fn on_movement(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+/// `destination` is the movement target of the location report: the client reports the start of
+/// a walk with its current position and a distant destination, so both are checked.
+pub fn on_movement(visit: &mut Visit, destination: [f32; 3]) -> io::Result<Vec<Vec<u8>>> {
     let (_, xyz) = visit.location();
-    let moved = visit.work_objects.active.as_ref().is_some_and(|active| {
-        let [dx, dy, dz] = std::array::from_fn(|i| active.origin[i] - xyz[i]);
+    let away = |origin: [f32; 3], point: [f32; 3]| {
+        let [dx, dy, dz] = std::array::from_fn(|i| origin[i] - point[i]);
         dx * dx + dy * dy + dz * dz > PREPARE_MOVE_TOLERANCE * PREPARE_MOVE_TOLERANCE
-    });
+    };
+    let moved = visit
+        .work_objects
+        .active
+        .as_ref()
+        .is_some_and(|active| away(active.origin, xyz) || away(active.origin, destination));
     if !moved {
         return Ok(Vec::new());
     }

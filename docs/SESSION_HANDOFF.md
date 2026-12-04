@@ -2,7 +2,9 @@
 
 ## Moving cancels work object preparation (2026-12-04)
 
-The desktop could keep walking while preparing Tiaran's Root and the interaction still completed. The historical server has `User::CancelPreparingWorkObject`, which calls `WorkObject::CancelPrepare` and `OnFailStartWork` to return the object to ready. Moving more than 10 units from the starting point now ends the preparation with a failed `S_PREPARE_DONE_WORKOBJECT`, sets the object back to ready (state 2) and cancels the social. A headless test covers it.
+The desktop could keep walking while preparing Tiaran's Root and the interaction still completed. The historical server has `User::CancelPreparingWorkObject`, which calls `WorkObject::CancelPrepare` and `OnFailStartWork` to return the object to ready. Moving more than 10 units from the starting point, or reporting a walk toward a destination more than 10 units away, now ends the preparation with a failed `S_PREPARE_DONE_WORKOBJECT`, sets the object back to ready (state 2) and cancels the social. A headless test covers it. The first desktop run showed why the destination matters: the client reports the start of a walk with an unchanged position, and its next report arrives about 550 ms later, after a 1 s preparation can already have finished.
+
+A live Frida probe confirmed that the client's quest gate for Tiaran's Root returns active at task 2 and its interaction volume turns interactable in range. In TW, `S_QUEST_INFO` dialog entries come from the task's NPC targets looked up in the NPC spawn table, so they do not mark work objects; the yellow arrow is drawn by the client.
 
 Tiaran's Root still has no collision on the desktop. The client builds a type 6 cylinder (radius 200 for this shape) for every work object, but whether that shape blocks movement is still unknown; the live probe should check it.
 

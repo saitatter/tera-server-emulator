@@ -71,6 +71,12 @@ impl ItemUseEffect {
 
 pub(crate) const ITEM_METADATA_FILE: &str = "item_metadata.json";
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct ItemMixTiming {
+    pub duration_ms: u32,
+    pub social: u32,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 pub struct ItemCatalog {
     #[serde(skip)]
@@ -81,6 +87,10 @@ pub struct ItemCatalog {
     pub(crate) categories: HashMap<u32, String>,
     #[serde(serialize_with = "serialize_ordered")]
     pub(crate) cooldowns: HashMap<u32, i32>,
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) cooldown_groups: HashMap<u32, u32>,
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) mix_timing: HashMap<u32, ItemMixTiming>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
 }
@@ -118,6 +128,8 @@ impl ItemCatalog {
                 .filter(|row| row.cool_time_sec > 0)
                 .map(|row| (row.item_id, row.cool_time_sec))
                 .collect(),
+            cooldown_groups: HashMap::new(),
+            mix_timing: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -141,7 +153,15 @@ impl ItemCatalog {
     }
 
     pub fn cooldown_sec(&self, template: u32) -> i32 {
-        self.cooldowns.get(&template).copied().unwrap_or(10)
+        self.cooldowns.get(&template).copied().unwrap_or_default()
+    }
+
+    pub fn cooldown_group(&self, template: u32) -> Option<u32> {
+        self.cooldown_groups.get(&template).copied()
+    }
+
+    pub fn mix_timing(&self, template: u32) -> Option<ItemMixTiming> {
+        self.mix_timing.get(&template).copied()
     }
 
     /// HP, MP and abnormality effect of using `template`, from its linked skill.

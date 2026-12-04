@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::{NpcStatus, Online, SpawnedNpc, dist_sq_2d, dist_sq_3d, heading_toward};
+use std::time::{Duration, Instant};
+use tera_protocol::{
+    packets::{S_NPC_LOCATION, S_SOCIAL},
+    wire::Packet,
+};
+
+const NPC_RUN_SPEED: i16 = 160;
+/// `S_NPC_LOCATION` movement types used by the historical server: every walk, chase or
+/// return step is 0 and a stop or turn in place is 7. Type 2 is never sent for NPCs.
+const NPC_MOVE_WALK: i32 = 0;
+const NPC_MOVE_STOP: i32 = 7;
+const NPC_PATROL_SPEED: i16 = 60;
+const NPC_PATROL_PAUSE: Duration = Duration::from_secs(5);
+
+fn distance_per_tick(speed: i16) -> f32 {
+    f32::from(speed) * (crate::NPC_TICK_MS as f32 / 1_000.0)
+}
+
+impl SpawnedNpc {
+    fn has_viewer(&self, online: &Online) -> bool {
+        online.players.values().any(|player| {
+            self.space.contains_player(player.id, player.zone)
+                && player.visible_npcs.contains(&self.game_id)
+        })
+    }
+
+    pub(super) fn walk_speed(&self) -> i16 {
+        match self.template.walk_speed {
+            1.. => self.template.walk_speed,
+            _ => NPC_PATROL_SPEED,
+        }
+    }
+
+    pub(super) fn run_speed(&self) -> i16 {
+        match self.template.run_speed {
+            1.. => self.template.run_speed,
+            _ => NPC_RUN_SPEED,
+        }
+    }
+
+    fn send_location(&self, online: &Online, from: [f32; 3], speed: i16, move_type: i32) {
+        if let Ok(frame) = (S_NPC_LOCATION {
+            GameId: self.game_id,
+            X: from[0],
+            Y: from[1],
+            Z: from[2],
+            Heading: self.heading,
+            Speed: speed,
+            DestX: self.xyz[0],
+            DestY: self.xyz[1],
+            DestZ: self.xyz[2],
+            MoveType: move_type,
+        })
+        .encode()
+        {
+            self.broadcast(online, &frame);
+        }
+    }
+
+    pub(super) fn turn(&mut self, online: &Online, heading: i16) {
+        if self.heading != heading {
+            self.heading = heading;
+            self.send_location(online, self.xyz, self.walk_speed(), NPC_MOVE_STOP);
+        }
+    }
+
+    /// One run step toward the spawn point; on arrival the NPC faces its spawn heading and
+    /// returns to peace.
+    pub(super) fn step_home(&mut self, online: &Online) {
+        let from = self.xyz;
+        let remaining = dist_sq_3d(from, self.spawn_xyz).sqrt();
+        let speed = self.run_speed();
+        let step = distance_per_tick(speed);
+        let arrived = remaining <= step;
+        self.xyz = if arrived {
+            self.spawn_xyz
+        } else {
+            let ratio = step / remaining;
+            std::array::from_fn(|i| from[i] + (self.spawn_xyz[i] - from[i]) * ratio)
+        };
+        self.heading = if arrived {
+            self.spawn_heading
+        } else {
+            heading_toward(from, self.spawn_xyz)
+        };
+        let move_type = if arrived {
+            NPC_MOVE_STOP
+        } else {
+            NPC_MOVE_WALK
+        };
+        self.send_location(online, from, speed, move_type);
+        if arrived {
+            self.returning = false;
+            self.broadcast_status(online, NpcStatus::Peace, 0);
+        }
+    }
+
+    /// Peace-state behaviour: the historical `RandomMove` when the AI defines one, otherwise
+    /// the authored patrol route.
+    pub(super) fn idle(&mut self, online: &Online, now: Instant) {
+        if self.template.behavior.random_move.is_some() {
+            self.wander(online, now);
+        } else {
+            self.patrol(online, now);
+        }
+    }
+
+    fn wander(&mut self, online: &Online, now: Instant) {
+        use crate::damage::Roll;
+        let Some(spec) = self.template.behavior.random_move.clone() else {
+            return;
+        };
+        if !self.has_viewer(online) {
+            return;
+        }
+        if let Some(target) = self.wander_target {
+            let from = self.xyz;
+            let distance = dist_sq_2d(from, target).sqrt();
+            let speed = self.walk_speed();
+            let step = distance_per_tick(speed);
+            if distance <= step {
+                self.wander_target = None;
+            }
+            if distance <= 0.01 {
+                return;
+            }
+            self.xyz = if distance <= step {
+                target
+            } else {
+                let fraction = step / distance;
+                std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
+            };
+            self.heading = heading_toward(from, target);
+            self.send_location(online, from, speed, NPC_MOVE_WALK);
+            return;
+        }
+        let interval = Duration::from_millis(spec.check_interval_ms.max(500));
+        let due = *self.next_patrol_at.get_or_insert(now + interval);
+        if now < due {
+            return;
+        }
+        self.next_patrol_at = Some(now + interval);
+        let rng = &mut self.wander_rng;
+        if rng.unit() < f64::from(spec.move_probability) {
+            let span = (spec.max_distance - spec.min_distance).max(0.0);
+            let step = spec.min_distance + span * rng.unit() as f32;
+            let angle = rng.unit() as f32 * std::f32::consts::TAU;
+            let mut target = [
+                self.xyz[0] + step * angle.cos(),
+                self.xyz[1] + step * angle.sin(),
+                self.xyz[2],
+            ];
+            // Stay inside the move radius around the spawn point.
+            let radius = spec.radius.max(0.0);
+            let from_spawn = dist_sq_2d(target, self.spawn_xyz).sqrt();
+            if from_spawn > radius && from_spawn > 0.0 {
+                let scale = radius / from_spawn;
+                target = [
+                    self.spawn_xyz[0] + (target[0] - self.spawn_xyz[0]) * scale,
+                    self.spawn_xyz[1] + (target[1] - self.spawn_xyz[1]) * scale,
+                    self.xyz[2],
+                ];
+            }
+            self.wander_target = Some(target);
+        } else if !spec.socials.is_empty() && rng.unit() < f64::from(spec.social_probability) {
+            let social = spec.socials[rng.between(0, spec.socials.len() as i32 - 1) as usize];
+            if let Ok(frame) = (S_SOCIAL {
+                Target: self.game_id,
+                Animation: social,
+                ..Default::default()
+            })
+            .encode()
+            {
+                self.broadcast(online, &frame);
+            }
+        }
+    }
+
+    fn patrol(&mut self, online: &Online, now: Instant) {
+        let Some(&target) = self.patrol_points.get(self.patrol_index) else {
+            return;
+        };
+        let allowed_at = *self.next_patrol_at.get_or_insert(now + NPC_PATROL_PAUSE);
+        if now < allowed_at {
+            return;
+        }
+        if !self.has_viewer(online) {
+            return;
+        }
+        let from = self.xyz;
+        let distance = dist_sq_3d(from, target).sqrt();
+        let speed = self.walk_speed();
+        let step = distance_per_tick(speed);
+        if distance <= step {
+            self.patrol_index = (self.patrol_index + 1) % self.patrol_points.len();
+            self.next_patrol_at = Some(now + NPC_PATROL_PAUSE);
+        }
+        if distance <= 0.01 {
+            return;
+        }
+        self.xyz = if distance <= step {
+            target
+        } else {
+            let fraction = step / distance;
+            std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
+        };
+        self.heading = heading_toward(from, target);
+        self.send_location(online, from, speed, NPC_MOVE_WALK);
+    }
+
+    pub(super) fn chase(&mut self, online: &Online, target_xyz: [f32; 3], attack_range: f32) {
+        // Without terrain data, keep the NPC at its current elevation while chasing.
+        let from = self.xyz;
+        let horizontal = dist_sq_2d(from, target_xyz).sqrt();
+        if horizontal <= 1.0 {
+            return;
+        }
+        let speed = self.run_speed();
+        let step = distance_per_tick(speed).min((horizontal - attack_range * 0.85).max(1.0));
+        let ratio = step / horizontal;
+        self.xyz = [
+            from[0] + (target_xyz[0] - from[0]) * ratio,
+            from[1] + (target_xyz[1] - from[1]) * ratio,
+            from[2],
+        ];
+        self.send_location(online, from, speed, NPC_MOVE_WALK);
+    }
+}

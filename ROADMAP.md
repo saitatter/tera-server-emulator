@@ -175,6 +175,9 @@ The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes 
 - [x] Read GF normal and class-filtered quest payouts. Support configured XP requirements, party credit, per-template loot and pickup reservations.
 - [x] Provide configurable gathering, crafting, NPC merchant transactions, companion registration and summon state, revive destinations, upgrades, a personal vault and broker settlement.
 - [x] Start Stepstone quest `59906` on private instance entry, evaluate its movement territory, and restore the active phase on reconnect. Run the Argon wave and boss phases, then handle the movie acknowledgement and final return.
+- [x] Apply authored NPC hit timings and areas independently. Limit NPC combat and movement replication to viewers and activate the configured `59906` actor waves and delayed boss by saved task.
+- [x] Use catalog movement speeds, shared consumable cooldown groups and item-mix timing. Correct the GF damage meter death/revive and abnormality layouts.
+- [ ] Confirm the private encounter spawn, announcement and despawn on GF desktop. Verify the boss stack counter, item-mix contract exchange and client kill-marker refresh.
 - [ ] Observe the Shadetree objective, NPC alert and aggro indicator, and boss scene on GF desktop. Verify the optional encounter device event and other cinematic details against the client.
 - [x] Import untimed item deliveries and apply their inventory changes with quest progression. Verify `59911` task 6 at the native NPC in Velika and persist both riding books from the payout through encrypted loopback.
 - [ ] **Quest event coverage.** Dispatch supported movement, movie, teleport, item-use, and delivery tasks by type. Preserve unknown objectives for investigation, and persist quest transitions with their required effects. Verify the continuous route through the later Stepstone quests to Velika, including the `59911` movie and Pegasus travel.

@@ -12,10 +12,8 @@ use crate::{
     persistence::{Database, with_database},
     quests::journal,
     social::system_chat,
-    world::Visit,
+    world::{ItemCooldown, Visit},
 };
-
-const NEEDLE_AND_THREAD: u32 = 81252;
 
 pub(crate) struct PendingRecipe {
     item: u32,
@@ -76,7 +74,11 @@ pub async fn use_configured_item(
             .await
             .map(Some);
     }
-    if !visit.item_ready(item) {
+    let cooldown_key = catalog
+        .items
+        .cooldown_group(item)
+        .map_or(ItemCooldown::Item(item), ItemCooldown::Group);
+    if !visit.item_ready(cooldown_key) {
         return Ok(Some(Vec::new()));
     }
     // The linked common skill's `HpDiff`, `MpDiff` and abnormalities define the effect.
@@ -95,19 +97,21 @@ pub async fn use_configured_item(
         return Ok(Some(Vec::new()));
     }
     let cooldown = catalog.items.cooldown_sec(item);
-    visit.start_item_cooldown(item, Duration::from_secs(cooldown as u64));
     let mut frames = visit.apply_vitals(vitals)?;
     for &abnormality in &effect.abnormalities {
         let duration = catalog.abnormality_duration(abnormality).unwrap_or(10_000);
         frames.extend(visit.apply_abnormality(abnormality, duration)?);
     }
-    frames.push(
-        S_START_COOLTIME_ITEM {
-            ItemId: item,
-            Cooldown: cooldown,
-        }
-        .encode()?,
-    );
+    if cooldown > 0 {
+        visit.start_item_cooldown(cooldown_key, Duration::from_secs(cooldown as u64));
+        frames.push(
+            S_START_COOLTIME_ITEM {
+                ItemId: item,
+                Cooldown: cooldown,
+            }
+            .encode()?,
+        );
+    }
     frames.extend(inventory::initial(db, catalog, visit).await?);
     Ok(Some(frames))
 }
@@ -161,10 +165,10 @@ async fn try_use_quest_item(
                 };
                 let (duration, motion) = if task.item_use_duration_ms > 0 {
                     (task.item_use_duration_ms, task.item_use_social)
-                } else if (row.id, row.step, item_id) == (59902, 7, NEEDLE_AND_THREAD) {
-                    (5_000, 37)
                 } else {
-                    (0, 0)
+                    cat.items
+                        .mix_timing(item_id)
+                        .map_or((0, 0), |timing| (timing.duration_ms, timing.social))
                 };
                 if duration > 0 && finishing.is_none() {
                     if recipe_pending {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs, io,
     path::Path,
 };
@@ -26,6 +26,7 @@ pub struct RuntimeCatalog {
     pub items: ItemCatalog,
     pub combat: CombatCatalog,
     quests: HashMap<i32, JournalQuest>,
+    encounters: HashMap<i32, BTreeMap<(i32, i32), Vec<EncounterSpawn>>>,
     work_objects: HashMap<i32, QuestWorkObject>,
     quest_collections: HashMap<i32, Vec<QuestPosition>>,
     quests_by_territory: HashMap<i32, Vec<i32>>,
@@ -183,6 +184,15 @@ pub struct QuestPosition {
     pub x: f32,
     pub y: f32,
     pub z: f32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct EncounterSpawn {
+    pub npc: QuestNpc,
+    pub position: QuestPosition,
+    pub heading: i16,
+    pub delay_ms: u32,
+    pub boss: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -635,6 +645,20 @@ pub(crate) struct SkillGrant {
 }
 
 impl RuntimeCatalog {
+    pub fn encounter_zones(&self) -> impl Iterator<Item = i32> + '_ {
+        self.encounters.keys().copied()
+    }
+
+    pub fn encounter_stages(
+        &self,
+        zone: i32,
+    ) -> impl Iterator<Item = ((i32, i32), &[EncounterSpawn])> {
+        self.encounters
+            .get(&zone)
+            .into_iter()
+            .flat_map(|stages| stages.iter().map(|(&key, rows)| (key, rows.as_slice())))
+    }
+
     /// Loads a generated runtime catalog for the server. The directory must carry a manifest of
     /// the current catalog format, so an outdated cache fails at startup instead of silently
     /// dropping fields such as skill stamina costs.
@@ -712,6 +736,7 @@ impl RuntimeCatalog {
             items: ItemCatalog::from_cache(directory)?,
             combat: CombatCatalog::from_cache(directory)?,
             quests,
+            encounters: HashMap::new(),
             work_objects,
             quest_collections,
             quests_by_territory,
@@ -944,6 +969,20 @@ impl RuntimeCatalog {
             destination: Option<WorldPos>,
             #[serde(default)]
             arrival_heading: Option<i16>,
+            #[serde(default)]
+            encounter_spawns: Vec<WorldEncounterSpawn>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WorldEncounterSpawn {
+            npc: WorldNpcRef,
+            position: WorldPos,
+            #[serde(default)]
+            heading: i16,
+            #[serde(default)]
+            delay_ms: u32,
+            #[serde(default)]
+            boss: bool,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -1094,6 +1133,37 @@ impl RuntimeCatalog {
                 let Some(task) = quest.tasks.iter_mut().find(|t| t.id == stage.task_id) else {
                     continue;
                 };
+                for spawn in stage.encounter_spawns {
+                    let npc = QuestNpc {
+                        hunting_zone_id: spawn.npc.hunting_zone_id,
+                        template_id: spawn.npc.template_id,
+                    };
+                    let position = QuestPosition {
+                        zone_id: spawn.position.zone_id,
+                        x: spawn.position.x,
+                        y: spawn.position.y,
+                        z: spawn.position.z,
+                    };
+                    if self.combat.npc(npc).is_none() {
+                        continue;
+                    }
+                    let entries = self
+                        .encounters
+                        .entry(position.zone_id)
+                        .or_default()
+                        .entry((instance.quest_id, stage.task_id))
+                        .or_default();
+                    let spawn = EncounterSpawn {
+                        npc,
+                        position,
+                        heading: spawn.heading,
+                        delay_ms: spawn.delay_ms,
+                        boss: spawn.boss,
+                    };
+                    if !entries.contains(&spawn) {
+                        entries.push(spawn);
+                    }
+                }
                 if let Some(area) = stage.area {
                     let territory_id = area.territory_id;
                     task.kind = 8;

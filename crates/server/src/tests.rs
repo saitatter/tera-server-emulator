@@ -64,10 +64,18 @@ impl TestClient {
         client
             .write(frame(opcode::C_LOGIN_ARBITER, &login).unwrap())
             .await;
-        client.expect(opcode::S_LOADING_SCREEN_CONTROL_INFO).await;
-        client.expect(opcode::S_REMAIN_PLAY_TIME).await;
-        client.expect(opcode::S_LOGIN_ARBITER).await;
-        client.expect(opcode::S_LOGIN_ACCOUNT_INFO).await;
+        assert_eq!(
+            client.receive::<S_LOADING_SCREEN_CONTROL_INFO>().await.Unk1,
+            0
+        );
+        let playtime = client.receive::<S_REMAIN_PLAY_TIME>().await;
+        assert_eq!((playtime.Type, playtime.Seconds), (6, 0));
+        assert!(client.receive::<S_LOGIN_ARBITER>().await.Passed);
+        let account_info = client.receive::<S_LOGIN_ACCOUNT_INFO>().await;
+        assert_eq!(
+            (account_info.Unk1, account_info.ServerName.as_str()),
+            (1, "Test")
+        );
 
         client
             .write(frame(opcode::C_SELECT_USER, &id.to_le_bytes()).unwrap())

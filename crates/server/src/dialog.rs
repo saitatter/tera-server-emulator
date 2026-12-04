@@ -333,6 +333,7 @@ pub async fn sync_world_npcs(
     let (zone, origin) = visit.location();
     let space = visit.world_space();
     if catalog.combat.spawns(zone).is_empty()
+        && catalog.encounter_stages(zone).next().is_none()
         && visit.visible_npcs.is_empty()
         && !npcs.lock().unwrap().has_work_npcs(space)
     {
@@ -344,13 +345,13 @@ pub async fn sync_world_npcs(
     })
     .await?;
     let known: HashMap<i32, &SavedQuest> = rows.iter().map(|row| (row.id, row)).collect();
-    let (newly_visible, despawned) =
+    let visibility =
         npcs.lock()
             .unwrap()
             .spawn_near(space, &catalog, origin, &mut visit.visible_npcs, &known);
-    if !despawned.is_empty() {
-        visit.revoke_hidden_npcs();
-    }
+    visit.encounter_deadline = visibility.next_encounter_spawn;
+    visit.revoke_hidden_npcs();
+    let (newly_visible, despawned) = (visibility.spawned, visibility.despawned);
     let mut frames = Vec::with_capacity(newly_visible.len() + despawned.len());
     for (game_id, [x, y, z]) in despawned {
         visit

@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::{
     Document, Element, ItemCatalog,
     cache::ShopCatalogItem,
-    items::{EquipmentCombatStats, EquipmentStats},
+    items::{EquipmentCombatStats, EquipmentStats, ItemMixTiming},
 };
 
 use super::{Attributes, fields, rows, sheets};
@@ -27,6 +27,16 @@ fn read_items(
     mut visit: impl FnMut(u32, &Attributes, Option<EquipmentStats>),
 ) -> io::Result<()> {
     let mut templates = HashMap::new();
+    let mut mixes = HashMap::new();
+    rows(doc, "ItemMixData", |row| {
+        let id = row.number("itemMixId");
+        if id > 0 {
+            mixes.entry(id).or_insert(ItemMixTiming {
+                duration_ms: row.number("progressTime").saturating_mul(1_000),
+                social: row.number("progressSocial"),
+            });
+        }
+    })?;
     rows(doc, "EquipmentData", |row| {
         let id = row.number("equipmentId");
         if id > 0 {
@@ -50,9 +60,16 @@ fn read_items(
         if id == 0 {
             return;
         }
-        let cooldown = row.number("coolTime") as i32;
+        let cooldown = row.integer("coolTime", 0).max(0);
         if cooldown > 0 {
             items.cooldowns.entry(id).or_insert(cooldown);
+        }
+        let group = row.number("coolTimeGroup");
+        if group > 0 {
+            items.cooldown_groups.entry(id).or_insert(group);
+        }
+        if let Some(timing) = mixes.get(&row.number("itemMixId")) {
+            items.mix_timing.entry(id).or_insert(*timing);
         }
         let category = row.text("category");
         if !category.is_empty() {

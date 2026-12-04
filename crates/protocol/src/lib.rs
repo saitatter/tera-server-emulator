@@ -26,8 +26,8 @@ pub mod packets {
     }
 
     #[test]
-    fn csharp_schema_vectors() {
-        // Each C# packet contributes its default and populated encoding in opcode order.
+    fn schema_vectors() {
+        // The golden vectors pair a default and a populated encoding in opcode order.
         for (i, line) in include_str!("../tests/schema-vectors.hex")
             .lines()
             .enumerate()

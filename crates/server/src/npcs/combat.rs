@@ -1,0 +1,672 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::{
+    ImpactDeadline, NpcRegistry, Online, Players, ROOT_MOTION_STOP_SHORT, SpawnedNpc,
+    broadcast_space, dist_sq_3d, game_id,
+};
+use crate::fallbacks::{Fallback, NpcReason, Usage};
+use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    f32::consts::PI,
+    time::{Duration, Instant},
+};
+use tera_datacenter::{NpcAttackSkill, SkillArea};
+use tera_protocol::{packets::*, wire::Packet};
+
+pub struct ActiveNpcAttack {
+    pub target_id: i32,
+    pub skill_id: u64,
+    pub action_id: u32,
+    pub hit_range: f32,
+    /// NPC `Stat@atk` and level.
+    pub attacker: crate::damage::Attacker,
+    /// Latest first so the next impact can be removed before it is resolved.
+    pub(super) impacts: Vec<NpcImpact>,
+    pub ends_at: Instant,
+    /// Position after the skill's root motion (`AnimationData`), applied when the action ends.
+    pub end_xyz: [f32; 3],
+    pub start_xyz: [f32; 3],
+    pub heading: i16,
+    /// Stage boundaries and the root-motion distance covered at each, starting at (start, 0).
+    pub motion: Vec<(Instant, f32)>,
+    /// Stages after the first, as (stage index, start time, animation), latest first.
+    pub later_stages: Vec<(u32, Instant, Vec<ActionStageAnimSeq>)>,
+    pub target_xyz: [f32; 3],
+}
+
+pub(super) struct NpcImpact {
+    pub(super) at: Instant,
+    pub(super) damage: i64,
+    pub(super) power: f64,
+    pub(super) areas: Vec<SkillArea>,
+}
+
+/// Wire form of authored animation sequences; empty when the stage has no root motion.
+fn wire_anim_seq(seqs: &[tera_datacenter::SkillAnimSeq]) -> Vec<ActionStageAnimSeq> {
+    if !seqs.iter().any(|seq| seq.distance.abs() > 0.01) {
+        return Vec::new();
+    }
+    seqs.iter()
+        .map(|seq| ActionStageAnimSeq {
+            Duration: seq.duration_ms,
+            XyRate: seq.xy_rate,
+            ZRate: seq.z_rate,
+            Distance: seq.distance,
+        })
+        .collect()
+}
+
+/// Unit radius added to authored areas for the target's body.
+const TARGET_BODY_RADIUS: f32 = 40.0;
+
+impl ActiveNpcAttack {
+    /// NPC position at `at`: the travelled distance grows linearly within each stage
+    /// (`motion` holds the stage boundaries and the distance covered by then).
+    fn position_at(&self, at: Instant) -> [f32; 3] {
+        let mut travelled = 0.0;
+        for pair in self.motion.windows(2) {
+            let ((from_at, from), (to_at, to)) = (pair[0], pair[1]);
+            if at >= to_at {
+                travelled = to;
+                continue;
+            }
+            if at > from_at {
+                let span = to_at.duration_since(from_at).as_secs_f32();
+                let part = at.duration_since(from_at).as_secs_f32() / span.max(0.001);
+                travelled = from + (to - from) * part;
+            }
+            break;
+        }
+        let rad = f32::from(self.heading) * (PI / 32_768.0);
+        [
+            self.start_xyz[0] + rad.cos() * travelled,
+            self.start_xyz[1] + rad.sin() * travelled,
+            self.start_xyz[2],
+        ]
+    }
+
+    /// Whether `target` stands inside any authored area at the impact time.
+    fn reaches(&self, impact: &NpcImpact, target: [f32; 3]) -> bool {
+        let origin = self.position_at(impact.at);
+        if impact.areas.is_empty() {
+            return dist_sq_3d(origin, target) <= self.hit_range * self.hit_range;
+        }
+        let rad = f32::from(self.heading) * (PI / 32_768.0);
+        let (fx, fy) = (rad.cos(), rad.sin());
+        impact.areas.iter().any(|area| {
+            let center = [origin[0] + fx * area.offset, origin[1] + fy * area.offset];
+            let (dx, dy) = (target[0] - center[0], target[1] - center[1]);
+            let distance = (dx * dx + dy * dy).sqrt();
+            if distance > area.radius + TARGET_BODY_RADIUS {
+                return false;
+            }
+            if area.angle >= 359.0 || distance <= TARGET_BODY_RADIUS {
+                return true;
+            }
+            let cos = (dx * fx + dy * fy) / distance;
+            cos >= (area.angle.to_radians() * 0.5).cos()
+        })
+    }
+}
+
+impl NpcRegistry {
+    pub(crate) fn enable_impact_deadlines(&mut self) {
+        self.impact_deadlines = Some(BinaryHeap::new());
+    }
+
+    pub(crate) fn next_impact_deadline(&mut self) -> Option<Instant> {
+        let queue = self.impact_deadlines.as_mut()?;
+        while let Some(&Reverse(deadline)) = queue.peek() {
+            if self
+                .npcs
+                .get(&deadline.npc_id)
+                .is_some_and(|npc| deadline.matches(npc))
+            {
+                return Some(deadline.at);
+            }
+            queue.pop();
+        }
+        None
+    }
+
+    pub(crate) fn dispatch_impacts(
+        &mut self,
+        players: &Players,
+        timing: Option<&crate::timing::Trace>,
+    ) {
+        let Some(queue) = self.impact_deadlines.as_mut() else {
+            return;
+        };
+        let now = Instant::now();
+        let mut online = players.lock().unwrap();
+        while let Some(&Reverse(deadline)) = queue.peek() {
+            if deadline.at > now {
+                break;
+            }
+            queue.pop();
+            let Some(npc) = self
+                .npcs
+                .get_mut(&deadline.npc_id)
+                .filter(|npc| deadline.matches(npc))
+            else {
+                continue;
+            };
+            let mut attack = npc.active_attack.take().unwrap();
+            let impact = attack.impacts.pop().unwrap();
+            if resolve_attack_hit(
+                npc,
+                &attack,
+                &impact,
+                &mut online,
+                &mut self.next_hit_id,
+                timing,
+            ) {
+                npc.aggro_target = None;
+                attack.impacts.clear();
+            } else if let Some(next) = attack.impacts.last() {
+                queue.push(Reverse(ImpactDeadline {
+                    at: next.at,
+                    ..deadline
+                }));
+            }
+            npc.active_attack = Some(attack);
+        }
+    }
+}
+
+impl SpawnedNpc {
+    pub(super) fn select_attack(
+        &self,
+        distance: f32,
+        attack_range: f32,
+    ) -> Option<&NpcAttackSkill> {
+        let behavior = &self.template.behavior;
+        let health = i128::from(self.hp) * 100;
+        let max_hp = i128::from(self.max_hp);
+        let phase = behavior
+            .attack_phases
+            .iter()
+            .filter(|phase| {
+                (1..=100).contains(&phase.health_percent_at_most)
+                    && health <= max_hp * i128::from(phase.health_percent_at_most)
+            })
+            .min_by_key(|phase| phase.health_percent_at_most);
+        let priority = phase
+            .into_iter()
+            .flat_map(|phase| &phase.attack_priority)
+            .chain(&behavior.attack_priority);
+        for id in priority {
+            if let Some(skill) = self.attack_skills.iter().find(|skill| {
+                skill.skill_id == *id
+                    && (skill.attack_range <= 0.0 || distance <= skill.attack_range)
+            }) {
+                return Some(skill);
+            }
+        }
+        // Without authored priorities, rotate through the skills that reach the target so the
+        // NPC does not repeat the first catalog entry forever.
+        let in_range: Vec<&NpcAttackSkill> = self
+            .attack_skills
+            .iter()
+            .filter(|skill| {
+                skill.attack_range <= 0.0 || distance <= skill.attack_range.max(attack_range)
+            })
+            .collect();
+        in_range
+            .get(self.attacks_started % in_range.len().max(1))
+            .copied()
+            .or_else(|| self.attack_skills.first())
+    }
+
+    pub(super) fn advance_attack(
+        &mut self,
+        online: &mut Online,
+        now: Instant,
+        use_deadlines: bool,
+        next_hit_id: &mut u32,
+        timing: Option<&crate::timing::Trace>,
+    ) -> bool {
+        // Resolve an in-flight NPC attack animation (delayed impact + delayed S_ACTION_END).
+        if let Some(mut attack) = self.active_attack.take() {
+            let _attack = tera_profile::scope!("npc.tick.npcs.attack");
+            let npc_gid = self.game_id;
+            let npc_xyz = self.xyz;
+            let npc_heading = self.heading;
+            let npc_template_id = self.template.key.template_id;
+            let mut target_died = false;
+
+            while attack
+                .later_stages
+                .last()
+                .is_some_and(|(_, at, _)| *at <= now)
+            {
+                let (index, start_at, seqs) = attack.later_stages.pop().unwrap();
+                let xyz = attack.position_at(start_at);
+                if let Ok(stage) = (S_ACTION_STAGE {
+                    AnimSeq: seqs,
+                    GameId: npc_gid,
+                    X: xyz[0],
+                    Y: xyz[1],
+                    Z: xyz[2],
+                    Heading: attack.heading,
+                    TemplateId: npc_template_id,
+                    SkillId: attack.skill_id,
+                    Stage: index,
+                    Speed: 1.0,
+                    ProjectileSpeed: 1.0,
+                    ActionId: attack.action_id,
+                    EffectScale: 1.0,
+                    DestX: attack.target_xyz[0],
+                    DestY: attack.target_xyz[1],
+                    DestZ: attack.target_xyz[2],
+                    Target: game_id(attack.target_id),
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    self.broadcast(online, &stage);
+                }
+            }
+
+            while !use_deadlines && attack.impacts.last().is_some_and(|impact| impact.at <= now) {
+                let impact = attack.impacts.pop().unwrap();
+                if resolve_attack_hit(self, &attack, &impact, online, next_hit_id, timing) {
+                    target_died = true;
+                    attack.impacts.clear();
+                }
+            }
+
+            let finished = attack.impacts.is_empty() && now >= attack.ends_at;
+            if target_died {
+                self.aggro_target = None;
+            }
+            let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
+            if finished {
+                self.xyz = end_xyz;
+            }
+            let (skill_id, action_id) = (attack.skill_id, attack.action_id);
+            self.active_attack = if finished { None } else { Some(attack) };
+            if finished
+                && let Ok(end) = (S_ACTION_END {
+                    GameId: npc_gid,
+                    X: end_xyz[0],
+                    Y: end_xyz[1],
+                    Z: end_xyz[2],
+                    Heading: npc_heading,
+                    TemplateId: npc_template_id,
+                    SkillId: skill_id,
+                    ActionId: action_id,
+                    ..Default::default()
+                })
+                .encode()
+            {
+                self.broadcast(online, &end);
+            }
+            return true;
+        }
+
+        false
+    }
+
+    pub(super) fn start_attack(
+        &mut self,
+        online: &Online,
+        now: Instant,
+        target: (i32, [f32; 3]),
+        ranges: (f32, f32),
+        scheduler: (&mut u32, &mut Option<BinaryHeap<Reverse<ImpactDeadline>>>),
+        fallback_usage: &Usage,
+    ) {
+        let (target_id, target_xyz) = target;
+        let (dist, attack_range) = ranges;
+        let (next_action_id, impact_deadlines) = scheduler;
+        if self.next_attack_at.is_some_and(|at| now < at) {
+            return;
+        }
+        let chosen_skill = self.select_attack(dist, attack_range);
+        let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
+        let record_fallback = |reason| {
+            fallback_usage.record(Fallback::NpcAttack {
+                hunting_zone_id: self.template.key.hunting_zone_id,
+                template_id: self.template.key.template_id,
+                skill_id: raw_skill_id,
+                reason,
+            })
+        };
+        match chosen_skill {
+            None => record_fallback(NpcReason::MissingAttackDefinition),
+            Some(skill) => {
+                if skill.hit_delay_ms == 0 || skill.fallbacks.hit_delay {
+                    record_fallback(NpcReason::MissingHitDelay);
+                }
+                if skill.attack_range <= 0.0 || skill.fallbacks.range {
+                    record_fallback(NpcReason::MissingAttackRange);
+                }
+            }
+        }
+        let duration_ms = chosen_skill
+            .map_or(1_400, |s| s.duration_ms)
+            .clamp(600, 10_000);
+        let hit_delay_ms = chosen_skill
+            .map_or(500, |s| {
+                if s.hit_delay_ms > 0 {
+                    s.hit_delay_ms
+                } else {
+                    400
+                }
+            })
+            .clamp(150, duration_ms.saturating_sub(100).max(150));
+        let skill_range = chosen_skill.map_or(attack_range, |s| s.attack_range.max(attack_range));
+        let hit_range = (skill_range + 90.0).max(180.0);
+        let mult = chosen_skill.map_or(1.0, |s| s.damage_multiplier.clamp(0.25, 4.0));
+        let base_damage = if self.template.behavior.attack_damage > 0 {
+            self.template.behavior.attack_damage
+        } else {
+            record_fallback(NpcReason::EstimatedDamage);
+            (i64::from(self.template.level) * 18 + 25).max(15)
+        };
+        let damage = ((base_damage as f32) * mult).round().max(10.0) as i64;
+        let attacker = crate::damage::Attacker::npc(
+            self.template.key.hunting_zone_id,
+            self.template.key.template_id,
+            self.template.level,
+            self.template.attack,
+        );
+        let npc_gid = self.game_id;
+        let npc_xyz = self.xyz;
+        let npc_heading = self.heading;
+        let npc_template_id = self.template.key.template_id;
+        let npc_hz = u64::from(self.template.key.hunting_zone_id);
+        let skill_id = (1u64 << 32)
+            | (1u64 << 28)
+            | ((npc_hz & 0xFFF) << 16)
+            | (u64::from(raw_skill_id) & 0xFFFF);
+        let target_gid = game_id(target_id);
+        // Every authored stage is played in order; later stages start when the previous
+        // stage's duration has elapsed (a jump's landing is its own stage).
+        // Forward root motion is shortened so the NPC lands at its target instead of
+        // overshooting it; the client follows the distance in each animation sequence.
+        let authored_travel = chosen_skill.map_or(0.0, |s| s.root_motion_distance);
+        let scale = if authored_travel > 1.0 {
+            ((dist - ROOT_MOTION_STOP_SHORT).max(0.0) / authored_travel).min(1.0)
+        } else {
+            1.0
+        };
+        let mut stages: Vec<(Duration, Vec<ActionStageAnimSeq>)> = Vec::new();
+        let mut motion = vec![(now, 0.0_f32)];
+        let mut stage_offset = Duration::ZERO;
+        let mut travel = 0.0_f32;
+        if let Some(skill) = chosen_skill {
+            for (index, seqs) in skill.stage_anim_seqs.iter().enumerate() {
+                let scaled: Vec<tera_datacenter::SkillAnimSeq> = seqs
+                    .iter()
+                    .map(|seq| tera_datacenter::SkillAnimSeq {
+                        distance: seq.distance * scale,
+                        ..*seq
+                    })
+                    .collect();
+                stages.push((stage_offset, wire_anim_seq(&scaled)));
+                let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
+                stage_offset += Duration::from_millis(stage_ms.clamp(0, 10_000) as u64);
+                travel += scaled
+                    .iter()
+                    .map(|seq| seq.distance * seq.xy_rate)
+                    .sum::<f32>();
+                motion.push((now + stage_offset, travel));
+            }
+        }
+        if stages.is_empty() {
+            stages.push((Duration::ZERO, Vec::new()));
+        }
+        let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
+        let rad = f32::from(self.heading) * (PI / 32_768.0);
+        let end_xyz = [
+            self.xyz[0] + rad.cos() * travel,
+            self.xyz[1] + rad.sin() * travel,
+            self.xyz[2],
+        ];
+        let mut impacts: Vec<_> = chosen_skill
+            .into_iter()
+            .flat_map(|skill| &skill.impacts)
+            .map(|impact| NpcImpact {
+                at: now + Duration::from_millis(impact.delay_ms.max(0) as u64),
+                damage: (damage as f32 * impact.damage_multiplier.clamp(0.25, 4.0)).round() as i64,
+                power: impact.power,
+                areas: impact.areas.clone(),
+            })
+            .collect();
+        if impacts.is_empty() {
+            impacts.push(NpcImpact {
+                at: now + Duration::from_millis(hit_delay_ms),
+                damage,
+                power: 0.0,
+                areas: Vec::new(),
+            });
+        }
+        impacts.sort_by_key(|impact| impact.at);
+        let hit_at = impacts[0].at;
+        let ends_at = (now + Duration::from_millis(duration_ms)).max(impacts.last().unwrap().at);
+        let cooldown =
+            Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
+        impacts.reverse();
+        self.next_attack_at = Some(now + cooldown);
+        self.attacks_started = self.attacks_started.wrapping_add(1);
+        *next_action_id = next_action_id.wrapping_add(1).max(1);
+        let action_id = *next_action_id;
+        {
+            self.active_attack = Some(ActiveNpcAttack {
+                target_id,
+                skill_id,
+                action_id,
+                hit_range,
+                attacker,
+                impacts,
+                ends_at,
+                end_xyz,
+                start_xyz: npc_xyz,
+                heading: npc_heading,
+                motion,
+                later_stages: stages
+                    .drain(1..)
+                    .enumerate()
+                    .map(|(index, (offset, seqs))| (index as u32 + 1, now + offset, seqs))
+                    .rev()
+                    .collect(),
+                target_xyz,
+            });
+            if let Some(queue) = impact_deadlines {
+                queue.push(Reverse(ImpactDeadline {
+                    at: hit_at,
+                    npc_id: self.game_id,
+                    action_id,
+                }));
+            }
+        }
+
+        let first_seq = stages.pop().map(|(_, seqs)| seqs).unwrap_or_default();
+        if let Ok(stage) = (S_ACTION_STAGE {
+            AnimSeq: first_seq,
+            GameId: npc_gid,
+            X: npc_xyz[0],
+            Y: npc_xyz[1],
+            Z: npc_xyz[2],
+            Heading: npc_heading,
+            TemplateId: npc_template_id,
+            SkillId: skill_id,
+            Speed: 1.0,
+            ProjectileSpeed: 1.0,
+            ActionId: action_id,
+            EffectScale: 1.0,
+            DestX: target_xyz[0],
+            DestY: target_xyz[1],
+            DestZ: target_xyz[2],
+            Target: target_gid,
+            ..Default::default()
+        })
+        .encode()
+        {
+            self.broadcast(online, &stage);
+        }
+    }
+}
+
+impl ImpactDeadline {
+    pub(super) fn matches(self, npc: &SpawnedNpc) -> bool {
+        npc.alive
+            && npc.active_attack.as_ref().is_some_and(|attack| {
+                attack.action_id == self.action_id
+                    && attack
+                        .impacts
+                        .last()
+                        .is_some_and(|impact| impact.at == self.at)
+            })
+    }
+}
+
+fn resolve_attack_hit(
+    npc: &SpawnedNpc,
+    attack: &ActiveNpcAttack,
+    impact: &NpcImpact,
+    online: &mut Online,
+    next_hit_id: &mut u32,
+    timing: Option<&crate::timing::Trace>,
+) -> bool {
+    let space = npc.space;
+    let npc_gid = npc.game_id;
+    let npc_xyz = attack.position_at(impact.at);
+    let npc_hz_u16 = npc.template.key.hunting_zone_id;
+    let npc_template_id = npc.template.key.template_id;
+    let dispatch = timing.map(|_| Instant::now());
+    if let Some(target) = online.players.get_mut(&attack.target_id)
+        && space.contains_player(target.id, target.zone)
+        && target.hp > 0
+        && target.visible_npcs.contains(&npc_gid)
+        && attack.reaches(impact, [target.x, target.y, target.z])
+    {
+        *next_hit_id = next_hit_id.wrapping_add(1).max(1);
+        let hit_id = *next_hit_id;
+        let target_gid = target.game_id();
+        let target_xyz = [target.x, target.y, target.z];
+        let before_hp = target.hp;
+        let damage = if impact.power > 0.0 {
+            let defender = crate::damage::Defender::player(
+                target.class,
+                target.level,
+                target.incoming_stats.gear_defense,
+                target.incoming_stats.endurance_bonus(),
+            );
+            let hit = crate::damage::Hit {
+                power: impact.power,
+                physical_factor: 1.0,
+                magical_factor: 1.0,
+                damage_type: tera_datacenter::DamageType::None,
+                ignore_defence_rate: 0.0,
+                critical_rate: 1.0,
+                direction: crate::damage::Direction::from_positions(
+                    target_xyz,
+                    target.heading,
+                    npc_xyz,
+                ),
+            };
+            let seed = (u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id;
+            crate::damage::resolve(
+                &attack.attacker,
+                &defender,
+                &hit,
+                &mut crate::damage::SplitMix(seed),
+            )
+            .amount
+        } else {
+            target.incoming_stats.damage(target.level, impact.damage)
+        };
+        target.hp = (target.hp - damage).max(0);
+        if let Some((trace, dispatch)) = timing.zip(dispatch) {
+            trace.record(crate::timing::Sample {
+                event: "npc_hit",
+                space: Some(space),
+                due: impact.at,
+                dispatch,
+                applied: Instant::now(),
+            });
+        }
+        let new_hp = target.hp;
+        let max_hp = target.max_hp;
+        let applied = before_hp - new_hp;
+        let died = new_hp == 0 && before_hp > 0;
+        let target_mailbox = target.mailbox.clone();
+
+        if applied > 0 {
+            eprintln!(
+                "[Combat] NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
+                npc_hz_u16,
+                npc_template_id,
+                npc_gid,
+                attack.target_id,
+                applied,
+                npc_xyz[0],
+                npc_xyz[1],
+                npc_xyz[2],
+                target_xyz[0],
+                target_xyz[1],
+                target_xyz[2]
+            );
+            if let Ok(result) = (S_EACH_SKILL_RESULT {
+                Source: npc_gid,
+                Target: target_gid,
+                TemplateId: npc_template_id,
+                SkillId: attack.skill_id,
+                OriginSkill: attack.skill_id,
+                Id: hit_id,
+                Value: applied,
+                Type: 1,
+                DamageType: 1,
+                ..Default::default()
+            })
+            .encode()
+            {
+                npc.broadcast(online, &result);
+            }
+            if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
+                CurHp: new_hp,
+                MaxHp: max_hp,
+                Diff: -applied,
+                Type: 0,
+                Target: target_gid,
+                Source: npc_gid,
+                ..Default::default()
+            })
+            .encode()
+            {
+                npc.broadcast(online, &hp_pkt);
+            }
+        }
+        if died {
+            if let Ok(life) = (S_CREATURE_LIFE {
+                GameId: target_gid,
+                X: target_xyz[0],
+                Y: target_xyz[1],
+                Z: target_xyz[2],
+                Alive: false,
+                ..Default::default()
+            })
+            .encode()
+            {
+                broadcast_space(online, space, &life);
+            }
+            if let Ok(revive_ui) = S_SHOW_REVIVE_UI::default().encode() {
+                let _ = target_mailbox.try_send(revive_ui);
+            }
+            if let Ok(clear_aggro) = (S_NPC_TARGET_USER {
+                Target: npc_gid,
+                Status: 0,
+            })
+            .encode()
+            {
+                let _ = target_mailbox.try_send(clear_aggro);
+            }
+        }
+        return died;
+    }
+    false
+}

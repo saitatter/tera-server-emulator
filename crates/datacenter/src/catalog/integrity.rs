@@ -251,9 +251,7 @@ mod tests {
             let content = match file {
                 "class_skills.json" | "crest_max_points.json" => "{}\n",
                 "item_metadata.json" => r#"{"equipment":{},"categories":{},"cooldowns":{}}"#,
-                "npcs.tsv" => {
-                    "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\n"
-                }
+                "npcs.tsv" => crate::combat::NPC_TABLE_HEADER,
                 "skills.tsv" => "template_id\tskill_ids\n",
                 "spawns.tsv" => "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n",
                 _ => "[]\n",

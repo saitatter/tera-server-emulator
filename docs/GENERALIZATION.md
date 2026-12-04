@@ -1,5 +1,16 @@
 # Generalization and Data-Driven Refactoring Plan
 
+## Catalog format 13
+
+| Runtime value | Data source | Behavior |
+| --- | --- | --- |
+| NPC movement speed | `NpcData/Template/Stat@walkSpeed` and `@runSpeed`, with `NpcShape@baseWalkSpeed` and `@baseRunSpeed` as the GF fallback | Spawn and movement packets carry the selected speeds. Step length comes from speed and tick duration. The GF shape supplies 80/200 for the Argon Predator and 30/60 for the mole. Templates without a positive speed keep the emulator defaults. |
+| NPC HP, experience, attack and defence | `NpcData/Template/Stat` | Numeric attributes accept integers, native floats and decimal text. HP rounds up, experience remains integral, and attack and defence preserve fractional values. |
+| Consumable cooldown | `ItemData@coolTime` and `@coolTimeGroup` | An accepted use begins the declared duration. Positive groups share lockout within the visit. The client gets the used item ID, and items without a timer skip the cooldown packet. GF item `6552` has 10 seconds and group 66. |
+| Quest item mixing | `ItemData@itemMixId` to `ItemMixData@progressTime` and `@progressSocial` | Needle and Thread resolves recipe `801` to 5,000 ms and social 37. Explicit quest task overrides retain priority. The GF contract start and execute exchange still need wire evidence. |
+
+Gathering and work-object interaction radii, synthesized quest gathering timers, area-of-interest margins, NPC spawn grace, root-motion stop distance and service limits remain emulator defaults pending independent evidence. The GF shape speeds provide a movement baseline. Terrain navigation and the territory-specific area-of-interest origin still need reconstruction.
+
 This plan replaces per-ID branches in the Rust server with rules driven by the GF DataCenter catalog and the curated tables in [`assets/game`](../assets/game/README.md). Each entry names the current special case, the data that describes the behavior for every case, and the replacement.
 
 ## Special cases and their data

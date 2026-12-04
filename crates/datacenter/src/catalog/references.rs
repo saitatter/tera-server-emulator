@@ -234,7 +234,7 @@ fn world(
     };
     tsv(
         &table,
-        "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize",
+        crate::combat::NPC_TABLE_HEADER,
         |[
             zone,
             template,
@@ -253,6 +253,9 @@ fn world(
             attack,
             defence,
             size,
+            wide_broadcaster,
+            walk_speed,
+            run_speed,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
@@ -268,8 +271,15 @@ fn world(
             if !number::<f32>("scale", scale)?.is_finite()
                 || !matches!(villager, "0" | "1")
                 || !matches!(hide_at_start, "0" | "1")
+                || !matches!(wide_broadcaster, "0" | "1")
             {
                 return Err(invalid("invalid NPC scale or flag"));
+            }
+            for value in [walk_speed, run_speed] {
+                let speed = number::<f32>("movement speed", value)?;
+                if !speed.is_finite() || !(0.0..=f32::from(i16::MAX)).contains(&speed) {
+                    return Err(invalid("invalid NPC movement speed"));
+                }
             }
             for value in [appear, appear_task, hide, hide_task] {
                 number::<i32>("quest phase", value)?;

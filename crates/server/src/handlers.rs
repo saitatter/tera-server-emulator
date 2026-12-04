@@ -54,6 +54,9 @@ type SerenGuidePacket = RawPacket<{ opcode::C_REQUEST_SEREN_GUIDE }>;
 type MeetBossPacket = RawPacket<{ opcode::C_MEET_BOSS_INFO }>;
 type VillageInfoPacket = RawPacket<{ opcode::C_REQUEST_RET_VILLAGE_INFO }>;
 type ProjectileHitPacket = RawPacket<{ opcode::C_HIT_USER_PROJECTILE }>;
+type ClientLogPacket = RawPacket<{ opcode::C_CLIENT_LOG }>;
+type HardwareInfoPacket = RawPacket<{ opcode::C_HARDWARE_INFO }>;
+type ContentsPlaytimePacket = RawPacket<{ opcode::C_UPDATE_CONTENTS_PLAYTIME }>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
@@ -247,6 +250,10 @@ impl Registry {
             C_REQUEST_RET_VILLAGE_INFO => VillageInfoPacket => Ignore,
             C_MEET_BOSS_INFO => MeetBossPacket => Ignore,
             C_HIT_USER_PROJECTILE => ProjectileHitPacket => Ignore,
+            // These client reports have no local consumer or response.
+            C_CLIENT_LOG => ClientLogPacket => Ignore,
+            C_HARDWARE_INFO => HardwareInfoPacket => Ignore,
+            C_UPDATE_CONTENTS_PLAYTIME => ContentsPlaytimePacket => Ignore,
         }
     }
 

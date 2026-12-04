@@ -123,6 +123,11 @@ async fn main() -> io::Result<()> {
     if let Some(path) = env::var_os("TERA_GAMEPLAY_RULES_PATH") {
         catalog.load_gameplay_rules(std::path::Path::new(&path))?;
     }
+    players
+        .lock()
+        .unwrap()
+        .solo_zones
+        .extend(catalog.encounter_zones());
     let catalog = Arc::new(catalog);
     let router = http::router(http::HttpState {
         server: name.clone(),

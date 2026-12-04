@@ -31,6 +31,8 @@ struct Template {
     defence: f32,
     size: u8,
     wide_broadcaster: bool,
+    walk_speed: f64,
+    run_speed: f64,
 }
 
 impl Template {
@@ -127,15 +129,12 @@ impl WorldNpcs {
 
     pub(crate) fn write(&self, directory: &Path) -> io::Result<Counts> {
         let mut npcs = BufWriter::new(File::create_new(directory.join("npcs.tsv"))?);
-        writeln!(
-            npcs,
-            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize",
-        )?;
+        writeln!(npcs, "{}", crate::combat::NPC_TABLE_HEADER)?;
         for (&(zone, template_id), npc) in &self.templates {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -150,6 +149,8 @@ impl WorldNpcs {
                 npc.defence,
                 npc.size,
                 u8::from(npc.wide_broadcaster),
+                npc.walk_speed,
+                npc.run_speed,
             )?;
         }
         npcs.flush()?;
@@ -190,6 +191,16 @@ impl WorldNpcs {
 }
 
 fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
+    let mut shape_speeds = HashMap::new();
+    rows(doc, "NpcShape", |row| {
+        let id = row.integer("id", 0);
+        if id > 0 {
+            shape_speeds.entry(id).or_insert((
+                row.decimal("baseWalkSpeed").unwrap_or_default(),
+                row.decimal("baseRunSpeed").unwrap_or_default(),
+            ));
+        }
+    })?;
     let mut names = HashMap::new();
     for sheet in sheets(doc, "StrSheet_Npc")? {
         for zone in doc.children(sheet)? {
@@ -221,6 +232,8 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
             }
             let key = (zone, id);
             let stat = fields(doc, first_child(doc, Some(row), "Stat")?)?;
+            let shape_id = attrs.integer("shapeId", 0);
+            let (walk, run) = shape_speeds.get(&shape_id).copied().unwrap_or_default();
             let name = names
                 .get(&key)
                 .cloned()
@@ -228,7 +241,7 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
             templates.insert(
                 key,
                 Template {
-                    shape_id: attrs.integer("shapeId", 0),
+                    shape_id,
                     scale: attrs.float("scale", 1.0),
                     villager: matches!(attrs.value("villager"), Some(Value::Bool(true))),
                     level: stat.integer("level", 1).max(1),
@@ -237,9 +250,17 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     max_hp: stat
                         .decimal("maxHp")
                         .map_or(1000, |hp| hp.ceil().clamp(1.0, f64::from(i32::MAX)) as i32),
-                    exp: stat.integer("exp", 0).max(0),
-                    attack: non_negative(stat.float("atk", 0.0)),
-                    defence: non_negative(stat.float("def", 0.0)),
+                    exp: stat.decimal("exp").unwrap_or_default().max(0.0) as i32,
+                    attack: stat
+                        .decimal("atk")
+                        .unwrap_or_default()
+                        .clamp(0.0, f64::from(f32::MAX)) as f32,
+                    defence: stat
+                        .decimal("def")
+                        .unwrap_or_default()
+                        .clamp(0.0, f64::from(f32::MAX)) as f32,
+                    walk_speed: stat.decimal("walkSpeed").unwrap_or(walk).max(0.0),
+                    run_speed: stat.decimal("runSpeed").unwrap_or(run).max(0.0),
                     size: crate::combat::NpcSize::parse(attrs.text("size")).code(),
                     wide_broadcaster: matches!(
                         attrs.value("isWideBroadcaster"),
@@ -419,14 +440,6 @@ fn ambient_placements(
             patrol_points: if critter { patrol.clone() } else { Vec::new() },
         })
         .collect())
-}
-
-fn non_negative(value: f32) -> f32 {
-    if value.is_finite() && value > 0.0 {
-        value
-    } else {
-        0.0
-    }
 }
 
 #[cfg(test)]

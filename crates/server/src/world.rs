@@ -6,7 +6,7 @@ use crate::{
     companions,
     dialog::Dialogs,
     gathering::Gathering,
-    npcs::{WorldSpace, broadcast_space_except},
+    npcs::{WorldSpace, broadcast_npc_viewers, broadcast_space_except},
     online::{Player, Players, WorkEvent, game_id},
     party::Parties,
     persistence::{Database, with_database},
@@ -29,6 +29,12 @@ use tera_protocol::{
 };
 use tokio::sync::mpsc;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ItemCooldown {
+    Item(u32),
+    Group(u32),
+}
+
 pub struct Visit {
     db: Database,
     online: Players,
@@ -43,7 +49,7 @@ pub struct Visit {
     work_mailbox: mpsc::Sender<WorkEvent>,
     pub work_inbox: mpsc::Receiver<WorkEvent>,
     pub hidden_tracked_quests: HashSet<i32>,
-    item_cooldowns: HashMap<u32, Instant>,
+    item_cooldowns: HashMap<ItemCooldown, Instant>,
     pub enchant_contract: Option<(i32, u64)>,
     pub merchant: Option<Merchant>,
     pub gathering: Gathering,
@@ -53,6 +59,7 @@ pub struct Visit {
     pub work_objects: WorkObjects,
     pub fallback_usage: Arc<crate::fallbacks::Usage>,
     pub visible_npcs: HashSet<u64>,
+    pub(crate) encounter_deadline: Option<tokio::time::Instant>,
     pub mount_id: u32,
     abnormalities: HashMap<u32, tokio::time::Instant>,
     pub companion_tick: Option<tokio::time::Instant>,
@@ -158,6 +165,7 @@ impl Visit {
                 work_objects: WorkObjects::default(),
                 fallback_usage,
                 visible_npcs: HashSet::new(),
+                encounter_deadline: None,
                 mount_id: 0,
                 abnormalities: HashMap::new(),
                 companion_tick: None,
@@ -605,6 +613,13 @@ impl Visit {
         broadcast_space_except(&online, space, self.character().Id, frame);
     }
 
+    pub fn broadcast_npc_viewers(&self, npc_id: u64, frame: &[u8]) {
+        let online = self.online.lock().unwrap();
+        let owner = self.character().Id;
+        let space = WorldSpace::for_player(&online, self.state.zone, owner);
+        broadcast_npc_viewers(&online, space, npc_id, Some(owner), frame);
+    }
+
     pub fn notify_work_peers(&self, event: impl Fn(&Player) -> Option<WorkEvent>) {
         let online = self.online.lock().unwrap();
         let Some(player) = online.players.get(&self.character().Id) else {
@@ -685,6 +700,7 @@ impl Visit {
         self.work_objects.clear();
         self.pending_recipe = None;
         self.visible_npcs.clear();
+        self.encounter_deadline = None;
         Ok(vec![
             S_LOAD_TOPO {
                 Zone: zone,
@@ -799,13 +815,13 @@ impl Visit {
         Ok(frames)
     }
 
-    pub fn item_ready(&self, item: u32) -> bool {
+    pub(crate) fn item_ready(&self, item: ItemCooldown) -> bool {
         self.item_cooldowns
             .get(&item)
             .is_none_or(|&until| Instant::now() >= until)
     }
 
-    pub fn start_item_cooldown(&mut self, item: u32, duration: Duration) {
+    pub(crate) fn start_item_cooldown(&mut self, item: ItemCooldown, duration: Duration) {
         self.item_cooldowns.insert(item, Instant::now() + duration);
     }
 

@@ -70,6 +70,15 @@ pub(super) struct Session {
     pub(super) visit: Option<world::Visit>,
     pub(super) last_character_id: Option<i32>,
     pub(super) out: Outbound,
+    npcs: npcs::WorldNpcs,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(visit) = &self.visit {
+            self.npcs.lock().unwrap().cleanup_solo(visit.character().Id);
+        }
+    }
 }
 
 static NEXT_CONNECTION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
@@ -86,6 +95,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         account: None,
         visit: None,
         last_character_id: None,
+        npcs: ctx.npcs.clone(),
         out: Outbound {
             writer,
             cipher: outbound,
@@ -174,6 +184,12 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             for reply in combat::tick(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active, ctx.timing.as_deref()).await? {
                                 session.out.send(reply).await?;
                             }
+                            active.sync_online_visible_npcs();
+                        }
+                        _ = wait_until(active.encounter_deadline), if active.entered() => {
+                            let frames = dialog::sync_world_npcs(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active).await?;
+                            session.out.send_all(frames).await?;
+                            active.sync_online_visible_npcs();
                         }
                         _ = wait_until(abnormality_deadline) => {
                             for reply in active.expire_abnormalities()? {

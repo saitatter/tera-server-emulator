@@ -20,7 +20,7 @@ use crate::{
     dialog,
     fallbacks::{Fallback, PlayerReason},
     inventory,
-    npcs::{GOLD_ITEM_ID, WorldNpcs, npc_key_exp, npc_quest_key},
+    npcs::{GOLD_ITEM_ID, NpcStatus, WorldNpcs, npc_key_exp, npc_quest_key},
     persistence::{Database, with_database},
     quests::journal,
     social::system_chat,
@@ -886,7 +886,7 @@ async fn handle_revive(db: Database, visit: &mut Visit, packet: &[u8]) -> io::Re
         Y: y,
         Z: z,
         Alive: true,
-        Res: true,
+        ..Default::default()
     }
     .encode()?;
     visit.broadcast_space_except(&life);
@@ -1460,20 +1460,18 @@ async fn resolve_skill_hits(
             ..Default::default()
         }
         .encode()?;
-        let status_pkt = S_NPC_STATUS {
-            GameId: outcome.npc_id,
-            HpLevel: compute_hp_level(outcome.hp, outcome.max_hp),
-            Target: outcome.aggro_target_game_id,
-            Status: if outcome.killed {
-                4
-            } else if outcome.aggro_target_game_id != 0 {
-                2
-            } else {
-                0
-            },
-            ..Default::default()
-        }
-        .encode()?;
+        let status = if outcome.killed {
+            NpcStatus::Dead
+        } else if outcome.aggro_target_game_id != 0 {
+            NpcStatus::Combat
+        } else {
+            NpcStatus::Peace
+        };
+        let status_pkt = status.encode(
+            outcome.npc_id,
+            compute_hp_level(outcome.hp, outcome.max_hp),
+            outcome.aggro_target_game_id,
+        )?;
         let show_hp_pkt = S_SHOW_HP {
             GameId: outcome.npc_id,
             CurHp: outcome.hp,
@@ -1482,9 +1480,9 @@ async fn resolve_skill_hits(
             ..Default::default()
         }
         .encode()?;
-        visit.broadcast_space_except(&hit_pkt);
-        visit.broadcast_space_except(&hp_pkt);
-        visit.broadcast_space_except(&status_pkt);
+        visit.broadcast_npc_viewers(outcome.npc_id, &hit_pkt);
+        visit.broadcast_npc_viewers(outcome.npc_id, &hp_pkt);
+        visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
         frames.push(hit_pkt);
         frames.push(hp_pkt);
         frames.push(status_pkt);
@@ -1503,7 +1501,7 @@ async fn resolve_skill_hits(
                 ..Default::default()
             }
             .encode()?;
-            visit.broadcast_space_except(&boss_pkt);
+            visit.broadcast_npc_viewers(outcome.npc_id, &boss_pkt);
             frames.push(boss_pkt);
         }
         if outcome.newly_aggroed {
@@ -1525,7 +1523,7 @@ async fn resolve_skill_hits(
                 ..Default::default()
             }
             .encode()?;
-            visit.broadcast_space_except(&despawn);
+            visit.broadcast_npc_viewers(outcome.npc_id, &despawn);
             frames.push(despawn);
             kills.push(outcome);
         }
@@ -1585,6 +1583,15 @@ async fn on_monster_killed(
     // 2. Credit active kill quests.
     let quest_npc = npc_quest_key(template);
     frames.extend(credit_kill_objectives(db.clone(), catalog.clone(), visit, quest_npc).await?);
+    if catalog
+        .encounter_stages(visit.location().0)
+        .next()
+        .is_some()
+    {
+        frames.extend(
+            dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), visit).await?,
+        );
+    }
 
     // 3. Spawn loot drops.
     let space = visit.world_space();

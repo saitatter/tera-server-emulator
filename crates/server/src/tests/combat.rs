@@ -475,7 +475,8 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     assert_eq!(revived_hp.CurHp, expected);
     client.expect(opcode::S_PLAYER_CHANGE_MP).await;
     let alive = client.receive::<S_CREATURE_LIFE>().await;
-    assert!(alive.Alive && alive.Res);
+    assert!(alive.Alive);
+    assert!(!alive.RelativePosition && !alive.RevivedByItem && !alive.RevivedByPassive);
     let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
     assert_eq!(stats.Hp, expected);
 

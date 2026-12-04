@@ -104,3 +104,12 @@ packet S_LOGIN_ARBITER {
     bool PveServer = false;
     int32 ExpLimitLevel = 0;
 }
+
+packet S_CHECK_VERSION {
+    bool Accepted = true;
+}
+
+packet S_LOGIN_ACCOUNT_INFO {
+    string ServerName;
+    uint64 Unk1 = 1;
+}

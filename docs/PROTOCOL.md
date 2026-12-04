@@ -1,5 +1,14 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## NPC encounters and damage meter compatibility (2026-12-04)
+
+The bundled GF damage meter reads four flags after the coordinates in `S_CREATURE_LIFE`. Local revives send an absolute position and clear the automatic item and passive flags. `S_ABNORMALITY_BEGIN` carries a linked effect-value list followed by the target, source, effect ID, 64-bit duration, stack count, hit cylinder and reason. `S_ABNORMALITY_REFRESH` carries the target, effect ID, 64-bit duration and stack count. Static inspection identified these layouts. The Rust golden vectors and encrypted revive and abnormality tests exercise them. [Creature life definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_CREATURE_LIFE.3.def) · [Abnormality begin definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_ABNORMALITY_BEGIN.5.def) · [Abnormality refresh definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_ABNORMALITY_REFRESH.2.def)
+
+The session utility and login replies use generated packets. The encrypted world fixture decodes the account reply and playtime response. The server accepts `C_CLIENT_LOG`, `C_HARDWARE_INFO` and `C_UPDATE_CONTENTS_PLAYTIME` as reports without a local response. The observed matchmaking, Apex, battle pass, guild perk, servant, skill polishing and broker requests still need version-specific reply evidence.
+
+An NPC action schedules each authored hit separately. Its result and HP changes go to sessions that track the NPC. The optional deadline queue revalidates the action before each hit. In Stepstone zone `9828`, the server reads encounter placements from the active task in `instanceQuests` and rebuilds the scene from saved progress.
+
+
 ## 1. Launcher IPC (`WM_COPYDATA`)
 
 Unmodified `TERA.exe` (GF `115.02`) locates a launcher window with class `LAUNCHER_CLASS` and title `LAUNCHER_WINDOW`, and exchanges synchronous `WM_COPYDATA` (`0x004A`) messages. The launcher **must** return `TRUE (1)` for all `WM_COPYDATA` events.

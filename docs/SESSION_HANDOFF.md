@@ -1,5 +1,14 @@
 # Session Handoff
 
+## NPC impacts, private encounters, and GF packet compatibility (2026-12-04)
+
+- NPC attacks resolve each authored impact using its own time, hit areas and power. Both the simulation tick and optional deadline scheduler consume impacts in order and discard the remaining hits when the target dies. Chase holds the NPC's elevation while the server has no terrain navigation. NPC action, movement, status and damage frames go to sessions that track the actor.
+- The runtime uses `instanceQuests.stages.encounterSpawns`. Stepstone zone `9828` is private, with its configured wave or boss selected by quest `59906`'s current task. The boss waits one second in task 5, and advancing the task removes the previous phase's actors. Reconnect restores the scene from the saved task. The native encounter announcement and desktop timing need confirmation.
+- Catalog format 13 carries GF NPC movement speeds, shared consumable cooldown groups and item-mix timing. The export from GF revision `387463` passed checksum and table validation. The release server answered its status endpoint using that catalog and a disposable SQLite database. [Data and fallback audit](GENERALIZATION.md#catalog-format-13)
+- Static inspection of the GF damage meter found differences in death/revive and abnormality packets. The corrected layouts and remaining unhandled requests are documented in [Protocol](PROTOCOL.md#npc-encounters-and-damage-meter-compatibility-2026-12-04).
+- Workspace formatting, Clippy, build and tests passed. The server suite ran 46 tests, with the benchmark ignored. The live desktop was still using the previous debug executable at the headless check.
+- Next desktop checks include the `59906` wave and boss delay, chase height and multi-impact damage, potion group cooldown indicators, work-object cancellation, and the Damage Meter application event log after login, buff and revive. The next protocol investigation is the native boss stack marker, item-mix contract and kill-marker update.
+
 ## NPC movement type and leash from the NPC's own position (2026-12-04)
 
 Desktop runs narrowed the Argon Predator problem: it stays visible while it wanders in peace and vanishes as soon as it chases. Our chase and return steps sent `S_NPC_LOCATION` with move type 2. Every historical NPC move (`MoveToCreature`, `MoveToLocation`, `MoveAwayFromCreature`, behaviour ticks) sends type 0, and stops send 7; type 2 never appears. Walks, chases and returns now send 0, and stops or turns in place send 7.

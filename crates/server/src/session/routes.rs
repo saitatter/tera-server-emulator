@@ -15,7 +15,7 @@ use std::{
     io,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tera_protocol::{frame, opcode, packets::*, wire::Packet};
+use tera_protocol::{opcode, packets::*, wire::Packet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Outcome {
@@ -508,18 +508,19 @@ async fn system(session: &mut Session, code: u16, packet: &[u8]) -> io::Result<O
         opcode::C_CANCEL_RETURN_TO_LOBBY if session.visit.is_some() => {
             vec![S_CANCEL_RETURN_TO_LOBBY::default().encode()?]
         }
-        // Local servers report unlimited play time (type 6, zero seconds).
-        opcode::C_REQUEST_PLAYTIME => vec![frame(
-            opcode::S_REMAIN_PLAY_TIME,
-            &[6, 0, 0, 0, 0, 0, 0, 0],
-        )?],
+        opcode::C_REQUEST_PLAYTIME => vec![S_REMAIN_PLAY_TIME::default().encode()?],
         opcode::C_SIMPLE_TIP_REPEAT_CHECK => {
             let tip = packet
                 .get(4..8)
-                .map_or([0; 4], |b| [b[0], b[1], b[2], b[3]]);
-            let mut body = tip.to_vec();
-            body.push(0);
-            vec![frame(opcode::S_SIMPLE_TIP_REPEAT_CHECK, &body)?]
+                .and_then(|bytes| bytes.try_into().ok())
+                .map_or(0, u32::from_le_bytes);
+            vec![
+                S_SIMPLE_TIP_REPEAT_CHECK {
+                    Tip: tip,
+                    ..Default::default()
+                }
+                .encode()?,
+            ]
         }
         _ => return Ok(Pass),
     };
@@ -554,7 +555,7 @@ async fn handshake(
     let replies = match code {
         opcode::C_CHECK_VERSION => {
             tera_protocol::versions(packet)?;
-            vec![(opcode::S_CHECK_VERSION, vec![1])]
+            vec![S_CHECK_VERSION::default().encode()?]
         }
         opcode::C_LOGIN_ARBITER if session.account.is_none() => {
             let owner = tera_protocol::account(packet)?;
@@ -563,36 +564,33 @@ async fn handshake(
             } else {
                 owner
             });
-            let mut info = 14u16.to_le_bytes().to_vec();
-            info.extend(1u64.to_le_bytes());
-            info.extend(
-                ctx.name
-                    .encode_utf16()
-                    .chain([0])
-                    .flat_map(u16::to_le_bytes),
-            );
-            let mut arbiter = Vec::new();
-            tera_protocol::wire::Record::write(&S_LOGIN_ARBITER::default(), &mut arbiter)?;
             vec![
-                (opcode::S_LOADING_SCREEN_CONTROL_INFO, vec![0]),
-                (opcode::S_REMAIN_PLAY_TIME, vec![6, 0, 0, 0, 0, 0, 0, 0]),
-                (opcode::S_LOGIN_ARBITER, arbiter),
-                (opcode::S_LOGIN_ACCOUNT_INFO, info),
+                S_LOADING_SCREEN_CONTROL_INFO::default().encode()?,
+                S_REMAIN_PLAY_TIME::default().encode()?,
+                S_LOGIN_ARBITER::default().encode()?,
+                S_LOGIN_ACCOUNT_INFO {
+                    ServerName: ctx.name.to_string(),
+                    ..Default::default()
+                }
+                .encode()?,
             ]
         }
-        opcode::C_REQUEST_GAMESTAT_PING => vec![(opcode::S_RESPONSE_GAMESTAT_PONG, vec![])],
-        opcode::C_GUARD_PK_POLICY => vec![(opcode::S_GUARD_PK_POLICY, vec![0])],
+        opcode::C_REQUEST_GAMESTAT_PING => vec![S_RESPONSE_GAMESTAT_PONG::default().encode()?],
+        opcode::C_GUARD_PK_POLICY => vec![S_GUARD_PK_POLICY::default().encode()?],
         opcode::C_SERVER_TIME => {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_err(io::Error::other)?;
-            vec![(opcode::S_SERVER_TIME, now.as_secs().to_le_bytes().to_vec())]
+            vec![
+                S_SERVER_TIME {
+                    Time: i64::try_from(now.as_secs()).map_err(io::Error::other)?,
+                }
+                .encode()?,
+            ]
         }
         _ => return Ok(Handled),
     };
-    for (opcode, body) in replies {
-        session.out.send(frame(opcode, &body)?).await?;
-    }
+    session.out.send_all(replies).await?;
     Ok(Handled)
 }
 

@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::{NpcStatus, Online, SpawnedNpc, debug_passive, dist_sq_3d, heading_toward};
+use crate::online::Player;
+use std::{collections::HashMap, time::Instant};
+use tera_protocol::{packets::S_NPC_TARGET_USER, wire::Packet};
+
+/// Nearest living player within `radius_sq` that shares the NPC's world space and sees it.
+/// `candidates` are the player IDs and positions in the NPC's zone, in player ID order, so ties
+/// resolve to the lowest ID as a scan of the online map would.
+fn nearest_perceiving<'a>(
+    online: &'a Online,
+    candidates: &[(i32, [f32; 3])],
+    npc: &SpawnedNpc,
+    radius_sq: f32,
+) -> Option<(&'a Player, f32)> {
+    candidates
+        .iter()
+        .map(|&(id, xyz)| (id, dist_sq_3d(npc.xyz, xyz)))
+        .filter(|&(_, distance)| distance <= radius_sq)
+        .filter_map(|(id, distance)| {
+            online
+                .players
+                .get(&id)
+                .filter(|p| {
+                    npc.space.contains_player(p.id, p.zone)
+                        && p.hp > 0
+                        && p.visible_npcs.contains(&npc.game_id)
+                })
+                .map(|player| (player, distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+impl SpawnedNpc {
+    pub(super) fn perceive(
+        &mut self,
+        online: &Online,
+        by_zone: &HashMap<i32, Vec<(i32, [f32; 3])>>,
+        now: Instant,
+    ) {
+        // Alert & aggressive perception when idle.
+        let _perception = tera_profile::scope!("npc.tick.npcs.perception");
+        if self.aggro_target.is_none()
+            && !self.returning
+            && self.engage_after.is_none_or(|at| now >= at)
+            && !debug_passive(self.template.key)
+            // Ambient spawns never start a fight, but like the historical caution state
+            // they still turn toward and watch a player inside their alert radius.
+            && (self.can_be_attacked() || self.template.behavior.passive_caution)
+        {
+            let aggro_radius =
+                if !self.passive && self.can_be_attacked() && self.template.behavior.aggressive {
+                    self.template.behavior.aggro_radius.max(0.0)
+                } else {
+                    0.0
+                };
+            let alert_radius = self.template.behavior.alert_radius.max(0.0);
+            let aggro_sq = aggro_radius * aggro_radius;
+            let alert_sq = alert_radius * alert_radius;
+
+            // The nearest perceivable player within the larger radius is also the nearest
+            // within the smaller one whenever any player is inside it.
+            let nearest = (aggro_sq.max(alert_sq) > 0.0)
+                .then(|| {
+                    let candidates = by_zone
+                        .get(&self.space.zone_id())
+                        .map_or(&[][..], Vec::as_slice);
+                    nearest_perceiving(online, candidates, self, aggro_sq.max(alert_sq))
+                })
+                .flatten();
+            if aggro_radius > 0.0
+                && let Some(spot) = nearest
+                    .filter(|&(_, distance)| distance <= aggro_sq)
+                    .map(|(player, _)| player)
+            {
+                let heading = heading_toward(self.xyz, [spot.x, spot.y, spot.z]);
+                self.alert_target = None;
+                self.aggro_target = Some(spot.id);
+                if alert_radius > 0.0 {
+                    self.turn(online, heading);
+                }
+                self.broadcast_status(online, NpcStatus::Combat, spot.game_id());
+                if let Ok(frame) = (S_NPC_TARGET_USER {
+                    Target: self.game_id,
+                    Status: 1,
+                })
+                .encode()
+                {
+                    let _ = spot.mailbox.try_send(frame);
+                }
+            } else if alert_radius > 0.0 {
+                if let Some(spot) = nearest
+                    .filter(|&(_, distance)| distance <= alert_sq)
+                    .map(|(player, _)| player)
+                {
+                    let heading = heading_toward(self.xyz, [spot.x, spot.y, spot.z]);
+                    let heading_delta = i32::from(heading.wrapping_sub(self.heading)).abs();
+                    if self.alert_target != Some(spot.id) || heading_delta > 512 {
+                        self.alert_target = Some(spot.id);
+                        self.turn(online, heading);
+                        self.broadcast_status(online, NpcStatus::Caution, spot.game_id());
+                    }
+                } else if self.alert_target.take().is_some() {
+                    self.turn(online, self.spawn_heading);
+                    self.broadcast_status(online, NpcStatus::Peace, 0);
+                }
+            }
+        }
+    }
+}

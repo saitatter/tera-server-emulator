@@ -277,7 +277,7 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
             .execute_batch(
                 "UPDATE characters SET hp=1000,mp=100 WHERE id=1;
                  INSERT INTO inventory_items (db_id,character_id,item_id,slot,amount)
-                 VALUES (100,1,6550,0,2),(101,1,6560,1,1),(200,2,6550,0,1);",
+                 VALUES (100,1,6550,0,2),(101,1,6560,1,1),(102,1,6552,2,1),(200,2,6550,0,1);",
             )
             .unwrap();
     }
@@ -286,10 +286,17 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
     std::fs::write(
         temp.path().join("item_use.json"),
         r#"[{"TemplateId":6550,"Category":"combat","HpDiff":2500},
+            {"TemplateId":6552,"Category":"combat","HpDiff":2500},
             {"TemplateId":6560,"Category":"combat","MpDiff":205,"MpBonus":164,"MpBonusClasses":[4]}]"#,
     )
     .unwrap();
     std::fs::write(temp.path().join("equipment_stats.json"), "[]").unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{"6550":10,"6552":10,"6560":10},
+            "cooldown_groups":{"6550":66,"6552":66,"6560":67}}"#,
+    )
+    .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -318,6 +325,7 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
     alice.expect(opcode::S_ITEMLIST).await;
     alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
     alice.send(use_potion(6550, 100)).await;
+    alice.send(use_potion(6552, 102)).await;
     alice
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;
@@ -333,8 +341,9 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
     alice.expect(opcode::S_START_COOLTIME_ITEM).await;
     alice.expect(opcode::S_INVEN_USERDATA).await;
     let bag = alice.receive::<S_ITEMLIST>().await;
-    assert_eq!(bag.Items.len(), 1);
+    assert_eq!(bag.Items.len(), 2);
     assert_eq!((bag.Items[0].DbId, bag.Items[0].Amount), (100, 1));
+    assert_eq!((bag.Items[1].DbId, bag.Items[1].Amount), (102, 1));
     alice.expect(opcode::S_ITEMLIST).await;
     alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
     drop(alice);

@@ -9,6 +9,8 @@ use crate::{
     cache::{null_to_default, read_json},
 };
 
+pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed";
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SkillImpact {
@@ -398,6 +400,8 @@ pub struct NpcTemplate {
     pub size: NpcSize,
     /// `isWideBroadcaster`: seen from twice the normal area-of-interest distance.
     pub wide_broadcaster: bool,
+    pub walk_speed: i16,
+    pub run_speed: i16,
 }
 
 #[derive(Clone)]
@@ -545,6 +549,8 @@ impl CombatCatalog {
                 defence: 0.0,
                 size: NpcSize::default(),
                 wide_broadcaster: false,
+                walk_speed: 0,
+                run_speed: 0,
             });
             if !rule.name.is_empty() {
                 entry.name = rule.name;
@@ -699,6 +705,8 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 defence: float(15),
                 size,
                 wide_broadcaster: parts.get(17).is_some_and(|&s| s == "1"),
+                walk_speed: float(18).round() as i16,
+                run_speed: float(19).round() as i16,
             },
         );
     }

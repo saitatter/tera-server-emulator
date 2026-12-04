@@ -8,6 +8,24 @@ packet S_GUARD_PK_POLICY {
     bool CanCombat = false;
 }
 
+packet S_LOADING_SCREEN_CONTROL_INFO {
+    byte Unk1;
+}
+
+# Preserve the existing GF local unlimited-time reply.
+packet S_REMAIN_PLAY_TIME {
+    int32 Type = 6;
+    int32 Seconds;
+}
+
+packet S_RESPONSE_GAMESTAT_PONG {
+}
+
+packet S_SIMPLE_TIP_REPEAT_CHECK {
+    uint32 Tip;
+    bool Unk1;
+}
+
 packet S_DESPAWN_USER {
     uint64 GameId;
     uint32 Type = 1;

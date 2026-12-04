@@ -1,5 +1,32 @@
 # Session Handoff
 
+## RE display, NPC combat state and packet trace (2026-12-04)
+
+The second desktop report confirmed that RE now drops and that Tiaran's Root can be used. It also listed new problems:
+- RE stopping near 90 % and showing `1000/1000` after a roll;
+- no arrow or collision on the root;
+- an empty panel when using Needle and Thread from the inventory;
+- NPC animations and telegraphs that do not match;
+- kill-target markers staying on NPCs after the objective;
+- no aggro symbol;
+- the Tiaran Sapling and the Argon Predator turning invisible.
+
+Fixed:
+- `S_PLAYER_CHANGE_STAMINA` carries current, base maximum and maximum bonus. Rust had sent the change as the bonus, which explains the `1000/1000` display after a roll and the ~1,600 maximum that the bar never refilled. Revival now sends the full stat update instead of default RE values. [Protocol](PROTOCOL.md#stepstone-skill-and-interaction-follow-up)
+- NPC states are 0 peace, 1 caution, 2 combat, 3 return and 4 dead. Aggressive NPCs without an alert radius never announced state 2, so the client showed no aggro symbol.
+- `TERA_PACKET_TRACE_PATH` writes every frame with its canonical opcode name and payload. `tera_protocol::opcode::name` provides the names. [Packet trace](PROFILING.md#packet-trace)
+
+Open, with the evidence so far:
+- Needle and Thread: item mixing is a merge-item contract (type 33) in the server data model, while `S_START_PRODUCE` belongs to artisan crafting. The contract payload is unknown.
+- Root and sapling: historical data marks both `type="always"` (present for everyone) with a placement heading. The emulator spawns them only during the task window, with heading 0, and removes them on zone change. GF strips the type and the heading. The arrow and collision may depend on this.
+- Argon Predator: the server log shows the boss hitting the player after it vanished, so the server kept it while the client hid or lost it. `encounterSpawns` in the world-content overlay (delayed boss spawn at task 5) are not implemented in Rust; the boss comes from the static spawn list.
+- Kill-target markers: the client draws them from quest state. Rust never sends `S_UPDATE_QUEST`.
+- NPC animations and telegraphs: still uses one random attack and projected impacts.
+
+Next: run one desktop session with `TERA_PACKET_TRACE_PATH=data/packet-trace.tsv` through the sapling, the Argon Predator fight and the kill objective, then read the trace.
+
+Rust formatting, Clippy and all 80 Rust tests passed.
+
 ## Work object states, required runtime catalog and MP rules (2026-12-04)
 
 The desktop report found that Tiaran's Root could not be used, that interactive objects had no yellow arrow, and that Evasive Roll could be repeated without limit.

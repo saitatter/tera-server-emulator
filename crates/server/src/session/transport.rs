@@ -60,8 +60,10 @@ pub(super) async fn send_frame(
     stream: &mut (impl AsyncWrite + Unpin),
     cipher: &mut tera_crypto::Pike,
     opcodes: &OpcodeMap,
+    connection: u32,
     mut frame: Vec<u8>,
 ) -> io::Result<()> {
+    crate::packet_trace::record(connection, true, &frame);
     let code = opcodes
         .outgoing(field_u16(&frame, 2)?)
         .ok_or_else(invalid)?;
@@ -74,6 +76,7 @@ pub(super) async fn send_work_frames(
     stream: &mut (impl AsyncWrite + Unpin),
     cipher: &mut tera_crypto::Pike,
     opcodes: &OpcodeMap,
+    connection: u32,
     frames: Vec<Vec<u8>>,
     trace_travel: bool,
     player: u64,
@@ -91,7 +94,7 @@ pub(super) async fn send_work_frames(
             Some(opcode::S_LOAD_TOPO) if departure.is_some() => S_LOAD_TOPO::decode(&frame).ok(),
             _ => None,
         };
-        send_frame(stream, cipher, opcodes, frame).await?;
+        send_frame(stream, cipher, opcodes, connection, frame).await?;
         if let Some(script) = script {
             departure = Some((script.ScriptId, Instant::now()));
         }

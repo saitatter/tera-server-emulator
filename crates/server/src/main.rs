@@ -15,6 +15,7 @@ mod lobby;
 mod merchant;
 mod npcs;
 mod online;
+mod packet_trace;
 mod party;
 mod peers;
 mod persistence;
@@ -102,6 +103,9 @@ async fn main() -> io::Result<()> {
     let fallback_usage = Arc::new(fallbacks::Usage::default());
     let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
     let profile_path = tera_profile::enable_from_env("TERA_PROFILE_PATH");
+    if let Some(path) = packet_trace::enable_from_env("TERA_PACKET_TRACE_PATH")? {
+        eprintln!("Packet trace: {}", path.display());
+    }
     let timing_path = env::var_os("TERA_TIMING_TRACE_PATH").map(std::path::PathBuf::from);
     let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
     let fallback_path = std::path::PathBuf::from(

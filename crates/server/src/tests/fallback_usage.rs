@@ -108,6 +108,7 @@ async fn encrypted_client_observes_catalogued_npc_timing_and_range_fallbacks() {
     let (address, server, usage) = host_test_world_observed(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     client.expect(opcode::S_SPAWN_NPC).await;
+    client.expect(opcode::S_NPC_STATUS).await;
     client.expect(opcode::S_NPC_TARGET_USER).await;
     let attack = client.receive::<S_ACTION_STAGE>().await;
     assert_eq!(attack.SkillId & 0xFFFF, 1106);

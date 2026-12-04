@@ -29,6 +29,7 @@ const HEALTH_POTION_ID: u32 = 6550;
 const MANA_POTION_ID: u32 = 6551;
 const AOI_RADIUS_SQ: f32 = 1_200.0 * 1_200.0;
 const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
+const NPC_STATUS_COMBAT: i32 = 2;
 const NPC_RUN_SPEED: i16 = 160;
 const NPC_STEP_UNITS: f32 = 36.0;
 const NPC_PATROL_SPEED: i16 = 60;
@@ -980,37 +981,37 @@ impl NpcRegistry {
                     let heading = heading_toward(npc.xyz, [spot.x, spot.y, spot.z]);
                     npc.alert_target = None;
                     npc.aggro_target = Some(spot.id);
-                    if alert_radius > 0.0 {
-                        if npc.heading != heading {
-                            npc.heading = heading;
-                            if let Ok(loc) = (S_NPC_LOCATION {
-                                GameId: npc.game_id,
-                                X: npc.xyz[0],
-                                Y: npc.xyz[1],
-                                Z: npc.xyz[2],
-                                Heading: heading,
-                                Speed: 60,
-                                DestX: npc.xyz[0],
-                                DestY: npc.xyz[1],
-                                DestZ: npc.xyz[2],
-                                MoveType: 0,
-                            })
-                            .encode()
-                            {
-                                broadcast_space(&online, npc.space, &loc);
-                            }
-                        }
-                        if let Ok(status) = (S_NPC_STATUS {
+                    if alert_radius > 0.0 && npc.heading != heading {
+                        npc.heading = heading;
+                        if let Ok(loc) = (S_NPC_LOCATION {
                             GameId: npc.game_id,
-                            HpLevel: i32::from(npc.hp_level()),
-                            Target: spot.game_id(),
-                            Status: 2,
-                            ..Default::default()
+                            X: npc.xyz[0],
+                            Y: npc.xyz[1],
+                            Z: npc.xyz[2],
+                            Heading: heading,
+                            Speed: 60,
+                            DestX: npc.xyz[0],
+                            DestY: npc.xyz[1],
+                            DestZ: npc.xyz[2],
+                            MoveType: 0,
                         })
                         .encode()
                         {
-                            broadcast_space(&online, npc.space, &status);
+                            broadcast_space(&online, npc.space, &loc);
                         }
+                    }
+                    // Entering the combat state is announced for every aggressive acquisition
+                    // (FSM states: 0 peace, 1 caution, 2 combat, 3 return, 4 dead).
+                    if let Ok(status) = (S_NPC_STATUS {
+                        GameId: npc.game_id,
+                        HpLevel: i32::from(npc.hp_level()),
+                        Target: spot.game_id(),
+                        Status: NPC_STATUS_COMBAT,
+                        ..Default::default()
+                    })
+                    .encode()
+                    {
+                        broadcast_space(&online, npc.space, &status);
                     }
                     if let Ok(frame) = (S_NPC_TARGET_USER {
                         Target: npc.game_id,

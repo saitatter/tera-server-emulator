@@ -148,11 +148,10 @@ fn combat_timeout() -> Duration {
     Duration::from_millis(tera_assets::constant("combat_timeout_pve_ms") as u64)
 }
 
-fn stamina_frame(previous: i32, current: i32, max: i32) -> io::Result<Vec<u8>> {
+fn stamina_frame(current: i32, max: i32) -> io::Result<Vec<u8>> {
     S_PLAYER_CHANGE_STAMINA {
         Current: current,
         Max: max,
-        Diff: current - previous,
         ..Default::default()
     }
     .encode()
@@ -218,7 +217,7 @@ pub async fn tick(
             .filter(|_| current < max && per_tick > 0)
             .map(|pool| now + Duration::from_millis(pool.tick_ms.max(1)));
         if current != previous {
-            frames.push(stamina_frame(previous, current, max)?);
+            frames.push(stamina_frame(current, max)?);
         }
     }
     if let Some((action_id, due)) = visit.combat.pending_self_buff
@@ -855,17 +854,7 @@ async fn handle_revive(db: Database, visit: &mut Visit, packet: &[u8]) -> io::Re
     .encode()?;
     visit.broadcast_space_except(&life);
     frames.push(life);
-    frames.push(
-        S_PLAYER_STAT_UPDATE {
-            Hp: hp,
-            Mp: mp,
-            MaxHp: max_hp,
-            MaxMp: max_mp,
-            Level: visit.character().Level as u16,
-            ..Default::default()
-        }
-        .encode()?,
-    );
+    frames.push(visit.build_stat_update().encode()?);
     Ok(frames)
 }
 
@@ -1060,7 +1049,7 @@ async fn play_skill(
             visit.combat.stamina_due =
                 Some(tokio::time::Instant::now() + Duration::from_millis(pool.tick_ms.max(1)));
         }
-        frames.push(stamina_frame(stamina, remaining, stamina_max)?);
+        frames.push(stamina_frame(remaining, stamina_max)?);
     }
 
     let (_, current_xyz) = visit.location();

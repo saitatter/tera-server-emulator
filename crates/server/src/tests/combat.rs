@@ -60,8 +60,8 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
         client.send(cast(20_100)).await;
         let update = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
         assert_eq!(
-            (update.Current, update.Max, update.Diff),
-            (remaining, 1500, -500)
+            (update.Current, update.Max, update.MaxBonus),
+            (remaining, 1500, 0)
         );
         client.expect(opcode::S_ACTION_STAGE).await;
         client.expect(opcode::S_ACTION_END).await;
@@ -78,7 +78,7 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     client.expect(opcode::S_ACTION_STAGE).await;
     client.expect(opcode::S_ACTION_END).await;
     let recovery = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
-    assert_eq!((recovery.Current, recovery.Diff), (150, 150));
+    assert_eq!((recovery.Current, recovery.MaxBonus), (150, 0));
     drop(client);
     server.await.unwrap();
 }
@@ -444,7 +444,13 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     let wolf = client.receive::<S_SPAWN_NPC>().await;
     assert!(wolf.Aggressive);
 
-    // Simulation tick spots player, marks aggro, attacks, and kills player.
+    // Simulation tick spots player, enters the combat state, marks aggro, attacks, and kills
+    // player.
+    let combat = client.receive::<S_NPC_STATUS>().await;
+    assert_eq!(
+        (combat.GameId, combat.Target != 0, combat.Status),
+        (wolf.GameId, true, 2)
+    );
     let aggro = client.receive::<S_NPC_TARGET_USER>().await;
     assert_eq!((aggro.Target, aggro.Status), (wolf.GameId, 1));
     let mob_stage = client.receive::<S_ACTION_STAGE>().await;

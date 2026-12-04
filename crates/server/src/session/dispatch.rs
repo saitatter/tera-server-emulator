@@ -41,11 +41,19 @@ pub(super) struct Outbound {
     writer: OwnedWriteHalf,
     cipher: tera_crypto::Pike,
     opcodes: Arc<OpcodeMap>,
+    connection: u32,
 }
 
 impl Outbound {
     pub(super) async fn send(&mut self, frame: Vec<u8>) -> io::Result<()> {
-        send_frame(&mut self.writer, &mut self.cipher, &self.opcodes, frame).await
+        send_frame(
+            &mut self.writer,
+            &mut self.cipher,
+            &self.opcodes,
+            self.connection,
+            frame,
+        )
+        .await
     }
 
     pub(super) async fn send_all(&mut self, frames: Vec<Vec<u8>>) -> io::Result<()> {
@@ -64,6 +72,8 @@ pub(super) struct Session {
     pub(super) out: Outbound,
 }
 
+static NEXT_CONNECTION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
 pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
     stream.set_nodelay(true)?;
     let crypto = tokio::time::timeout(Duration::from_secs(10), accept_keys(&mut stream)).await??;
@@ -80,6 +90,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             writer,
             cipher: outbound,
             opcodes: ctx.opcodes.clone(),
+            connection: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         },
     };
     let mut packet = Vec::with_capacity(4096);
@@ -144,7 +155,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                         _ = wait_until(active.work_objects.deadline()) => {
                             let replies = work_objects::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
-                            send_work_frames(&mut session.out.writer, &mut session.out.cipher, &session.out.opcodes, replies, ctx.trace_work_travel, active.game_id()).await?;
+                            send_work_frames(&mut session.out.writer, &mut session.out.cipher, &session.out.opcodes, session.out.connection, replies, ctx.trace_work_travel, active.game_id()).await?;
                             if active.entered() {
                                 for reply in dialog::refresh_markers(ctx.db.clone(), ctx.catalog.clone(), active).await? {
                                     session.out.send(reply).await?;
@@ -184,6 +195,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             continue;
         };
         packet[2..4].copy_from_slice(&code.to_le_bytes());
+        crate::packet_trace::record(session.out.connection, false, &packet);
         let _request = tera_profile::scope!("session.request");
         for handler in handlers::Registry::routes(code) {
             let _route = tera_profile::span(handler.scope());

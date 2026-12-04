@@ -37,3 +37,14 @@ cargo test --release -p tera-server npc_tick_storage -- --ignored --nocapture
 | `session.combat_tick` | Per-connection combat deadline work |
 
 The deadline trace (`TERA_TIMING_TRACE_PATH`, [Simulation research](SIMULATION_RESEARCH.md#combat-deadlines-and-private-instances)) records individual event latencies. Use it for scheduling questions and the profiler for where CPU time goes.
+
+## Packet trace
+
+Set `TERA_PACKET_TRACE_PATH` to a file under `data/` before starting the server, or before starting the launcher, because the managed server inherits its environment:
+
+```powershell
+$env:TERA_PACKET_TRACE_PATH = "data/packet-trace.tsv"
+cargo run -p tera-launcher -- --client <path-to-TERA.exe>
+```
+
+The server writes one TSV line per frame: milliseconds since start, connection number, direction (`C` from the client, `S` from the server), canonical opcode name, frame length and the payload in hex. The trace is a full session capture, so it stays in the gitignored `data/` directory. Use it to see what the client received when a desktop report says something appeared, vanished or showed the wrong value.

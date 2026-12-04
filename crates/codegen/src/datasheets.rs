@@ -7,7 +7,7 @@
 //! server uses, sorted by key, so regeneration is deterministic and diffs stay readable.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap, HashSet},
     fmt::Write,
     fs, io,
     path::{Path, PathBuf},
@@ -139,7 +139,171 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     ];
     tables.push(npc_critical(directory)?);
     tables.push(hunt_credit(directory)?);
+    tables.extend(skill_links(directory)?);
     Ok(tables)
+}
+
+fn skill_links(directory: &Path) -> io::Result<[Table; 2]> {
+    let abnormality = read(directory, "Abnormality.xml")?;
+    let effects = parse(&abnormality)?;
+    let linked: HashMap<u32, Vec<u32>> = effects
+        .root_element()
+        .children()
+        .filter(|node| node.has_tag_name("Abnormal"))
+        .filter_map(|node| {
+            let id = node.attribute("id")?.parse().ok()?;
+            let targets = node
+                .children()
+                .filter_map(|effect| {
+                    (effect.has_tag_name("AbnormalityEffect")
+                        && effect.attribute("type") == Some("264"))
+                    .then(|| effect.attribute("value")?.parse().ok())
+                    .flatten()
+                })
+                .collect();
+            Some((id, targets))
+        })
+        .collect();
+    let mut paths: Vec<_> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|file| {
+            file.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("UserSkillData_") && name.ends_with(".xml"))
+        })
+        .collect();
+    paths.sort();
+    let mut links = BTreeMap::new();
+    let mut markers = BTreeMap::new();
+    for path in paths {
+        let xml = fs::read_to_string(path)?;
+        let document = parse(xml.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(template) = root
+            .attribute("templateId")
+            .and_then(|id| id.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let skills: Vec<_> = root
+            .children()
+            .filter(|node| node.has_tag_name("Skill"))
+            .collect();
+        let triggers: HashSet<u32> = skills
+            .iter()
+            .filter_map(|&node| child(node, "ConnectSkill"))
+            .flat_map(|node| node.children())
+            .filter(|node| node.has_tag_name("AddAbnormalityConnectSkill"))
+            .filter_map(|node| node.attribute("abnormalityId")?.parse().ok())
+            .collect();
+        for skill in skills {
+            let Some(id) = skill.attribute("id").and_then(|id| id.parse::<u32>().ok()) else {
+                continue;
+            };
+            if let Some(connect) = child(skill, "ConnectSkill") {
+                for (ordinal, condition) in connect
+                    .children()
+                    .filter(|node| node.has_tag_name("AddConnectSkill"))
+                    .enumerate()
+                {
+                    if let (Some(next), Some(categories)) = (
+                        condition
+                            .attribute("redirectSkill")
+                            .and_then(|id| id.parse::<u32>().ok()),
+                        condition
+                            .attribute("categoryCondition")
+                            .filter(|text| !text.trim().is_empty()),
+                    ) {
+                        links.insert((template, id, 0, ordinal, next), categories.to_owned());
+                    }
+                }
+                for (ordinal, condition) in connect
+                    .children()
+                    .filter(|node| node.has_tag_name("AddAbnormalityConnectSkill"))
+                    .enumerate()
+                {
+                    if let (Some(next), Some(categories)) = (
+                        condition
+                            .attribute("redirectSkill")
+                            .and_then(|id| id.parse::<u32>().ok()),
+                        condition
+                            .attribute("notConnectCategory")
+                            .filter(|text| !text.trim().is_empty()),
+                    ) {
+                        links.insert((template, id, 1, ordinal, next), categories.to_owned());
+                    }
+                }
+            }
+            if let Some(effect) = skill
+                .attribute("abnormalityOnShot")
+                .and_then(|id| id.parse::<u32>().ok())
+                && skill
+                    .attribute("abnormalityOnShotProb")
+                    .and_then(|value| value.parse::<f32>().ok())
+                    == Some(1.0)
+            {
+                let mut candidates = std::iter::once(effect)
+                    .chain(linked.get(&effect).into_iter().flatten().copied());
+                if let Some(marker) = candidates.find(|candidate| triggers.contains(candidate)) {
+                    let delay = skill
+                        .attribute("abnormalityOnShotInvokeTime")
+                        .and_then(|value| value.parse::<u32>().ok())
+                        .unwrap_or_default();
+                    let next = skill
+                        .attribute("connectNextSkill")
+                        .and_then(|value| value.parse::<u32>().ok())
+                        .unwrap_or_default();
+                    markers.insert((template, id, next), (marker, delay));
+                }
+            }
+        }
+    }
+    Ok([
+        Table {
+            path: "combat/skill_connections.tsv",
+            content: tsv(
+                &[
+                    "template_id",
+                    "skill_id",
+                    "abnormality_rule",
+                    "rule_index",
+                    "redirect_skill_id",
+                    "categories",
+                ],
+                links.into_iter().map(
+                    |((template, skill, abnormality, index, redirect), categories)| {
+                        vec![
+                            template.to_string(),
+                            skill.to_string(),
+                            abnormality.to_string(),
+                            index.to_string(),
+                            redirect.to_string(),
+                            categories,
+                        ]
+                    },
+                ),
+            ),
+        },
+        Table {
+            path: "combat/skill_connection_effects.tsv",
+            content: tsv(
+                &[
+                    "template_id",
+                    "skill_id",
+                    "next_skill_id",
+                    "abnormality_id",
+                    "delay_ms",
+                ],
+                markers
+                    .into_iter()
+                    .map(|((template, skill, next), (effect, delay))| {
+                        [template, skill, next, effect, delay]
+                            .map(|value| value.to_string())
+                            .into()
+                    }),
+            ),
+        },
+    ])
 }
 
 /// Quest item chances of hunt-and-deliver tasks (`사냥전달Task`) and repeatable hunts

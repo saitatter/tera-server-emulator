@@ -8,7 +8,7 @@ use std::{
 use crate::{
     DamageType, Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SelfAbnormality,
     SkillAnimSeq, SkillArea, SkillImpact,
-    combat::{NpcAttackFallbacks, NpcSkillGroup},
+    combat::{NpcAttackFallbacks, NpcSkillGroup, SkillConnection},
 };
 
 use std::f32::consts::PI;
@@ -138,6 +138,22 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
     }
     for skill in players.values_mut().filter(|skill| skill.cooldown_ms > 0) {
         skill.show_cooldown_ms = 0;
+    }
+    let connection_triggers: HashSet<_> = players
+        .values()
+        .flat_map(|skill| {
+            skill
+                .connections
+                .iter()
+                .filter_map(|rule| Some((skill.template_id, rule.required_abnormality?)))
+        })
+        .collect();
+    for skill in players.values_mut() {
+        if skill.connection_effect.is_some_and(|effect| {
+            !connection_triggers.contains(&(skill.template_id, effect.abnormality_id))
+        }) {
+            skill.connection_effect = None;
+        }
     }
     Ok(CombatSkills {
         players: players.into_values().collect(),
@@ -410,10 +426,11 @@ fn player(
     let cost = fields(doc, first_child(doc, precondition, "Cost")?)?;
     let action = first_child(doc, Some(skill), "Action")?;
     let invincible = fields(doc, first_child(doc, action, "MoveInvincible")?)?;
+    let cancel = fields(doc, first_child(doc, action, "Cancel")?)?;
+    let connect = first_child(doc, Some(skill), "ConnectSkill")?;
+    let connect_next_skill_id = attrs.number("connectNextSkill");
     let redirect_skill_id = if kind == "change" {
-        fields(doc, first_child(doc, Some(skill), "ConnectSkill")?)?
-            .integer("redirectSkill", 0)
-            .max(0) as u32
+        fields(doc, connect)?.number("redirectSkill")
     } else {
         0
     };
@@ -473,9 +490,103 @@ fn player(
         stage_durations_ms: stages.durations_ms,
         stage_anim_seqs: stages.animations,
         next_skill_id: attrs.integer("nextSkill", 0).max(0) as u32,
+        connect_next_skill_id,
+        is_connect: kind == "connect",
+        is_held: matches!(kind, "press" | "pressHit" | "charge" | "movingCharge"),
+        rear_cancel_ms: round_ms(cancel.number("rearCancelStartTime") as f32 / rate).max(0) as u32,
+        connections: skill_connections(doc, connect, template_id, skill_id)?,
+        connection_effect: tera_assets::skill_connection_effect(
+            template_id,
+            skill_id,
+            connect_next_skill_id,
+        )
+        .filter(|_| attrs.number("abnormalityOnShot") == 0)
+        .map(|(abnormality_id, delay)| SelfAbnormality {
+            abnormality_id,
+            delay_ms: round_ms(delay as f32 / rate).max(0) as u32,
+        }),
         projectile: projectile(doc, skill, attrs, skill_id, rate)?,
         self_abnormalities: self_abnormalities(doc, skill, attrs, rate)?,
     })
+}
+
+fn skill_connections(
+    doc: &Document,
+    connection: Option<Element<'_>>,
+    template: u32,
+    skill: u32,
+) -> io::Result<Vec<SkillConnection>> {
+    let mut rules = Vec::new();
+    let Some(connection) = connection else {
+        return Ok(rules);
+    };
+    let mut category_index = 0;
+    let mut abnormality_index = 0;
+    for node in doc.children(connection)? {
+        let fields = fields(doc, Some(node))?;
+        let redirect = fields.number("redirectSkill");
+        match doc.name(node)?.as_str() {
+            "AddConnectSkill" => {
+                let categories = if fields.text("categoryCondition").is_empty() {
+                    tera_assets::skill_connection_categories(
+                        template,
+                        skill,
+                        false,
+                        category_index,
+                        redirect,
+                    )
+                    .to_vec()
+                } else {
+                    fields
+                        .text("categoryCondition")
+                        .split(',')
+                        .map(|value| value.trim().parse().ok())
+                        .collect::<Option<Vec<i32>>>()
+                        .unwrap_or_default()
+                };
+                category_index += 1;
+                if redirect != 0 && !categories.is_empty() {
+                    rules.push(SkillConnection {
+                        skill_id: redirect,
+                        required_abnormality: None,
+                        required_categories: categories,
+                        excluded_categories: Vec::new(),
+                    });
+                }
+            }
+            "AddAbnormalityConnectSkill" => {
+                let abnormality = fields.number("abnormalityId");
+                let excluded = if fields.text("notConnectCategory").is_empty() {
+                    tera_assets::skill_connection_categories(
+                        template,
+                        skill,
+                        true,
+                        abnormality_index,
+                        redirect,
+                    )
+                    .to_vec()
+                } else {
+                    fields
+                        .text("notConnectCategory")
+                        .split(',')
+                        .map(|value| value.trim().parse().ok())
+                        .collect::<Option<Vec<i32>>>()
+                        .unwrap_or_default()
+                };
+                abnormality_index += 1;
+                if redirect != 0 && abnormality != 0 {
+                    rules.push(SkillConnection {
+                        skill_id: redirect,
+                        required_abnormality: Some(abnormality),
+                        required_categories: Vec::new(),
+                        excluded_categories: excluded,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(rules)
 }
 
 fn projectile(

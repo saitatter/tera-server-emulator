@@ -24,7 +24,8 @@ pub use cache::{
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAttackFallbacks,
     NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate,
-    PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillImpact,
+    PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection,
+    SkillImpact,
 };
 pub use combat_ai::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi, NpcFlee};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};

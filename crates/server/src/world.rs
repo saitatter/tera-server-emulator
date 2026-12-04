@@ -701,6 +701,7 @@ impl Visit {
         xyz: [f32; 3],
         heading: i16,
     ) -> io::Result<Vec<Vec<u8>>> {
+        self.combat.clear_skill_connection();
         if self.entered {
             self.online.lock().unwrap().remove(self.character().Id);
         }

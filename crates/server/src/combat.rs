@@ -32,6 +32,7 @@ pub struct CombatState {
     skill_cooldowns: HashMap<u32, VecDeque<Instant>>,
     shared_cooldowns: HashMap<i32, Instant>,
     active_skill: Option<ActiveSkill>,
+    last_cast: Option<LastCast>,
     pending_hits: Vec<PendingHit>,
     /// Caster abnormalities of the active skill: (action, abnormality, due time).
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
@@ -114,7 +115,18 @@ struct ActiveSkill {
     hit_targets: HashSet<u64>,
 }
 
+struct LastCast {
+    button_id: u32,
+    skill_id: u32,
+    ready_at: tokio::time::Instant,
+    expires_at: tokio::time::Instant,
+}
+
 impl CombatState {
+    pub fn clear_skill_connection(&mut self) {
+        self.last_cast = None;
+    }
+
     /// Current and maximum class resource for `pool`.
     pub fn stamina(&self, pool: Option<tera_assets::ClassResource>) -> (i32, i32) {
         pool.map_or((0, 0), |pool| {
@@ -963,6 +975,7 @@ async fn handle_revive(db: Database, visit: &mut Visit, packet: &[u8]) -> io::Re
     if current.hp > 0 {
         return Ok(Vec::new());
     }
+    visit.combat.clear_skill_connection();
     // `Revival@recoveryRateHp`: revival restores a fraction of maximum HP.
     let revived_hp = ((current.max_hp as f64) * tera_assets::constant("revival_hp_rate"))
         .round_ties_even()
@@ -1062,6 +1075,100 @@ async fn handle_loot(
     Ok(frames)
 }
 
+fn connected_cast(catalog: &RuntimeCatalog, visit: &Visit, requested: u32) -> Option<(u32, u32)> {
+    let template = visit.template_id();
+    let now = tokio::time::Instant::now();
+    let previous = visit
+        .combat
+        .last_cast
+        .as_ref()
+        .filter(|cast| cast.expires_at > now);
+    let previous_skill =
+        previous.and_then(|cast| catalog.combat.player_skill(template, cast.skill_id));
+    let button = catalog
+        .combat
+        .change_skill_button(template, requested)
+        .unwrap_or(requested);
+    let Some(button_skill) = catalog.combat.player_skill(template, button) else {
+        return Some((requested, button));
+    };
+    let matches = |rule: &tera_datacenter::SkillConnection| {
+        let excluded = previous_skill.is_some_and(|prior| {
+            rule.excluded_categories
+                .iter()
+                .any(|category| prior.categories.contains(category))
+        });
+        !excluded
+            && if let Some(abnormality) = rule.required_abnormality {
+                visit.can_inspect_abnormality(visit.game_id(), abnormality)
+            } else {
+                !rule.required_categories.is_empty()
+                    && previous_skill.is_some_and(|prior| {
+                        rule.required_categories
+                            .iter()
+                            .all(|category| prior.categories.contains(category))
+                    })
+            }
+    };
+    let candidates = |skill: &tera_datacenter::PlayerSkill| {
+        skill
+            .connections
+            .iter()
+            .filter(|rule| matches(rule))
+            .filter_map(|rule| catalog.combat.player_skill(template, rule.skill_id))
+            .collect::<Vec<_>>()
+    };
+    let mut matched = None;
+    for skill in candidates(button_skill) {
+        if skill.is_connect
+            && skill
+                .connections
+                .iter()
+                .any(|rule| !rule.required_categories.is_empty())
+        {
+            if let Some(action) = candidates(skill).first().copied() {
+                matched = Some(action);
+                break;
+            }
+        } else if matched.is_none() {
+            matched = Some(skill);
+        }
+    }
+    if let Some(action) = matched {
+        if button_skill.is_connect
+            && previous.is_some_and(|cast| cast.button_id == button && cast.ready_at > now)
+        {
+            return None;
+        }
+        return Some((action.skill_id, button));
+    }
+    if let Some(prior) = previous
+        && let Some(previous_skill) = previous_skill
+        && catalog
+            .combat
+            .player_skill(template, prior.button_id)
+            .is_some_and(|skill| skill.is_connect)
+    {
+        let next = previous_skill.connect_next_skill_id;
+        if next != 0
+            && (button == prior.button_id || requested == next)
+            && catalog.combat.player_skill(template, next).is_some()
+        {
+            return (prior.ready_at <= now).then_some((next, prior.button_id));
+        }
+    }
+    if button_skill.redirect_skill_id != 0
+        && button_skill.stage_durations_ms.is_empty()
+        && catalog
+            .combat
+            .player_skill(template, button_skill.redirect_skill_id)
+            .is_some()
+    {
+        return Some((button_skill.redirect_skill_id, button));
+    }
+    Some((requested, button))
+}
+
 async fn play_skill(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -1080,23 +1187,26 @@ async fn play_skill(
     let template_id = visit.template_id();
     let requested_skill_id = cast.skill_id;
     let requested_template_skill = (cast.skill_id & SKILL_TEMPLATE_MASK) as u32;
-    // A `change` skill (such as the Brawler's Counter 20100) has no action of its own: it turns
-    // into its connect skill (20110). Playing it directly sends the client an action stage for a
-    // skill without stages.
-    if let Some(redirect) = catalog
-        .combat
-        .player_skill(template_id, requested_template_skill)
-        .filter(|skill| skill.redirect_skill_id != 0 && skill.stage_durations_ms.is_empty())
-        .map(|skill| skill.redirect_skill_id)
-        .filter(|&id| catalog.combat.player_skill(template_id, id).is_some())
-    {
-        cast.skill_id = encode_action_skill_id(redirect);
-    }
-    let player_skill_id = (cast.skill_id & SKILL_TEMPLATE_MASK) as u32;
+    let Some((player_skill_id, button_id)) =
+        connected_cast(&catalog, visit, requested_template_skill)
+    else {
+        return Ok(vec![
+            S_CANNOT_START_SKILL {
+                SkillId: requested_skill_id,
+            }
+            .encode()?,
+        ]);
+    };
     let skill_info = catalog
         .combat
         .player_skill(template_id, player_skill_id)
         .cloned();
+    if player_skill_id != requested_template_skill {
+        cast.skill_id = encode_action_skill_id(player_skill_id);
+        cast.held_input &= skill_info
+            .as_ref()
+            .is_some_and(|skill| skill.is_held || skill.hit_on_release);
+    }
     // Non-damaging evasive movement (rolls, dashes) does not enter the combat stance.
     let evasive = skill_info.as_ref().is_some_and(|skill| {
         skill.is_non_damaging && (skill.stamina_cost.is_some() || skill.moves_caster)
@@ -1344,6 +1454,30 @@ async fn play_skill(
     }
     .encode()?;
     let now_stage = tokio::time::Instant::now();
+    let connection_effect = skill_info
+        .as_ref()
+        .and_then(|skill| skill.connection_effect)
+        .and_then(|effect| {
+            catalog
+                .abnormality_duration(effect.abnormality_id)
+                .map(|duration| (effect, duration))
+        });
+    let action_length: u64 = stage_durations
+        .iter()
+        .map(|&duration| duration.max(0) as u64)
+        .sum();
+    visit.combat.last_cast = skill_info.as_ref().map(|skill| LastCast {
+        button_id,
+        skill_id: player_skill_id,
+        ready_at: now_stage
+            + Duration::from_millis(u64::from(skill.rear_cancel_ms.saturating_sub(30))),
+        expires_at: now_stage
+            + Duration::from_millis(action_length.max(
+                connection_effect.map_or(0, |(effect, duration)| {
+                    duration.saturating_add(u64::from(effect.delay_ms))
+                }),
+            )),
+    });
     visit.combat.active_skill = Some(ActiveSkill {
         action_id,
         skill_id: cast.skill_id,
@@ -1375,6 +1509,17 @@ async fn play_skill(
     }
     visit.broadcast_space_except(&stage);
     frames.push(stage);
+    if let Some((effect, duration)) = connection_effect {
+        if effect.delay_ms == 0 {
+            frames.extend(visit.apply_abnormality(effect.abnormality_id, duration)?);
+        } else {
+            visit.combat.pending_self_buffs.push((
+                action_id,
+                effect.abnormality_id,
+                now_stage + Duration::from_millis(u64::from(effect.delay_ms)),
+            ));
+        }
+    }
 
     // Held press inputs (block stances like Axe Block 20100 and charge-ups like Thunder Strike 30100)
     // never deal damage on press; charge skills resolve when released.

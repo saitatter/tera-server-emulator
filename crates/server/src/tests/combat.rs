@@ -1604,3 +1604,98 @@ async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock(
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn connected_skills_follow_category_and_abnormality_rules() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    // 11200 opens a category chain into 11230. 12100 shows its follow-up 12130 only while the
+    // opener's on-shot abnormality 112 lasts, and 13100 is a change button that becomes 13110.
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+            {"TemplateId":10101,"SkillId":11200,"IsNonDamaging":true,"StageDurationsMs":[1000],"Categories":[110]},
+            {"TemplateId":10101,"SkillId":11100,"IsNonDamaging":true,"StageDurationsMs":[1000],"Categories":[999],
+             "Connections":[{"SkillId":11230,"RequiredCategories":[110]}]},
+            {"TemplateId":10101,"SkillId":11230,"IsNonDamaging":true,"StageDurationsMs":[150]},
+            {"TemplateId":10101,"SkillId":12000,"IsNonDamaging":true,"StageDurationsMs":[150],
+             "ConnectionEffect":{"AbnormalityId":112,"DelayMs":0}},
+            {"TemplateId":10101,"SkillId":12100,"IsNonDamaging":true,"StageDurationsMs":[150],
+             "Connections":[{"SkillId":12130,"RequiredAbnormality":112}]},
+            {"TemplateId":10101,"SkillId":12130,"IsNonDamaging":true,"StageDurationsMs":[150]},
+            {"TemplateId":10101,"SkillId":13100,"RedirectSkillId":13110},
+            {"TemplateId":10101,"SkillId":13110,"IsNonDamaging":true,"StageDurationsMs":[150]}
+        ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":112,"DurationMs":5000}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let cast = |id| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16260.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+    let stage = |id: u32| (1u64 << 28) | u64::from(id);
+
+    // Without a previous category match the button plays itself.
+    client.send(cast(11_100)).await;
+    assert_eq!(
+        receive_next::<S_ACTION_STAGE>(&mut client).await.SkillId,
+        stage(11_100)
+    );
+    client.send(cast(11_200)).await;
+    assert_eq!(receive_next::<S_ACTION_END>(&mut client).await.Type, 4);
+    assert_eq!(
+        receive_next::<S_ACTION_STAGE>(&mut client).await.SkillId,
+        stage(11_200)
+    );
+    // During the category-110 opener the same button resolves to its connected skill.
+    client.send(cast(11_100)).await;
+    assert_eq!(receive_next::<S_ACTION_END>(&mut client).await.Type, 4);
+    assert_eq!(
+        receive_next::<S_ACTION_STAGE>(&mut client).await.SkillId,
+        stage(11_230)
+    );
+    assert_eq!(
+        receive_next::<S_ACTION_END>(&mut client).await.SkillId,
+        stage(11_230)
+    );
+
+    // The opener's on-shot abnormality enables the abnormality connection.
+    client.send(cast(12_000)).await;
+    receive_next::<S_ACTION_STAGE>(&mut client).await;
+    assert_eq!(
+        receive_next::<S_ABNORMALITY_BEGIN>(&mut client).await.Id,
+        112
+    );
+    receive_next::<S_ACTION_END>(&mut client).await;
+    client.send(cast(12_100)).await;
+    assert_eq!(
+        receive_next::<S_ACTION_STAGE>(&mut client).await.SkillId,
+        stage(12_130)
+    );
+    receive_next::<S_ACTION_END>(&mut client).await;
+
+    // A change button with no action of its own plays its redirect.
+    client.send(cast(13_100)).await;
+    assert_eq!(
+        receive_next::<S_ACTION_STAGE>(&mut client).await.SkillId,
+        stage(13_110)
+    );
+    receive_next::<S_ACTION_END>(&mut client).await;
+
+    drop(client);
+    server.await.unwrap();
+}

@@ -135,12 +135,36 @@ pub struct PlayerSkill {
     pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
     #[serde(default)]
     pub next_skill_id: u32,
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub connect_next_skill_id: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_connect: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_held: bool,
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub rear_cancel_ms: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<SkillConnection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_effect: Option<SelfAbnormality>,
     #[serde(default)]
     pub projectile: Option<ProjectileSpec>,
     /// Abnormalities the skill applies to its caster: `Targeting` areas of type `me` at their
     /// targeting time, and `abnormalityOnShot` at its invoke time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub self_abnormalities: Vec<SelfAbnormality>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillConnection {
+    pub skill_id: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_abnormality: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_categories: Vec<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_categories: Vec<i32>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -312,6 +336,10 @@ fn default_respawn_ms() -> u64 {
 }
 
 fn is_zero(value: &i32) -> bool {
+    *value == 0
+}
+
+fn zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
@@ -490,6 +518,7 @@ pub(crate) struct NpcSkillGroup {
 pub struct CombatCatalog {
     player_skills: HashMap<(u32, u32), PlayerSkill>,
     cooldown_redirects: HashMap<(u32, u32), PlayerSkill>,
+    change_skill_buttons: HashMap<(u32, u32), u32>,
     npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>>,
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
@@ -515,6 +544,28 @@ impl CombatCatalog {
             .into_iter()
             .filter_map(|(key, mut group)| (group.len() == 1).then(|| (key, group.remove(0))))
             .collect();
+        let mut change_skills = HashMap::new();
+        for skill in player_skills
+            .values()
+            .filter(|skill| skill.redirect_skill_id != 0 && skill.stage_durations_ms.is_empty())
+        {
+            let aliases = std::iter::once(skill.redirect_skill_id).chain(
+                skill
+                    .connections
+                    .iter()
+                    .filter(|rule| rule.required_abnormality.is_some())
+                    .map(|rule| rule.skill_id),
+            );
+            for alias in aliases {
+                let entry = change_skills
+                    .entry((skill.template_id, alias))
+                    .or_insert(skill.skill_id);
+                if *entry != skill.skill_id {
+                    *entry = 0;
+                }
+            }
+        }
+        change_skills.retain(|_, id| *id != 0);
         let npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>> =
             read_json::<Vec<NpcSkillGroup>>(&directory.join("npc_skills.json"))?
                 .into_iter()
@@ -535,6 +586,7 @@ impl CombatCatalog {
         Ok(Self {
             player_skills,
             cooldown_redirects,
+            change_skill_buttons: change_skills,
             npc_attack_skills,
             npcs,
             spawns_by_zone,
@@ -612,6 +664,12 @@ impl CombatCatalog {
         self.cooldown_redirects
             .get(&(template_id, skill_id))
             .or_else(|| self.player_skill(template_id, skill_id))
+    }
+
+    pub fn change_skill_button(&self, template_id: u32, skill_id: u32) -> Option<u32> {
+        self.change_skill_buttons
+            .get(&(template_id, skill_id))
+            .copied()
     }
 
     pub fn npc(&self, key: QuestNpc) -> Option<&NpcTemplate> {

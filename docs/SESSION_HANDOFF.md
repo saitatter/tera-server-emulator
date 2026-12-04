@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Skill connections and combo chains (2026-12-04)
+
+- The server now resolves connected skills the way the historical server data describes them. A button skill lists `AddConnectSkill` rules that require a category of the skill still playing, and `AddAbnormalityConnectSkill` rules that require an active abnormality on the caster, optionally excluding categories of the previous skill. A `connect` skill with `connectNextSkill` continues only after its rear-cancel time. A `change` button without stages plays its redirect, and the abnormality targets of a change skill map back to its button.
+- GF revision `387463` keeps the rule elements and redirect IDs but strips the category lists. `assets/game/combat/skill_connections.tsv` restores them by template, skill, rule kind, rule index and redirect. `skill_connection_effects.tsv` lists the guaranteed on-shot abnormalities that other rules consume, such as the Brawler Quick Dash marker `104100`. The codegen datasheet step produces both tables from the TW 100.02 datasheets.
+- The regenerated catalog has 6,645 player skills with connection rules (18,735 category rules and 6,318 abnormality rules), 4,945 `connect` skills and 3,863 connection effects. Validation checked all 28 tables. Only `player_skills.json` changed. The previous catalog is `data/game_data.before-skill-connections`.
+- A new encrypted test covers a category chain, an abnormality chain enabled by an on-shot effect, and a stageless change button. All 96 workspace tests passed with one benchmark ignored. Workspace Clippy and the Release server build passed.
+- Desktop checks are next: a Warrior Scythe after a category-110 skill should play `40130`, and a Brawler Quick Dash followed by the same key should continue into its follow-up. If the GF client sends the follow-up ID itself, the server accepts it unchanged. Reaction state (grounded knockdown) and the tooltip and death panel checks remain open. [Protocol evidence](PROTOCOL.md#skill-connections-and-combo-chains-2026-12-04)
+
 ## GF reaction packets and buff tooltips (2026-12-04)
 
 - Static disassembly of the unpacked GF client identified both reaction position writers. The air-reaction report carries the current behavior ID and three coordinates. The periodic report adds a per-opcode sequence and a checksum before the behavior ID. The generated schemas have byte-level fixtures for both requests.

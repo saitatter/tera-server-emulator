@@ -247,6 +247,61 @@ pub fn quest_branches(
         .map_or(&[], Vec::as_slice)
 }
 
+/// Category predicates stripped from the client. The key includes the ordered rule and destination.
+pub fn skill_connection_categories(
+    template: u32,
+    skill: u32,
+    abnormality_rule: bool,
+    index: usize,
+    redirect: u32,
+) -> &'static [i32] {
+    type Key = (u32, u32, bool, usize, u32);
+    static TABLE: OnceLock<HashMap<Key, Vec<i32>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/skill_connections.tsv"))
+                .filter_map(|row| {
+                    let categories = row
+                        .text(5)
+                        .split(',')
+                        .map(|value| value.trim().parse().ok())
+                        .collect::<Option<Vec<_>>>()?;
+                    Some((
+                        (
+                            row.get(0),
+                            row.get(1),
+                            row.get::<u8>(2) != 0,
+                            row.get(3),
+                            row.get(4),
+                        ),
+                        categories,
+                    ))
+                })
+                .collect()
+        })
+        .get(&(template, skill, abnormality_rule, index, redirect))
+        .map_or(&[], Vec::as_slice)
+}
+
+/// A guaranteed on-shot effect used by another skill's connection rule.
+pub fn skill_connection_effect(template: u32, skill: u32, next: u32) -> Option<(u32, u32)> {
+    type Key = (u32, u32, u32);
+    static TABLE: OnceLock<HashMap<Key, (u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/skill_connection_effects.tsv"))
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2)),
+                        (row.get(3), row.get(4)),
+                    )
+                })
+                .collect()
+        })
+        .get(&(template, skill, next))
+        .copied()
+}
+
 /// Level-gap adjustment (`combat/level_adjust.tsv`): per-level PvE rate and cap.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelAdjust {

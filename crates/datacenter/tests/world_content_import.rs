@@ -37,11 +37,23 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
         &catalog,
         "work_objects.json",
         r#"[
-        {"TemplateId":9101,"QuestId":700,"FirstTask":5,"LastTask":5},
+        {"TemplateId":9101,"QuestId":700,"FirstTask":5,"LastTask":5,"Locations":[
+            {"ZoneId":20,"X":10,"Y":20,"Z":30},
+            {"ZoneId":20,"X":100,"Y":20,"Z":30}
+        ]},
         {"TemplateId":9102,"QuestId":700,"FirstTask":5,"LastTask":5},
         {"TemplateId":9103,"QuestId":700,"FirstTask":5,"LastTask":5},
         {"TemplateId":9104,"QuestId":700,"FirstTask":5,"LastTask":5}
     ]"#,
+    );
+    write(
+        &source,
+        "WorkObjectTerritory_77.xml",
+        r#"<WorkObjectTerritory>
+        <WorkObject templateId="9101" pos="10,21,30" dir="90" />
+        <WorkObject templateId="9101" pos="100,20,30" dir="45" />
+        <WorkObject templateId="9101" pos="100,20,30" dir="120" />
+    </WorkObjectTerritory>"#,
     );
     write(
         &catalog,
@@ -140,7 +152,7 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
     assert_eq!(
         report,
         serde_json::json!({
-            "added_npc_phases":1,"added_npc_placements":0,"added_npc_random_moves":1,"added_perception_profiles":1,"added_work_effects":2,
+            "added_npc_phases":1,"added_npc_placements":0,"added_npc_random_moves":1,"added_perception_profiles":1,"added_work_effects":2,"added_work_headings":1,
             "skipped_npc_phases":1,"incompatible_work_templates":[9103],
             "remapped_work_windows":[9101],"unsupported_work_effects":[9104]
         })
@@ -173,6 +185,11 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
     let mut runtime = RuntimeCatalog::from_cache(&catalog).unwrap();
     runtime.load_world_content(&output_path).unwrap();
     let work = runtime.work_object(9101).unwrap();
+    assert_eq!(
+        runtime.work_object_heading(9101, work.locations[0]),
+        Some(16384)
+    );
+    assert_eq!(runtime.work_object_heading(9101, work.locations[1]), None);
     assert_eq!(
         (work.teleport_id, work.teleport_heading),
         (900, Some(i16::MIN))

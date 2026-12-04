@@ -229,7 +229,14 @@ async fn verify_onboarding(npc_count: usize) {
         r#"[{"QuestId":59901,"IsMission":true,"Tasks":[{"Id":1,"NextId":2,"Kind":1,"Objectives":[{"RequiredCount":1}]}]}]"#,
     )
     .unwrap();
-    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_world_content(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../config/world_content.json"),
+        )
+        .unwrap();
+    let catalog = Arc::new(catalog);
     let (address, server) = host_test_world(db, catalog, None, 1).await;
 
     let mut stream = TcpStream::connect(address).await.unwrap();

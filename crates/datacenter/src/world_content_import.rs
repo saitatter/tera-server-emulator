@@ -11,7 +11,10 @@ use roxmltree::{Document, Node};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{QuestNpc, QuestWorkObject, RuntimeCatalog, cache::read_json};
+use crate::{
+    QuestNpc, QuestPosition, QuestWorkObject, RuntimeCatalog, cache::read_json, distance_squared,
+    runtime_extraction::read_position,
+};
 
 type NpcKey = (i32, i32);
 type TerritorySpawns = HashMap<NpcKey, Option<Vec<(i32, i64)>>>;
@@ -24,6 +27,7 @@ pub struct Report {
     added_npc_random_moves: usize,
     added_perception_profiles: usize,
     added_work_effects: usize,
+    added_work_headings: usize,
     skipped_npc_phases: usize,
     incompatible_work_templates: BTreeSet<i32>,
     remapped_work_windows: BTreeSet<i32>,
@@ -45,23 +49,9 @@ struct Abnormality {
 
 pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result<Report> {
     let catalog = RuntimeCatalog::from_cache(catalog_dir)?;
-    let native_zones: HashMap<_, _> =
-        read_json::<Vec<NativeTeleport>>(&catalog_dir.join("teleports.json"))?
-            .into_iter()
-            .map(|entry| (entry.id, entry.zone_id))
-            .collect();
-    let abnormalities: HashSet<_> =
-        read_json::<Vec<Abnormality>>(&catalog_dir.join("abnormalities.json"))?
-            .into_iter()
-            .map(|entry| entry.id)
-            .collect();
     let mut defaults: Value = serde_json::from_str(DEFAULTS)?;
     let mut phases = index(&mut defaults, "npcPhases", npc_key);
     let mut perceptions = index(&mut defaults, "npcPerceptions", npc_key);
-    let mut effects = index(&mut defaults, "workEffects", |row| {
-        json_id(&row["templateId"])
-    });
-    let mut teleports = index(&mut defaults, "teleports", |row| json_id(&row["id"]));
     let mut report = Report::default();
     let shapes = import_phases(directory, &catalog, &mut phases, &mut report)?;
     let before = perceptions.len();
@@ -82,7 +72,61 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
 
     let random_moves = import_random_moves(directory, &catalog)?;
     report.added_npc_random_moves = random_moves.len();
+    let headings = import_work_headings(directory, &catalog)?;
+    report.added_work_headings = headings.len();
 
+    import_work_effects(
+        directory,
+        catalog_dir,
+        &catalog,
+        &shapes,
+        &territories,
+        &mut defaults,
+        &mut report,
+    )?;
+
+    defaults["npcPhases"] = Value::Array(phases.into_values().collect());
+    defaults["npcPlacements"] = Value::Array(placements.into_values().collect());
+    defaults["npcRandomMoves"] = Value::Array(random_moves);
+    defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
+    defaults["workHeadings"] = Value::Array(headings);
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    {
+        let mut writer = BufWriter::new(temp.as_file_mut());
+        serde_json::to_writer_pretty(&mut writer, &defaults)?;
+        writeln!(writer)?;
+        writer.flush()?;
+    }
+    temp.persist(output).map_err(|error| error.error)?;
+    Ok(report)
+}
+
+fn import_work_effects(
+    directory: &Path,
+    catalog_dir: &Path,
+    catalog: &RuntimeCatalog,
+    shapes: &HashMap<NpcKey, i32>,
+    territories: &TerritorySpawns,
+    defaults: &mut Value,
+    report: &mut Report,
+) -> io::Result<()> {
+    let native_zones: HashMap<_, _> =
+        read_json::<Vec<NativeTeleport>>(&catalog_dir.join("teleports.json"))?
+            .into_iter()
+            .map(|entry| (entry.id, entry.zone_id))
+            .collect();
+    let abnormalities: HashSet<_> =
+        read_json::<Vec<Abnormality>>(&catalog_dir.join("abnormalities.json"))?
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+    let mut effects = index(defaults, "workEffects", |row| json_id(&row["templateId"]));
+    let mut teleports = index(defaults, "teleports", |row| json_id(&row["id"]));
     let teleport_text = xml_text(&directory.join("TeleportData.xml"))?;
     let teleport_doc = xml(&teleport_text, &directory.join("TeleportData.xml"))?;
     let mut destinations = HashMap::new();
@@ -124,20 +168,15 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
         }
         let window = (integer(row, "firstTaskId"), integer(row, "lastTaskId"));
         if window != (work.first_task, work.last_task) {
-            if !matches_renumbering(directory, &catalog, work, window)? {
+            if !matches_renumbering(directory, catalog, work, window)? {
                 report.incompatible_work_templates.insert(id);
                 continue;
             }
             report.remapped_work_windows.insert(id);
         }
-        let Some((effect, teleport)) = read_effect(
-            work,
-            &groups,
-            &abnormalities,
-            &territories,
-            &shapes,
-            &catalog,
-        ) else {
+        let Some((effect, teleport)) =
+            read_effect(work, &groups, &abnormalities, territories, shapes, catalog)
+        else {
             report.unsupported_work_effects.insert(id);
             continue;
         };
@@ -156,27 +195,57 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
         report.added_work_effects += 1;
     }
 
-    defaults["npcPhases"] = Value::Array(phases.into_values().collect());
-    defaults["npcPlacements"] = Value::Array(placements.into_values().collect());
-    defaults["npcRandomMoves"] = Value::Array(random_moves);
-    defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
     defaults["workEffects"] = Value::Array(effects.into_values().collect());
     defaults["teleports"] = Value::Array(teleports.into_values().collect());
 
-    let parent = output
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    fs::create_dir_all(parent)?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-    {
-        let mut writer = BufWriter::new(temp.as_file_mut());
-        serde_json::to_writer_pretty(&mut writer, &defaults)?;
-        writeln!(writer)?;
-        writer.flush()?;
+    Ok(())
+}
+
+fn import_work_headings(directory: &Path, catalog: &RuntimeCatalog) -> io::Result<Vec<Value>> {
+    let mut matched = BTreeMap::<(i32, usize), (QuestPosition, Option<i16>)>::new();
+    for (_, path) in files(directory, "WorkObjectTerritory_")? {
+        let text = xml_text(&path)?;
+        let doc = xml(&text, &path)?;
+        for row in doc
+            .descendants()
+            .filter(|row| row.has_tag_name("WorkObject"))
+        {
+            let template_id = integer(row, "templateId");
+            let Some(work) = catalog.work_object(template_id) else {
+                continue;
+            };
+            let Some(position) = row
+                .attribute("pos")
+                .and_then(|pos| read_position(&mut pos.split(',')))
+            else {
+                continue;
+            };
+            let Some(degrees) = number(row.attribute("dir")) else {
+                continue;
+            };
+            let mut candidates = work.locations.iter().enumerate().filter(|(_, location)| {
+                distance_squared([location.x, location.y, location.z], position) <= 25.0
+            });
+            let (Some((index, &location)), None) = (candidates.next(), candidates.next()) else {
+                continue;
+            };
+            let heading = packed_heading(degrees);
+            matched
+                .entry((template_id, index))
+                .and_modify(|(_, existing)| {
+                    if *existing != Some(heading) {
+                        *existing = None;
+                    }
+                })
+                .or_insert((location, Some(heading)));
+        }
     }
-    temp.persist(output).map_err(|error| error.error)?;
-    Ok(report)
+    Ok(matched
+        .into_iter()
+        .filter_map(|((id, _), (pos, heading))| {
+            Some(json!({"templateId": id, "position": pos, "heading": heading?}))
+        })
+        .collect())
 }
 
 fn index<K: Ord>(
@@ -281,6 +350,10 @@ fn integer(row: Node, name: &str) -> i32 {
 
 fn number(text: Option<&str>) -> Option<f32> {
     text?.trim().parse::<f32>().ok().filter(|n| n.is_finite())
+}
+
+fn packed_heading(degrees: f32) -> i16 {
+    ((degrees.rem_euclid(360.0) / 360.0 * 65536.0) as i32) as i16
 }
 
 fn certain(row: Node) -> bool {
@@ -514,19 +587,15 @@ fn import_placements(
             {
                 continue;
             }
-            let mut position = row
+            let Some([x, y, z]) = row
                 .attribute("pos")
-                .unwrap_or("")
-                .split(',')
-                .map(|v| number(Some(v)));
-            let (Some(Some(x)), Some(Some(y)), Some(Some(z))) =
-                (position.next(), position.next(), position.next())
+                .and_then(|pos| read_position(&mut pos.split(',')))
             else {
                 continue;
             };
             let z = z + number(row.attribute("offsetZ")).unwrap_or(0.0);
             let degrees = number(row.attribute("dir")).unwrap_or(0.0);
-            let heading = ((degrees.rem_euclid(360.0) / 360.0 * 65536.0) as i32) as i16;
+            let heading = packed_heading(degrees);
             placements.insert(
                 (key, x as i32, y as i32),
                 json!({

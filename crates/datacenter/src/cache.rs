@@ -27,7 +27,9 @@ pub struct RuntimeCatalog {
     pub combat: CombatCatalog,
     quests: HashMap<i32, JournalQuest>,
     encounters: HashMap<i32, BTreeMap<(i32, i32), Vec<EncounterSpawn>>>,
+    opening_quests: HashMap<i32, OpeningQuest>,
     work_objects: HashMap<i32, QuestWorkObject>,
+    work_headings: HashMap<i32, Vec<(QuestPosition, i16)>>,
     quest_collections: HashMap<i32, Vec<QuestPosition>>,
     quests_by_territory: HashMap<i32, Vec<i32>>,
     class_skills: HashMap<i32, Vec<SkillGrant>>,
@@ -193,6 +195,15 @@ pub struct EncounterSpawn {
     pub heading: i16,
     pub delay_ms: u32,
     pub boss: bool,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpeningQuest {
+    zone_id: i32,
+    pub quest_id: i32,
+    #[serde(default)]
+    pub movie_id: u32,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -737,7 +748,9 @@ impl RuntimeCatalog {
             combat: CombatCatalog::from_cache(directory)?,
             quests,
             encounters: HashMap::new(),
+            opening_quests: HashMap::new(),
             work_objects,
+            work_headings: HashMap::new(),
             quest_collections,
             quests_by_territory,
             quests_by_npc,
@@ -849,6 +862,17 @@ impl RuntimeCatalog {
         self.work_objects.get(&template_id)
     }
 
+    pub fn work_object_heading(&self, template_id: i32, pos: QuestPosition) -> Option<i16> {
+        self.work_headings
+            .get(&template_id)?
+            .iter()
+            .find_map(|&(position, heading)| (position == pos).then_some(heading))
+    }
+
+    pub fn opening_quest(&self, zone: i32) -> Option<OpeningQuest> {
+        self.opening_quests.get(&zone).copied()
+    }
+
     pub fn abnormality_duration(&self, id: u32) -> Option<u64> {
         self.abnormalities
             .get(&id)
@@ -942,9 +966,13 @@ impl RuntimeCatalog {
             #[serde(default)]
             work_effects: Vec<WorldWorkEffect>,
             #[serde(default)]
+            work_headings: Vec<WorldWorkHeading>,
+            #[serde(default)]
             teleports: Vec<WorldTeleport>,
             #[serde(default)]
             instance_quests: Vec<WorldInstanceQuest>,
+            #[serde(default)]
+            opening_quests: Vec<OpeningQuest>,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -1033,6 +1061,13 @@ impl RuntimeCatalog {
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
+        struct WorldWorkHeading {
+            template_id: i32,
+            position: QuestPosition,
+            heading: i16,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct WorldTeleport {
             id: i32,
             #[serde(default)]
@@ -1050,6 +1085,22 @@ impl RuntimeCatalog {
         }
         let content: WorldContentWorkFile = serde_json::from_str(&text)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        for opening in content.opening_quests {
+            if opening.zone_id > 0 && self.quests.contains_key(&opening.quest_id) {
+                self.opening_quests.insert(opening.zone_id, opening);
+            }
+        }
+        for placement in content.work_headings {
+            if self
+                .work_objects
+                .get(&placement.template_id)
+                .is_some_and(|work| work.locations.contains(&placement.position))
+            {
+                let headings = self.work_headings.entry(placement.template_id).or_default();
+                headings.retain(|(pos, _)| *pos != placement.position);
+                headings.push((placement.position, placement.heading));
+            }
+        }
         let teleports: HashMap<i32, (QuestPosition, Option<i16>)> = content
             .teleports
             .into_iter()

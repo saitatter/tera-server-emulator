@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Opening quest rules and work-object headings (2026-12-04)
+
+The opening quest and movie now come from the zone's `openingQuests` rule. The checked-in overlay keeps quest `59901` and movie `3001` for fresh characters in zone 5. The world-content importer selects work-object headings only when an authored position matches a single GF position within five units and duplicate rows agree. The server sends the resulting heading in `S_SPAWN_WORKOBJECT`. The import fixture covers a nearby match and an ambiguous heading. [World-content import](ARCHITECTURE.md#world-content-import)
+
+The local overlay import matched 261 work-object headings, including all three placements of Tiaran's Root. The workstation now has format 13 and the rebuilt debug and release server binaries. Both profiles answered a status request using disposable databases. The local overlay retained the configured NPC patrols. Workspace formatting, Clippy, tests and build passed.
+
 ## NPC impacts, private encounters, and GF packet compatibility (2026-12-04)
 
 - NPC attacks resolve each authored impact using its own time, hit areas and power. Both the simulation tick and optional deadline scheduler consume impacts in order and discard the remaining hits when the target dies. Chase holds the NPC's elevation while the server has no terrain navigation. NPC action, movement, status and damage frames go to sessions that track the actor.

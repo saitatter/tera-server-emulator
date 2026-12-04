@@ -126,7 +126,7 @@ fn rows(doc: &Document, sheet_name: &str, mut visit: impl FnMut(Attributes)) -> 
     Ok(())
 }
 
-fn read_position<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Option<[f32; 3]> {
+pub(crate) fn read_position<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Option<[f32; 3]> {
     let mut position = [0.0; 3];
     for coordinate in &mut position {
         let value = parts.next()?.trim().parse::<f32>().ok()?;

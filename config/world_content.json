@@ -1,4 +1,7 @@
 {
+  "openingQuests": [
+    { "zoneId": 5, "questId": 59901, "movieId": 3001 }
+  ],
   "npcPhases": [
     { "npc": { "huntingZoneId": 599, "templateId": 116 }, "shapeId": 400020, "appear": { "questId": 59902, "taskId": 8 }, "hide": { "questId": 59902, "taskId": 10 } },
     { "npc": { "huntingZoneId": 599, "templateId": 117 }, "shapeId": 400010, "hide": { "questId": 59902, "taskId": 10 } },

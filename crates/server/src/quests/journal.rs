@@ -162,30 +162,37 @@ pub async fn initial(
     frames.extend(
         with_database(db, move |db| {
             let mut frames = Vec::new();
-            // Auto-start Stepstone Isle opening storyline quest (#59901) & intro cinematic
-            // (3001 = A_Island_SC01) for a fresh character entering Tangle Point (zone 5).
-            if zone == 5
-                && db
-                    .quest_journal(owner)
-                    .map_err(io::Error::other)?
-                    .is_empty()
+            let mut opening_movie = 0;
+            if let Some(opening) = catalog.opening_quest(zone)
                 && let Some(first_task) = catalog
-                    .quest(59901)
+                    .quest(opening.quest_id)
                     .and_then(|quest| quest.first_task())
                     .filter(|task| task.kind() == 1)
                 && let Some(target_count) = first_task.target_count()
                 && db
+                    .quest_journal(owner)
+                    .map_err(io::Error::other)?
+                    .is_empty()
+                && db
                     .accept_quest(
                         owner,
                         tera_database::QuestStart {
-                            id: 59901,
+                            id: opening.quest_id,
                             step: first_task.id,
                             target_count,
                         },
                     )
                     .map_err(io::Error::other)?
             {
-                frames.push(S_PLAY_MOVIE { Movie: 3001 }.encode()?);
+                opening_movie = opening.movie_id;
+            }
+            if opening_movie > 0 {
+                frames.push(
+                    S_PLAY_MOVIE {
+                        Movie: opening_movie,
+                    }
+                    .encode()?,
+                );
             }
             frames.extend(snapshot(db, &catalog, owner, zone, origin, &hidden)?);
             frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);

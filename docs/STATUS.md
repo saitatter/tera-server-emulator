@@ -2,6 +2,8 @@
 
 ## NPC encounters and compatibility
 
+The world-content overlay now supplies new-character quest and movie rules and work-object headings. The checked-in opening rule is exercised by the encrypted onboarding test.
+
 The GF `115.02` runtime catalog uses format 13 and includes movement speeds, shared consumable cooldowns and item-mix timing. The server applies each authored NPC impact and instantiates configured quest stages in private spaces. The catalog passed validation against GF revision `387463` and the release server answered a headless status request. Desktop rendering and timing remain pending. [Protocol evidence](PROTOCOL.md#npc-encounters-and-damage-meter-compatibility-2026-12-04)
 
 The generated [Progress by System](../README.md#progress-by-system) table reports implemented GF opcodes and known packet fields per system. The [opcode registry](OPCODE_REGISTRY.md) lists every opcode and unknown field.

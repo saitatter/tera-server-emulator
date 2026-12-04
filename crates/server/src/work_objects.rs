@@ -270,6 +270,9 @@ pub async fn sync(
                 X: position.x,
                 Y: position.y,
                 Z: position.z,
+                Heading: catalog
+                    .work_object_heading(template.template_id, position)
+                    .unwrap_or_default(),
                 Status: WORK_READY as i32,
                 ..Default::default()
             }

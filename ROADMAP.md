@@ -171,6 +171,7 @@ The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes 
 - [x] Dispatch work-object scripts, use explicit work teleport bindings, and clear kill markers when their objectives finish.
 - [ ] Observe GF launch and hit timing, damage numbers, NPC HP bars, quest markers, and work-object effects on desktop with the current cache schema.
 - [x] Load declarative NPC phase bounds, fallback placement, work effects, and optional visual aliases. Import compatible NPC and work definitions from local data.
+- [x] Configure the opening quest and movie by zone and import work-object headings for unambiguous placement matches.
 - [ ] Resolve remaining phase records with missing or incompatible GF quest references as their quests gain runtime support. Verify work spawn positioning and area effects in desktop play.
 - [x] Read GF normal and class-filtered quest payouts. Support configured XP requirements, party credit, per-template loot and pickup reservations.
 - [x] Provide configurable gathering, crafting, NPC merchant transactions, companion registration and summon state, revive destinations, upgrades, a personal vault and broker settlement.

@@ -174,6 +174,8 @@ The GF server loads [`config/world_content.json`](../config/world_content.json) 
 
 ### World-content import
 
+`openingQuests` binds a zone to its fresh-character quest and optional intro movie. `workHeadings` binds a work-object template and exact catalog position to its wire heading. The importer adds a heading only after a unique positional match and discards conflicting orientations at the same location.
+
 The Rust importer extends the checked-in defaults with compatible entries from a local XML datasheet directory. Pass the normalized Rust catalog used by the server to check NPC shapes and quest references, work template ownership and task windows, teleport zones, perception profiles and area abnormality IDs.
 
 ```powershell

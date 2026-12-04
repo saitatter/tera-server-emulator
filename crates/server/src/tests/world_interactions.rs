@@ -722,7 +722,7 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     let ready = client.receive::<S_SET_WORKOBJECT>().await;
     assert_eq!(
         (ready.GameId, ready.State, work.Status),
-        (work.GameId, 0, 0)
+        (work.GameId, 2, 2)
     );
 
     // Prepare work object.
@@ -756,7 +756,7 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     let movie = client.receive::<S_PLAY_MOVIE>().await;
     assert_eq!(movie.Movie, 3002);
     let inactive = client.receive::<S_SET_WORKOBJECT>().await;
-    assert_eq!((inactive.GameId, inactive.State), (work.GameId, 2));
+    assert_eq!((inactive.GameId, inactive.State), (work.GameId, 0));
     client
         .send(C_PREPARE_WORKOBJECT {
             GameId: work.GameId,

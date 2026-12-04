@@ -1,5 +1,19 @@
 # Session Handoff
 
+## Work object states, required runtime catalog and MP rules (2026-12-04)
+
+The desktop report found that Tiaran's Root could not be used, that interactive objects had no yellow arrow, and that Evasive Roll could be repeated without limit.
+
+Work object states were swapped on 2026-12-03. State 2 is ready, 1 is preparing and 0 is used. The server had spawned objects in state 0, so the client treated them as used, drew no arrow and sent no `C_PREPARE_WORKOBJECT`. The server now spawns them in state 2 and leaves used scenery in state 0. [Protocol evidence](PROTOCOL.md#stepstone-skill-and-interaction-follow-up)
+
+The launcher does not set `TERA_GAME_DATA_PATH`, so the server loaded the schema 31 cache in `data/game_data` from 2026-12-02. That cache has no skill stamina costs, so the Warrior roll cost 0 RE once the costs came only from the catalog. The server now refuses to start without a `catalog_manifest.json` of the current format, and the DataCenter fallback for missing items and skills was removed. The local `data/game_data` now holds the regenerated format 8 catalog, and the old cache is kept as `data/game_data.schema31-backup`. The generated catalog gives Warrior `20100` a 500 RE cost and declares `despawnAfterWork=false` for the root and the thorn bush, so the hardcoded fallback for those two objects was removed.
+
+`ManaPoint` semantics: `TypeA` adds `effectValue` MP every `tickCycle` user heartbeats below maximum MP, in or out of combat. `TypeB` (Berserker) drains MP after the decay delay. The heartbeat length is still unknown, so MP regeneration still uses the old +4 % every 2 s rule. [Audit](GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
+
+Desktop checks: the yellow arrow over Tiaran's Root, using it and the delivery step, the RE bar dropping by 500 per roll, and rolls being rejected below 500 RE.
+
+Rust formatting, Clippy and all 80 Rust tests passed. A release server started with the new catalog and refused the old cache with a clear error.
+
 ## Profiler, faster NPC tick and hardcoded value audit (2026-12-03)
 
 `tera-profile` is a workspace crate for named-scope profiling. `tera_profile::scope!("a.b.c")` times a block, and `span` times a scope whose name is chosen at run time. The report nests scopes by name. `TERA_PROFILE_PATH` makes the server write a CSV and print the report on shutdown. The NPC tick, request routes and combat ticks are instrumented. [Profiling](PROFILING.md)

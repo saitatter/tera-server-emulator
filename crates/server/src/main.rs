@@ -109,12 +109,7 @@ async fn main() -> io::Result<()> {
             .unwrap_or_else(|| "data/fallback_usage.json".into()),
     );
     let cache_path = env::var_os("TERA_GAME_DATA_PATH").unwrap_or_else(|| "data/game_data".into());
-    let dc_path = env::var_os("TERA_DATACENTER_PATH")
-        .unwrap_or_else(|| "client/S1Game/S1Data/DataCenter_Final_EUR.dat".into());
-    let mut catalog = RuntimeCatalog::load(
-        std::path::Path::new(&cache_path),
-        std::path::Path::new(&dc_path),
-    )?;
+    let mut catalog = RuntimeCatalog::load(std::path::Path::new(&cache_path))?;
     if let Some(path) = env::var_os("TERA_WORLD_CONTENT_PATH") {
         catalog.load_world_content(std::path::Path::new(&path))?;
     } else {

@@ -37,7 +37,7 @@ Open, with the data that can replace them:
 
 | Value | Location | Source | Status |
 |---|---|---|---|
-| MP regeneration of 4 % every 2 s for every class | `npcs.rs` | `UserData/Template/ManaPoint`: `managementType` (`TypeA`, `TypeB` for Berserker), `tickCycle`, `effectValue`, `decayStartTime`, `decayStartTimeMpFull` | Field meanings need the server logic that consumes them. Melee classes gain MP in combat in the live game, so a fixed regeneration is wrong for them. |
+| MP regeneration of 4 % every 2 s for every class | `npcs.rs` | `UserData/Template/ManaPoint`: `managementType` (`TypeA`, `TypeB` for Berserker), `tickCycle`, `effectValue`, `decayStartTime`, `decayStartTimeMpFull` | `TypeA` adds `effectValue` MP every `tickCycle` user heartbeats while MP is below the maximum, in or out of combat. `TypeB` drains `effectValue` MP once `decayStartTime` (or `decayStartTimeMpFull` at full MP) has elapsed after MP was gained. The length of one user heartbeat is still unknown, so the rate cannot be set yet. Skill-based MP gain on hit is separate. |
 | NPC walk 60, run 160, step 36 and 12 | `npcs.rs` | `NpcData/Template/Stat@walkSpeed`, `@runSpeed` | GF strips both. Across 22,508 TW templates, 60/110 is the most common pair, with 1,046 distinct pairs. A curated table would need the non-default rows. |
 | NPC attack fallbacks: damage `level × 18 + 25`, duration 600–5,000 ms, hit delay at least 150 ms | `npcs.rs` | Authored NPC skills | Fallback usage is already recorded. Remove the fallbacks once the catalog covers the observed NPCs. |
 | Player stage duration clamp 150–4,000 ms | `combat.rs` | Authored stage durations | Same approach as the NPC clamps above. |

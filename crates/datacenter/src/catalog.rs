@@ -24,6 +24,26 @@ pub use integrity::{audit, validate};
 const FORMAT_VERSION: u32 = 8;
 const GENERATOR: &str = env!("TERA_CATALOG_GENERATOR");
 
+pub(crate) fn require_current(directory: &Path) -> io::Result<()> {
+    let manifest = integrity::read_manifest(directory).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "{}: no current runtime catalog ({error}). Generate one with `tera-datacenter extract` and `tera-datacenter catalog`",
+                directory.display()
+            ),
+        )
+    })?;
+    if manifest.catalog_format_version != FORMAT_VERSION {
+        return Err(integrity::invalid(format!(
+            "{}: catalog format {} is outdated; regenerate it as format {FORMAT_VERSION}",
+            directory.display(),
+            manifest.catalog_format_version
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn check_runtime_encoding(directory: &Path) -> io::Result<()> {
     if binary::is_packed(directory)? {
         integrity::read_manifest(directory)?;

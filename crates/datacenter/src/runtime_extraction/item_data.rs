@@ -21,10 +21,6 @@ struct EquipmentTemplate {
     level: i32,
 }
 
-pub(crate) fn populate_items(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
-    read_items(doc, items, |_, _, _| {})
-}
-
 fn read_items(
     doc: &Document,
     items: &mut ItemCatalog,

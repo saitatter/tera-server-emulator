@@ -17,8 +17,8 @@ where
 }
 
 use crate::{
-    ActorTemplate, CombatCatalog, ConfiguredNpcRule, Document, GF_IV, GF_KEY, GatheringNode,
-    ItemCatalog, QuestActor, QuestArea, Storefront, runtime_extraction, unpack,
+    ActorTemplate, CombatCatalog, ConfiguredNpcRule, GatheringNode, ItemCatalog, QuestActor,
+    QuestArea, Storefront,
 };
 
 #[derive(Default)]
@@ -225,11 +225,9 @@ pub struct QuestWorkObject {
 }
 
 impl QuestWorkObject {
+    /// GF `WorkObjectData@despawnAfterWork`; an absent flag despawns the object.
     pub fn stays_after_work(&self) -> bool {
-        !self.despawn_after_work.unwrap_or(!matches!(
-            (self.quest_id, self.template_id),
-            (59901, 81809) | (59902, 81814)
-        ))
+        self.despawn_after_work == Some(false)
     }
 }
 
@@ -637,21 +635,12 @@ pub(crate) struct SkillGrant {
 }
 
 impl RuntimeCatalog {
-    pub fn load(directory: &Path, datacenter: &Path) -> io::Result<Self> {
-        let mut catalog = Self::from_cache(directory)?;
-        let missing_items =
-            catalog.items.categories.is_empty() || catalog.items.equipment.is_empty();
-        let missing_skills = catalog.class_skills.is_empty();
-        if (missing_items || missing_skills) && datacenter.is_file() {
-            let document = Document::parse(unpack(fs::read(datacenter)?, &GF_KEY, &GF_IV)?)?;
-            if missing_items {
-                runtime_extraction::item_data::populate_items(&document, &mut catalog.items)?;
-            }
-            if missing_skills {
-                catalog.class_skills = runtime_extraction::skills(&document)?;
-            }
-        }
-        Ok(catalog)
+    /// Loads a generated runtime catalog for the server. The directory must carry a manifest of
+    /// the current catalog format, so an outdated cache fails at startup instead of silently
+    /// dropping fields such as skill stamina costs.
+    pub fn load(directory: &Path) -> io::Result<Self> {
+        crate::catalog::require_current(directory)?;
+        Self::from_cache(directory)
     }
 
     pub fn from_cache(directory: &Path) -> io::Result<Self> {

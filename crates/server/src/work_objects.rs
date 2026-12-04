@@ -27,9 +27,12 @@ use crate::{
 };
 
 const WORK_RANGE_SQ: f32 = 350.0 * 350.0;
-const WORK_READY: u32 = 0;
+// Work object states: preparation starts only from 2 and moves to 1; a finished work leaves
+// the object in 0, and a failed start or a reset returns it to 2. The client draws the
+// interaction arrow and sends `C_PREPARE_WORKOBJECT` only for state 2.
+const WORK_READY: u32 = 2;
 const WORK_BUSY: u32 = 1;
-const WORK_INACTIVE: u32 = 2;
+const WORK_INACTIVE: u32 = 0;
 static NEXT_WORK_ID: AtomicU64 = AtomicU64::new(0x0000_E000_0000_0001);
 
 struct VisibleWork {

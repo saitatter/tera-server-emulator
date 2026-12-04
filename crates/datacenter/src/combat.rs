@@ -131,6 +131,17 @@ pub struct PlayerSkill {
     pub next_skill_id: u32,
     #[serde(default)]
     pub projectile: Option<ProjectileSpec>,
+    /// Abnormalities the skill applies to its caster: `Targeting` areas of type `me` at their
+    /// targeting time, and `abnormalityOnShot` at its invoke time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub self_abnormalities: Vec<SelfAbnormality>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SelfAbnormality {
+    pub delay_ms: u32,
+    pub abnormality_id: u32,
 }
 
 /// `skillDamageType` of a skill.

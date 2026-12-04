@@ -29,8 +29,6 @@ use crate::{
 };
 
 const SKILL_TEMPLATE_MASK: u64 = 0x0FFF_FFFF;
-const SKIRMISH_RUNNING: u32 = 9_020_100;
-const SKIRMISH_ABNORMALITY: u32 = 90_300;
 
 #[derive(Default)]
 pub struct CombatState {
@@ -38,7 +36,8 @@ pub struct CombatState {
     shared_cooldowns: HashMap<i32, Instant>,
     active_skill: Option<ActiveSkill>,
     pending_hits: Vec<PendingHit>,
-    pending_self_buff: Option<(u32, tokio::time::Instant)>,
+    /// Caster abnormalities of the active skill: (action, abnormality, due time).
+    pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
     stamina: Option<i32>,
     stamina_due: Option<tokio::time::Instant>,
@@ -136,7 +135,7 @@ impl CombatState {
             action,
             hit,
             stance,
-            self.pending_self_buff.map(|(_, due)| due),
+            self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
             self.stamina_due,
         ]
         .into_iter()
@@ -222,19 +221,30 @@ pub async fn tick(
             frames.push(stamina_frame(current, max)?);
         }
     }
-    if let Some((action_id, due)) = visit.combat.pending_self_buff
-        && due <= now
+    if visit
+        .combat
+        .pending_self_buffs
+        .iter()
+        .any(|&(_, _, due)| due <= now)
     {
-        visit.combat.pending_self_buff = None;
-        if visit.vitals().hp > 0
-            && visit
-                .combat
-                .active_skill
-                .as_ref()
-                .is_some_and(|action| action.action_id == action_id)
-            && let Some(duration) = catalog.abnormality_duration(SKIRMISH_ABNORMALITY)
-        {
-            frames.extend(visit.apply_abnormality(SKIRMISH_ABNORMALITY, duration)?);
+        let (due, pending): (Vec<_>, Vec<_>) = visit
+            .combat
+            .pending_self_buffs
+            .drain(..)
+            .partition(|&(_, _, due)| due <= now);
+        visit.combat.pending_self_buffs = pending;
+        for (action_id, abnormality, _) in due {
+            // A cancelled action does not reach its targeting time.
+            if visit.vitals().hp > 0
+                && visit
+                    .combat
+                    .active_skill
+                    .as_ref()
+                    .is_some_and(|action| action.action_id == action_id)
+                && let Some(duration) = catalog.abnormality_duration(abnormality)
+            {
+                frames.extend(visit.apply_abnormality(abnormality, duration)?);
+            }
         }
     }
 
@@ -1108,12 +1118,14 @@ async fn play_skill(
 
     visit.set_action_position(xyz, heading);
 
-    let skirmish =
-        player_skill_id == SKIRMISH_RUNNING && visit.character().Race == 3 && skill_info.is_some();
-    if !skirmish && !evasive {
+    // Skills without attack power that only affect their caster (self buffs) keep the stance.
+    let self_buff_only = skill_info.as_ref().is_some_and(|s| {
+        !s.self_abnormalities.is_empty() && (s.is_non_damaging || s.total_atk <= 0.0)
+    });
+    if !self_buff_only && !evasive {
         visit.combat.last_combat_at = Some(tokio::time::Instant::now());
     }
-    if !skirmish && !evasive && !visit.combat.in_combat {
+    if !self_buff_only && !evasive && !visit.combat.in_combat {
         visit.combat.in_combat = true;
         let stance = S_USER_STATUS {
             GameId: visit.game_id(),
@@ -1216,8 +1228,15 @@ async fn play_skill(
         pressed: cast.held_input,
         hit_targets: HashSet::new(),
     });
-    if skirmish {
-        visit.combat.pending_self_buff = Some((action_id, now_stage + Duration::from_millis(300)));
+    for buff in skill_info
+        .as_ref()
+        .map_or(&[][..], |s| s.self_abnormalities.as_slice())
+    {
+        visit.combat.pending_self_buffs.push((
+            action_id,
+            buff.abnormality_id,
+            now_stage + Duration::from_millis(u64::from(buff.delay_ms)),
+        ));
     }
     visit.broadcast_space_except(&stage);
     frames.push(stage);
@@ -1225,7 +1244,7 @@ async fn play_skill(
     // Held press inputs (block stances like Axe Block 20100 and charge-ups like Thunder Strike 30100)
     // never deal damage on press; charge skills resolve when released.
     let non_damaging =
-        skirmish || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
+        self_buff_only || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
         let range = skill_info.as_ref().map_or(240.0, |s| {
             if s.attack_range > 0.0 {

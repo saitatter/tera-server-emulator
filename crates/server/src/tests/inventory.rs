@@ -277,11 +277,21 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
             .execute_batch(
                 "UPDATE characters SET hp=1000,mp=100 WHERE id=1;
                  INSERT INTO inventory_items (db_id,character_id,item_id,slot,amount)
-                 VALUES (100,1,6550,0,2),(101,1,6552,1,1),(200,2,6550,0,1);",
+                 VALUES (100,1,6550,0,2),(101,1,6560,1,1),(200,2,6550,0,1);",
             )
             .unwrap();
     }
-    let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
+    // Minor Recovery Potable heals through its linked skill's HpDiff; the Minor Replenishment
+    // Potable restores MpDiff plus a caster-only bonus that a Warrior does not receive.
+    std::fs::write(
+        temp.path().join("item_use.json"),
+        r#"[{"TemplateId":6550,"Category":"combat","HpDiff":2500},
+            {"TemplateId":6560,"Category":"combat","MpDiff":205,"MpBonus":164,"MpBonusClasses":[4]}]"#,
+    )
+    .unwrap();
+    std::fs::write(temp.path().join("equipment_stats.json"), "[]").unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let use_potion = |item, id| C_USE_ITEM {
         ItemId: item,
@@ -296,7 +306,7 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
     alice.send(use_potion(6550, 100)).await;
     let hp = alice.receive::<S_CREATURE_CHANGE_HP>().await;
     let max_hp = tera_database::class_max_vitals(0, 1).0;
-    let healed = (1000 + max_hp / 2).min(max_hp);
+    let healed = (1000 + 2500).min(max_hp);
     assert_eq!(
         (hp.CurHp, hp.MaxHp, hp.Diff),
         (healed, max_hp, healed - 1000)
@@ -312,10 +322,10 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;
     alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
-    alice.send(use_potion(6552, 101)).await;
+    alice.send(use_potion(6560, 101)).await;
     let mp = alice.receive::<S_PLAYER_CHANGE_MP>().await;
     let max_mp = tera_database::class_max_vitals(0, 1).1;
-    let restored = (100 + max_mp / 2).min(max_mp);
+    let restored = (100 + 205).min(max_mp);
     assert_eq!(
         (mp.Current, mp.Max, mp.Diff),
         (restored, max_mp, restored - 100)
@@ -355,7 +365,7 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
     }
     std::fs::write(
         temp.path().join("item_use.json"),
-        r#"[{"TemplateId":7000,"Category":"cooking"}]"#,
+        r#"[{"TemplateId":7000,"Category":"cooking","HpDiff":300,"MpDiff":50}]"#,
     )
     .unwrap();
     std::fs::write(
@@ -375,12 +385,12 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
     let max_hp = tera_database::class_max_vitals(0, 1).0;
     assert_eq!(
         alice.receive::<S_CREATURE_CHANGE_HP>().await.CurHp,
-        (1000 + max_hp / 2).min(max_hp)
+        (1000 + 300).min(max_hp)
     );
     let max_mp = tera_database::class_max_vitals(0, 1).1;
     assert_eq!(
         alice.receive::<S_PLAYER_CHANGE_MP>().await.Current,
-        (100 + max_mp / 2).min(max_mp)
+        (100 + 50).min(max_mp)
     );
     assert_eq!(alice.receive::<S_START_COOLTIME_ITEM>().await.Cooldown, 25);
     alice.expect(opcode::S_INVEN_USERDATA).await;

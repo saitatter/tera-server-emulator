@@ -26,7 +26,8 @@ use crate::{
 
 pub const GOLD_ITEM_ID: u32 = 20_000_000;
 const HEALTH_POTION_ID: u32 = 6550;
-const MANA_POTION_ID: u32 = 6551;
+/// Minor Replenishment Potable (`MpDiff`); 6550–6552 are HP potions.
+const MANA_POTION_ID: u32 = 6560;
 const AOI_RADIUS_SQ: f32 = 1_200.0 * 1_200.0;
 const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
 const NPC_STATUS_COMBAT: i32 = 2;

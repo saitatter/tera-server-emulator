@@ -45,6 +45,19 @@ Open, with the data that can replace them:
 | Visibility radius 1,200 and despawn 1,500 | `npcs.rs` | No datasheet source found | Keep until a client or server source is found. |
 | Party size 5, invitation timeout 30 s, 55 glyph points, 72 warehouse slots, return-to-village point | `party.rs`, `services.rs`, `inventory.rs` | No `WorldData` or `CrestData` field found. `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
 
+### Second pass (2026-12-04)
+
+Replaced with GF DataCenter data:
+
+| Previous rule | Source now |
+|---|---|
+| Health potion `6550` and "mana potion" `6552` restore 50 % of the pool | The item's `linkSkillId` names a common skill (template 9999). Its area `Effect` gives `HpDiff`, `MpDiff` (with the caster `bonusClass`/`bonusValue` bonus) and `AbnormalityOnCommon`. `6550`–`6552` are HP potions (2,500, 7,520 and 14,500), `6560` restores 205 MP, and the Speed Potion `8007` applies abnormality `1470`. Every catalogued consumable with an effect now works. |
+| Fallback loot "mana potion" `6551` | `6560`, the Minor Replenishment Potable. The fallback loot itself is still an estimate. |
+| Skirmish Running `9020100` applies `90300` after 300 ms to Castanic characters | `Targeting` areas of type `me` apply their `AbnormalityOnCommon` to the caster at the targeting time, and `abnormalityOnShot` applies at its invoke time. 7,827 player skills carry such buffs. The Aman Archer variant applies `90400`, not `90300`. |
+| NPC skill duration 4.5 s and stage 4 s caps, root motion 0 | `AnimationData` clip lengths and distances (catalog format 10). |
+
+Still open: the Needle and Thread recipe special case `(59902, 7, 81252)`, gathering range 350 and 2 s and 15 s timers, work object range 350, the 10 s default item cooldown, the visibility radii, NPC walk and run speeds, MP regeneration and the party, glyph and warehouse limits.
+
 Quest marker icons, contract types and work-object states are protocol enumerations, not gameplay data, and stay as named constants.
 
 ## Packet dispatch

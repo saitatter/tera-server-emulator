@@ -8,7 +8,7 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    Document, ItemCatalog,
+    Document, Element, ItemCatalog,
     cache::ShopCatalogItem,
     items::{EquipmentCombatStats, EquipmentStats},
 };
@@ -111,7 +111,7 @@ impl ItemTables {
     pub(crate) fn read(doc: &Document, items: &mut ItemCatalog) -> io::Result<Self> {
         let offers = shop_offers(doc)?;
         let ids: HashSet<_> = offers.iter().map(|offer| offer.id).collect();
-        let mount_vehicles = mount_vehicles(doc)?;
+        let (mount_vehicles, link_effects) = link_skills(doc)?;
         let mut localized = HashMap::new();
         rows(doc, "StrSheet_Item", |row| {
             let id = row.number("id");
@@ -147,6 +147,7 @@ impl ItemTables {
                 id,
                 row,
                 &mount_vehicles,
+                &link_effects,
                 text.map(|(name, _)| name.as_str()),
                 ids.contains(&id) && text.is_some(),
             ) {
@@ -191,34 +192,115 @@ pub(crate) struct ItemUse {
     combat_item_type: String,
     link_skill_id: i32,
     vehicle_id: u32,
+    #[serde(flatten)]
+    effect: LinkSkillEffect,
 }
 
-fn mount_vehicles(doc: &Document) -> io::Result<HashMap<i32, u32>> {
+/// What a consumable's linked common skill (`SkillData` template 9999) does to its user:
+/// the `HpDiff` and `MpDiff` of its target areas and the abnormalities it applies.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct LinkSkillEffect {
+    #[serde(skip_serializing_if = "is_zero")]
+    hp_diff: i32,
+    #[serde(skip_serializing_if = "is_zero")]
+    mp_diff: i32,
+    /// Extra `MpDiff` for the classes in `mp_bonus_classes` (`MpDiff@bonusValue`).
+    #[serde(skip_serializing_if = "is_zero")]
+    mp_bonus: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    mp_bonus_classes: Vec<i32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    abnormalities: Vec<u32>,
+}
+
+fn is_zero(value: &i32) -> bool {
+    *value == 0
+}
+
+/// Mount vehicles and consumable effects of `SkillData` skills, keyed by skill ID.
+fn link_skills(doc: &Document) -> io::Result<(HashMap<i32, u32>, HashMap<i32, LinkSkillEffect>)> {
     let mut vehicles = HashMap::new();
+    let mut effects = HashMap::new();
     for sheet in sheets(doc, "SkillData")? {
         for skill in doc.children(sheet)? {
-            let skill_id = fields(doc, Some(skill))?.integer("id", 0);
+            let attrs = fields(doc, Some(skill))?;
+            let skill_id = attrs.integer("id", 0);
             if skill_id <= 0 {
                 continue;
             }
+            let common = attrs.integer("templateId", 0) == 9999;
+            let mut effect = LinkSkillEffect::default();
             for entry in doc.children(skill)? {
-                if doc.name(entry)? == "Mount" {
-                    let vehicle_id = fields(doc, Some(entry))?.integer("vehicleId", 0) as u32;
-                    if vehicle_id > 0 {
-                        vehicles.insert(skill_id, vehicle_id);
-                        break;
+                match doc.name(entry)?.as_str() {
+                    "Mount" => {
+                        let vehicle_id = fields(doc, Some(entry))?.integer("vehicleId", 0) as u32;
+                        if vehicle_id > 0 {
+                            vehicles.insert(skill_id, vehicle_id);
+                        }
+                    }
+                    "TargetingList" if common => read_effects(doc, entry, &mut effect)?,
+                    _ => {}
+                }
+            }
+            if effect.hp_diff != 0 || effect.mp_diff != 0 || !effect.abnormalities.is_empty() {
+                effects.insert(skill_id, effect);
+            }
+        }
+    }
+    Ok((vehicles, effects))
+}
+
+/// Sums `TargetingList/Targeting/AreaList/Area/Effect` changes.
+fn read_effects(doc: &Document, list: Element<'_>, effect: &mut LinkSkillEffect) -> io::Result<()> {
+    for targeting in doc.children(list)? {
+        for areas in doc.children(targeting)? {
+            if doc.name(areas)? != "AreaList" {
+                continue;
+            }
+            for area in doc.children(areas)? {
+                for node in doc.children(area)? {
+                    if doc.name(node)? != "Effect" {
+                        continue;
+                    }
+                    for change in doc.children(node)? {
+                        let attrs = fields(doc, Some(change))?;
+                        match doc.name(change)?.as_str() {
+                            "HpDiff" => effect.hp_diff += attrs.integer("value", 0),
+                            "MpDiff" => {
+                                effect.mp_diff += attrs.integer("value", 0);
+                                let bonus = attrs.integer("bonusValue", 0);
+                                if bonus != 0 {
+                                    effect.mp_bonus += bonus;
+                                    effect.mp_bonus_classes.extend(
+                                        attrs
+                                            .text("bonusClass")
+                                            .split(',')
+                                            .filter_map(|class| super::class_index(class.trim())),
+                                    );
+                                }
+                            }
+                            "AbnormalityOnCommon" => {
+                                let id = attrs.integer("id", 0);
+                                if id > 0 {
+                                    effect.abnormalities.push(id as u32);
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }
         }
     }
-    Ok(vehicles)
+    Ok(())
 }
 
 fn item_use_row(
     id: u32,
     row: &Attributes,
     mount_vehicles: &HashMap<i32, u32>,
+    link_effects: &HashMap<i32, LinkSkillEffect>,
     name: Option<&str>,
     offered: bool,
 ) -> Option<ItemUse> {
@@ -252,6 +334,10 @@ fn item_use_row(
         combat_item_type: combat_item_type.to_owned(),
         link_skill_id,
         vehicle_id: mount_vehicles.get(&link_skill_id).copied().unwrap_or(0),
+        effect: link_effects
+            .get(&link_skill_id)
+            .cloned()
+            .unwrap_or_default(),
     })
 }
 

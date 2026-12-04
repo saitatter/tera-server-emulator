@@ -21,7 +21,7 @@ pub use binary::pack;
 pub use coverage::coverage;
 pub use integrity::{audit, validate};
 
-const FORMAT_VERSION: u32 = 10;
+const FORMAT_VERSION: u32 = 11;
 const GENERATOR: &str = env!("TERA_CATALOG_GENERATOR");
 
 pub(crate) fn require_current(directory: &Path) -> io::Result<()> {

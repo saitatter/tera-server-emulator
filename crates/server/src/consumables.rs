@@ -15,8 +15,6 @@ use crate::{
     world::Visit,
 };
 
-const HEALTH_POTION: u32 = 6550;
-const MANA_POTION: u32 = 6552;
 const NEEDLE_AND_THREAD: u32 = 81252;
 
 pub(crate) struct PendingRecipe {
@@ -69,10 +67,8 @@ pub async fn use_configured_item(
         return Ok(Some(frames));
     }
     let companion = catalog.is_companion_item(item);
-    if !companion
-        && !matches!(item, HEALTH_POTION | MANA_POTION)
-        && !matches!(catalog.items.category(item), Some("combat" | "cooking"))
-    {
+    let effect = catalog.items.use_effect(item).cloned();
+    if !companion && effect.is_none() {
         return Ok(None);
     }
     if companion {
@@ -83,13 +79,12 @@ pub async fn use_configured_item(
     if !visit.item_ready(item) {
         return Ok(Some(Vec::new()));
     }
+    // The linked common skill's `HpDiff`, `MpDiff` and abnormalities define the effect.
+    let effect = effect.unwrap_or_default();
     let mut vitals = visit.vitals();
-    if item != MANA_POTION {
-        vitals.hp = (vitals.hp + (vitals.max_hp / 2).max(1000)).min(vitals.max_hp);
-    }
-    if item != HEALTH_POTION {
-        vitals.mp = (vitals.mp + (vitals.max_mp / 2).max(500)).min(vitals.max_mp);
-    }
+    vitals.hp = (vitals.hp + i64::from(effect.hp_diff)).clamp(0, vitals.max_hp);
+    let class = visit.character().Class;
+    vitals.mp = (vitals.mp + effect.mp_for(class)).clamp(0, vitals.max_mp);
     let (hp, mp) = (vitals.hp, vitals.mp);
     if !with_database(db.clone(), move |db| {
         db.consume_healing_item(owner, item, id, hp, mp)
@@ -102,6 +97,10 @@ pub async fn use_configured_item(
     let cooldown = catalog.items.cooldown_sec(item);
     visit.start_item_cooldown(item, Duration::from_secs(cooldown as u64));
     let mut frames = visit.apply_vitals(vitals)?;
+    for &abnormality in &effect.abnormalities {
+        let duration = catalog.abnormality_duration(abnormality).unwrap_or(10_000);
+        frames.extend(visit.apply_abnormality(abnormality, duration)?);
+    }
     frames.push(
         S_START_COOLTIME_ITEM {
             ItemId: item,

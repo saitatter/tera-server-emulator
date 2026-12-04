@@ -1,5 +1,15 @@
 # Session Handoff
 
+## Consumable and caster-buff effects from the DataCenter (2026-12-04)
+
+Consumables now use their linked common skill. The skill's `HpDiff`, `MpDiff` and abnormalities replace the hardcoded 50 % HP and MP rule, which had also treated HP potion `6552` as an MP potion. Player skills apply caster abnormalities from `Targeting` areas of type `me` and `abnormalityOnShot`, replacing the Castanic-only Skirmish Running constant. The local `data/game_data` holds catalog format 11. [Audit](GENERALIZATION.md#second-pass-2026-12-04)
+
+No unpacked GF client exists in the reference folder. The packed `TERA.exe` can only be dumped from a running process, which the user has to start on the desktop.
+
+Desktop checks: Minor Recovery Potable restores 2,500 HP, Minor Replenishment Potable 205 MP, and Skirmish Running still gives its speed buff.
+
+Rust formatting, Clippy and all Rust tests passed. A release server started with the format 11 catalog.
+
 ## NPC spawn grace and walking leash return (2026-12-04)
 
 With `!passive 828:5000`, the Argon Predator stayed visible while idle and after being attacked. In normal runs it engaged 150 ms after spawning. The boss has a large model, so the likely cause is the client dropping an NPC that moves before its model has loaded. Newly visible NPCs now wait 1.5 s before perceiving players. The run also showed the leash teleporting the boss home and despawning it out of range. NPCs now walk home in the return state. [Protocol](PROTOCOL.md#boss-gauge-root-motion-and-npc-hit-areas-2026-12-04)

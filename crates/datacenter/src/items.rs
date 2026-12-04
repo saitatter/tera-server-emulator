@@ -37,6 +37,36 @@ pub(crate) struct EquipmentStats {
 struct ItemUse {
     template_id: u32,
     category: String,
+    #[serde(flatten)]
+    effect: ItemUseEffect,
+}
+
+/// Effect of a consumable's linked common skill on its user.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct ItemUseEffect {
+    pub hp_diff: i32,
+    pub mp_diff: i32,
+    /// Extra MP for the classes in `mp_bonus_classes`.
+    pub mp_bonus: i32,
+    pub mp_bonus_classes: Vec<i32>,
+    pub abnormalities: Vec<u32>,
+}
+
+impl ItemUseEffect {
+    pub fn is_empty(&self) -> bool {
+        self.hp_diff == 0 && self.mp_diff == 0 && self.abnormalities.is_empty()
+    }
+
+    /// MP restored for a character of `class`.
+    pub fn mp_for(&self, class: i32) -> i32 {
+        self.mp_diff
+            + if self.mp_bonus_classes.contains(&class) {
+                self.mp_bonus
+            } else {
+                0
+            }
+    }
 }
 
 pub(crate) const ITEM_METADATA_FILE: &str = "item_metadata.json";
@@ -51,6 +81,8 @@ pub struct ItemCatalog {
     pub(crate) categories: HashMap<u32, String>,
     #[serde(serialize_with = "serialize_ordered")]
     pub(crate) cooldowns: HashMap<u32, i32>,
+    #[serde(skip)]
+    use_effects: HashMap<u32, ItemUseEffect>,
 }
 
 fn serialize_ordered<T: Serialize, S: Serializer>(
@@ -67,11 +99,19 @@ impl ItemCatalog {
             .iter()
             .map(|row| (row.item_id, row.combat))
             .collect();
+        let uses = read_json::<Vec<ItemUse>>(&directory.join("item_use.json"))?;
+        let use_effects = uses
+            .iter()
+            .filter(|row| !row.effect.is_empty())
+            .map(|row| (row.template_id, row.effect.clone()))
+            .collect();
         if let Some(mut items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
             items.combat_stats = combat_stats;
+            items.use_effects = use_effects;
             return Ok(items);
         }
         Ok(Self {
+            use_effects,
             combat_stats,
             cooldowns: equipment
                 .iter()
@@ -82,7 +122,7 @@ impl ItemCatalog {
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
                 .collect(),
-            categories: read_json::<Vec<ItemUse>>(&directory.join("item_use.json"))?
+            categories: uses
                 .into_iter()
                 .map(|row| (row.template_id, row.category))
                 .collect(),
@@ -102,6 +142,11 @@ impl ItemCatalog {
 
     pub fn cooldown_sec(&self, template: u32) -> i32 {
         self.cooldowns.get(&template).copied().unwrap_or(10)
+    }
+
+    /// HP, MP and abnormality effect of using `template`, from its linked skill.
+    pub fn use_effect(&self, template: u32) -> Option<&ItemUseEffect> {
+        self.use_effects.get(&template)
     }
 
     pub fn category(&self, template: u32) -> Option<&str> {

@@ -6,8 +6,8 @@ use std::{
 };
 
 use crate::{
-    DamageType, Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SkillAnimSeq,
-    SkillArea, SkillImpact,
+    DamageType, Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SelfAbnormality,
+    SkillAnimSeq, SkillArea, SkillImpact,
     combat::{NpcAttackFallbacks, NpcSkillGroup},
 };
 
@@ -254,6 +254,58 @@ pub(super) fn valid_radius(radius: f32) -> bool {
     radius.is_finite() && radius > 0.0 && radius <= 10_000.0
 }
 
+fn self_abnormalities(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    rate: f32,
+) -> io::Result<Vec<SelfAbnormality>> {
+    let mut out = Vec::new();
+    let on_shot = attrs.integer("abnormalityOnShot", 0);
+    if on_shot > 0 && finite(attrs.float_or_text("abnormalityOnShotProb"), 0.0) > 0.0 {
+        let invoke = attrs.integer("abnormalityOnShotInvokeTime", 0).max(0);
+        out.push(SelfAbnormality {
+            delay_ms: round_ms(invoke as f32 / rate).clamp(0, 30_000) as u32,
+            abnormality_id: on_shot as u32,
+        });
+    }
+    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+        return Ok(out);
+    };
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let time = fields(doc, Some(targeting))?.integer("time", 0);
+        let delay = round_ms(time as f32 / rate).clamp(0, 30_000) as u32;
+        let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
+            continue;
+        };
+        for area in doc.children(areas)? {
+            if doc.name(area)? != "Area" || fields(doc, Some(area))?.text("type") != "me" {
+                continue;
+            }
+            let Some(effect) = first_child(doc, Some(area), "Effect")? else {
+                continue;
+            };
+            for node in doc.children(effect)? {
+                if doc.name(node)? != "AbnormalityOnCommon" {
+                    continue;
+                }
+                let node = fields(doc, Some(node))?;
+                let id = node.integer("id", 0);
+                if id > 0 && finite(node.float("abnormalityRate", 1.0), 1.0) > 0.0 {
+                    out.push(SelfAbnormality {
+                        delay_ms: delay,
+                        abnormality_id: id as u32,
+                    });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn read_impacts(
     doc: &Document,
     skill: Element<'_>,
@@ -393,6 +445,7 @@ fn player(
         stage_anim_seqs: stages.animations,
         next_skill_id: attrs.integer("nextSkill", 0).max(0) as u32,
         projectile: projectile(doc, skill, attrs, skill_id, rate)?,
+        self_abnormalities: self_abnormalities(doc, skill, attrs, rate)?,
     })
 }
 

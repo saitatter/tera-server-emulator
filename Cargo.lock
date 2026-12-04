@@ -1174,6 +1174,7 @@ dependencies = [
 [[package]]
 name = "emu-launcher-core"
 version = "0.1.0"
+source = "git+https://github.com/saitatter/emu-launcher?tag=v0.1.0#20f2bc65d473c16f428c1ee9e5c0e1fd0450efd0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1182,6 +1183,7 @@ dependencies = [
 [[package]]
 name = "emu-launcher-ui"
 version = "0.1.0"
+source = "git+https://github.com/saitatter/emu-launcher?tag=v0.1.0#20f2bc65d473c16f428c1ee9e5c0e1fd0450efd0"
 dependencies = [
  "emu-launcher-core",
  "gpui",

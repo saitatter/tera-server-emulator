@@ -201,8 +201,7 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 * **Game Server (`tera-server`)**: Encrypted login, lobby, world visits, combat with the skill damage engine, NPC simulation, quests, inventory, social systems and parties.
 * **DataCenter tooling (`tera-datacenter`)**: Reads the encrypted client DataCenter, extracts it losslessly and builds the runtime catalog.
 * **Gameplay tables (`tera-assets`)**: Curated TSV tables in `assets/game` for class stats, combat constants, HP/MP and experience.
-* **Launcher (`tera-launcher`)**: GPUI desktop launcher with editable server settings, latency probes, server control, multiboxing, GM console and logs.
-* **Launcher kit (`emu-launcher-core`, `emu-launcher-ui`)**: Game-independent launcher services and themeable GPUI components, shared with other emulator launchers and planned to move to their own `emu-launcher` repository.
+* **Launcher (`tera-launcher`)**: GPUI desktop launcher with editable server settings, latency probes, server control, a server options page for the `TERA_*` switches, a GM command catalog with pinned macros, multiboxing and logs. It is built on the shared [`emu-launcher`](https://github.com/saitatter/emu-launcher) kit, pinned by tag.
 * **Portal (`tera-portal`)**: HTTP endpoint serving `/serverlist.xml` and `/health`.
 * **Profiler (`tera-profile`)**: Named scopes with a hierarchical report, enabled with `TERA_PROFILE_PATH`. [Profiling](docs/PROFILING.md)
 
@@ -219,8 +218,6 @@ tera-server-emulator/
 │   ├── crypto/               # SHA-0, key derivation, Pike stream cipher
 │   ├── database/             # SQLite persistence
 │   ├── datacenter/           # DataCenter reader, extraction, runtime catalog
-│   ├── emu-launcher-core/    # Shared launcher services (config, changelog, probes, processes)
-│   ├── emu-launcher-ui/      # Shared themeable GPUI components and window shell
 │   ├── launcher/             # GPUI launcher
 │   ├── portal/               # HTTP portal
 │   ├── profile/              # Named-scope profiler

@@ -5,8 +5,6 @@ members = [
     "crates/crypto",
     "crates/database",
     "crates/datacenter",
-    "crates/emu-launcher-core",
-    "crates/emu-launcher-ui",
     "crates/launcher",
     "crates/portal",
     "crates/profile",

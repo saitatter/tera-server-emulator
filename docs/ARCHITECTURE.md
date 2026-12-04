@@ -22,12 +22,12 @@ The Cargo workspace under `crates/` has separate crates for transport crypto, ge
 
 ### Shared launcher kit
 
-`emu-launcher-core` and `emu-launcher-ui` contain nothing specific to TERA, so other emulator launchers can use them. They are planned to move to a separate `emu-launcher` repository, which game repositories will consume as a Git dependency pinned to a tag.
+`tera-launcher` is built on the [`emu-launcher`](https://github.com/saitatter/emu-launcher) repository, a Git dependency pinned to a tag. The kit contains no TERA code and is shared with the DarkBlood launcher.
 
-- `emu-launcher-core` has no GUI. It provides the JSON configuration store with atomic, field-preserving writes, Conventional Commit changelog parsing from Git, TCP latency probes, the managed server process with log tail, multibox account names, and the `Brand` and `ClientLauncher` contracts a game implements.
-- `emu-launcher-ui` provides a `Theme` of color tokens, installed as a GPUI global, along with styled components, a single-line `TextInput` with selection, clipboard and IME support, and the window shell made of header, accent rule, body and play bar. A game changes its look by overriding `Theme` fields only.
+- `emu-launcher-core` has no GUI. It provides the JSON configuration store, Conventional Commit changelog parsing, TCP latency probes, the managed server process, option specs, the GM command catalog with `;` macros and pins, and the `Brand` and `ClientLauncher` contracts.
+- `emu-launcher-ui` provides the `Theme` color tokens, styled components, `TextInput`, the window shell, `OptionsPanel` and `GmConsole`.
 
-`tera-launcher` supplies the TERA theme, brand, emblem and pages, and implements `ClientLauncher` with the `WM_COPYDATA` broker.
+`tera-launcher` supplies the TERA theme, brand and emblem, implements `ClientLauncher` with the `WM_COPYDATA` broker, and lists the `TERA_*` switches and GM commands in `catalog.rs`. When the launcher starts the local server it sets each active switch and removes inactive ones from the child environment, so the options page is authoritative. Chat-only GM commands (`!mount`, `!buff`, `!companion`, `!passive`) are copied to the clipboard; the others go to `/api/gm/command` for the selected character. Pins are stored in `data/gm_pins.json`.
 
 The Rust world visit owns an exclusive character reservation. Acknowledging topology registers its presence in a localhost-only status endpoint. The visit releases the reservation and saves position on lobby return, socket disconnect or managed shutdown. The launcher closes its child process's stdin pipe to request shutdown and polls the status endpoint independently of the visible window.
 
@@ -133,7 +133,7 @@ Set `TERA_TRACE_WORK_TRAVEL=1` before starting the Rust server to emit a `[WorkT
 tera-server-emulator/
 ├── assets/game/              # Curated gameplay tables (TSV) embedded by tera-assets
 ├── assets/protocol/          # GF 115.02 opcode map
-├── crates/                   # assets, codegen, crypto, database, datacenter, emu-launcher-core, emu-launcher-ui, launcher, portal, profile, protocol, server
+├── crates/                   # assets, codegen, crypto, database, datacenter, launcher, portal, profile, protocol, server
 ├── schemas/                  # Packet schemas compiled into tera-protocol
 ├── docs/                     # SESSION_HANDOFF, STATUS, PROTOCOL, ARCHITECTURE
 ├── AGENTS.md                 # Agent collaboration, evidence discipline, and semantic commit rules

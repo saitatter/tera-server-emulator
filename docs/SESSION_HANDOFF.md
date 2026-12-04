@@ -1,5 +1,12 @@
 # Session Handoff
 
+## Skill window slow at level 70 (2026-12-04)
+
+- After `!level 70` the Brawler's skill window opened very slowly. The level-70 `S_SKILL_LIST` carried 182 entries: `granted_skills` sent every rank of each active skill (`10100` … `11200` are ranks 1–12 of one skill), so 29 active skills became 158 entries.
+- An active skill ID is `group × 10000 + rank × 100 + variant`, and a higher rank replaces the lower ones. The catalog now keeps only the highest rank per group and variant; passive IDs (`19100`, `92001`, …) are unchanged. A unit test covers ranks, variants, racial skills and passives.
+- Still open: the client sends `C_RQ_SKILL_POLISHING_LIST`, `C_RQ_SKILL_POLISHING_EXP_INFO` and `C_CLASS_ENHANCE_SKILL_LIST` at login and on every skill-window open, and the server answers none of them. The historical `S_RP_SKILL_POLISHING_LIST` is two linked arrays (skill, option, active; skill, level). The class-enhance reply does not exist in TW 100.02, so its GF layout must come from the client decoder.
+- Desktop check: restart the server, open the skill window on the level-70 character.
+
 ## GM commands from the historical console (2026-12-04)
 
 - The user asked for every GM command of the historical server, with a progress category and a category layout like DarkBlood's. The historical WorldServer registers 549 console keywords (548 unique): 534 QA commands and 15 operator commands. `assets/gm/commands.tsv` catalogues all of them in 23 categories with original summaries; 35 diagnostics, anti-cheat and billing commands are out of scope. Nine emulator commands (`!item`, `!gold`, `!mail`, `!mount`, `!buff`, `!companion`, `!passive`, `!announce`, `!complete_quest`) sit in the same file.

@@ -1665,6 +1665,7 @@ impl RuntimeCatalog {
             .map(|skill| (skill.skill_id, skill.is_active))
             .filter(|&skill| seen.insert(skill))
             .collect();
+        let skills = current_ranks(skills);
         if skills.is_empty() {
             self.template_skills
                 .get(&template)
@@ -1676,6 +1677,26 @@ impl RuntimeCatalog {
             skills
         }
     }
+}
+
+/// Keeps the highest rank of each active skill. An active skill ID is
+/// `group * 10000 + rank * 100 + variant`; a higher rank replaces the lower ones, and the client
+/// lists one entry per skill, so sending every rank only multiplies the skill window's work.
+/// Passive IDs follow other numbering and stay as they are.
+fn current_ranks(skills: Vec<(u64, bool)>) -> Vec<(u64, bool)> {
+    let key = |id: u64| (id / 10_000, id % 100);
+    let mut best = HashMap::<(u64, u64), u64>::new();
+    for &(id, active) in &skills {
+        if active {
+            best.entry(key(id))
+                .and_modify(|current| *current = (*current).max(id))
+                .or_insert(id);
+        }
+    }
+    skills
+        .into_iter()
+        .filter(|&(id, active)| !active || best.get(&key(id)) == Some(&id))
+        .collect()
 }
 
 pub(crate) fn read_json<T: Default + DeserializeOwned>(path: &Path) -> io::Result<T> {
@@ -1771,5 +1792,33 @@ mod journal_task_tests {
         assert_eq!(skill.learned_skill_credits(500), [(0, 1)]);
         assert!(skill.learned_skill_credits(501).is_empty());
         assert!(skill.condition_item_credits(500).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod rank_tests {
+    use super::current_ranks;
+
+    #[test]
+    fn keeps_the_highest_rank_of_each_active_skill() {
+        let skills = vec![
+            (10100, true),
+            (10200, true),
+            (11200, true),
+            (10101, true),
+            (9020100, true),
+            (19100, false),
+            (19101, false),
+        ];
+        assert_eq!(
+            current_ranks(skills),
+            [
+                (11200, true),
+                (10101, true),
+                (9020100, true),
+                (19100, false),
+                (19101, false)
+            ]
+        );
     }
 }

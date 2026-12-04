@@ -896,7 +896,10 @@ impl NpcRegistry {
         let applied_damage = damage.max(1).min(npc.hp);
         npc.hp -= applied_damage;
         let killed = npc.hp == 0;
-        let newly_aggroed = !killed && !npc.passive && npc.aggro_target != Some(attacker_char_id);
+        // Ambient spawns are only non-aggressive: like any monster without
+        // `isAggressiveMonster`, they fight back once attacked.
+        let engages = !debug_passive(npc.template.key);
+        let newly_aggroed = !killed && engages && npc.aggro_target != Some(attacker_char_id);
         if killed {
             npc.alive = false;
             npc.aggro_target = None;
@@ -904,7 +907,7 @@ impl NpcRegistry {
             npc.next_attack_at = None;
             let respawn_ms = npc.template.behavior.respawn_ms.max(100);
             npc.respawn_at = Some(Instant::now() + Duration::from_millis(respawn_ms));
-        } else if !npc.passive {
+        } else if engages {
             npc.aggro_target = Some(attacker_char_id);
             npc.returning = false;
         }

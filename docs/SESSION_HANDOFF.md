@@ -1,5 +1,15 @@
 # Session Handoff
 
+## NPC HP from decimal text and critters that fight back (2026-12-04)
+
+GF stores `NpcData Stat@maxHp` as text, often with a fractional part. The extractor parsed it as an integer, so 8,718 templates fell back to 1,000 HP. Values are now parsed as decimals and rounded up: Stepstone critters such as the mole `599:124` have 1 HP, Shadetree monsters 666 to 775, and zone 2 monsters 313 to 3,505. The local `data/game_data` holds the regenerated format 12 catalog; the previous one is `data/game_data.v12a-backup`.
+
+Ambient spawns were treated as fully passive, so hitting a mole never gave it a target and the client showed no aggro marker. The historical mole has `isAggressiveMonster=false` and AI 54, whose combat state attacks with `1101`, idles with `1201` or flees. Ambient NPCs now take the attacker as their target when hit and fight back with their authored skills; only the debug passive list keeps an NPC out of combat. The flee work is not implemented.
+
+A Ninja's basic attack has the same authored power as a Warrior's (8.5 against 8.8), so the low damage the desktop reported came from the 1,000 HP fallback, not the damage formula.
+
+Rust formatting, Clippy and all Rust tests passed. The release server was rebuilt; the debug server binary was locked by the running server.
+
 ## NPC visibility follows the historical area-of-interest grid (2026-12-04)
 
 The Argon Predator vanished because the server sent `S_DESPAWN_NPC` while it chased the player at 1,520 units, beyond the fixed 1,500 unit despawn radius. Its home was later about 2,100 units away, so it never respawned. The historical server shares objects across the 3×3 block of 2,048-unit cells around a player, or 5×5 for templates with `isWideBroadcaster`. NPCs now spawn within one cell (2,048) and wide broadcasters within two cells (4,096), with a 512-unit despawn margin. The catalog (format 12) carries `isWideBroadcaster` from `NpcData`; GF marks 3,634 templates, including the Argon Predator. The local `data/game_data` holds format 12; format 11 is kept as `data/game_data.v11-backup`.

@@ -232,7 +232,11 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     scale: attrs.float("scale", 1.0),
                     villager: matches!(attrs.value("villager"), Some(Value::Bool(true))),
                     level: stat.integer("level", 1).max(1),
-                    max_hp: stat.integer("maxHp", 1000).max(1),
+                    // Some templates author fractional HP (weak critters have 0.83), which
+                    // the historical server rounds up to a single hit point.
+                    max_hp: stat
+                        .decimal("maxHp")
+                        .map_or(1000, |hp| hp.ceil().clamp(1.0, f64::from(i32::MAX)) as i32),
                     exp: stat.integer("exp", 0).max(0),
                     attack: non_negative(stat.float("atk", 0.0)),
                     defence: non_negative(stat.float("def", 0.0)),

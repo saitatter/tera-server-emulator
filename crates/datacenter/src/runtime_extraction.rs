@@ -64,6 +64,17 @@ impl Attributes {
         }
     }
 
+    /// Numeric attribute stored as an integer, a float or decimal text.
+    fn decimal(&self, name: &str) -> Option<f64> {
+        match self.value(name)? {
+            Value::Integer(value) => Some(f64::from(*value)),
+            Value::Float(value) => Some(f64::from(*value)),
+            Value::Text(text) => text.trim().parse().ok(),
+            _ => None,
+        }
+        .filter(|value: &f64| value.is_finite())
+    }
+
     fn float(&self, name: &str, fallback: f32) -> f32 {
         match self.value(name) {
             Some(Value::Float(value)) => *value,

@@ -126,7 +126,7 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
     assert_eq!(
         report,
         serde_json::json!({
-            "added_npc_phases":1,"added_perception_profiles":1,"added_work_effects":2,
+            "added_npc_phases":1,"added_npc_placements":0,"added_perception_profiles":1,"added_work_effects":2,
             "skipped_npc_phases":1,"incompatible_work_templates":[9103],
             "remapped_work_windows":[9101],"unsupported_work_effects":[9104]
         })

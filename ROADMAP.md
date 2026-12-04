@@ -177,6 +177,9 @@ The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes 
 - [x] Provide configurable gathering, crafting, NPC merchant transactions, companion registration and summon state, revive destinations, upgrades, a personal vault and broker settlement.
 - [x] Start Stepstone quest `59906` on private instance entry, evaluate its movement territory, and restore the active phase on reconnect. Run the Argon wave and boss phases, then handle the movie acknowledgement and final return.
 - [x] Apply authored NPC hit timings and areas independently. Limit NPC combat and movement replication to viewers and activate the configured `59906` actor waves and delayed boss by saved task.
+- [x] Import compatible normal-mode attack works and flee, run class-specific mana recovery, and send an incremental quest packet after kill credit.
+- [x] Exercise the type-33 item-mix start, wrong-ID rejection and timed execution over encrypted loopback.
+- [ ] Confirm the native type-33 opening payload, the boss stack counter semantics and quest marker removal on GF desktop. Extend AI coverage to anger patterns, scripted actions and unsupported target selectors.
 - [x] Use catalog movement speeds, shared consumable cooldown groups and item-mix timing. Correct the GF damage meter death/revive and abnormality layouts.
 - [ ] Confirm the private encounter spawn, announcement and despawn on GF desktop. Verify the boss stack counter, item-mix contract exchange and client kill-marker refresh.
 - [ ] Observe the Shadetree objective, NPC alert and aggro indicator, and boss scene on GF desktop. Verify the optional encounter device event and other cinematic details against the client.

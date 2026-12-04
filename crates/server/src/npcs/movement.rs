@@ -228,4 +228,18 @@ impl SpawnedNpc {
         ];
         self.send_location(online, from, speed, NPC_MOVE_WALK);
     }
+
+    pub(super) fn flee(&mut self, online: &Online, target: [f32; 3], remaining: f32) -> f32 {
+        let from = self.xyz;
+        if dist_sq_2d(from, target) > 1.0 {
+            self.heading = heading_toward(target, from);
+        }
+        let speed = self.run_speed();
+        let step = distance_per_tick(speed).min(remaining);
+        let angle = f32::from(self.heading) * (std::f32::consts::PI / 32_768.0);
+        self.xyz[0] += angle.cos() * step;
+        self.xyz[1] += angle.sin() * step;
+        self.send_location(online, from, speed, NPC_MOVE_WALK);
+        step
+    }
 }

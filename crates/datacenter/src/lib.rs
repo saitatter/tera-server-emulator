@@ -2,6 +2,7 @@
 mod cache;
 pub mod catalog;
 mod combat;
+mod combat_ai;
 pub mod export;
 mod interactions;
 mod items;
@@ -24,6 +25,7 @@ pub use combat::{
     NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate,
     PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillImpact,
 };
+pub use combat_ai::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi, NpcFlee};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{
     ActorTemplate, GatheringNode, QuestActor, QuestActorService, distance_squared,

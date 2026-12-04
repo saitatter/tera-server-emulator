@@ -161,6 +161,16 @@ packet S_QUEST_INFO {
     array<QuestInfoEntry> Quests;
 }
 
+# Incremental objective update with the same linked entries as the quest snapshot.
+packet S_UPDATE_QUEST {
+    array<QuestDialogEntry> Dialogs;
+    array<QuestGoalEntry> Goals;
+    int32 Id;
+    int32 Step;
+    uint16 CollectionCount;
+    bool StepCompleted;
+}
+
 struct CompletedMissionEntry {
     int32 QuestId;
 }
@@ -301,5 +311,21 @@ packet S_START_PRODUCE {
 }
 
 packet S_END_PRODUCE {
+    bool Success;
+}
+
+packet C_MERGE_ITEM {
+    pad<8> Prefix;
+    uint64 FirstItem;
+    uint64 SecondItem;
+}
+
+packet C_MERGE_ITEM_EXECUTE {
+    pad<8> Prefix;
+    int32 ContractId;
+}
+
+packet S_MERGE_ITEM_EXECUTE_RESULT {
+    int32 ContractId;
     bool Success;
 }

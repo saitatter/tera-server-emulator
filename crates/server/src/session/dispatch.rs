@@ -152,7 +152,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 active.sync_online_visible_npcs();
                             }
                         }
-                        _ = wait_until(active.pending_recipe.as_ref().map(|recipe| recipe.ready_at)) => {
+                        _ = wait_until(active.pending_recipe.as_ref().map(|recipe| recipe.deadline())) => {
                             for reply in consumables::finish_recipe(ctx.db.clone(), ctx.catalog.clone(), active).await? {
                                 session.out.send(reply).await?;
                             }

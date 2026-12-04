@@ -48,6 +48,7 @@ fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         mp: 100,
         max_hp: 100,
         max_mp: 100,
+        mana: Default::default(),
         incoming_stats: Default::default(),
         mailbox,
         work_mailbox,

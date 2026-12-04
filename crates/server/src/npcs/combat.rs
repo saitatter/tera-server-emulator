@@ -11,6 +11,7 @@ use std::{
     f32::consts::PI,
     time::{Duration, Instant},
 };
+use tera_datacenter::NpcAiAction;
 use tera_datacenter::{NpcAttackSkill, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 
@@ -163,6 +164,7 @@ impl NpcRegistry {
                 timing,
             ) {
                 npc.aggro_target = None;
+                npc.combat_ai.reset();
                 attack.impacts.clear();
             } else if let Some(next) = attack.impacts.last() {
                 queue.push(Reverse(ImpactDeadline {
@@ -280,6 +282,7 @@ impl SpawnedNpc {
             let finished = attack.impacts.is_empty() && now >= attack.ends_at;
             if target_died {
                 self.aggro_target = None;
+                self.combat_ai.reset();
             }
             let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
             if finished {
@@ -317,14 +320,25 @@ impl SpawnedNpc {
         ranges: (f32, f32),
         scheduler: (&mut u32, &mut Option<BinaryHeap<Reverse<ImpactDeadline>>>),
         fallback_usage: &Usage,
-    ) {
+    ) -> bool {
         let (target_id, target_xyz) = target;
         let (dist, attack_range) = ranges;
         let (next_action_id, impact_deadlines) = scheduler;
         if self.next_attack_at.is_some_and(|at| now < at) {
-            return;
+            return true;
         }
-        let chosen_skill = self.select_attack(dist, attack_range);
+        let authored = self.choose_work(dist, now);
+        let chosen_skill = match authored {
+            Some(Some(NpcAiAction::Flee(distance))) => {
+                self.combat_ai.flee_remaining = distance;
+                return true;
+            }
+            Some(Some(NpcAiAction::Skill(id))) => {
+                self.attack_skills.iter().find(|skill| skill.skill_id == id)
+            }
+            Some(None) => return false,
+            None => self.select_attack(dist, attack_range),
+        };
         let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
         let record_fallback = |reason| {
             fallback_usage.record(Fallback::NpcAttack {
@@ -436,7 +450,10 @@ impl SpawnedNpc {
                 areas: impact.areas.clone(),
             })
             .collect();
-        if impacts.is_empty() {
+        let authored_non_damage = authored.is_some()
+            && chosen_skill.is_some_and(|skill| skill.total_atk <= 0.0)
+            && impacts.is_empty();
+        if impacts.is_empty() && !authored_non_damage {
             impacts.push(NpcImpact {
                 at: now + Duration::from_millis(hit_delay_ms),
                 damage,
@@ -445,8 +462,9 @@ impl SpawnedNpc {
             });
         }
         impacts.sort_by_key(|impact| impact.at);
-        let hit_at = impacts[0].at;
-        let ends_at = (now + Duration::from_millis(duration_ms)).max(impacts.last().unwrap().at);
+        let hit_at = impacts.first().map(|impact| impact.at);
+        let ends_at = (now + Duration::from_millis(duration_ms))
+            .max(impacts.last().map_or(now, |impact| impact.at));
         let cooldown =
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
         impacts.reverse();
@@ -475,7 +493,7 @@ impl SpawnedNpc {
                     .collect(),
                 target_xyz,
             });
-            if let Some(queue) = impact_deadlines {
+            if let (Some(queue), Some(hit_at)) = (impact_deadlines, hit_at) {
                 queue.push(Reverse(ImpactDeadline {
                     at: hit_at,
                     npc_id: self.game_id,
@@ -508,6 +526,7 @@ impl SpawnedNpc {
         {
             self.broadcast(online, &stage);
         }
+        true
     }
 }
 

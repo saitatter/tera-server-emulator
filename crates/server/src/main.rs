@@ -176,7 +176,7 @@ async fn main() -> io::Result<()> {
                     let dispatch = sim_timing.as_ref().map(|_| std::time::Instant::now());
                     npcs.tick(&sim_players, &sim_fallbacks, sim_timing.as_deref());
                     let hp_regen = ticks.is_multiple_of(hp_regen_ticks);
-                    let mp_regen = ticks.is_multiple_of(10);
+                    let mp_regen = ticks.is_multiple_of(u64::from(vitals::USER_HEARTBEAT_MS) / NPC_TICK_MS);
                     if hp_regen || mp_regen {
                         let _regen = tera_profile::scope!("npc.regenerate_vitals");
                         npcs.regenerate_vitals(&sim_players, hp_regen, mp_regen);

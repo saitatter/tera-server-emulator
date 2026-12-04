@@ -40,7 +40,7 @@ pub(super) async fn run(
         Handler::NpcDialog => npc_dialog(session, ctx, code, packet).await,
         Handler::WorkObject => work_object(session, ctx, code, packet).await,
         Handler::Gathering => gathering(session, code, packet).await,
-        Handler::Consumable => consumable(session, ctx, packet).await,
+        Handler::Consumable => consumable(session, ctx, code, packet).await,
         Handler::Enchanting => enchanting(session, ctx, code, packet).await,
         Handler::Merchant => merchant(session, ctx, code, packet).await,
         Handler::Inventory => inventory(session, ctx, code, packet).await,
@@ -252,14 +252,14 @@ async fn gathering(session: &mut Session, code: u16, packet: &[u8]) -> io::Resul
 async fn consumable(
     session: &mut Session,
     ctx: &ServerContext,
+    code: u16,
     packet: &[u8],
 ) -> io::Result<Outcome> {
     let Some(active) = entered(&mut session.visit) else {
         return Ok(Pass);
     };
     let Some(frames) =
-        consumables::use_configured_item(ctx.db.clone(), ctx.catalog.clone(), active, packet)
-            .await?
+        consumables::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?
     else {
         return Ok(Pass);
     };

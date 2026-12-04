@@ -239,6 +239,7 @@ impl Visit {
                 mp: vitals.mp,
                 max_hp: vitals.max_hp,
                 max_mp: vitals.max_mp,
+                mana: Default::default(),
                 incoming_stats: self.incoming_stats(),
                 mailbox: self.mailbox.clone(),
                 work_mailbox: self.work_mailbox.clone(),
@@ -836,6 +837,11 @@ impl Visit {
             let mut online = self.online.lock().unwrap();
             if let Some(player) = online.players.get_mut(&id) {
                 player.hp = vitals.hp;
+                if previous.hp > 0 {
+                    player
+                        .mana
+                        .record_gain(player.class, player.mp, vitals.mp, player.max_mp);
+                }
                 player.mp = vitals.mp;
             }
             if vitals.hp != previous.hp {

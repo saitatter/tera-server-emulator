@@ -135,9 +135,62 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
         levels(root)?,
         exp_level_gap(root)?,
         stamina(root)?,
+        mana(&user)?,
     ];
     tables.push(npc_critical(directory)?);
     Ok(tables)
+}
+
+fn mana(user: &Document<'_>) -> io::Result<Table> {
+    let rows = templates_by_class(user)?
+        .into_iter()
+        .enumerate()
+        .map(|(class, templates)| {
+            let values = |template| -> io::Result<Vec<String>> {
+                let mana = path(template, &["ManaPoint"])?;
+                Ok(vec![
+                    attr(mana, "managementType")?.to_owned(),
+                    number(mana, "tickCycle")?,
+                    number(mana, "effectValue")?,
+                    number(mana, "decayStartTime")?,
+                    number(mana, "decayStartTimeMpFull")?,
+                ])
+            };
+            let mut profiles = templates
+                .into_iter()
+                .filter(|&node| child(node, "ManaPoint").is_some())
+                .map(values);
+            let profile = profiles.next().ok_or_else(|| {
+                invalid(format!("missing ManaPoint for {}", CLASS_NAMES[class]))
+            })??;
+            for other in profiles {
+                if other? != profile {
+                    return Err(invalid(format!(
+                        "inconsistent ManaPoint for {}",
+                        CLASS_NAMES[class]
+                    )));
+                }
+            }
+            let mut row = vec![class.to_string(), CLASS_NAMES[class].to_owned()];
+            row.extend(profile);
+            Ok(row)
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(Table {
+        path: "combat/mana.tsv",
+        content: tsv(
+            &[
+                "class",
+                "name",
+                "management",
+                "tick_cycle",
+                "effect",
+                "decay_ms",
+                "decay_full_ms",
+            ],
+            rows,
+        ),
+    })
 }
 
 /// First template of each class, checked against every other template of that class.

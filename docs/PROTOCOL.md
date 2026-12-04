@@ -1,5 +1,13 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Quest kill updates, item mixing and the boss counter
+
+`S_UPDATE_QUEST` starts with linked dialog-location and goal-count arrays. Its fixed fields carry the quest ID, task ID, a collection count and a completion byte. The server sends it for quest rows changed by kill credit and preserves the full journal refresh. Encrypted loopback verifies the terminal task ID and completion byte. GF desktop marker removal remains to verify.
+
+The type-33 candidate flow accepts two item references in `C_MERGE_ITEM` and the contract ID in `C_MERGE_ITEM_EXECUTE`. Start and completion use `S_REQUEST_CONTRACT`, `S_MERGE_ITEM_EXECUTE_RESULT` and `S_CANCEL_CONTRACT`. The client can cancel before execution. The server waits for the authored prepare time and checks the current quest and selected inventory stack again at commit. Set `TERA_NATIVE_ITEM_MIX_TEST=1` before starting the server to exercise the same contract from `C_USE_ITEM`. The native GF panel and contract payload still need a desktop trace.
+
+`TERA_BOSS_GAUGE_STACK_TEST=10` sends the stack candidate after the HP packet. The schema carries the actor ID, hunting zone, template, enable byte, stack count, remaining time and two additional integers. HP stays authoritative. The relationship between the stack indicator and HP in GF remains unverified.
+
 ## NPC encounters and damage meter compatibility (2026-12-04)
 
 The bundled GF damage meter reads four flags after the coordinates in `S_CREATURE_LIFE`. Local revives send an absolute position and clear the automatic item and passive flags. `S_ABNORMALITY_BEGIN` carries a linked effect-value list followed by the target, source, effect ID, 64-bit duration, stack count, hit cylinder and reason. `S_ABNORMALITY_REFRESH` carries the target, effect ID, 64-bit duration and stack count. Static inspection identified these layouts. The Rust golden vectors and encrypted revive and abnormality tests exercise them. [Creature life definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_CREATURE_LIFE.3.def) · [Abnormality begin definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_ABNORMALITY_BEGIN.5.def) · [Abnormality refresh definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_ABNORMALITY_REFRESH.2.def)

@@ -276,6 +276,45 @@ pub fn class_resource(class: i32, level: i32) -> Option<ClassResource> {
         .filter(|resource| resource.max > 0)
 }
 
+#[derive(Clone, Copy)]
+pub struct ManaProfile {
+    pub decays: bool,
+    pub tick_cycle: u32,
+    pub effect: i32,
+    pub decay_ms: u32,
+    pub decay_full_ms: u32,
+}
+
+pub fn mana_profile(class: i32) -> Option<ManaProfile> {
+    static TABLE: OnceLock<HashMap<i32, ManaProfile>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/mana.tsv"))
+                .map(|row| {
+                    let decays = match row.text(2) {
+                        "TypeA" => false,
+                        "TypeB" => true,
+                        value => {
+                            panic!("{}:{}: unknown management type {value}", row.name, row.line)
+                        }
+                    };
+                    (
+                        row.get(0),
+                        ManaProfile {
+                            decays,
+                            tick_cycle: row.get::<u32>(3).max(1),
+                            effect: row.get(4),
+                            decay_ms: row.get(5),
+                            decay_full_ms: row.get(6),
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&class)
+        .copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

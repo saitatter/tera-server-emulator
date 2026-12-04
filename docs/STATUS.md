@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Combat AI, mana and objective updates
+
+The world overlay imports compatible normal-mode NPC attacks, including range rates, probabilities, cooldowns and supported combat-time and HP predicates. The server runs class-specific `ManaPoint` rules and sends an incremental update for kill objectives. The native item-mix contract has encrypted server coverage. Client rendering for that contract, kill markers and the opt-in boss stack packet still needs a GF desktop session. [Protocol](PROTOCOL.md#quest-kill-updates-item-mixing-and-the-boss-counter)
+
 ## NPC encounters and compatibility
 
 The world-content overlay now supplies new-character quest and movie rules and work-object headings. The checked-in opening rule is exercised by the encrypted onboarding test.

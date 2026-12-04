@@ -333,6 +333,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
     let quest_info = client.receive::<S_QUEST_INFO>().await;
     assert_eq!(quest_info.Quests[0].Id, 3001);
+    let update = client.receive::<S_UPDATE_QUEST>().await;
+    assert_eq!((update.Id, update.Step), (3001, 1));
+    assert!(update.StepCompleted && update.Dialogs.is_empty());
 
     // Loot drop spawned.
     let drop_pkt = client.receive::<S_SPAWN_DROPITEM>().await;
@@ -906,6 +909,11 @@ async fn world_content_phases_filter_npcs_and_quest_collections_spawn_sticky_gra
 
 #[tokio::test]
 async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
+    verify_needle_and_thread(false).await;
+    verify_needle_and_thread(true).await;
+}
+
+async fn verify_needle_and_thread(native_contract: bool) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
@@ -925,8 +933,8 @@ async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
     {
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(
-            "INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
-             VALUES (1, 81251, 0, 0, 1), (1, 81255, 0, 1, 1), (1, 81252, 0, 2, 1);",
+            "INSERT INTO inventory_items (db_id, character_id, item_id, container, slot, amount)
+             VALUES (101, 1, 81251, 0, 0, 1), (102, 1, 81255, 0, 1, 1), (103, 1, 81252, 0, 2, 1);",
         )
         .unwrap();
     }
@@ -981,6 +989,11 @@ async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
     )
     .unwrap();
 
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"mix_timing":{"81252":{"duration_ms":5000,"social":37}}}"#,
+    )
+    .unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_world_content(&world_content).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -1005,14 +1018,27 @@ async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
 
     // Use Needle and Thread (81252) -> advances 59902 to step 8, grants Patched Zo-Zo (81253),
     // despawns AnyaCrying (122), and spawns AnyaAfterDoll (116) with active quest marker!
-    client
-        .send(C_USE_ITEM {
-            OwnerId: online::game_id(1),
-            ItemId: 81252,
-            ..Default::default()
-        })
-        .await;
-    assert_eq!(client.receive::<S_START_PRODUCE>().await.DurationMs, 250);
+    let contract = if native_contract {
+        client
+            .send(C_MERGE_ITEM {
+                FirstItem: 103,
+                SecondItem: 101,
+            })
+            .await;
+        let contract = client.receive::<S_REQUEST_CONTRACT>().await;
+        assert_eq!(contract.Type, 33);
+        Some(contract.Id)
+    } else {
+        client
+            .send(C_USE_ITEM {
+                OwnerId: online::game_id(1),
+                ItemId: 81252,
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(client.receive::<S_START_PRODUCE>().await.DurationMs, 250);
+        None
+    };
     assert_eq!(client.receive::<S_SOCIAL>().await.Animation, 37);
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
@@ -1022,7 +1048,22 @@ async fn needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya() {
         Store::open(&path).unwrap().quest_journal(1).unwrap()[0].step,
         7
     );
-    assert!(client.receive::<S_END_PRODUCE>().await.Success);
+    if let Some(id) = contract {
+        client
+            .send(C_MERGE_ITEM_EXECUTE { ContractId: id + 1 })
+            .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        client
+            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+            .await;
+        client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+        client.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
+        let result = client.receive::<S_MERGE_ITEM_EXECUTE_RESULT>().await;
+        assert_eq!((result.ContractId, result.Success), (id, true));
+        assert_eq!(client.receive::<S_CANCEL_CONTRACT>().await.Id, id);
+    } else {
+        assert!(client.receive::<S_END_PRODUCE>().await.Success);
+    }
     client.expect(opcode::S_SOCIAL_CANCEL).await;
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client

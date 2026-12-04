@@ -62,6 +62,11 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
     );
     write(&catalog, "abnormalities.json", r#"[{"Id":600}]"#);
     write(
+        &catalog,
+        "npc_skills.json",
+        r#"[{"HuntingZoneId":77,"TemplateId":3,"Skills":[{"SkillId":1101,"TotalAtk":10.0}]}]"#,
+    );
+    write(
         &source,
         "NpcData_77.xml",
         r#"<NpcData>
@@ -81,6 +86,20 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
                     <Social motionId="3"/>
                 </RandomMove>
             </PeaceState>
+            <CombatState>
+                <Attack>
+                    <WorkList>
+                        <Work id="1" normalBehaviorId="1101" normalBehaviorType="skill"
+                            preProcess="GetCombatTime() &lt; 15000" coolTime="20000" />
+                        <Work id="2" normalBehaviorId="1101" normalBehaviorType="skill"
+                            preProcess="UnsupportedCondition()" />
+                    </WorkList>
+                    <TensionList><Tension id="1">
+                        <Info workId="1" prob="0.5" distanceRate="0.8" />
+                        <Info workId="2" prob="1" />
+                    </Tension></TensionList>
+                </Attack>
+            </CombatState>
         </Ai>
     </AIData>"#,
     );
@@ -152,7 +171,8 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
     assert_eq!(
         report,
         serde_json::json!({
-            "added_npc_phases":1,"added_npc_placements":0,"added_npc_random_moves":1,"added_perception_profiles":1,"added_work_effects":2,"added_work_headings":1,
+            "added_npc_phases":1,"added_npc_placements":0,"added_npc_random_moves":1,"added_npc_combat_profiles":1,
+            "added_perception_profiles":1,"added_work_effects":2,"added_work_headings":1,
             "skipped_npc_phases":1,"incompatible_work_templates":[9103],
             "remapped_work_windows":[9101],"unsupported_work_effects":[9104]
         })
@@ -184,6 +204,23 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
     assert_eq!(weighted["outcomes"][1]["abnormalities"][0]["id"], 600);
     let mut runtime = RuntimeCatalog::from_cache(&catalog).unwrap();
     runtime.load_world_content(&output_path).unwrap();
+    let ai = runtime
+        .combat
+        .npc(tera_datacenter::QuestNpc {
+            hunting_zone_id: 77,
+            template_id: 3,
+        })
+        .unwrap()
+        .behavior
+        .combat_ai
+        .as_ref()
+        .unwrap();
+    assert_eq!(ai.attacks.len(), 1);
+    assert!(matches!(
+        ai.attacks[0].conditions.as_slice(),
+        [tera_datacenter::NpcAiCondition::CombatTimeBelow(15_000)]
+    ));
+    assert_eq!(ai.attacks[0].cooldown_ms, 20_000);
     let work = runtime.work_object(9101).unwrap();
     assert_eq!(
         runtime.work_object_heading(9101, work.locations[0]),

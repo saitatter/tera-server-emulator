@@ -109,3 +109,14 @@ packet S_BOSS_GAGE_INFO {
 packet C_REQUEST_BOSS_GAGE_INFO {
     uint64 GameId;
 }
+
+packet S_BOSS_GAGE_STACK_INFO {
+    uint64 GameId;
+    uint32 HuntingZoneId;
+    uint32 TemplateId;
+    byte Enabled = 1;
+    int32 Stack;
+    int32 RemainingMs;
+    int32 Unk1;
+    int32 Unk2;
+}

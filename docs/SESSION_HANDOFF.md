@@ -1,5 +1,14 @@
 # Session Handoff
 
+## Combat AI, mana and quest protocol follow-up (2026-12-04)
+
+- The world-content importer resolves the template or unambiguous territory AI override, then reads the default normal-mode attack tension. Compatible works use ordered probabilities, per-work cooldowns, range rates, simple combat-time and HP conditions, and full-circle target queries. Low-HP flee and active-move work 888 move away from the target. Templates without a compatible damaging work keep the general attack selection. Anger patterns, complex selectors and dungeon-event work still need reconstruction.
+- Mana recovery uses the curated `ManaPoint` table. The user heartbeat uses the 1,000 ms inherited world-object default and the class tick cycle. Warrior recovers 10 MP per heartbeat, Sorcerer 60, and Slayer recovers 20 every two heartbeats. Berserker decays by 10 per two heartbeats after an in-world MP gain arms the delay. The source fields are `tickCycle` and signed `effectValue`.
+- Kill credit sends `S_UPDATE_QUEST` for the affected quest alongside the journal snapshot. The incremental packet uses the active task, objective counts, remaining targets and a completion flag. The encrypted fixture checks terminal kill credit. Desktop marker removal is pending.
+- The Rust server accepts the native mix and execute requests under contract type 33 and keeps the selected item, quest, timer and material transaction bound to that contract. The encrypted fixture checks a wrong contract ID and a successful commit. `TERA_NATIVE_ITEM_MIX_TEST=1` also routes the inventory-click path through the candidate contract start for GF desktop testing.
+- `TERA_BOSS_GAUGE_STACK_TEST=10` enables the candidate `S_BOSS_GAGE_STACK_INFO` reply. The HP packet continues to carry the whole HP pool. Desktop testing must establish what the stack indicator represents and how it changes during combat. [Protocol](PROTOCOL.md#quest-kill-updates-item-mixing-and-the-boss-counter)
+- The local format 13 overlay now includes 4,675 combat AI profiles. An encrypted loopback with the real GF catalog observed Argon Predator choosing imported skill `3101` and returning a stack value of 10 alongside 3,900 HP with the test flag enabled. Workspace formatting, Clippy, build and tests passed, with 48 server tests and one ignored benchmark. The curated mana table matched the generator in check mode.
+
 ## Opening quest rules and work-object headings (2026-12-04)
 
 The opening quest and movie now come from the zone's `openingQuests` rule. The checked-in overlay keeps quest `59901` and movie `3001` for fresh characters in zone 5. The world-content importer selects work-object headings only when an authored position matches a single GF position within five units and duplicate rows agree. The server sends the resulting heading in `S_SPAWN_WORKOBJECT`. The import fixture covers a nearby match and an ambiguous heading. [World-content import](ARCHITECTURE.md#world-content-import)

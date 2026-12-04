@@ -5,7 +5,7 @@ use std::{io, sync::Arc, time::Duration};
 
 use tera_database::{Container, QuestEffects, QuestTransition};
 use tera_datacenter::RuntimeCatalog;
-use tera_protocol::{packets::*, wire::Packet};
+use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     dialog, inventory,
@@ -21,7 +21,23 @@ pub(crate) struct PendingRecipe {
     task: (i32, i32),
     motion: u32,
     zone: i32,
-    pub(crate) ready_at: tokio::time::Instant,
+    ready_at: tokio::time::Instant,
+    contract: Option<i32>,
+    execute_requested: bool,
+}
+
+const MERGE_CONTRACT: i32 = 33;
+const MERGE_GRACE: Duration = Duration::from_secs(30);
+static NEXT_MERGE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+impl PendingRecipe {
+    pub(crate) fn deadline(&self) -> tokio::time::Instant {
+        if self.contract.is_some() && !self.execute_requested {
+            self.ready_at + MERGE_GRACE
+        } else {
+            self.ready_at
+        }
+    }
 }
 
 enum QuestItemResult {
@@ -39,7 +55,89 @@ enum QuestItemResult {
     },
 }
 
-pub async fn use_configured_item(
+pub async fn dispatch(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    match code {
+        opcode::C_USE_ITEM => use_configured_item(db, catalog, visit, packet).await,
+        opcode::C_MERGE_ITEM => open_merge_contract(db, catalog, visit, packet).await,
+        opcode::C_MERGE_ITEM_EXECUTE => {
+            let id = C_MERGE_ITEM_EXECUTE::decode(packet)?.ContractId;
+            if let Some(recipe) = visit.pending_recipe.as_mut()
+                && recipe.contract == Some(id)
+                && tokio::time::Instant::now() < recipe.ready_at + MERGE_GRACE
+            {
+                recipe.execute_requested = true;
+            }
+            Ok(Some(Vec::new()))
+        }
+        opcode::C_CANCEL_CONTRACT => {
+            let request = C_CANCEL_CONTRACT::decode(packet)?;
+            if request.Type != MERGE_CONTRACT {
+                return Ok(None);
+            }
+            if visit
+                .pending_recipe
+                .as_ref()
+                .is_some_and(|recipe| recipe.contract == Some(request.Id))
+            {
+                let recipe = visit.pending_recipe.take().unwrap();
+                return finish_recipe_frames(visit, &recipe, false).map(Some);
+            }
+            Ok(Some(Vec::new()))
+        }
+        _ => Ok(None),
+    }
+}
+
+async fn open_merge_contract(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    packet: &[u8],
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let request = C_MERGE_ITEM::decode(packet)?;
+    let owner = visit.character().Id;
+    let cat = catalog.clone();
+    let tool = with_database(db.clone(), move |store| {
+        let bag = store
+            .items(owner, Container::Inventory)
+            .map_err(io::Error::other)?;
+        let mut tool = None;
+        for id in [request.FirstItem, request.SecondItem]
+            .into_iter()
+            .filter(|&id| id > 0)
+        {
+            let Some(item) = i64::try_from(id)
+                .ok()
+                .and_then(|id| bag.iter().find(|item| item.db_id == id))
+            else {
+                return Ok(None);
+            };
+            if cat.items.mix_timing(item.template).is_some()
+                && tool.replace((item.template, item.db_id)).is_some()
+            {
+                return Ok(None);
+            }
+        }
+        Ok(tool)
+    })
+    .await?;
+    let Some((id, instance)) = tool else {
+        return Ok(Some(Vec::new()));
+    };
+    Ok(Some(
+        try_use_quest_item(db, catalog, visit, id, Some(instance), None, true)
+            .await?
+            .unwrap_or_default(),
+    ))
+}
+
+async fn use_configured_item(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
@@ -59,8 +157,17 @@ pub async fn use_configured_item(
             Err(_) => return Ok(Some(Vec::new())),
         },
     };
-    if let Some(frames) =
-        try_use_quest_item(db.clone(), catalog.clone(), visit, item, id, None).await?
+    if let Some(frames) = try_use_quest_item(
+        db.clone(),
+        catalog.clone(),
+        visit,
+        item,
+        id,
+        None,
+        catalog.items.mix_timing(item).is_some()
+            && std::env::var("TERA_NATIVE_ITEM_MIX_TEST").is_ok_and(|value| value == "1"),
+    )
+    .await?
     {
         return Ok(Some(frames));
     }
@@ -123,6 +230,7 @@ async fn try_use_quest_item(
     item_id: u32,
     item_instance: Option<i64>,
     finishing: Option<(i32, i32)>,
+    native_merge: bool,
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     if item_id == 0 {
         return Ok(None);
@@ -252,12 +360,26 @@ async fn try_use_quest_item(
             task,
             item_instance,
         } => {
-            let mut frames = vec![
+            let contract = native_merge.then(|| {
+                (NEXT_MERGE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                    & (i32::MAX as u32)) as i32
+            });
+            let opening = if let Some(id) = contract {
+                S_REQUEST_CONTRACT {
+                    SenderName: visit.character().Name.clone(),
+                    SenderId: visit.game_id(),
+                    Type: MERGE_CONTRACT,
+                    Id: id,
+                    ..Default::default()
+                }
+                .encode()?
+            } else {
                 S_START_PRODUCE {
                     DurationMs: i64::from(duration),
                 }
-                .encode()?,
-            ];
+                .encode()?
+            };
+            let mut frames = vec![opening];
             if motion != 0 {
                 let social = S_SOCIAL {
                     Target: visit.game_id(),
@@ -275,6 +397,8 @@ async fn try_use_quest_item(
                 motion,
                 zone: visit.location().0,
                 ready_at: tokio::time::Instant::now() + Duration::from_millis(u64::from(duration)),
+                contract,
+                execute_requested: false,
             });
             Ok(Some(frames))
         }
@@ -294,7 +418,9 @@ pub(crate) async fn finish_recipe(
     let Some(recipe) = visit.pending_recipe.take() else {
         return Ok(Vec::new());
     };
-    let result = if visit.location().0 == recipe.zone {
+    let result = if visit.location().0 == recipe.zone
+        && (recipe.contract.is_none() || recipe.execute_requested)
+    {
         try_use_quest_item(
             db,
             catalog,
@@ -302,17 +428,40 @@ pub(crate) async fn finish_recipe(
             recipe.item,
             Some(recipe.item_instance),
             Some(recipe.task),
+            false,
         )
         .await?
     } else {
         None
     };
-    let mut frames = vec![
-        S_END_PRODUCE {
-            Success: result.is_some(),
-        }
-        .encode()?,
-    ];
+    let mut frames = finish_recipe_frames(visit, &recipe, result.is_some())?;
+    frames.extend(result.into_iter().flatten());
+    Ok(frames)
+}
+
+fn finish_recipe_frames(
+    visit: &Visit,
+    recipe: &PendingRecipe,
+    success: bool,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = if let Some(id) = recipe.contract {
+        vec![
+            S_MERGE_ITEM_EXECUTE_RESULT {
+                ContractId: id,
+                Success: success,
+            }
+            .encode()?,
+            S_CANCEL_CONTRACT {
+                SenderId: visit.game_id(),
+                Type: MERGE_CONTRACT,
+                Id: id,
+                ..Default::default()
+            }
+            .encode()?,
+        ]
+    } else {
+        vec![S_END_PRODUCE { Success: success }.encode()?]
+    };
     if recipe.motion != 0 {
         let cancel = S_SOCIAL_CANCEL {
             Target: visit.game_id(),
@@ -321,7 +470,6 @@ pub(crate) async fn finish_recipe(
         visit.broadcast_space_except(&cancel);
         frames.push(cancel);
     }
-    frames.extend(result.into_iter().flatten());
     Ok(frames)
 }
 

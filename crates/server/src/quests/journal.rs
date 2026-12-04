@@ -38,10 +38,12 @@ fn snapshot(
     zone: i32,
     origin: [f32; 3],
     hidden: &HashSet<i32>,
+    updates: &[i32],
 ) -> io::Result<Vec<Vec<u8>>> {
     let rows = db.quest_journal(owner).map_err(io::Error::other)?;
     let mut quests = Vec::new();
     let mut completed = Vec::new();
+    let mut update_frames = Vec::new();
     for row in rows {
         let Some(quest) = catalog.quest(row.id) else {
             continue;
@@ -112,7 +114,7 @@ fn snapshot(
         }
         // Work object tasks carry no dialog entry: the historical server lists only the
         // task's NPC targets, and the client marks the task's objects from its own quest data.
-        quests.push(QuestInfoEntry {
+        let entry = QuestInfoEntry {
             Dialogs: dialogs,
             Id: row.id,
             DbId: row.id,
@@ -123,9 +125,23 @@ fn snapshot(
                 .collect(),
             ShowTracker: !hidden.contains(&row.id),
             ..Default::default()
-        });
+        };
+        if updates.contains(&row.id) {
+            update_frames.push(
+                S_UPDATE_QUEST {
+                    Id: entry.Id,
+                    Step: entry.Step,
+                    Dialogs: entry.Dialogs.clone(),
+                    Goals: entry.Goals.clone(),
+                    CollectionCount: 0,
+                    StepCompleted: row.step == 0,
+                }
+                .encode()?,
+            );
+        }
+        quests.push(entry);
     }
-    Ok(vec![
+    let mut frames = vec![
         S_CLEAR_QUEST_INFO::default().encode()?,
         S_CLEAR_WORLD_QUEST_VILLAGER_INFO::default().encode()?,
         S_COMPLETED_MISSION_INFO {
@@ -133,7 +149,9 @@ fn snapshot(
         }
         .encode()?,
         S_QUEST_INFO { Quests: quests }.encode()?,
-    ])
+    ];
+    frames.extend(update_frames);
+    Ok(frames)
 }
 
 pub async fn refresh(
@@ -141,11 +159,20 @@ pub async fn refresh(
     catalog: Arc<RuntimeCatalog>,
     visit: &Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
+    refresh_with_updates(db, catalog, visit, Vec::new()).await
+}
+
+pub async fn refresh_with_updates(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    updates: Vec<i32>,
+) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
     let (zone, origin) = visit.location();
     let hidden = visit.hidden_tracked_quests.clone();
     with_database(db, move |db| {
-        snapshot(db, &catalog, owner, zone, origin, &hidden)
+        snapshot(db, &catalog, owner, zone, origin, &hidden, &updates)
     })
     .await
 }
@@ -194,7 +221,7 @@ pub async fn initial(
                     .encode()?,
                 );
             }
-            frames.extend(snapshot(db, &catalog, owner, zone, origin, &hidden)?);
+            frames.extend(snapshot(db, &catalog, owner, zone, origin, &hidden, &[])?);
             frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
             Ok(frames)
         })
@@ -352,7 +379,7 @@ pub async fn dispatch(
         let frames = if abandoned.is_empty() {
             Vec::new()
         } else {
-            snapshot(db, &catalog, owner, zone, origin, &hidden)?
+            snapshot(db, &catalog, owner, zone, origin, &hidden, &[])?
         };
         Ok((abandoned, frames))
     })

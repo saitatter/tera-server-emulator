@@ -436,6 +436,9 @@ pub async fn dispatch(
         }
         opcode::C_REQUEST_BOSS_GAGE_INFO => {
             let req = C_REQUEST_BOSS_GAGE_INFO::decode(packet)?;
+            if !visit.visible_npcs.contains(&req.GameId) {
+                return Ok(Vec::new());
+            }
             let space = visit.world_space();
             let npcs = npcs.lock().unwrap();
             let (Some((hp, max_hp, _)), Some(key)) = (
@@ -445,7 +448,7 @@ pub async fn dispatch(
                 return Ok(Vec::new());
             };
             visit.combat.boss_gauges.insert(req.GameId);
-            Ok(vec![
+            let mut frames = vec![
                 S_BOSS_GAGE_INFO {
                     GameId: req.GameId,
                     HuntingZoneId: u32::from(key.hunting_zone_id),
@@ -457,7 +460,11 @@ pub async fn dispatch(
                     ..Default::default()
                 }
                 .encode()?,
-            ])
+            ];
+            if let Some(frame) = boss_gauge_stack_test(req.GameId, key, hp)? {
+                frames.push(frame);
+            }
+            Ok(frames)
         }
         opcode::C_TRY_LOOT_DROPITEM => handle_loot(db, catalog, npcs, visit, packet).await,
         opcode::C_REVIVE_NOW => handle_revive(db, visit, packet).await,
@@ -1503,6 +1510,12 @@ async fn resolve_skill_hits(
             .encode()?;
             visit.broadcast_npc_viewers(outcome.npc_id, &boss_pkt);
             frames.push(boss_pkt);
+            if let Some(frame) =
+                boss_gauge_stack_test(outcome.npc_id, outcome.template.key, outcome.hp)?
+            {
+                visit.broadcast_npc_viewers(outcome.npc_id, &frame);
+                frames.push(frame);
+            }
         }
         if outcome.newly_aggroed {
             frames.push(
@@ -1543,6 +1556,29 @@ async fn resolve_skill_hits(
         );
     }
     Ok(frames)
+}
+
+fn boss_gauge_stack_test(game_id: u64, key: QuestNpc, hp: i64) -> io::Result<Option<Vec<u8>>> {
+    static STACK: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
+    let stack = STACK.get_or_init(|| {
+        std::env::var("TERA_BOSS_GAUGE_STACK_TEST")
+            .ok()?
+            .parse::<i32>()
+            .ok()
+            .filter(|value| *value > 0)
+    });
+    stack
+        .map(|value| {
+            S_BOSS_GAGE_STACK_INFO {
+                GameId: game_id,
+                HuntingZoneId: u32::from(key.hunting_zone_id),
+                TemplateId: key.template_id,
+                Stack: if hp > 0 { value } else { 0 },
+                ..Default::default()
+            }
+            .encode()
+        })
+        .transpose()
 }
 
 async fn on_monster_killed(
@@ -1620,7 +1656,7 @@ async fn credit_kill_objectives(
     let (changed, inventory_changed, gained_exp, progression) =
         with_database(db.clone(), move |store| {
             let rows = store.quest_journal(owner).map_err(io::Error::other)?;
-            let mut changed = false;
+            let mut changed = Vec::new();
             let mut inventory_changed = false;
             let mut gained_exp = 0i64;
             let mut progression: Option<CharacterProgression> = None;
@@ -1696,7 +1732,7 @@ async fn credit_kill_objectives(
                     .record_objectives(owner, row.id, task.id, &credits, &transition)
                     .map_err(io::Error::other)?
                 {
-                    changed = true;
+                    changed.push(row.id);
                     let advanced = saved.step != task.id;
                     inventory_changed |= advanced && !transition.effects.items.is_empty();
                     if advanced && let Some(reward) = step_reward {
@@ -1718,8 +1754,10 @@ async fn credit_kill_objectives(
     if inventory_changed {
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     }
-    if changed {
-        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+    if !changed.is_empty() {
+        frames.extend(
+            journal::refresh_with_updates(db.clone(), catalog.clone(), visit, changed).await?,
+        );
         frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
         frames.extend(crate::work_objects::sync(db, catalog, visit).await?);
     }

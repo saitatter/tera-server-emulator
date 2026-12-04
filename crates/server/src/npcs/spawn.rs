@@ -111,6 +111,7 @@ impl NpcRegistry {
                 aggro_target: None,
                 active_attack: None,
                 next_attack_at: None,
+                combat_ai: Default::default(),
                 attacks_started: 0,
                 respawn_at: None,
                 encounter: None,
@@ -213,6 +214,7 @@ impl NpcRegistry {
                     npc.alert_target = None;
                     npc.aggro_target = None;
                     npc.active_attack = None;
+                    npc.combat_ai.reset();
                     result.despawned.push((npc.game_id, npc.xyz));
                 }
                 continue;

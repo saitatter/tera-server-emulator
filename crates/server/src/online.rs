@@ -22,6 +22,7 @@ pub struct Player {
     pub mp: i32,
     pub max_hp: i64,
     pub max_mp: i32,
+    pub mana: crate::vitals::ManaState,
     pub incoming_stats: crate::stats::IncomingStats,
     pub mailbox: mpsc::Sender<Vec<u8>>,
     pub work_mailbox: mpsc::Sender<WorkEvent>,

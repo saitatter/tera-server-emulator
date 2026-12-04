@@ -261,6 +261,8 @@ pub struct NpcBehaviorRule {
     /// Historical peace-state `RandomMove` from the NPC's AI.
     #[serde(skip)]
     pub random_move: Option<NpcRandomMove>,
+    #[serde(skip)]
+    pub combat_ai: Option<crate::NpcCombatAi>,
 }
 
 /// Peace-state wandering: every `check_interval_ms` the NPC walks a random
@@ -326,6 +328,7 @@ impl Default for NpcBehaviorRule {
             attack_priority: Vec::new(),
             attack_phases: Vec::new(),
             random_move: None,
+            combat_ai: None,
         }
     }
 }
@@ -810,6 +813,15 @@ struct WorldContentFile {
     npc_patrols: Vec<WorldNpcPatrol>,
     #[serde(default)]
     npc_random_moves: Vec<WorldNpcRandomMove>,
+    #[serde(default)]
+    npc_combat_ai: Vec<WorldNpcCombatAi>,
+}
+
+#[derive(Deserialize)]
+struct WorldNpcCombatAi {
+    npc: WorldNpcKey,
+    #[serde(flatten)]
+    profile: crate::NpcCombatAi,
 }
 
 #[derive(Deserialize)]
@@ -908,6 +920,15 @@ impl CombatCatalog {
         };
         let content: WorldContentFile = serde_json::from_str(&text)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        for entry in content.npc_combat_ai {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            if let Some(npc) = self.npcs.get_mut(&key) {
+                npc.behavior.combat_ai = Some(entry.profile);
+            }
+        }
         for phase in content.npc_phases {
             let key = QuestNpc {
                 hunting_zone_id: phase.npc.hunting_zone_id,

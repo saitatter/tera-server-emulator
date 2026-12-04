@@ -13,6 +13,7 @@ use std::{
 };
 
 mod combat;
+mod combat_ai;
 mod debug;
 mod movement;
 mod perception;
@@ -124,6 +125,7 @@ pub struct SpawnedNpc {
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
     pub next_attack_at: Option<Instant>,
+    combat_ai: combat_ai::CombatAiState,
     /// Number of attacks started; rotates through the skills in range.
     attacks_started: usize,
     pub respawn_at: Option<Instant>,
@@ -367,6 +369,7 @@ impl NpcRegistry {
             npc.aggro_target = None;
             npc.active_attack = None;
             npc.next_attack_at = None;
+            npc.combat_ai.reset();
             if npc.encounter.is_none() {
                 let respawn_ms = npc.template.behavior.respawn_ms.max(100);
                 npc.respawn_at = Some(Instant::now() + Duration::from_millis(respawn_ms));
@@ -500,8 +503,7 @@ impl NpcRegistry {
     }
 
     /// Out-of-combat recovery. HP follows `UserHpRecovery` (a fraction of maximum HP per
-    /// interval); MP restores 4 % per call, an emulator estimate until the class `ManaPoint`
-    /// rules are reconstructed.
+    /// interval). Mana follows the class profile on each user heartbeat.
     pub fn regenerate_vitals(&self, players: &Players, hp: bool, mp: bool) {
         let mut online = players.lock().unwrap();
         let aggroed_players: HashSet<i32> = self
@@ -535,10 +537,12 @@ impl NpcRegistry {
                     let _ = player.mailbox.try_send(frame);
                 }
             }
-            if mp && player.mp < player.max_mp {
-                let gain = (player.max_mp / 25).max(1);
+            if mp {
                 let before = player.mp;
-                player.mp = (player.mp + gain).min(player.max_mp);
+                player.mp = player.mana.heartbeat(player.class, before, player.max_mp);
+                if before == player.mp {
+                    continue;
+                }
                 if let Ok(frame) = (S_PLAYER_CHANGE_MP {
                     Current: player.mp,
                     Max: player.max_mp,
@@ -616,6 +620,7 @@ impl NpcRegistry {
                     npc.aggro_target = None;
                     npc.active_attack = None;
                     npc.next_attack_at = None;
+                    npc.combat_ai.reset();
                     npc.respawn_at = None;
                     npc.patrol_index = 0;
                     npc.next_patrol_at = None;
@@ -656,6 +661,7 @@ impl NpcRegistry {
             }
 
             let Some(target_id) = npc.aggro_target else {
+                npc.combat_ai.reset();
                 continue;
             };
             let _engage = tera_profile::scope!("npc.tick.npcs.engage");
@@ -678,6 +684,7 @@ impl NpcRegistry {
                 npc.aggro_target = None;
                 npc.active_attack = None;
                 npc.next_attack_at = None;
+                npc.combat_ai.reset();
                 if let Some(old) = online.players.get(&target_id)
                     && let Ok(frame) = (S_NPC_TARGET_USER {
                         Target: npc.game_id,
@@ -694,11 +701,18 @@ impl NpcRegistry {
                 continue;
             };
 
-            let attack_range = npc.template.behavior.attack_range.max(60.0);
+            npc.combat_ai.started.get_or_insert(now);
+            npc.check_flee();
+            if npc.combat_ai.flee_remaining > 0.0 {
+                let moved = npc.flee(&online, target_xyz, npc.combat_ai.flee_remaining);
+                npc.combat_ai.flee_remaining = (npc.combat_ai.flee_remaining - moved).max(0.0);
+                continue;
+            }
+            let attack_range = npc.combat_attack_range();
             let dist = dist_sq_3d(npc.xyz, target_xyz).sqrt();
             npc.heading = heading_toward(npc.xyz, target_xyz);
-            if dist <= attack_range {
-                npc.start_attack(
+            let held_position = dist <= attack_range
+                && npc.start_attack(
                     &online,
                     now,
                     (target_id, target_xyz),
@@ -706,8 +720,9 @@ impl NpcRegistry {
                     (next_action_id, impact_deadlines),
                     fallback_usage,
                 );
-            } else {
-                npc.chase(&online, target_xyz, attack_range);
+            let approach = attack_range.min(npc.template.behavior.attack_range.max(60.0));
+            if !held_position && dist > approach {
+                npc.chase(&online, target_xyz, approach);
             }
         }
     }
@@ -910,6 +925,53 @@ mod tests {
     }
 
     #[test]
+    fn authored_attack_checks_range_time_and_work_cooldown() {
+        use tera_datacenter::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi};
+        let directory = tempfile::tempdir().unwrap();
+        let rules = directory.path().join("rules.json");
+        std::fs::write(
+            &rules,
+            r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},
+                "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0}]}]}"#,
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::default();
+        catalog.load_gameplay_rules(&rules).unwrap();
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(WorldSpace::Shared(5), &catalog);
+        let npc = registry.npcs.values_mut().next().unwrap();
+        npc.template.behavior.combat_ai = Some(NpcCombatAi {
+            attacks: vec![NpcAiAttack {
+                id: 8,
+                action: NpcAiAction::Flee(350.0),
+                probability: 1.0,
+                distance_rate: 0.5,
+                cooldown_ms: 10_000,
+                conditions: vec![NpcAiCondition::CombatTimeBelow(15_000)],
+            }],
+            flee: None,
+        });
+        let now = Instant::now();
+        npc.combat_ai.started = Some(now);
+        assert!(matches!(npc.choose_work(80.0, now), Some(None)));
+        assert!(matches!(
+            npc.choose_work(20.0, now),
+            Some(Some(NpcAiAction::Flee(350.0)))
+        ));
+        assert!(matches!(npc.choose_work(20.0, now), Some(None)));
+        assert!(matches!(
+            npc.choose_work(20.0, now + Duration::from_secs(10)),
+            Some(Some(NpcAiAction::Flee(350.0)))
+        ));
+        npc.combat_ai.reset();
+        npc.combat_ai.started = Some(now);
+        assert!(matches!(
+            npc.choose_work(20.0, now + Duration::from_secs(15)),
+            Some(None)
+        ));
+    }
+
+    #[test]
     fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
         let directory = tempfile::tempdir().unwrap();
         let rules = directory.path().join("rules.json");
@@ -948,6 +1010,7 @@ mod tests {
                 mp: 100,
                 max_hp: 100,
                 max_mp: 100,
+                mana: Default::default(),
                 incoming_stats: Default::default(),
                 mailbox,
                 work_mailbox,

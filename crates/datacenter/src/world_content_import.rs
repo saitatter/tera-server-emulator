@@ -16,6 +16,8 @@ use crate::{
     runtime_extraction::read_position,
 };
 
+mod combat_ai;
+
 type NpcKey = (i32, i32);
 type TerritorySpawns = HashMap<NpcKey, Option<Vec<(i32, i64)>>>;
 const DEFAULTS: &str = include_str!("../../../config/world_content.json");
@@ -25,6 +27,7 @@ pub struct Report {
     added_npc_phases: usize,
     added_npc_placements: usize,
     added_npc_random_moves: usize,
+    added_npc_combat_profiles: usize,
     added_perception_profiles: usize,
     added_work_effects: usize,
     added_work_headings: usize,
@@ -70,8 +73,9 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     import_placements(directory, &catalog, &phases, &mut placements)?;
     report.added_npc_placements = placements.len() - before;
 
-    let random_moves = import_random_moves(directory, &catalog)?;
+    let (random_moves, combat_ai) = import_npc_ai(directory, &catalog)?;
     report.added_npc_random_moves = random_moves.len();
+    report.added_npc_combat_profiles = combat_ai.len();
     let headings = import_work_headings(directory, &catalog)?;
     report.added_work_headings = headings.len();
 
@@ -88,6 +92,7 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     defaults["npcPhases"] = Value::Array(phases.into_values().collect());
     defaults["npcPlacements"] = Value::Array(placements.into_values().collect());
     defaults["npcRandomMoves"] = Value::Array(random_moves);
+    defaults["npcCombatAi"] = Value::Array(combat_ai);
     defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
     defaults["workHeadings"] = Value::Array(headings);
     let parent = output
@@ -454,8 +459,12 @@ fn import_phases(
 
 /// Reads each template's peace-state `RandomMove` from its AI (`NpcData@aiid` into
 /// `AIData_<zone>`): wandering distance, radius, probabilities and social motions.
-fn import_random_moves(directory: &Path, catalog: &RuntimeCatalog) -> io::Result<Vec<Value>> {
+fn import_npc_ai(
+    directory: &Path,
+    catalog: &RuntimeCatalog,
+) -> io::Result<(Vec<Value>, Vec<Value>)> {
     let mut moves = Vec::new();
+    let mut fights = Vec::new();
     for (zone, path) in files(directory, "NpcData_")? {
         let ai_path = directory.join(format!("AIData_{zone}.xml"));
         if !ai_path.exists() {
@@ -464,7 +473,11 @@ fn import_random_moves(directory: &Path, catalog: &RuntimeCatalog) -> io::Result
         let ai_text = xml_text(&ai_path)?;
         let ai_doc = xml(&ai_text, &ai_path)?;
         let mut peace = HashMap::new();
+        let mut combat = HashMap::new();
         for ai in children(ai_doc.root_element(), "Ai") {
+            if let Some(profile) = combat_ai::read(ai) {
+                combat.insert(integer(ai, "id"), profile);
+            }
             let Some(state) = children(ai, "PeaceState").next() else {
                 continue;
             };
@@ -521,9 +534,9 @@ fn import_random_moves(directory: &Path, catalog: &RuntimeCatalog) -> io::Result
         let source = xml_text(&path)?;
         for row in children(xml(&source, &path)?.root_element(), "Template") {
             let key = (zone, integer(row, "id"));
-            if npc(key).is_none_or(|npc| catalog.combat.npc(npc).is_none()) {
+            let Some(template) = npc(key).and_then(|npc| catalog.combat.npc(npc)) else {
                 continue;
-            }
+            };
             let (ais, pinned) = placed.remove(&key.1).unwrap_or_default();
             let ai = if ais.len() == 1 {
                 ais.into_iter().next()
@@ -539,9 +552,17 @@ fn import_random_moves(directory: &Path, catalog: &RuntimeCatalog) -> io::Result
                 }
                 moves.push(entry);
             }
+            if let Some(profile) = ai.and_then(|id| combat.get(&id))
+                && let Some(profile) =
+                    combat_ai::compatible(profile, catalog.combat.npc_attack_skills(template.key))
+            {
+                let mut entry = serde_json::to_value(profile)?;
+                entry["npc"] = npc_json(key);
+                fights.push(entry);
+            }
         }
     }
-    Ok(moves)
+    Ok((moves, fights))
 }
 
 /// Places quest-phased NPCs (such as the floating objective markers) whose spawn the client

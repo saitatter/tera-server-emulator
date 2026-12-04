@@ -1,0 +1,14 @@
+class	name	management	tick_cycle	effect	decay_ms	decay_full_ms
+0	warrior	TypeA	1	10	1000	1000
+1	lancer	TypeA	1	5	1000	1000
+2	slayer	TypeA	2	20	1000	1000
+3	berserker	TypeB	2	-10	1000	1000
+4	sorcerer	TypeA	1	60	1000	1000
+5	archer	TypeA	1	10	1000	1000
+6	priest	TypeA	1	30	1000	1000
+7	mystic	TypeA	1	30	1000	1000
+8	reaper	TypeA	2	15	1000	1000
+9	gunner	TypeA	2	5	1000	1000
+10	brawler	TypeA	1	10	1000	1000
+11	ninja	TypeA	1	30	1000	1000
+12	valkyrie	TypeA	2	5	1000	1000

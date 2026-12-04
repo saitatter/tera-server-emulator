@@ -1,5 +1,32 @@
 # Session Handoff
 
+## Boss gauge, AnimationData root motion and NPC hit areas (2026-12-04)
+
+The first packet trace from the Argon Predator fight explained three reports. The client requested the boss gauge and got no answer, so the boss showed one HP bar. The boss used only its jump attack `1102`. The client moved it with the animation's root motion, and `S_ACTION_END` 1.5 s before the 5.7 s clip ended snapped it back to the start. No `S_DESPAWN_NPC` was sent.
+
+Fixes:
+- Rust answers `C_REQUEST_BOSS_GAGE_INFO`.
+- The catalog (format 9) reads `AnimationData` root-motion distances for player and NPC skills.
+- NPC attacks move by their root motion and end at the new position.
+- Stage durations are no longer clamped to 4 s.
+- NPC hits use the authored impact areas.
+- NPCs rotate through the skills in range. [Protocol](PROTOCOL.md#boss-gauge-root-motion-and-npc-hit-areas-2026-12-04)
+
+The local `data/game_data` now holds the format 9 catalog, and the format 8 catalog is kept as `data/game_data.v8-backup`.
+
+Still missing compared with the reference server:
+- NPC skills with several stages play only the first stage.
+- Only the first impact of an NPC attack deals damage.
+- NPC skill choice ignores `AIData` conditions.
+- `encounterSpawns` are not implemented.
+- `S_UPDATE_QUEST` is never sent.
+- The item-mix contract, the `type="always"` work objects and the `ManaPoint` MP rules are missing.
+- The desktop session sent 12 requests with no route: `C_AVAILABLE_EVENT_MATCHING_LIST`, `C_CLASS_ENHANCE_SKILL_LIST`, `C_CLIENT_LOG`, `C_HARDWARE_INFO`, `C_LOAD_BATTLE_PASS_INFO`, `C_REQUEST_GUILD_PERK_LIST`, `C_REQUEST_SERVANT_ADVENTURE_LIST`, `C_REQUEST_SERVANT_INFO_LIST`, `C_RQ_SKILL_POLISHING_EXP_INFO`, `C_RQ_SKILL_POLISHING_LIST`, `C_TRADE_BROKER_HIGHEST_ITEM_LEVEL` and `C_UPDATE_CONTENTS_PLAYTIME`.
+
+Desktop checks: the boss shows its segmented gauge, its jump lands where the animation ends, it uses several attacks, and stepping out of a telegraph avoids the hit. Player skills now carry `AnimationData` distances in `S_ACTION_STAGE`, so also check that Warrior attacks and the roll still move as before.
+
+Rust formatting, Clippy and all Rust tests passed. A release server started with the format 9 catalog.
+
 ## RE display, NPC combat state and packet trace (2026-12-04)
 
 The second desktop report confirmed that RE now drops and that Tiaran's Root can be used. It also listed new problems:

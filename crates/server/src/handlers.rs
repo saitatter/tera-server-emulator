@@ -51,6 +51,7 @@ type SkillLearnListPacket = RawPacket<{ opcode::C_SKILL_LEARN_LIST }>;
 type StoreProductsPacket = RawPacket<{ opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIST }>;
 type FacialPacket = RawPacket<{ opcode::C_FACIAL_ATTACHMENT }>;
 type SerenGuidePacket = RawPacket<{ opcode::C_REQUEST_SEREN_GUIDE }>;
+type MeetBossPacket = RawPacket<{ opcode::C_MEET_BOSS_INFO }>;
 type VillageInfoPacket = RawPacket<{ opcode::C_REQUEST_RET_VILLAGE_INFO }>;
 type ProjectileHitPacket = RawPacket<{ opcode::C_HIT_USER_PROJECTILE }>;
 
@@ -150,6 +151,7 @@ impl Registry {
             C_NOTIFY_LOCATION_IN_ACTION => C_NOTIFY_LOCATION_IN_ACTION => Combat,
             C_NOTIFY_LOCATION_IN_DASH => DashLocationPacket => Combat,
             C_SET_TARGET_INFO => C_SET_TARGET_INFO => Combat,
+            C_REQUEST_BOSS_GAGE_INFO => C_REQUEST_BOSS_GAGE_INFO => Combat,
             C_REVIVE_NOW => C_REVIVE_NOW => Combat,
             C_TRY_LOOT_DROPITEM => C_TRY_LOOT_DROPITEM => Combat,
             C_NPC_CONTACT => C_NPC_CONTACT => NpcDialog,
@@ -237,12 +239,13 @@ impl Registry {
             C_REQUEST_GAMESTAT_PING => GameStatPingPacket => Handshake,
             C_GUARD_PK_POLICY => GuardPolicyPacket => Handshake,
             C_SERVER_TIME => ServerTimePacket => Handshake,
-            // Accepted without a reply: appearance attachments, the Seren guide and village
-            // return details need no server state, and projectile hits are resolved by the
+            // Accepted without a reply: appearance attachments, the Seren guide, village
+            // return details and the boss encounter notice need no server state, and projectile hits are resolved by the
             // server's own collision checks.
             C_FACIAL_ATTACHMENT => FacialPacket => Ignore,
             C_REQUEST_SEREN_GUIDE => SerenGuidePacket => Ignore,
             C_REQUEST_RET_VILLAGE_INFO => VillageInfoPacket => Ignore,
+            C_MEET_BOSS_INFO => MeetBossPacket => Ignore,
             C_HIT_USER_PROJECTILE => ProjectileHitPacket => Ignore,
         }
     }

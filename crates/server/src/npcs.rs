@@ -15,7 +15,7 @@ use std::{
 use tera_assets::constant;
 use tera_database::SavedQuest;
 use tera_datacenter::{
-    NpcAttackSkill, NpcSpawn, NpcTemplate, QuestNpc, RuntimeCatalog, WorkNpcSpawn,
+    NpcAttackSkill, NpcSpawn, NpcTemplate, QuestNpc, RuntimeCatalog, SkillArea, WorkNpcSpawn,
 };
 use tera_protocol::{packets::*, wire::Packet};
 
@@ -70,7 +70,7 @@ impl WorldSpace {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct ActiveNpcAttack {
     pub target_id: i32,
     pub skill_id: u64,
@@ -85,6 +85,55 @@ pub struct ActiveNpcAttack {
     pub hit_at: Instant,
     pub hit_applied: bool,
     pub ends_at: Instant,
+    /// Position after the skill's root motion (`AnimationData`), applied when the action ends.
+    pub end_xyz: [f32; 3],
+    /// Authored areas of the first impact; empty uses `hit_range` around the NPC.
+    pub areas: Vec<SkillArea>,
+    pub start_xyz: [f32; 3],
+    pub heading: i16,
+    pub started_at: Instant,
+}
+
+/// Unit radius added to authored areas for the target's body.
+const TARGET_BODY_RADIUS: f32 = 40.0;
+
+impl ActiveNpcAttack {
+    /// NPC position at `at`, interpolated along the root motion.
+    fn position_at(&self, at: Instant) -> [f32; 3] {
+        let total = self
+            .ends_at
+            .saturating_duration_since(self.started_at)
+            .as_secs_f32();
+        let t = if total > 0.0 {
+            (at.saturating_duration_since(self.started_at).as_secs_f32() / total).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        std::array::from_fn(|i| self.start_xyz[i] + (self.end_xyz[i] - self.start_xyz[i]) * t)
+    }
+
+    /// Whether `target` stands inside any authored area at the impact time.
+    fn reaches(&self, target: [f32; 3]) -> bool {
+        let origin = self.position_at(self.hit_at);
+        if self.areas.is_empty() {
+            return dist_sq_3d(origin, target) <= self.hit_range * self.hit_range;
+        }
+        let rad = f32::from(self.heading) * (PI / 32_768.0);
+        let (fx, fy) = (rad.cos(), rad.sin());
+        self.areas.iter().any(|area| {
+            let center = [origin[0] + fx * area.offset, origin[1] + fy * area.offset];
+            let (dx, dy) = (target[0] - center[0], target[1] - center[1]);
+            let distance = (dx * dx + dy * dy).sqrt();
+            if distance > area.radius + TARGET_BODY_RADIUS {
+                return false;
+            }
+            if area.angle >= 359.0 || distance <= TARGET_BODY_RADIUS {
+                return true;
+            }
+            let cos = (dx * fx + dy * fy) / distance;
+            cos >= (area.angle.to_radians() * 0.5).cos()
+        })
+    }
 }
 
 pub struct SpawnedNpc {
@@ -107,6 +156,8 @@ pub struct SpawnedNpc {
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
     pub next_attack_at: Option<Instant>,
+    /// Number of attacks started; rotates through the skills in range.
+    attacks_started: usize,
     pub respawn_at: Option<Instant>,
     work_origin: Option<(i32, [f32; 3])>,
 }
@@ -136,11 +187,18 @@ impl SpawnedNpc {
                 return Some(skill);
             }
         }
-        self.attack_skills
+        // Without authored priorities, rotate through the skills that reach the target so the
+        // NPC does not repeat the first catalog entry forever.
+        let in_range: Vec<&NpcAttackSkill> = self
+            .attack_skills
             .iter()
-            .find(|skill| {
+            .filter(|skill| {
                 skill.attack_range <= 0.0 || distance <= skill.attack_range.max(attack_range)
             })
+            .collect();
+        in_range
+            .get(self.attacks_started % in_range.len().max(1))
+            .copied()
             .or_else(|| self.attack_skills.first())
     }
 
@@ -363,8 +421,8 @@ impl NpcRegistry {
             };
             if let Some(attack) = npc.active_attack.as_mut() {
                 attack.hit_applied = true;
-                let attack = *attack;
-                if resolve_attack_hit(npc, attack, &mut online, &mut self.next_hit_id, timing) {
+                let attack = attack.clone();
+                if resolve_attack_hit(npc, &attack, &mut online, &mut self.next_hit_id, timing) {
                     npc.aggro_target = None;
                 }
             }
@@ -428,6 +486,7 @@ impl NpcRegistry {
                 aggro_target: None,
                 active_attack: None,
                 next_attack_at: None,
+                attacks_started: 0,
                 respawn_at: None,
                 work_origin,
             },
@@ -567,6 +626,20 @@ impl NpcRegistry {
     pub fn npc_hp(&self, space: WorldSpace, npc_id: u64) -> Option<(i64, i64, bool)> {
         let npc = self.npcs.get(&npc_id)?;
         (npc.space == space && npc.alive).then_some((npc.hp, npc.max_hp, npc.can_be_attacked()))
+    }
+
+    pub fn npc_key(&self, space: WorldSpace, npc_id: u64) -> Option<QuestNpc> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then_some(npc.template.key)
+    }
+
+    /// Game ID of the player the NPC is fighting, or 0.
+    pub fn npc_target_game_id(&self, space: WorldSpace, npc_id: u64) -> u64 {
+        self.npcs
+            .get(&npc_id)
+            .filter(|npc| npc.space == space)
+            .and_then(|npc| npc.aggro_target)
+            .map_or(0, game_id)
     }
 
     pub fn npc_position(&self, space: WorldSpace, npc_id: u64) -> Option<[f32; 3]> {
@@ -1099,7 +1172,7 @@ impl NpcRegistry {
             perception.stop();
 
             // Resolve an in-flight NPC attack animation (delayed impact + delayed S_ACTION_END).
-            if let Some(mut attack) = npc.active_attack {
+            if let Some(mut attack) = npc.active_attack.take() {
                 let _attack = tera_profile::scope!("npc.tick.npcs.attack");
                 let space = npc.space;
                 let npc_gid = npc.game_id;
@@ -1110,24 +1183,30 @@ impl NpcRegistry {
 
                 if impact_deadlines.is_none() && !attack.hit_applied && now >= attack.hit_at {
                     attack.hit_applied = true;
-                    target_died = resolve_attack_hit(npc, attack, &mut online, next_hit_id, timing);
+                    target_died =
+                        resolve_attack_hit(npc, &attack, &mut online, next_hit_id, timing);
                 }
 
                 let finished = attack.hit_applied && now >= attack.ends_at;
                 if target_died {
                     npc.aggro_target = None;
                 }
+                let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
+                if finished {
+                    npc.xyz = end_xyz;
+                }
+                let (skill_id, action_id) = (attack.skill_id, attack.action_id);
                 npc.active_attack = if finished { None } else { Some(attack) };
                 if finished
                     && let Ok(end) = (S_ACTION_END {
                         GameId: npc_gid,
-                        X: npc_xyz[0],
-                        Y: npc_xyz[1],
-                        Z: npc_xyz[2],
+                        X: end_xyz[0],
+                        Y: end_xyz[1],
+                        Z: end_xyz[2],
                         Heading: npc_heading,
                         TemplateId: npc_template_id,
-                        SkillId: attack.skill_id,
-                        ActionId: attack.action_id,
+                        SkillId: skill_id,
+                        ActionId: action_id,
                         ..Default::default()
                     })
                     .encode()
@@ -1221,7 +1300,7 @@ impl NpcRegistry {
                 }
                 let duration_ms = chosen_skill
                     .map_or(1_400, |s| s.duration_ms)
-                    .clamp(600, 5_000);
+                    .clamp(600, 10_000);
                 let hit_delay_ms = chosen_skill
                     .map_or(500, |s| {
                         if s.hit_delay_ms > 0 {
@@ -1268,7 +1347,38 @@ impl NpcRegistry {
                     | ((npc_hz & 0xFFF) << 16)
                     | (u64::from(raw_skill_id) & 0xFFFF);
                 let target_gid = game_id(target_id);
+                let anim_seq: Vec<ActionStageAnimSeq> = chosen_skill
+                    .filter(|s| s.anim_seqs.iter().any(|seq| seq.distance.abs() > 0.01))
+                    .map(|s| {
+                        s.anim_seqs
+                            .iter()
+                            .map(|seq| ActionStageAnimSeq {
+                                Duration: seq.duration_ms,
+                                XyRate: seq.xy_rate,
+                                ZRate: seq.z_rate,
+                                Distance: seq.distance,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let travel: f32 = chosen_skill.map_or(0.0, |s| {
+                    s.anim_seqs
+                        .iter()
+                        .map(|seq| seq.distance * seq.xy_rate)
+                        .sum()
+                });
+                let rad = f32::from(npc.heading) * (PI / 32_768.0);
+                let end_xyz = [
+                    npc.xyz[0] + rad.cos() * travel,
+                    npc.xyz[1] + rad.sin() * travel,
+                    npc.xyz[2],
+                ];
+                let areas: Vec<SkillArea> = chosen_skill
+                    .and_then(|s| s.impacts.first())
+                    .map(|impact| impact.areas.clone())
+                    .unwrap_or_default();
                 npc.next_attack_at = Some(now + cooldown);
+                npc.attacks_started = npc.attacks_started.wrapping_add(1);
                 *next_action_id = next_action_id.wrapping_add(1).max(1);
                 let action_id = *next_action_id;
                 {
@@ -1284,6 +1394,11 @@ impl NpcRegistry {
                         hit_at,
                         hit_applied: false,
                         ends_at: now + Duration::from_millis(duration_ms),
+                        end_xyz,
+                        areas,
+                        start_xyz: npc_xyz,
+                        heading: npc_heading,
+                        started_at: now,
                     });
                     if let Some(queue) = impact_deadlines {
                         queue.push(Reverse(ImpactDeadline {
@@ -1295,6 +1410,7 @@ impl NpcRegistry {
                 }
 
                 if let Ok(stage) = (S_ACTION_STAGE {
+                    AnimSeq: anim_seq,
                     GameId: npc_gid,
                     X: npc_xyz[0],
                     Y: npc_xyz[1],
@@ -1350,7 +1466,7 @@ impl NpcRegistry {
 impl ImpactDeadline {
     fn matches(self, npc: &SpawnedNpc) -> bool {
         npc.alive
-            && npc.active_attack.is_some_and(|attack| {
+            && npc.active_attack.as_ref().is_some_and(|attack| {
                 !attack.hit_applied
                     && attack.hit_at == self.at
                     && attack.action_id == self.action_id
@@ -1360,7 +1476,7 @@ impl ImpactDeadline {
 
 fn resolve_attack_hit(
     npc: &SpawnedNpc,
-    attack: ActiveNpcAttack,
+    attack: &ActiveNpcAttack,
     online: &mut Online,
     next_hit_id: &mut u32,
     timing: Option<&crate::timing::Trace>,
@@ -1371,12 +1487,11 @@ fn resolve_attack_hit(
     let npc_hz_u16 = npc.template.key.hunting_zone_id;
     let npc_template_id = npc.template.key.template_id;
     let dispatch = timing.map(|_| Instant::now());
-    let hit_range_sq = attack.hit_range * attack.hit_range;
     if let Some(target) = online.players.get_mut(&attack.target_id)
         && space.contains_player(target.id, target.zone)
         && target.hp > 0
         && target.visible_npcs.contains(&npc_gid)
-        && dist_sq_3d(npc_xyz, [target.x, target.y, target.z]) <= hit_range_sq
+        && attack.reaches([target.x, target.y, target.z])
     {
         *next_hit_id = next_hit_id.wrapping_add(1).max(1);
         let hit_id = *next_hit_id;
@@ -1693,6 +1808,11 @@ mod tests {
                 hit_at: if cancelled { future } else { now },
                 hit_applied: false,
                 ends_at: future,
+                end_xyz: npc.xyz,
+                areas: Vec::new(),
+                start_xyz: npc.xyz,
+                heading: 0,
+                started_at: now,
             });
             let scheduled = Reverse(ImpactDeadline {
                 npc_id: npc.game_id,

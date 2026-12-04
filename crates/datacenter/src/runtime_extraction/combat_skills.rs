@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
 };
 
@@ -18,7 +18,46 @@ pub(crate) struct CombatSkills {
     pub(crate) npcs: Vec<NpcSkillGroup>,
 }
 
+/// Root-motion distance of each animation, keyed by lowercase animation set and name
+/// (`AnimationData/AnimSet/Animation`). `moveDistance7` is the distance at the end of the clip.
+pub(super) struct AnimationDistances(HashMap<(String, String), f32>);
+
+impl AnimationDistances {
+    pub(super) fn read(doc: &Document) -> io::Result<Self> {
+        let mut distances = HashMap::new();
+        for sheet in sheets(doc, "AnimationData")? {
+            for set in doc.children(sheet)? {
+                if doc.name(set)? != "AnimSet" {
+                    continue;
+                }
+                let set_name = fields(doc, Some(set))?.text("name").to_ascii_lowercase();
+                for animation in doc.children(set)? {
+                    let attrs = fields(doc, Some(animation))?;
+                    if !attrs.flag("rootMotion") {
+                        continue;
+                    }
+                    let distance = finite(attrs.float("moveDistance7", 0.0), 0.0);
+                    if distance.abs() > 0.01 {
+                        distances.insert(
+                            (set_name.clone(), attrs.text("name").to_ascii_lowercase()),
+                            distance,
+                        );
+                    }
+                }
+            }
+        }
+        Ok(Self(distances))
+    }
+
+    fn get(&self, set: &str, name: &str) -> Option<f32> {
+        self.0
+            .get(&(set.to_ascii_lowercase(), name.to_ascii_lowercase()))
+            .copied()
+    }
+}
+
 pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
+    let animations = AnimationDistances::read(doc)?;
     let mut players = BTreeMap::new();
     let mut npcs = BTreeMap::<_, NpcSkillGroup>::new();
     let mut seen_attacks = HashSet::new();
@@ -35,13 +74,13 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
             }
             if zone == 0 {
                 if (10_000..=20_000).contains(&template_id) {
-                    let row = player(doc, skill, &attrs, template_id, skill_id)?;
+                    let row = player(doc, skill, &attrs, template_id, skill_id, &animations)?;
                     players.insert((template_id, skill_id), row);
                 }
             } else if template_id != 0
                 && u16::try_from(skill_id).is_ok()
                 && !seen_attacks.contains(&(zone, template_id, skill_id))
-                && let Some(row) = npc(doc, skill, &attrs, skill_id)?
+                && let Some(row) = npc(doc, skill, &attrs, skill_id, &animations)?
             {
                 seen_attacks.insert((zone, template_id, skill_id));
                 npcs.entry((zone, template_id))
@@ -109,10 +148,13 @@ impl Stages {
     }
 }
 
+/// Reads the stage list. With `clips`, an animation sequence without an authored distance
+/// takes the root-motion distance of its clip.
 pub(super) fn read_stages(
     doc: &Document,
     action: Option<Element<'_>>,
     rate: f32,
+    clips: Option<&AnimationDistances>,
 ) -> io::Result<Stages> {
     let mut result = Stages::default();
     let Some(list) = first_child(doc, action, "StageList")? else {
@@ -149,10 +191,17 @@ pub(super) fn read_stages(
                 attrs.float("rootMotionZRate", f32::NAN),
                 attrs.float("zRate", 1.0),
             );
-            let distance = finite(
+            let authored = finite(
                 attrs.float("movingDistance", f32::NAN),
                 attrs.float("distance", 0.0),
             );
+            let distance = if authored.abs() > 0.01 {
+                authored
+            } else {
+                clips
+                    .and_then(|index| index.get(attrs.text("animSet"), attrs.text("animName")))
+                    .unwrap_or(0.0)
+            };
             if seq_ms > 0 || distance.abs() > 0.01 {
                 animations.push(SkillAnimSeq {
                     duration_ms: round_ms(seq_ms as f32 / rate).clamp(0, 10_000) as u32,
@@ -169,7 +218,7 @@ pub(super) fn read_stages(
         };
         let duration = if raw_ms > 0 {
             result.authored_durations += 1;
-            round_ms(raw_ms as f32 / rate).clamp(250, 4000)
+            round_ms(raw_ms as f32 / rate).clamp(250, 10_000)
         } else {
             650
         };
@@ -250,6 +299,7 @@ fn player(
     attrs: &Attributes,
     template_id: u32,
     skill_id: u32,
+    animations: &AnimationDistances,
 ) -> io::Result<PlayerSkill> {
     let kind = attrs.text("type");
     let rate = time_rate(attrs, 0.05);
@@ -265,7 +315,7 @@ fn player(
     } else {
         0
     };
-    let stages = read_stages(doc, action, rate)?;
+    let stages = read_stages(doc, action, rate, Some(animations))?;
     let total_atk = total_atk(attrs);
     let impacts = read_impacts(doc, skill, rate, total_atk)?;
     // Keep the first authored area if multiple areas have the same maximum radius.
@@ -375,17 +425,18 @@ fn npc(
     skill: Element<'_>,
     attrs: &Attributes,
     skill_id: u32,
+    animations: &AnimationDistances,
 ) -> io::Result<Option<NpcAttackSkill>> {
     if !is_npc_attack(attrs) {
         return Ok(None);
     }
     let action = first_child(doc, Some(skill), "Action")?;
     let rate = time_rate(attrs, 0.1);
-    let stages = read_stages(doc, action, rate)?;
+    let stages = read_stages(doc, action, rate, Some(animations))?;
     if stages.durations_ms.is_empty() {
         return Ok(None);
     }
-    let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 4500);
+    let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 10_000);
     let total_atk = total_atk(attrs);
     let impacts = read_impacts(doc, skill, rate, total_atk)?;
     let hit = impacts.first().map_or(0, |impact| impact.delay_ms);

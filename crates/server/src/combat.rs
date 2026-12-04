@@ -42,6 +42,8 @@ pub struct CombatState {
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
     stamina: Option<i32>,
     stamina_due: Option<tokio::time::Instant>,
+    /// NPCs whose boss gauge the client requested; damage updates keep the gauge current.
+    boss_gauges: HashSet<u64>,
     in_combat: bool,
     last_combat_at: Option<tokio::time::Instant>,
     next_action_id: u32,
@@ -188,7 +190,7 @@ fn stage_delay_ms(stage_durations: &[i32], stage_index: usize, invincible_ms: i3
     let raw = stage_durations.get(stage_index).copied().unwrap_or(700);
     let is_last = stage_index + 1 >= stage_durations.len();
     let effective = if is_last { raw.max(invincible_ms) } else { raw };
-    effective.clamp(150, 4000) as u64
+    effective.clamp(150, 10_000) as u64
 }
 
 pub async fn tick(
@@ -417,6 +419,30 @@ pub async fn dispatch(
                     CurHp: hp,
                     MaxHp: max_hp,
                     Enemy: enemy,
+                    ..Default::default()
+                }
+                .encode()?,
+            ])
+        }
+        opcode::C_REQUEST_BOSS_GAGE_INFO => {
+            let req = C_REQUEST_BOSS_GAGE_INFO::decode(packet)?;
+            let space = visit.world_space();
+            let npcs = npcs.lock().unwrap();
+            let (Some((hp, max_hp, _)), Some(key)) = (
+                npcs.npc_hp(space, req.GameId),
+                npcs.npc_key(space, req.GameId),
+            ) else {
+                return Ok(Vec::new());
+            };
+            visit.combat.boss_gauges.insert(req.GameId);
+            Ok(vec![
+                S_BOSS_GAGE_INFO {
+                    GameId: req.GameId,
+                    HuntingZoneId: u32::from(key.hunting_zone_id),
+                    TemplateId: key.template_id,
+                    Target: npcs.npc_target_game_id(space, req.GameId),
+                    CurHp: hp,
+                    MaxHp: max_hp,
                     ..Default::default()
                 }
                 .encode()?,
@@ -1443,7 +1469,7 @@ async fn resolve_skill_hits(
         frames.push(hp_pkt);
         frames.push(status_pkt);
         frames.push(show_hp_pkt);
-        if outcome.template.is_boss {
+        if outcome.template.is_boss || visit.combat.boss_gauges.contains(&outcome.npc_id) {
             let boss_pkt = S_BOSS_GAGE_INFO {
                 GameId: outcome.npc_id,
                 HuntingZoneId: u32::from(outcome.template.key.hunting_zone_id),

@@ -122,7 +122,7 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<(Section, S
                 continue;
             }
             let rate = time_rate(&attrs, if zone == 0 { 0.05 } else { 0.1 });
-            let stages = read_stages(doc, first_child(doc, Some(skill), "Action")?, rate)?;
+            let stages = read_stages(doc, first_child(doc, Some(skill), "Action")?, rate, None)?;
             if zone != 0 && stages.durations_ms.is_empty() {
                 continue;
             }

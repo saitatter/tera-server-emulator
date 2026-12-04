@@ -93,15 +93,19 @@ packet S_NPC_LOCATION {
     int32 MoveType;
 }
 
+# S_BOSS_GAGE_INFO (TW 100.02 serializer: no HP difference field)
 packet S_BOSS_GAGE_INFO {
     uint64 GameId;
     uint32 HuntingZoneId;
     uint32 TemplateId;
     uint64 Target = 0;
     int32 Unk1 = 0;
-    float HpDiff = 0.0f;
     byte Unk2 = 0;
     int64 CurHp = 1000;
     int64 MaxHp = 1000;
     byte Unk3 = 0;
+}
+
+packet C_REQUEST_BOSS_GAGE_INFO {
+    uint64 GameId;
 }

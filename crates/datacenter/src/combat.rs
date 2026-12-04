@@ -588,6 +588,13 @@ impl CombatCatalog {
     pub fn spawns(&self, zone_id: i32) -> &[NpcSpawn] {
         self.spawns_by_zone.get(&zone_id).map_or(&[], Vec::as_slice)
     }
+
+    /// Every authored spawn with its continent.
+    pub fn all_spawns(&self) -> impl Iterator<Item = (i32, &NpcSpawn)> {
+        self.spawns_by_zone
+            .iter()
+            .flat_map(|(&zone, spawns)| spawns.iter().map(move |spawn| (zone, spawn)))
+    }
 }
 
 pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemplate>> {

@@ -1,5 +1,16 @@
 # Session Handoff
 
+## Quest objective markers and the world content import (2026-12-04)
+
+The yellow arrow over Tiaran's Root is not drawn for the work object. TW places a marker NPC `599:205` (race `marker`, shape 730250, 150 units up) at each root, visible from 59901 task 1 through task 2, and `599:196` over the thorn bushes for 59902 tasks 2 to 3. GF keeps both templates but strips their quest phases and lists no spawn for them.
+
+`tera-datacenter import-world-content` now also writes `npcPlacements` for quest-phased NPCs that the client DataCenter does not place, using the historical position, height offset and heading; it found 694. Marker NPCs keep `hideAfterTask`, because the official client shows the root marker while the root is the open objective.
+
+The local `data/world_content.local.json` had been written by the retired C# importer with PascalCase keys, which the Rust loader ignores. Its 828 phases and 6,964 perception profiles were therefore never applied; only the hand-written patrol was. It is now regenerated with the Rust importer (833 phases, 694 placements, 6,964 perception profiles) and keeps the patrol; the old file is `data/world_content.local.pascalcase-backup.json`. Desktop checks should watch for changes in NPC aggression and visibility, since these historical rules now apply for the first time.
+
+Rust formatting, Clippy and all Rust tests passed.
+
+
 ## Moving cancels work object preparation (2026-12-04)
 
 The desktop could keep walking while preparing Tiaran's Root and the interaction still completed. The historical server has `User::CancelPreparingWorkObject`, which calls `WorkObject::CancelPrepare` and `OnFailStartWork` to return the object to ready. Moving more than 10 units from the starting point, or reporting a walk toward a destination more than 10 units away, now ends the preparation with a failed `S_PREPARE_DONE_WORKOBJECT`, sets the object back to ready (state 2) and cancels the social. A headless test covers it. The first desktop run showed why the destination matters: the client reports the start of a walk with an unchanged position, and its next report arrives about 550 ms later, after a 1 s preparation can already have finished.

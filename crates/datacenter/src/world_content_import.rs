@@ -20,6 +20,7 @@ const DEFAULTS: &str = include_str!("../../../config/world_content.json");
 #[derive(Default, Serialize)]
 pub struct Report {
     added_npc_phases: usize,
+    added_npc_placements: usize,
     added_perception_profiles: usize,
     added_work_effects: usize,
     skipped_npc_phases: usize,
@@ -65,6 +66,18 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     let before = perceptions.len();
     let territories = import_territories(directory, &catalog, &shapes, &mut perceptions)?;
     report.added_perception_profiles = perceptions.len() - before;
+
+    let mut placements = index(&mut defaults, "npcPlacements", |row| {
+        let coordinate = |field: &str| row[field].as_f64().unwrap_or(0.0) as i32;
+        (
+            (json_id(&row["huntingZoneId"]), json_id(&row["templateId"])),
+            coordinate("x"),
+            coordinate("y"),
+        )
+    });
+    let before = placements.len();
+    import_placements(directory, &catalog, &phases, &mut placements)?;
+    report.added_npc_placements = placements.len() - before;
 
     let teleport_text = xml_text(&directory.join("TeleportData.xml"))?;
     let teleport_doc = xml(&teleport_text, &directory.join("TeleportData.xml"))?;
@@ -140,6 +153,7 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     }
 
     defaults["npcPhases"] = Value::Array(phases.into_values().collect());
+    defaults["npcPlacements"] = Value::Array(placements.into_values().collect());
     defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
     defaults["workEffects"] = Value::Array(effects.into_values().collect());
     defaults["teleports"] = Value::Array(teleports.into_values().collect());
@@ -347,7 +361,10 @@ fn import_phases(
                     phase[name] = json!({"questId": quest, "taskId": task});
                 }
             }
-            if inclusive {
+            // Objective markers (race `marker`) float over their task's targets, so they stay
+            // through the hide task: the official client shows the Tiaran's Root marker while
+            // that root is the open objective.
+            if inclusive || row.attribute("race") == Some("marker") && hide.1 > 0 {
                 phase["hideAfterTask"] = json!(true);
             }
             phases.insert(key, phase);
@@ -355,6 +372,79 @@ fn import_phases(
         }
     }
     Ok(shapes)
+}
+
+/// Places quest-phased NPCs (such as the floating objective markers) whose spawn the client
+/// DataCenter does not list, using the historical territory position, height offset and heading.
+fn import_placements(
+    directory: &Path,
+    catalog: &RuntimeCatalog,
+    phases: &BTreeMap<NpcKey, Value>,
+    placements: &mut BTreeMap<(NpcKey, i32, i32), Value>,
+) -> io::Result<()> {
+    let mut known = HashSet::new();
+    let mut continents = HashMap::<i32, HashMap<i32, usize>>::new();
+    for (continent, spawn) in catalog.combat.all_spawns() {
+        let key = (
+            i32::from(spawn.npc.hunting_zone_id),
+            spawn.npc.template_id as i32,
+        );
+        known.insert(key);
+        *continents
+            .entry(key.0)
+            .or_default()
+            .entry(continent)
+            .or_default() += 1;
+    }
+    for (zone, path) in files(directory, "TerritoryData_")? {
+        // The client lists each hunting zone's spawns under one continent in practice.
+        let Some(continent) = continents.get(&zone).and_then(|counts| {
+            counts
+                .iter()
+                .max_by_key(|&(id, count)| (*count, -*id))
+                .map(|(&id, _)| id)
+        }) else {
+            continue;
+        };
+        let source = xml_text(&path)?;
+        let doc = xml(&source, &path)?;
+        for row in doc.descendants().filter(|row| row.has_tag_name("Npc")) {
+            let key = (zone, integer(row, "npcTemplateId"));
+            if !phases.contains_key(&key)
+                || known.contains(&key)
+                || npc(key).is_none_or(|npc| catalog.combat.npc(npc).is_none())
+                || integer(row, "spawnCount") != 1
+            {
+                continue;
+            }
+            let mut position = row
+                .attribute("pos")
+                .unwrap_or("")
+                .split(',')
+                .map(|v| number(Some(v)));
+            let (Some(Some(x)), Some(Some(y)), Some(Some(z))) =
+                (position.next(), position.next(), position.next())
+            else {
+                continue;
+            };
+            let z = z + number(row.attribute("offsetZ")).unwrap_or(0.0);
+            let degrees = number(row.attribute("dir")).unwrap_or(0.0);
+            let heading = ((degrees.rem_euclid(360.0) / 360.0 * 65536.0) as i32) as i16;
+            placements.insert(
+                (key, x as i32, y as i32),
+                json!({
+                    "continentId": continent,
+                    "huntingZoneId": key.0,
+                    "templateId": key.1,
+                    "x": x,
+                    "y": y,
+                    "z": z,
+                    "heading": heading,
+                }),
+            );
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash, Serialize)]

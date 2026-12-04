@@ -30,6 +30,8 @@ const MANA_POTION_ID: u32 = 6551;
 const AOI_RADIUS_SQ: f32 = 1_200.0 * 1_200.0;
 const AOI_DESPAWN_SQ: f32 = 1_500.0 * 1_500.0;
 const NPC_STATUS_COMBAT: i32 = 2;
+/// Gap left between an NPC and its target when root motion is shortened to reach it.
+const ROOT_MOTION_STOP_SHORT: f32 = 40.0;
 const NPC_RUN_SPEED: i16 = 160;
 const NPC_STEP_UNITS: f32 = 36.0;
 const NPC_PATROL_SPEED: i16 = 60;
@@ -91,7 +93,8 @@ pub struct ActiveNpcAttack {
     pub areas: Vec<SkillArea>,
     pub start_xyz: [f32; 3],
     pub heading: i16,
-    pub started_at: Instant,
+    /// Stage boundaries and the root-motion distance covered at each, starting at (start, 0).
+    pub motion: Vec<(Instant, f32)>,
     /// Stages after the first, as (stage index, start time, animation), latest first.
     pub later_stages: Vec<(u32, Instant, Vec<ActionStageAnimSeq>)>,
     pub target_xyz: [f32; 3],
@@ -116,18 +119,29 @@ fn wire_anim_seq(seqs: &[tera_datacenter::SkillAnimSeq]) -> Vec<ActionStageAnimS
 const TARGET_BODY_RADIUS: f32 = 40.0;
 
 impl ActiveNpcAttack {
-    /// NPC position at `at`, interpolated along the root motion.
+    /// NPC position at `at`: the travelled distance grows linearly within each stage
+    /// (`motion` holds the stage boundaries and the distance covered by then).
     fn position_at(&self, at: Instant) -> [f32; 3] {
-        let total = self
-            .ends_at
-            .saturating_duration_since(self.started_at)
-            .as_secs_f32();
-        let t = if total > 0.0 {
-            (at.saturating_duration_since(self.started_at).as_secs_f32() / total).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        std::array::from_fn(|i| self.start_xyz[i] + (self.end_xyz[i] - self.start_xyz[i]) * t)
+        let mut travelled = 0.0;
+        for pair in self.motion.windows(2) {
+            let ((from_at, from), (to_at, to)) = (pair[0], pair[1]);
+            if at >= to_at {
+                travelled = to;
+                continue;
+            }
+            if at > from_at {
+                let span = to_at.duration_since(from_at).as_secs_f32();
+                let part = at.duration_since(from_at).as_secs_f32() / span.max(0.001);
+                travelled = from + (to - from) * part;
+            }
+            break;
+        }
+        let rad = f32::from(self.heading) * (PI / 32_768.0);
+        [
+            self.start_xyz[0] + rad.cos() * travelled,
+            self.start_xyz[1] + rad.sin() * travelled,
+            self.start_xyz[2],
+        ]
     }
 
     /// Whether `target` stands inside any authored area at the impact time.
@@ -1400,20 +1414,41 @@ impl NpcRegistry {
                 let target_gid = game_id(target_id);
                 // Every authored stage is played in order; later stages start when the previous
                 // stage's duration has elapsed (a jump's landing is its own stage).
+                // Forward root motion is shortened so the NPC lands at its target instead of
+                // overshooting it; the client follows the distance in each animation sequence.
+                let authored_travel = chosen_skill.map_or(0.0, |s| s.root_motion_distance);
+                let scale = if authored_travel > 1.0 {
+                    ((dist - ROOT_MOTION_STOP_SHORT).max(0.0) / authored_travel).min(1.0)
+                } else {
+                    1.0
+                };
                 let mut stages: Vec<(Duration, Vec<ActionStageAnimSeq>)> = Vec::new();
+                let mut motion = vec![(now, 0.0_f32)];
                 let mut stage_offset = Duration::ZERO;
+                let mut travel = 0.0_f32;
                 if let Some(skill) = chosen_skill {
                     for (index, seqs) in skill.stage_anim_seqs.iter().enumerate() {
-                        stages.push((stage_offset, wire_anim_seq(seqs)));
+                        let scaled: Vec<tera_datacenter::SkillAnimSeq> = seqs
+                            .iter()
+                            .map(|seq| tera_datacenter::SkillAnimSeq {
+                                distance: seq.distance * scale,
+                                ..*seq
+                            })
+                            .collect();
+                        stages.push((stage_offset, wire_anim_seq(&scaled)));
                         let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
                         stage_offset += Duration::from_millis(stage_ms.clamp(0, 10_000) as u64);
+                        travel += scaled
+                            .iter()
+                            .map(|seq| seq.distance * seq.xy_rate)
+                            .sum::<f32>();
+                        motion.push((now + stage_offset, travel));
                     }
                 }
                 if stages.is_empty() {
                     stages.push((Duration::ZERO, Vec::new()));
                 }
                 let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
-                let travel: f32 = chosen_skill.map_or(0.0, |s| s.root_motion_distance);
                 let rad = f32::from(npc.heading) * (PI / 32_768.0);
                 let end_xyz = [
                     npc.xyz[0] + rad.cos() * travel,
@@ -1445,7 +1480,7 @@ impl NpcRegistry {
                         areas,
                         start_xyz: npc_xyz,
                         heading: npc_heading,
-                        started_at: now,
+                        motion,
                         later_stages: stages
                             .drain(1..)
                             .enumerate()
@@ -1867,7 +1902,7 @@ mod tests {
                 areas: Vec::new(),
                 start_xyz: npc.xyz,
                 heading: 0,
-                started_at: now,
+                motion: vec![(now, 0.0)],
                 later_stages: Vec::new(),
                 target_xyz: npc.xyz,
             });

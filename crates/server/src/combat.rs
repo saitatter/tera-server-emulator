@@ -443,6 +443,7 @@ pub async fn dispatch(
                     Target: npcs.npc_target_game_id(space, req.GameId),
                     CurHp: hp,
                     MaxHp: max_hp,
+                    Unk3: 1,
                     ..Default::default()
                 }
                 .encode()?,
@@ -1475,8 +1476,11 @@ async fn resolve_skill_hits(
                 HuntingZoneId: u32::from(outcome.template.key.hunting_zone_id),
                 TemplateId: outcome.template.key.template_id,
                 Target: visit.game_id(),
+                // TW passes the HP change here and always sets the final byte.
+                Unk1: i32::try_from(-outcome.applied_damage).unwrap_or(i32::MIN),
                 CurHp: outcome.hp,
                 MaxHp: outcome.max_hp,
+                Unk3: 1,
                 ..Default::default()
             }
             .encode()?;

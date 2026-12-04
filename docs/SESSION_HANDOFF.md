@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Root motion aimed at the target and boss gauge fields (2026-12-04)
+
+The third trace showed the long jump `1109` carrying the Argon Predator 700 units past the player, then walking back, which looked like the boss vanishing or rendering far away. Forward NPC root motion now stops 40 units short of the target, the shortened distance is sent to the client, and each stage starts where the previous one ended. `S_BOSS_GAGE_INFO` now carries the HP change and the final byte 1, as in the TW sender. GF `BossGage` lacks the historical `layer=10` for this boss, so the segmented bar may not be available in GF. [Protocol](PROTOCOL.md#boss-gauge-root-motion-and-npc-hit-areas-2026-12-04)
+
+Desktop checks: the boss lands next to the player after its jumps, and whether the gauge shows several segments.
+
+Rust formatting, Clippy and all Rust tests passed.
+
 ## Back Dash direction and multi-stage NPC skills (2026-12-04)
 
 The second trace showed two problems. The Sorcerer Back Dash `70100` was sent with a zero-length sequence that moved 100 units forward. The Argon Predator vanished after the long jumps `1109` and `1110`, because Rust sent only the take-off stage. Catalog format 10 takes sequence lengths from `AnimationData` clips, makes backward clips (`moveDir` 32767) negative and multiplies root motion by the XY rate. Rust plays every NPC stage. Back Dash is now −200 units over 757 ms, and `1109` lands 700 units away in its second stage. The local `data/game_data` holds format 10. [Protocol](PROTOCOL.md#boss-gauge-root-motion-and-npc-hit-areas-2026-12-04)

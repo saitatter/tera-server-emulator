@@ -133,6 +133,7 @@ async fn world_visit(
         replies.extend(merchant::close_if_outside(v)?);
         let (user, location) = (v.game_id(), v.location());
         replies.extend(v.gathering.on_movement(user, location)?);
+        replies.extend(work_objects::on_movement(v)?);
         v.dialogs.refresh_world_locations(npcs, v.world_space());
         replies.extend(v.dialogs.on_movement(catalog, user, location)?);
         v.schedule_companion();

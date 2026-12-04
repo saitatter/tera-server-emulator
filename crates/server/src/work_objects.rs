@@ -46,7 +46,12 @@ struct VisibleWork {
 struct ActivePrepare {
     game_id: u64,
     deadline: Instant,
+    /// Where the user stood when preparation started; moving away cancels it.
+    origin: [f32; 3],
 }
+
+/// Movement tolerated during preparation before it counts as walking away (client jitter).
+const PREPARE_MOVE_TOLERANCE: f32 = 10.0;
 
 #[derive(Default)]
 pub struct WorkObjects {
@@ -333,6 +338,7 @@ fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u
     visit.work_objects.active = Some(ActivePrepare {
         game_id,
         deadline: Instant::now() + Duration::from_millis(prepare_ms),
+        origin: xyz,
     });
     let mut frames = vec![
         S_SET_WORKOBJECT {
@@ -365,6 +371,50 @@ fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u
             }
             .encode()?,
         );
+    }
+    Ok(frames)
+}
+
+/// Cancels a preparation when the user moves, like the historical
+/// `User::CancelPreparingWorkObject`: the object returns to ready and the social stops.
+pub fn on_movement(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let (_, xyz) = visit.location();
+    let moved = visit.work_objects.active.as_ref().is_some_and(|active| {
+        let [dx, dy, dz] = std::array::from_fn(|i| active.origin[i] - xyz[i]);
+        dx * dx + dy * dy + dz * dz > PREPARE_MOVE_TOLERANCE * PREPARE_MOVE_TOLERANCE
+    });
+    if !moved {
+        return Ok(Vec::new());
+    }
+    let Some(active) = visit.work_objects.active.take() else {
+        return Ok(Vec::new());
+    };
+    let user = visit.game_id();
+    let mut social = false;
+    if let Some(work) = visit
+        .work_objects
+        .visible
+        .iter_mut()
+        .find(|w| w.game_id == active.game_id)
+    {
+        work.in_use = false;
+        social = work.template.social_motion_id > 0;
+    }
+    let mut frames = vec![
+        S_PREPARE_DONE_WORKOBJECT {
+            User: user,
+            WorkObject: active.game_id,
+            Success: false,
+        }
+        .encode()?,
+        S_SET_WORKOBJECT {
+            GameId: active.game_id,
+            State: WORK_READY,
+        }
+        .encode()?,
+    ];
+    if social {
+        frames.push(S_SOCIAL_CANCEL { Target: user }.encode()?);
     }
     Ok(frames)
 }

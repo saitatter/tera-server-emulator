@@ -802,3 +802,86 @@ async fn next_quest_snapshot(client: &mut TestClient) -> S_QUEST_INFO {
     client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
     client.receive().await
 }
+
+#[tokio::test]
+async fn moving_cancels_work_object_preparation() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    db.lock()
+        .unwrap()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4001,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId": 4001,
+            "IsMission": true,
+            "Tasks": [{
+                "Id": 1,
+                "Kind": 3,
+                "Objectives": [{"WorkObjectId": 81809, "RequiredCount": 1}]
+            }]
+        }]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("work_objects.json"),
+        r#"[{
+            "TemplateId": 81809,
+            "QuestId": 4001,
+            "FirstTask": 1,
+            "LastTask": 1,
+            "DespawnAfterWork": false,
+            "PrepareMs": 10000,
+            "SocialMotionId": 78,
+            "Locations": [{"ZoneId": 5, "X": 16270.0, "Y": 1253.0, "Z": -4410.0}]
+        }]"#,
+    )
+    .unwrap();
+
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let work = client.receive::<S_SPAWN_WORKOBJECT>().await;
+    client.expect(opcode::S_SET_WORKOBJECT).await;
+    client
+        .send(C_PREPARE_WORKOBJECT {
+            GameId: work.GameId,
+        })
+        .await;
+    let busy = client.receive::<S_SET_WORKOBJECT>().await;
+    assert_eq!(busy.State, 1);
+    client.expect(opcode::S_PREPARE_WORKOBJECT).await;
+    client.expect(opcode::S_SOCIAL).await;
+
+    // Stepping 60 units away interrupts the 10 s preparation at once.
+    client
+        .send(C_PLAYER_LOCATION {
+            X: 16320.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16320.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let done = client.receive::<S_PREPARE_DONE_WORKOBJECT>().await;
+    assert!(!done.Success);
+    let ready = client.receive::<S_SET_WORKOBJECT>().await;
+    assert_eq!((ready.GameId, ready.State), (work.GameId, 2));
+    client.expect(opcode::S_SOCIAL_CANCEL).await;
+
+    drop(client);
+    server.await.unwrap();
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.quest_journal(1).unwrap()[0].step, 1);
+}

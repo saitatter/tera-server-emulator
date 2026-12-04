@@ -1,5 +1,12 @@
 # Session Handoff
 
+## Moving cancels work object preparation (2026-12-04)
+
+The desktop could keep walking while preparing Tiaran's Root and the interaction still completed. The historical server has `User::CancelPreparingWorkObject`, which calls `WorkObject::CancelPrepare` and `OnFailStartWork` to return the object to ready. Moving more than 10 units from the starting point now ends the preparation with a failed `S_PREPARE_DONE_WORKOBJECT`, sets the object back to ready (state 2) and cancels the social. A headless test covers it.
+
+Tiaran's Root still has no collision on the desktop. The client builds a type 6 cylinder (radius 200 for this shape) for every work object, but whether that shape blocks movement is still unknown; the live probe should check it.
+
+
 ## NPC HP from decimal text and critters that fight back (2026-12-04)
 
 GF stores `NpcData Stat@maxHp` as text, often with a fractional part. The extractor parsed it as an integer, so 8,718 templates fell back to 1,000 HP. Values are now parsed as decimals and rounded up: Stepstone critters such as the mole `599:124` have 1 HP, Shadetree monsters 666 to 775, and zone 2 monsters 313 to 3,505. The local `data/game_data` holds the regenerated format 12 catalog; the previous one is `data/game_data.v12a-backup`.

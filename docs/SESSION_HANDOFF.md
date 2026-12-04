@@ -1,5 +1,12 @@
 # Session Handoff
 
+## Boss gauge stack marker is disabled in GF data (2026-12-04)
+
+- Live desktop run: the GF client opened the Argon Predator gauge and received `S_BOSS_GAGE_STACK_INFO` with stacks 10, 9 and 8 as HP fell, yet no `X` marker appeared. The packet trace confirms the layout and values.
+- The client routes the stack into its stack weak point controller. That controller forwards a stack to the gauge only when `WeakPointEffectData[@class].WeakPointData@useStackUIOnGage` is true for the local player's class. GF `387463` defines this block only for the Glaiver, with `useStackUIOnGage=false`. No other class has the block, so the GF client never shows the marker, whatever the server sends.
+- The GF gauge draws several coloured HP layers only in its infinity mode (`(current % max) / max` with colour cycling and the overlap gauge). A local-player state selects that mode, not boss data or a server packet, and the earlier static reading tied it to a 100,000,000 HP training mode. In normal mode the gauge shows one bar over the whole HP pool. No `BossGage@layer` read exists in this client.
+- The bar-count reading in the previous entry is therefore wrong for this client. The marker belongs to the weak point system, which matches the historical server that filled it from the user's weak point counter. Whether to keep sending the bar count, return to the historical weak point value, or stop sending the packet is open. The `X10` screenshot needs its client version and region before any further change.
+
 ## Boss HP bar count (2026-12-04)
 
 - The `X10` beside the Argon Predator gauge is its HP bar count. The historical `BossGage.xml` gives `828:5000` ten bars. The GF DataCenter keeps the boss list but drops `layer`, and the GF UI shows the marker only through `OnGame_GageBoss_SetStack` (marker frame = stack + 1). That call is reached from the client's per-target stack manager, which `S_BOSS_GAGE_STACK_INFO` updates. The official GF server therefore had to send the bar count.

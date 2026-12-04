@@ -39,6 +39,40 @@ pub mod packets {
             check_fixture(&bytes, i % 2 == 0);
         }
     }
+
+    #[test]
+    fn gf_reaction_and_abnormality_tooltip_vectors() {
+        let notify = [
+            24, 0, 0x76, 0xd4, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0, 0, 0x80, 0x3f, 0,
+            0, 0, 0xc0, 0, 0, 0x40, 0x40,
+        ];
+        let decoded = C_NOTIFY_LOCATION_IN_REACTION::decode(&notify).unwrap();
+        assert_eq!(decoded.BehaviorId, 0x0102_0304_0506_0708);
+        assert_eq!([decoded.X, decoded.Y, decoded.Z], [1.0, -2.0, 3.0]);
+        assert_eq!(decoded.encode().unwrap(), notify);
+
+        let update = [
+            32, 0, 0x2a, 0xa9, 0x01, 0, 0, 0, 0x02, 0, 0, 0, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03,
+            0x02, 0x01, 0, 0, 0x80, 0x3f, 0, 0, 0, 0xc0, 0, 0, 0x40, 0x40,
+        ];
+        let decoded = C_UPDATE_REACTION_POS::decode(&update).unwrap();
+        assert_eq!((decoded.Sequence, decoded.Checksum), (1, 2));
+        assert_eq!(decoded.BehaviorId, 0x0102_0304_0506_0708);
+        assert_eq!([decoded.X, decoded.Y, decoded.Z], [1.0, -2.0, 3.0]);
+        assert_eq!(decoded.encode().unwrap(), update);
+
+        let tooltip = [
+            32, 0, 0xc8, 0x8c, 1, 0, 20, 0, 8, 7, 6, 5, 4, 3, 2, 1, 23, 0, 0, 0, 20, 0, 0, 0, 25,
+            0, 0, 0, 0, 0, 0xf0, 0x41,
+        ];
+        let decoded = S_ABNORMALITY_TOOLTIP_VALUE::decode(&tooltip).unwrap();
+        assert_eq!((decoded.Target, decoded.Id), (0x0102_0304_0506_0708, 23));
+        assert_eq!(
+            (decoded.Values[0].Type, decoded.Values[0].Value),
+            (25, 30.0)
+        );
+        assert_eq!(decoded.encode().unwrap(), tooltip);
+    }
 }
 
 pub fn frame(opcode: u16, payload: &[u8]) -> io::Result<Vec<u8>> {

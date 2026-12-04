@@ -1080,6 +1080,7 @@ mod tests {
                 max_mp: 100,
                 mana: Default::default(),
                 incoming_stats: Default::default(),
+                abnormalities: Default::default(),
                 mailbox,
                 work_mailbox,
                 avatar: Arc::new(S_SPAWN_USER::default()),

@@ -487,6 +487,28 @@ pub async fn dispatch(
             }
             Ok(vec![S_SHOW_DEAD_UI::default().encode()?])
         }
+        opcode::C_REQUEST_ABNORMALITY_TOOLTIP_VALUE => {
+            let request = C_REQUEST_ABNORMALITY_TOOLTIP_VALUE::decode(packet)?;
+            if !visit.can_inspect_abnormality(request.Target, request.Id) {
+                return Ok(Vec::new());
+            }
+            let values = catalog
+                .abnormality_tooltip_values(request.Id)
+                .iter()
+                .map(|entry| AbnormalityValue {
+                    Type: entry.effect_type,
+                    Value: entry.value,
+                })
+                .collect();
+            Ok(vec![
+                S_ABNORMALITY_TOOLTIP_VALUE {
+                    Target: request.Target,
+                    Id: request.Id,
+                    Values: values,
+                }
+                .encode()?,
+            ])
+        }
         opcode::C_CANCEL_SKILL => handle_cancel_skill(visit, packet),
         opcode::C_NOTIFY_LOCATION_IN_ACTION | opcode::C_NOTIFY_LOCATION_IN_DASH => {
             handle_action_location(visit, packet)

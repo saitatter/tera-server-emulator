@@ -33,8 +33,8 @@ Remaining task families include timed or multi-node gathering, unsupported condi
 ### Combat
 
 - `C_CANCEL_REVIVE` returns to the ordinary death panel in the encrypted fixture. The GF desktop panel still needs verification.
-- `C_NOTIFY_LOCATION_IN_REACTION` and `C_UPDATE_REACTION_POS` are not routed. The client reports positions while knocked down or staggered.
-- `C_REQUEST_ABNORMALITY_TOOLTIP_VALUE` is not routed. The client asks for buff tooltip values.
+- The GF writers for `C_NOTIFY_LOCATION_IN_REACTION` and `C_UPDATE_REACTION_POS` are mapped. The server needs authoritative reaction state and movement bounds before routing them.
+- `C_REQUEST_ABNORMALITY_TOOLTIP_VALUE` returns the catalogued values of active visible player effects. Dynamic values and GF desktop rendering remain open.
 - Lock-on accepts any visible player for supportive skills. The historical server also checks the skill's target relation, so an enemy lock-on can refuse a player.
 - `Precondition` abnormality redirects (`AddAbnormalityConnectSkill`, such as the Brawler's `20111`) are not implemented.
 - Player skill types without dedicated handling include `catchBack`, `capture`, `shortTel`, `drain`, `stone`, `bulldozer`, `transform`, `positionswap` and `inversecapture`. They run through the generic action path.
@@ -49,5 +49,5 @@ Remaining task families include timed or multi-node gathering, unsupported condi
 ## Next steps
 
 1. Verify the newly supported quest tasks and revive cancellation on the GF desktop.
-2. Resolve and verify reaction position reports and abnormality tooltip values.
+2. Implement server-issued reactions and bounded position updates. Verify abnormality tooltip rendering and dynamic values.
 3. Implement dismantling, warehouse sorting and moves, pocket expansion, presets, binding, combining and repair.

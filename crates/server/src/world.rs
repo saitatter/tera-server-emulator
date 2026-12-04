@@ -241,6 +241,7 @@ impl Visit {
                 max_mp: vitals.max_mp,
                 mana: Default::default(),
                 incoming_stats: self.incoming_stats(),
+                abnormalities: self.abnormalities.clone(),
                 mailbox: self.mailbox.clone(),
                 work_mailbox: self.work_mailbox.clone(),
                 avatar: Arc::new(avatar),
@@ -759,6 +760,15 @@ impl Visit {
             return Ok(Vec::new());
         };
         let refreshed = self.abnormalities.insert(id, deadline).is_some();
+        if let Some(player) = self
+            .online
+            .lock()
+            .unwrap()
+            .players
+            .get_mut(&self.character().Id)
+        {
+            player.abnormalities.insert(id, deadline);
+        }
         let frame = if refreshed {
             S_ABNORMALITY_REFRESH {
                 Target: self.game_id(),
@@ -794,6 +804,30 @@ impl Visit {
         self.abnormalities.values().copied().min()
     }
 
+    pub fn can_inspect_abnormality(&self, target: u64, id: u32) -> bool {
+        let now = tokio::time::Instant::now();
+        if target == self.game_id() {
+            return self
+                .abnormalities
+                .get(&id)
+                .is_some_and(|&until| now < until);
+        }
+        let online = self.online.lock().unwrap();
+        let Some(player) = online.players.get(&self.character().Id) else {
+            return false;
+        };
+        player.displayed.iter().any(|id_in_view| {
+            online.players.get(id_in_view).is_some_and(|peer| {
+                peer.game_id() == target
+                    && online.same_space(player, peer)
+                    && peer
+                        .abnormalities
+                        .get(&id)
+                        .is_some_and(|&until| now < until)
+            })
+        })
+    }
+
     pub fn expire_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let now = tokio::time::Instant::now();
         let expired: Vec<u32> = self
@@ -810,6 +844,16 @@ impl Visit {
                 || effect.speed_bonus != 0
                 || effect.combat_speed_bonus != 0
         });
+        if !expired.is_empty()
+            && let Some(player) = self
+                .online
+                .lock()
+                .unwrap()
+                .players
+                .get_mut(&self.character().Id)
+        {
+            player.abnormalities.retain(|_, until| now < *until);
+        }
         for id in expired {
             self.abnormalities.remove(&id);
             let frame = S_ABNORMALITY_END {

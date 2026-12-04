@@ -159,6 +159,7 @@ impl Registry {
             C_CANCEL_LOCKON_TARGET => C_CANCEL_LOCKON_TARGET => Combat,
             C_REVIVE_NOW => C_REVIVE_NOW => Combat,
             C_CANCEL_REVIVE => C_CANCEL_REVIVE => Combat,
+            C_REQUEST_ABNORMALITY_TOOLTIP_VALUE => C_REQUEST_ABNORMALITY_TOOLTIP_VALUE => Combat,
             C_TRY_LOOT_DROPITEM => C_TRY_LOOT_DROPITEM => Combat,
             C_NPC_CONTACT => C_NPC_CONTACT => NpcDialog,
             C_DIALOG => C_DIALOG => NpcDialog,

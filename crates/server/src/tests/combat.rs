@@ -583,6 +583,12 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
         ]}]"#,
     )
     .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":98270001,"DurationMs":300,
+             "TooltipValues":[{"EffectType":3,"Value":1.125},{"EffectType":4,"Value":25.0}]}]"#,
+    )
+    .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -639,15 +645,33 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     // Apply abnormality, refresh it, then observe timed expiration.
     client
         .send(C_CHAT {
-            Message: "!buff 98270001 120".into(),
+            Message: "!buff 98270001 300".into(),
             Channel: 0,
         })
         .await;
     let begin = client.receive::<S_ABNORMALITY_BEGIN>().await;
-    assert_eq!((begin.Id, begin.Duration), (98270001, 120));
+    assert_eq!((begin.Id, begin.Duration), (98270001, 300));
+    let tooltip_request = C_REQUEST_ABNORMALITY_TOOLTIP_VALUE {
+        Target: online::game_id(1),
+        Id: begin.Id,
+    };
+    client.send(tooltip_request.clone()).await;
+    let tooltip = client.receive::<S_ABNORMALITY_TOOLTIP_VALUE>().await;
+    assert_eq!(
+        (tooltip.Target, tooltip.Id),
+        (tooltip_request.Target, begin.Id)
+    );
+    assert_eq!(
+        tooltip
+            .Values
+            .iter()
+            .map(|value| (value.Type, value.Value))
+            .collect::<Vec<_>>(),
+        [(3, 1.125), (4, 25.0)]
+    );
     client
         .send(C_CHAT {
-            Message: "!buff 98270001 120".into(),
+            Message: "!buff 98270001 300".into(),
             Channel: 0,
         })
         .await;
@@ -655,6 +679,11 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     assert_eq!(refresh.Id, 98270001);
     let ended = client.receive::<S_ABNORMALITY_END>().await;
     assert_eq!((ended.Target, ended.Id), (online::game_id(1), 98270001));
+    client.send(tooltip_request).await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
 
     drop(client);
     server.await.unwrap();

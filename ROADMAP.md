@@ -128,7 +128,9 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Map native per-skill conditions and encounter phase actions
 - [x] Verify player death and local revive, plus persisted equip/unequip and inventory refresh, through encrypted loopback
 - [x] Route revive cancellation to the ordinary death panel and verify a later normal revive in the encrypted fixture.
-- [ ] Trace reaction positions and abnormality tooltip packets from the unpacked GF client and verify their behavior alongside the death panel. Follow with dismantling, warehouse slot operations, pocket expansion, presets, binding, combining and repair.
+- [x] Trace both GF reaction position reports and verify their layouts. Serve catalogued buff tooltip values for active effects through the encrypted server.
+- [ ] Issue authoritative grounded and air reactions and validate their position reports. Verify reaction movement, tooltip rendering and the death panel on the GF desktop.
+- [ ] Implement dismantling, warehouse slot operations, pocket expansion, presets, binding, combining and repair.
 - [ ] Confirm death, revive, and applied equipment in the official client. Exercise a persistent solo and LAN gameplay loop
 - [x] Separate routed packets, ignored requests, schema-only entries, and mapped-only entries. Record the first gaps in progression, item, and social flows in [Protocol](docs/PROTOCOL.md#7-progression-item-and-social-evidence)
 - [x] Enforce individual skill cooldowns and charges from GF DataCenter and verify cast rejection and recharge through encrypted loopback

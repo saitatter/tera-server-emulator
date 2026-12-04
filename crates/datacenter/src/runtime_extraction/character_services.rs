@@ -8,7 +8,11 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{Document, cache::QuestItemAmount, export::write_json};
+use crate::{
+    Document,
+    cache::{AbnormalityTooltipValue, QuestItemAmount},
+    export::write_json,
+};
 
 use super::{class_index, fields, first_child, rows, sheets};
 
@@ -389,6 +393,8 @@ struct Abnormality {
     endurance_bonus: i32,
     periodic_hp_delta: i32,
     tick_interval_ms: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tooltip_values: Vec<AbnormalityTooltipValue>,
 }
 
 fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
@@ -417,18 +423,32 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
             for child in doc.children(entry)? {
                 if doc.name(child)? == "AbnormalityEffect" {
                     let attrs = fields(doc, Some(child))?;
+                    let kind = attrs.integer("type", 0);
                     let value = attrs.float_or_text("value");
                     if value.is_finite() {
                         abnormality.accumulate(
-                            attrs.integer("type", 0),
+                            kind,
                             attrs.integer("method", 0),
                             value,
                             attrs.integer("tickInterval", 0),
                         );
                     }
+                    let tooltip_value = attrs.decimal("value").or_else(|| {
+                        let (first, _) = attrs.text("value").split_once(',')?;
+                        first.trim().parse().ok()
+                    });
+                    if kind > 0
+                        && let Some(value) = tooltip_value.map(|value| value as f32)
+                        && value.is_finite()
+                    {
+                        abnormality.tooltip_values.push(AbnormalityTooltipValue {
+                            effect_type: kind as u32,
+                            value,
+                        });
+                    }
                 }
             }
-            if abnormality.is_buff
+            let has_runtime_effect = abnormality.is_buff
                 || [
                     abnormality.speed_bonus,
                     abnormality.combat_speed_bonus,
@@ -437,8 +457,11 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     abnormality.periodic_hp_delta,
                 ]
                 .iter()
-                .any(|&value| value != 0)
-            {
+                .any(|&value| value != 0);
+            if has_runtime_effect || !abnormality.tooltip_values.is_empty() {
+                if !has_runtime_effect {
+                    abnormality.duration_ms = 0;
+                }
                 abnormality.speed_bonus = abnormality.speed_bonus.clamp(-150, 300);
                 abnormality.combat_speed_bonus = abnormality.combat_speed_bonus.clamp(-150, 300);
                 abnormality.power_bonus = abnormality.power_bonus.clamp(-200, 500);

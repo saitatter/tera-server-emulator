@@ -1,5 +1,14 @@
 # Session Handoff
 
+## GF reaction packets and buff tooltips (2026-12-04)
+
+- Static disassembly of the unpacked GF client identified both reaction position writers. The air-reaction report carries the current behavior ID and three coordinates. The periodic report adds a per-opcode sequence and a checksum before the behavior ID. The generated schemas have byte-level fixtures for both requests.
+- The GF skill result decoder reads the reaction flags, position, heading, skill, stage, ID and animation sequences. Its grounded path uses these fields to construct a local action stage. The catalog contains separate grounded and air reaction definitions. The server still needs to select and track an authoritative reaction before accepting a position report.
+- The server now answers buff tooltip requests for active effects on the local player or a visible peer. The catalog keeps the effect type and first authored numeric value, which is the form the GF client writes in its local tooltip path. Dynamic values that depend on the target or caster remain open.
+- The regenerated catalog contains 18,670 tooltip values. Validation checked all 28 tables and only the abnormalities table differs from the previous catalog. The encrypted fixture checks the returned values and the lack of a reply after expiration. All 95 workspace tests passed with one benchmark ignored.
+- Workspace Clippy and the Release build passed. The Release server loaded the installed catalog and answered the status endpoint with a disposable database. The running desktop session held the debug executables open.
+- The next step is to populate and validate server-issued reaction state, starting with grounded knockdown. Desktop rendering of the tooltip and death panel remains open. Inventory work follows combat. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
+
 ## Quest branches, objective coverage and revive cancellation (2026-12-04)
 
 - NPC contact picks automatic branches by weight and offers the localized choices for manual branches. The chosen route persists in SQLite. The terminal task supplies the turn-in NPC and reward when paths have separate endings.

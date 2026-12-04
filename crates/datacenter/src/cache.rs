@@ -41,7 +41,7 @@ pub struct RuntimeCatalog {
     quest_actors: Vec<QuestActor>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
     shop_items: Vec<ShopCatalogItem>,
-    abnormalities: HashMap<u32, AbnormalityStats>,
+    abnormalities: HashMap<u32, AbnormalityEntry>,
     crests: HashMap<i32, Crest>,
     passivities: HashMap<i32, Passivity>,
     crest_points: std::collections::BTreeMap<i32, i32>,
@@ -298,6 +298,22 @@ pub struct AbnormalityStats {
     pub endurance_bonus: i32,
     pub speed_bonus: i32,
     pub combat_speed_bonus: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct AbnormalityEntry {
+    #[serde(flatten)]
+    stats: AbnormalityStats,
+    #[serde(default)]
+    tooltip_values: Vec<AbnormalityTooltipValue>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AbnormalityTooltipValue {
+    pub effect_type: u32,
+    pub value: f32,
 }
 
 #[derive(Deserialize)]
@@ -921,10 +937,10 @@ impl RuntimeCatalog {
                 .collect();
         let shop_items: Vec<ShopCatalogItem> = read_json(&directory.join("shop_items.json"))?;
         let abnormalities =
-            read_json::<Vec<AbnormalityStats>>(&directory.join("abnormalities.json"))?
+            read_json::<Vec<AbnormalityEntry>>(&directory.join("abnormalities.json"))?
                 .into_iter()
-                .filter(|entry| entry.id > 0)
-                .map(|entry| (entry.id, entry))
+                .filter(|entry| entry.stats.id > 0)
+                .map(|entry| (entry.stats.id, entry))
                 .collect();
         let mut quests_by_territory: HashMap<_, Vec<_>> = HashMap::new();
         for quest in quests.values() {
@@ -1086,17 +1102,26 @@ impl RuntimeCatalog {
     pub fn abnormality_duration(&self, id: u32) -> Option<u64> {
         self.abnormalities
             .get(&id)
-            .and_then(|effect| u64::try_from(effect.duration_ms).ok())
+            .and_then(|effect| u64::try_from(effect.stats.duration_ms).ok())
             .filter(|&duration| duration > 0)
     }
 
     pub fn abnormality_stats(&self, id: u32) -> AbnormalityStats {
-        let mut stats = self.abnormalities.get(&id).copied().unwrap_or_default();
+        let mut stats = self
+            .abnormalities
+            .get(&id)
+            .map_or_else(AbnormalityStats::default, |entry| entry.stats);
         // GF 115.02 catalogs generated before combat speed projection omitted Skirmish Running's stat.
         if id == 90300 && stats.duration_ms > 0 && stats.combat_speed_bonus == 0 {
             stats.combat_speed_bonus = 30;
         }
         stats
+    }
+
+    pub fn abnormality_tooltip_values(&self, id: u32) -> &[AbnormalityTooltipValue] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| &entry.tooltip_values)
     }
 
     pub fn passive_run_speed(&self, skill_id: u64) -> i32 {

@@ -6,7 +6,7 @@ The regenerated GF `387463` catalog contains 84 branch tasks across 79 quests. N
 
 The encrypted tests cover branch selection, counted gather delivery, item and skill conditions and the return to the death panel after declining revival. The repeat hunt limit is covered in storage tests. Desktop presentation remains open. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
 
-The retained unpacked GF client image provides confirmed native code references for reaction data and abnormality tooltip text. The packet paths remain to be traced from those references. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
+The unpacked GF client confirms the air and periodic reaction position packet layouts and the grounded action stage built from a skill result. Accepting reaction positions still requires a server-issued reaction. The local catalog now includes 18,670 buff tooltip values, and the encrypted fixture verifies replies while the buff is active and silence after it expires. GF desktop rendering remains pending. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
 
 ## Combat AI, mana and objective updates
 

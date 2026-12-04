@@ -221,6 +221,24 @@ packet C_NOTIFY_LOCATION_IN_ACTION {
     int16 Heading;
 }
 
+# GF 115.02 reaction position sent by the air-reaction controller.
+packet C_NOTIFY_LOCATION_IN_REACTION {
+    uint64 BehaviorId;
+    float X;
+    float Y;
+    float Z;
+}
+
+# GF 115.02 periodic reaction position adds a sequence and checksum before the behavior ID.
+packet C_UPDATE_REACTION_POS {
+    uint32 Sequence;
+    uint32 Checksum;
+    uint64 BehaviorId;
+    float X;
+    float Y;
+    float Z;
+}
+
 packet S_USER_LOCATION_IN_ACTION {
     uint64 GameId;
     float X;

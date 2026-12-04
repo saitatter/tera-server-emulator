@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 use tera_protocol::packets::{S_SPAWN_NPC, S_SPAWN_USER};
@@ -24,6 +24,7 @@ pub struct Player {
     pub max_mp: i32,
     pub mana: crate::vitals::ManaState,
     pub incoming_stats: crate::stats::IncomingStats,
+    pub abnormalities: HashMap<u32, tokio::time::Instant>,
     pub mailbox: mpsc::Sender<Vec<u8>>,
     pub work_mailbox: mpsc::Sender<WorkEvent>,
     pub avatar: Arc<S_SPAWN_USER>,

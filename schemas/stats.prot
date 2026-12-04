@@ -220,3 +220,14 @@ packet S_ABNORMALITY_END {
     uint64 Target;
     uint32 Id;
 }
+
+packet C_REQUEST_ABNORMALITY_TOOLTIP_VALUE {
+    uint64 Target;
+    uint32 Id;
+}
+
+packet S_ABNORMALITY_TOOLTIP_VALUE {
+    array<AbnormalityValue> Values;
+    uint64 Target;
+    uint32 Id;
+}

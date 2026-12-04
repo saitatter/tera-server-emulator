@@ -1,5 +1,17 @@
 # Session Handoff
 
+## Brawler Counter crash, Quick Dash cooldown, lobby item level, caution `!` and marker timing (2026-12-04)
+
+The user reported five desktop problems with a new Brawler. [Protocol](PROTOCOL.md#change-skills-chain-cooldowns-lobby-item-level-caution-and-marker-windows-2026-12-04)
+
+- **Counter I crashed the client.** `20100` is a `change` skill without stages that redirects to `20110`. Rust played `20100` itself. It now plays the redirect skill. No packet trace of the crash exists, so the fix rests on the DataCenter definition. Retest with `TERA_PACKET_TRACE_PATH` set if the crash remains.
+- **Quick Dash could be repeated.** `400100` only has `showCoolTime=8000`, and its follow-up `400130` holds the real 8 s cooldown. The catalog gains `ShowCooldownMs` for such chain openers. The local `data/game_data` was rebuilt with only that change, and the previous catalog is `data/game_data.v13a-backup`.
+- **Character select showed no item level.** `S_GET_USER_LIST` now fills `ItemLevel`.
+- **No `!` over monsters.** Aggressive NPCs now pass through caution before combat, as in the historical peace state.
+- **Yellow objective markers came one task early.** Marker phases now appear after their appear task completes. The local `data/world_content.local.json` gained `appearAfterTask` on its 17 marker phases (backup: `data/world_content.before_marker_window.local.json`). Rerunning `import-world-content` gives the same result.
+- Workspace formatting, Clippy and all 86 tests passed. The release server was rebuilt. The debug server binary was locked by the running server.
+- Desktop checks: Counter I (block stance, then release), Quick Dash twice and then the 8 s cooldown, item level in character select, the `!` before mobs attack, and the root and thorn-bush markers appearing at tasks 2 and 3.
+
 ## Launcher options, GM catalog, emu-launcher repository and local-only anchors (2026-12-04)
 
 - The launcher kit now lives in [`saitatter/emu-launcher`](https://github.com/saitatter/emu-launcher) and `tera-launcher` depends on tag `v0.2.0`. For simultaneous local work, use the untracked `.cargo/config.toml` `[patch]` override from that repository's README.

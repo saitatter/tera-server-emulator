@@ -1,34 +1,59 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-mod changelog;
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 mod ipc;
 mod server;
 mod settings;
 mod views;
+
+use emu_launcher_core::{
+    Brand, ClientLauncher, LaunchRequest,
+    changelog::{self, CommitEntry},
+    probe,
+    process::{ManagedProcess, tail_lines},
+};
+use emu_launcher_ui::{ActiveTheme, TextInput, TextInputEvent, Theme};
 use gpui::{prelude::*, *};
 use settings::Settings;
 use std::time::Duration;
 
-// TERA Online (Arborea / Valkyon) Dark Theme Palette â€” 1:1 with Avalonia/DarkBlood layout
-const BG_DARK: u32 = 0x0C1018;
-const BG_HEADER: u32 = 0x111722;
-const BG_CARD: u32 = 0x161E2E;
-const BG_CARD_ALT: u32 = 0x1C263B;
-const BG_INPUT: u32 = 0x212D45;
-const BG_CONSOLE: u32 = 0x0B0F17;
-const BORDER: u32 = 0x2A3954;
-const ACCENT: u32 = 0x0EA5E9;
-const ACCENT_HOVER: u32 = 0x38BDF8;
-const GOLD: u32 = 0xE2B765;
-const TEXT_MAIN: u32 = 0xEDF2FA;
-const TEXT_DIM: u32 = 0x97A7C2;
-const TEXT_MUTED: u32 = 0x657694;
-const OK_GREEN: u32 = 0x3DDC84;
-const WARN_AMBER: u32 = 0xF5B041;
-const ERR_RED: u32 = 0xFF5C5C;
-const LINK_BLUE: u32 = 0x58C4FF;
+const CHANGELOG_LIMIT: usize = 300;
+const COMMITS_PER_PAGE: usize = 15;
+const PROBE_TIMEOUT: Duration = Duration::from_millis(600);
 
-const COMMITS_PER_PAGE: usize = 6;
+/// The TERA palette: Arborea night blues with a cyan accent.
+fn tera_theme() -> Theme {
+    Theme {
+        bg_dark: 0x0C1018,
+        bg_header: 0x111722,
+        bg_card: 0x161E2E,
+        bg_card_alt: 0x1C263B,
+        bg_input: 0x212D45,
+        bg_console: 0x0B0F17,
+        border: 0x2A3954,
+        border_hover: 0x3E547A,
+        button: 0x212B40,
+        button_hover: 0x2B3854,
+        nav_active: 0x1B273D,
+        nav_hover: 0x182235,
+        accent: 0x0EA5E9,
+        accent_hover: 0x38BDF8,
+        on_accent: 0x07131E,
+        gold: 0xE2B765,
+        text_main: 0xEDF2FA,
+        text_dim: 0x97A7C2,
+        text_muted: 0x657694,
+        link: 0x58C4FF,
+        ..Theme::default()
+    }
+}
+
+fn tera_brand() -> Brand {
+    Brand {
+        title: "TERA ONLINE".into(),
+        subtitle: "OFFLINE SERVER EMULATOR  \u{2022}  CUSTOM LAUNCHER".into(),
+        window_title: "TERA Online \u{2014} Custom Launcher".into(),
+        play_label: "PLAY TERA".into(),
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -37,33 +62,190 @@ enum Tab {
     Logs,
 }
 
+struct Inputs {
+    host: Entity<TextInput>,
+    port: Entity<TextInput>,
+    account: Entity<TextInput>,
+}
+
 struct Launcher {
+    brand: Brand,
     settings: Settings,
+    inputs: Inputs,
     tab: Tab,
     message: String,
-    ipc: ipc::Broker,
-    local_server: Option<server::LocalServer>,
-    game_online: bool,
+    clients: ipc::Broker,
+    local_server: Option<ManagedProcess>,
+    game_latency: Option<Duration>,
     bridge_online: bool,
     server_name: String,
     players: Vec<server::OnlinePlayer>,
     branch: String,
-    commits: Vec<changelog::CommitEntry>,
+    commits: Vec<CommitEntry>,
     page: usize,
     gm_output: Vec<String>,
     ipc_logs: Vec<String>,
     server_log_tail: Vec<String>,
     stopping: bool,
-    clients: usize,
+    running_clients: usize,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl Launcher {
+    fn new(settings: Settings, clients: ipc::Broker, cx: &mut Context<Self>) -> Self {
+        let host = cx.new(|cx| {
+            TextInput::new(cx, settings.host.clone())
+                .placeholder("127.0.0.1")
+                .max_len(253)
+        });
+        let port = cx.new(|cx| {
+            TextInput::new(cx, settings.port.to_string())
+                .accept(|c| c.is_ascii_digit())
+                .max_len(5)
+        });
+        let account = cx.new(|cx| {
+            TextInput::new(cx, settings.account.clone())
+                .placeholder("dev")
+                .max_len(32)
+        });
+        let subscriptions = vec![
+            cx.subscribe(&host, |view, input, event, cx| {
+                if matches!(event, TextInputEvent::Changed) {
+                    view.settings.host = input.read(cx).text().trim().to_string();
+                }
+            }),
+            cx.subscribe(&port, |view, input, event, cx| {
+                if matches!(event, TextInputEvent::Changed)
+                    && let Ok(port) = input.read(cx).text().parse::<u16>()
+                    && port != 0
+                {
+                    view.settings.port = port;
+                }
+            }),
+            cx.subscribe(&account, |view, input, event, cx| {
+                if matches!(event, TextInputEvent::Changed) {
+                    view.settings.account = input.read(cx).text().trim().to_string();
+                }
+            }),
+        ];
+        let mut view = Self {
+            brand: tera_brand(),
+            settings,
+            inputs: Inputs {
+                host,
+                port,
+                account,
+            },
+            tab: Tab::News,
+            message: String::new(),
+            clients,
+            local_server: None,
+            game_latency: None,
+            bridge_online: false,
+            server_name: String::new(),
+            players: Vec::new(),
+            branch: String::new(),
+            commits: Vec::new(),
+            page: 0,
+            gm_output: Vec::new(),
+            ipc_logs: Vec::new(),
+            server_log_tail: Vec::new(),
+            stopping: false,
+            running_clients: 0,
+            _subscriptions: subscriptions,
+        };
+        view.refresh_changelog(cx);
+        view.poll(cx);
+        view
+    }
+
     fn log_event(&mut self, entry: impl Into<String>) {
         self.ipc_logs.push(entry.into());
         if self.ipc_logs.len() > 80 {
             let drain = self.ipc_logs.len() - 80;
             self.ipc_logs.drain(..drain);
         }
+    }
+
+    /// Checks the edited fields before they are saved or used to launch.
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        let port = self.inputs.port.read(cx).text();
+        if port.parse::<u16>().ok().filter(|&p| p != 0).is_none() {
+            return Err(format!("Invalid game port: {port:?}"));
+        }
+        if self.settings.host.is_empty() {
+            return Err("Enter a server host.".into());
+        }
+        if self.settings.account.is_empty() {
+            return Err("Enter an account name.".into());
+        }
+        Ok(())
+    }
+
+    fn save_config(&mut self, cx: &mut Context<Self>) {
+        self.message = match self.validate(cx) {
+            Ok(()) => match self.settings.save() {
+                Ok(()) => "Configuration saved.".into(),
+                Err(error) => error.to_string(),
+            },
+            Err(error) => error,
+        };
+        cx.notify();
+    }
+
+    fn launch(&mut self, cx: &mut Context<Self>) {
+        if let Err(error) = self.validate(cx) {
+            self.message = error;
+            cx.notify();
+            return;
+        }
+        if let Err(error) = self.settings.save() {
+            self.log_event(format!("[Config] Save failed: {error}"));
+        }
+        let request = LaunchRequest {
+            client_exe: self.settings.client_exe_path.clone(),
+            host: self.settings.host.clone(),
+            port: self.settings.port,
+            accounts: self.settings.multibox_accounts(),
+            args: vec![format!("-LANGUAGEEXT={}", self.settings.language)],
+        };
+        self.message = match self.clients.launch(&request) {
+            Ok(ids) => format!("Launched {} client(s): {ids:?}", ids.len()),
+            Err(error) => error.to_string(),
+        };
+        self.running_clients = self.clients.running();
+        self.log_event(format!("[IPC] {}", self.message));
+        cx.notify();
+    }
+
+    fn stop_clients(&mut self, cx: &mut Context<Self>) {
+        self.message = match self.clients.stop_all() {
+            Ok(()) => "Sent stop to launched clients.".into(),
+            Err(error) => error.to_string(),
+        };
+        self.log_event(format!("[IPC] {}", self.message));
+        cx.notify();
+    }
+
+    fn toggle_local_server(&mut self, cx: &mut Context<Self>) {
+        if let Some(process) = &mut self.local_server {
+            process.request_stop();
+            self.stopping = true;
+            self.log_event("[Server] Stopping local server...");
+        } else {
+            match server::start_local(&self.settings) {
+                Ok(process) => {
+                    self.local_server = Some(process);
+                    self.message = "Starting local Rust server...".into();
+                    self.log_event("[Server] Started tera-server.exe");
+                }
+                Err(error) => {
+                    self.message = error.to_string();
+                    self.log_event(format!("[Server] Start failed: {error}"));
+                }
+            }
+        }
+        cx.notify();
     }
 
     fn browse(&mut self, cx: &mut Context<Self>) {
@@ -79,16 +261,18 @@ impl Launcher {
                 match result {
                     Ok(Some(paths)) => {
                         if let Some(client) = paths.into_iter().next() {
-                            match view.settings.set_client(client) {
+                            view.message = match view
+                                .settings
+                                .set_client(client)
+                                .and_then(|()| view.settings.save())
+                            {
                                 Ok(()) => {
-                                    view.message = "Client path saved.".into();
-                                    view.log_event(format!(
-                                        "[Config] Client set to {}",
-                                        view.settings.client_exe_path.display()
-                                    ));
+                                    let path = view.settings.client_exe_path.display();
+                                    view.log_event(format!("[Config] Client set to {path}"));
+                                    "Client path saved.".into()
                                 }
-                                Err(error) => view.message = error.to_string(),
-                            }
+                                Err(error) => error.to_string(),
+                            };
                         }
                     }
                     Ok(None) => {}
@@ -105,7 +289,7 @@ impl Launcher {
         let executor = cx.background_executor().clone();
         cx.spawn(async move |view, cx| {
             let (branch, commits) = executor
-                .spawn(async move { changelog::load_changelog(&root) })
+                .spawn(async move { changelog::load_git_log(&root, CHANGELOG_LIMIT) })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.branch = branch;
@@ -117,49 +301,57 @@ impl Launcher {
         .detach();
     }
 
+    fn apply_status(&mut self, status: std::io::Result<server::Status>) {
+        match status {
+            Ok(status) if !self.stopping => {
+                self.bridge_online = true;
+                self.players = status.players;
+                self.server_name = status.server;
+            }
+            _ => {
+                self.bridge_online = false;
+                self.players.clear();
+            }
+        }
+    }
+
     fn probe_now(&mut self, cx: &mut Context<Self>) {
         let host = self.settings.host.clone();
         let game_port = self.settings.port;
         let status_port = self.settings.status_port;
         let executor = cx.background_executor().clone();
         cx.spawn(async move |view, cx| {
-            let (tcp_ok, status) = executor
+            let (latency, status) = executor
                 .spawn(async move {
                     (
-                        server::probe_tcp(&host, game_port),
+                        probe::tcp_latency(&host, game_port, PROBE_TIMEOUT),
                         server::status(status_port),
                     )
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                view.game_online = tcp_ok;
-                match status {
-                    Ok(s) => {
-                        view.bridge_online = true;
-                        view.server_name = s.server;
-                        view.players = s.players;
-                    }
-                    Err(_) => {
-                        view.bridge_online = false;
-                        view.players.clear();
-                    }
-                }
-                view.message = format!(
-                    "Probe complete: Game :{} {} | GM Bridge :{} {}",
-                    game_port,
-                    if tcp_ok { "Online" } else { "Offline" },
-                    status_port,
-                    if view.bridge_online {
-                        "Online"
-                    } else {
-                        "Offline"
-                    }
-                );
+                view.game_latency = latency;
+                view.apply_status(status);
+                view.message = format!("Probe complete: {}", view.probe_summary());
                 view.log_event(format!("[Probe] {}", view.message));
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn probe_summary(&self) -> String {
+        format!(
+            "Game :{} {}  |  Status :{} {}",
+            self.settings.port,
+            probe::describe(self.game_latency),
+            self.settings.status_port,
+            if self.bridge_online {
+                "Online"
+            } else {
+                "Offline"
+            }
+        )
     }
 
     fn run_gm(&mut self, command: &'static str, cx: &mut Context<Self>) {
@@ -176,10 +368,7 @@ impl Launcher {
                 .spawn(async move { server::send_gm_command(port, &player, command) })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                let line = match reply {
-                    Ok(msg) => msg,
-                    Err(error) => format!("GM request failed: {error}"),
-                };
+                let line = reply.unwrap_or_else(|error| format!("GM request failed: {error}"));
                 view.message = line.clone();
                 view.gm_output.push(format!("  {line}"));
                 if view.gm_output.len() > 60 {
@@ -193,68 +382,57 @@ impl Launcher {
     }
 
     fn poll(&self, cx: &mut Context<Self>) {
-        let host = self.settings.host.clone();
-        let game_port = self.settings.port;
-        let status_port = self.settings.status_port;
-        let root = self.settings.root.clone();
         let executor = cx.background_executor().clone();
         cx.spawn(async move |view, cx| {
             loop {
-                let h = host.clone();
-                let log_root = root.clone();
-                let (tcp_ok, status, tail) = executor
+                let Ok((host, game_port, status_port, log)) = view.read_with(cx, |view, _| {
+                    let s = &view.settings;
+                    (
+                        s.host.clone(),
+                        s.port,
+                        s.status_port,
+                        s.root.join(server::SERVER_LOG),
+                    )
+                }) else {
+                    break;
+                };
+                let (latency, status, tail) = executor
                     .spawn(async move {
                         (
-                            server::probe_tcp(&h, game_port),
+                            probe::tcp_latency(&host, game_port, PROBE_TIMEOUT),
                             server::status(status_port),
-                            server::tail_log(&log_root, 18),
+                            tail_lines(&log, 18),
                         )
                     })
                     .await;
-                if view
-                    .update(cx, |view, cx| {
-                        view.clients = view.ipc.running();
-                        view.game_online = tcp_ok;
-                        view.server_log_tail = tail;
-                        if let Some(process) = &mut view.local_server {
-                            match process.exit_status() {
-                                Ok(Some(exit)) => {
-                                    view.local_server = None;
-                                    view.stopping = false;
-                                    let msg = if exit.success() {
-                                        "Local server stopped.".into()
-                                    } else {
-                                        format!(
-                                            "Server exited with {exit}. See data/rust_server.log."
-                                        )
-                                    };
-                                    view.message = msg.clone();
-                                    view.log_event(format!("[Server] {msg}"));
-                                }
-                                Ok(None) => {}
-                                Err(error) => view.message = error.to_string(),
+                let updated = view.update(cx, |view, cx| {
+                    view.running_clients = view.clients.running();
+                    view.game_latency = latency;
+                    view.server_log_tail = tail;
+                    if let Some(process) = &mut view.local_server {
+                        match process.exit_status() {
+                            Ok(Some(exit)) => {
+                                view.local_server = None;
+                                view.stopping = false;
+                                let msg = if exit.success() {
+                                    "Local server stopped.".into()
+                                } else {
+                                    format!(
+                                        "Server exited with {exit}. See {}.",
+                                        server::SERVER_LOG
+                                    )
+                                };
+                                view.message = msg.clone();
+                                view.log_event(format!("[Server] {msg}"));
                             }
+                            Ok(None) => {}
+                            Err(error) => view.message = error.to_string(),
                         }
-                        if view.stopping {
-                            view.bridge_online = false;
-                            view.players.clear();
-                        } else {
-                            match status {
-                                Ok(s) => {
-                                    view.bridge_online = true;
-                                    view.server_name = s.server;
-                                    view.players = s.players;
-                                }
-                                Err(_) => {
-                                    view.bridge_online = false;
-                                    view.players.clear();
-                                }
-                            }
-                        }
-                        cx.notify();
-                    })
-                    .is_err()
-                {
+                    }
+                    view.apply_status(status);
+                    cx.notify();
+                });
+                if updated.is_err() {
                     break;
                 }
                 executor.timer(Duration::from_secs(2)).await;
@@ -263,11 +441,12 @@ impl Launcher {
         .detach();
     }
 }
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = Settings::load()?;
-    let (branch, commits) = changelog::load_changelog(&settings.root);
-    let ipc = ipc::Broker::new()?;
+    let clients = ipc::Broker::new()?;
     Application::new().run(move |cx: &mut App| {
+        emu_launcher_ui::init(cx, tera_theme());
         let bounds = Bounds::centered(None, size(px(1060.), px(680.)), cx);
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
@@ -275,36 +454,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .detach();
+        let title = tera_brand().window_title;
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(900.), px(600.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(title.into()),
+                    ..Default::default()
+                }),
                 ..Default::default()
             },
-            move |_, cx| {
-                cx.new(move |cx| {
-                    let view = Launcher {
-                        settings,
-                        tab: Tab::News,
-                        ipc,
-                        message: String::new(),
-                        local_server: None,
-                        game_online: false,
-                        bridge_online: false,
-                        server_name: "TeraEmu-115.02".into(),
-                        players: Vec::new(),
-                        branch,
-                        commits,
-                        page: 0,
-                        gm_output: Vec::new(),
-                        ipc_logs: Vec::new(),
-                        server_log_tail: Vec::new(),
-                        stopping: false,
-                        clients: 0,
-                    };
-                    view.poll(cx);
-                    view
-                })
-            },
+            move |_, cx| cx.new(move |cx| Launcher::new(settings, clients, cx)),
         )
         .expect("open launcher window");
         cx.activate(true);

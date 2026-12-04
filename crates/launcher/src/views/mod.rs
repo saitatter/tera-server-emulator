@@ -1,277 +1,149 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
-mod components;
+use emu_launcher_ui::{components::*, shell};
 mod gm;
 mod logs;
 mod news;
-use components::*;
+
+/// The TERA emblem: a gold-framed crystal on a deep blue tile.
+fn emblem(t: &Theme) -> Div {
+    div()
+        .size(px(44.))
+        .flex_none()
+        .rounded(px(8.))
+        .bg(rgb(0x132238))
+        .border_1()
+        .border_color(rgb(0x1F4E75))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .size(px(20.))
+                .rounded(px(4.))
+                .bg(rgb(0x1A3A57))
+                .border_2()
+                .border_color(rgb(t.gold))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().size(px(7.)).rounded_full().bg(rgb(t.accent_hover))),
+        )
+}
+
 impl Launcher {
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let dot_color = if self.stopping {
-            WARN_AMBER
-        } else if self.game_online {
-            OK_GREEN
-        } else if self.local_server.is_some() {
-            WARN_AMBER
+    fn tab_button(
+        &self,
+        t: &Theme,
+        tab: Tab,
+        id: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        nav_tab(t, id, label, self.tab == tab).on_click(cx.listener(move |view, _, _, cx| {
+            view.tab = tab;
+            cx.notify();
+        }))
+    }
+
+    fn render_header(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let online = self.game_latency.is_some();
+        let dot = if self.stopping || (!online && self.local_server.is_some()) {
+            t.warn
+        } else if online {
+            t.ok
         } else {
-            ERR_RED
+            t.err
         };
-        let status_label = if self.stopping {
-            "Stopping local server...".into()
-        } else if self.game_online {
-            format!(
-                "{}:{} Online ({} online)",
-                self.settings.host,
-                self.settings.port,
-                self.players.len()
-            )
-        } else if self.local_server.is_some() {
-            format!("{}:{} Starting...", self.settings.host, self.settings.port)
+        let endpoint = format!("{}:{}", self.settings.host, self.settings.port);
+        let label = if self.stopping {
+            format!("{endpoint}  Stopping...")
+        } else if !online && self.local_server.is_some() {
+            format!("{endpoint}  Starting...")
         } else {
-            format!("{}:{} Offline", self.settings.host, self.settings.port)
+            format!("{endpoint}  {}", probe::describe(self.game_latency))
         };
         let client_ready = self.settings.client_exe_path.is_file();
-        let sub_status = format!(
-            "{} â€¢ IPC {}",
-            if client_ready {
-                "Client Ready"
-            } else {
-                "Client Not Set"
-            },
-            if self.clients > 0 {
-                format!("Active ({})", self.clients)
-            } else {
-                "Standby".into()
-            }
+        let ipc = if self.running_clients > 0 {
+            format!("IPC Active ({})", self.running_clients)
+        } else {
+            "IPC Standby".into()
+        };
+        let detail = div()
+            .id("client-badge")
+            .cursor_pointer()
+            .text_size(px(11.5))
+            .text_color(rgb(if client_ready { t.ok } else { t.warn }))
+            .child(format!(
+                "{}  \u{2022}  {ipc}",
+                if client_ready {
+                    "Client Ready"
+                } else {
+                    "Client Not Set \u{2014} click to browse"
+                }
+            ))
+            .on_click(cx.listener(|view, _, _, cx| view.browse(cx)));
+        let status = shell::header_status(
+            t,
+            "server-pill",
+            dot,
+            label,
+            cx.listener(|view, _, _, cx| view.probe_now(cx)),
+            detail,
         );
-
-        div()
-            .h(px(68.))
-            .px(px(18.))
-            .bg(rgb(BG_HEADER))
+        let tabs = div()
+            .h_full()
             .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                // Brand & Arborea Emblem
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(13.))
-                    .child(
-                        div()
-                            .w(px(40.))
-                            .h(px(40.))
-                            .rounded(px(8.))
-                            .bg(rgb(0x132238))
-                            .border_1()
-                            .border_color(rgb(0x1F4E75))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .w(px(18.))
-                                    .h(px(18.))
-                                    .rounded(px(4.))
-                                    .bg(rgb(0x1A3A57))
-                                    .border_2()
-                                    .border_color(rgb(GOLD))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        div()
-                                            .w(px(6.))
-                                            .h(px(6.))
-                                            .rounded_full()
-                                            .bg(rgb(ACCENT_HOVER)),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.))
-                            .child(
-                                div()
-                                    .text_size(px(19.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(TEXT_MAIN))
-                                    .child("TERA ONLINE"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(GOLD))
-                                    .child("OFFLINE SERVER EMULATOR â€¢ CUSTOM LAUNCHER"),
-                            ),
-                    ),
-            )
-            .child(
-                // Center Navigation Tabs
-                div()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .child(
-                        nav_tab("tab-news", "NEWS & SERVER", self.tab == Tab::News).on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.tab = Tab::News;
-                                cx.notify();
-                            }),
-                        ),
-                    )
-                    .child(
-                        nav_tab("tab-gm", "GM CONSOLE", self.tab == Tab::Gm).on_click(cx.listener(
-                            |view, _, _, cx| {
-                                view.tab = Tab::Gm;
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        nav_tab("tab-logs", "IPC & LOGS", self.tab == Tab::Logs).on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.tab = Tab::Logs;
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-            )
-            .child(
-                // Right Status Pill
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .px(px(11.))
-                            .py(px(4.))
-                            .rounded(px(5.))
-                            .bg(rgb(0x132336))
-                            .border_1()
-                            .border_color(rgb(0x1E3A54))
-                            .flex()
-                            .items_center()
-                            .gap(px(7.))
-                            .child(div().w(px(8.)).h(px(8.)).rounded_full().bg(rgb(dot_color)))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(TEXT_MAIN))
-                                    .child(status_label),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(TEXT_DIM))
-                            .child(sub_status),
-                    ),
-            )
+            .child(self.tab_button(t, Tab::News, "tab-news", "NEWS & SERVER", cx))
+            .child(self.tab_button(t, Tab::Gm, "tab-gm", "GM CONSOLE", cx))
+            .child(self.tab_button(t, Tab::Logs, "tab-logs", "IPC & LOGS", cx));
+        shell::header(t, &self.brand, emblem(t), tabs, status)
     }
 
-    fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let footer_text = if self.message.is_empty() {
-            "Config: data/launcher_config.json".into()
+    fn render_footer(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let config = settings::CONFIG_PATH;
+        let status = if self.message.is_empty() {
+            format!("Config: {config}")
         } else {
-            format!("Config: data/launcher_config.json  â€¢  {}", self.message)
+            format!("Config: {config}  \u{2022}  {}", self.message)
         };
-        let play_label = if self.settings.client_count > 1 {
-            format!("â–¶  PLAY TERA ({}x)", self.settings.client_count)
-        } else {
-            "â–¶  PLAY TERA".into()
+        let play_label = match self.settings.client_count {
+            0 | 1 => format!("\u{25B6}  {}", self.brand.play_label),
+            n => format!("\u{25B6}  {} ({n}x)", self.brand.play_label),
         };
-
-        div()
-            .px(px(16.))
-            .py(px(11.))
-            .bg(rgb(BG_HEADER))
-            .border_t_1()
-            .border_color(rgb(BORDER))
+        let actions = div()
             .flex()
             .items_center()
-            .justify_between()
+            .gap(px(8.))
             .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(rgb(TEXT_MUTED))
-                    .truncate()
-                    .child(footer_text),
+                button(t, "save-config", "Save Config")
+                    .on_click(cx.listener(|view, _, _, cx| view.save_config(cx))),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(
-                        secondary_btn("save-cfg", "Save Config").on_click(cx.listener(
-                            |view, _, _, cx| {
-                                view.message = match view.settings.save_all() {
-                                    Ok(()) => "Configuration saved.".into(),
-                                    Err(error) => error.to_string(),
-                                };
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        secondary_btn("stop-clients", "Stop Clients").on_click(cx.listener(
-                            |view, _, _, cx| {
-                                view.message = match view.ipc.stop_clients() {
-                                    Ok(()) => "Sent stop to launched clients.".into(),
-                                    Err(error) => error.to_string(),
-                                };
-                                view.log_event(format!("[IPC] {}", view.message));
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(play_btn("play-tera", play_label).on_click(cx.listener(
-                        |view, _, _, cx| {
-                            view.message = match view.ipc.launch_multibox(&view.settings) {
-                                Ok(ids) => format!("Launched {} client(s): {ids:?}", ids.len()),
-                                Err(error) => error.to_string(),
-                            };
-                            view.clients = view.ipc.running();
-                            view.log_event(format!("[IPC] {}", view.message));
-                            cx.notify();
-                        },
-                    ))),
+                button(t, "stop-clients", "Stop Clients")
+                    .on_click(cx.listener(|view, _, _, cx| view.stop_clients(cx))),
             )
+            .child(
+                play_button(t, "play", play_label)
+                    .on_click(cx.listener(|view, _, _, cx| view.launch(cx))),
+            );
+        shell::footer(t, status, actions)
     }
 }
+
 impl Render for Launcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .bg(rgb(BG_DARK))
-            .text_color(rgb(TEXT_MAIN))
-            .flex()
-            .flex_col()
-            .child(self.render_header(cx))
-            // 2px Arcane Cyan Accent Divider
-            .child(div().h(px(2.)).w_full().bg(rgb(ACCENT)))
-            // Main Tab Content
-            .child(
-                div()
-                    .flex_1()
-                    .p(px(14.))
-                    .overflow_hidden()
-                    .child(match self.tab {
-                        Tab::News => self.render_news_tab(cx).into_any_element(),
-                        Tab::Gm => self.render_gm_tab(cx).into_any_element(),
-                        Tab::Logs => self.render_logs_tab(cx).into_any_element(),
-                    }),
-            )
-            // Bottom Footer Bar
-            .child(self.render_footer(cx))
+        let t = *cx.theme();
+        let page = match self.tab {
+            Tab::News => self.render_news_tab(&t, cx).into_any_element(),
+            Tab::Gm => self.render_gm_tab(&t, cx).into_any_element(),
+            Tab::Logs => self.render_logs_tab(&t, cx).into_any_element(),
+        };
+        shell::window_root(&t)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
+            .child(self.render_header(&t, cx))
+            .child(shell::accent_rule(&t))
+            .child(shell::body().child(page))
+            .child(self.render_footer(&t, cx))
     }
 }

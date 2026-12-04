@@ -1,5 +1,14 @@
 # Session Handoff
 
+## Shared emu-launcher kit and editable launcher fields (2026-12-04)
+
+The user wants the TERA launcher to match the DarkBlood launcher's layout 1:1, with colors exposed as a per-game theme, and a shared Rust launcher named `emu-launcher` for both projects. The comparison found these differences. DarkBlood has a Patches & Hacks tab, a GM command catalog with parameter hints, pins and macros, an updater, release-scoped changelog with commit type badges, and a latency readout. The TERA inputs were read-only text.
+
+- New crates `emu-launcher-core` (configuration, changelog, probes, managed process, `Brand`, `ClientLauncher`) and `emu-launcher-ui` (`Theme`, components, `TextInput`, window shell) contain no TERA code. [Architecture](ARCHITECTURE.md#shared-launcher-kit)
+- `tera-launcher` now uses them. Host, port and account are editable. Port accepts digits only and saves on Save Config or Play. Client, client count and language apply immediately. The header pill shows the connect latency and reprobes on click. The client badge opens the executable picker. The changelog shows commit type badges, author and a scrollable page of 15 commits with an elided pager. The garbled bullet and play glyphs are fixed.
+- Workspace Clippy and tests passed and the release launcher was built. The debug `tera-launcher.exe` was locked by the running launcher. Desktop checks should cover typing, selection, paste and Tab in the inputs, Save Config, Play with the edited host and port, and the changelog scroll.
+- Next steps: add a server options tab built from the `TERA_*` switches, port the DarkBlood GM catalog, move the kit to its own repository pinned by tag, then build the DarkBlood adapter in Rust.
+
 ## Combat AI, mana and quest protocol follow-up (2026-12-04)
 
 - The world-content importer resolves the template or unambiguous territory AI override, then reads the default normal-mode attack tension. Compatible works use ordered probabilities, per-work cooldowns, range rates, simple combat-time and HP conditions, and full-circle target queries. Low-HP flee and active-move work 888 move away from the target. Templates without a compatible damaging work keep the general attack selection. Anger patterns, complex selectors and dungeon-event work still need reconstruction.

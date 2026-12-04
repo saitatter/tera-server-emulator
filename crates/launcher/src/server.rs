@@ -1,71 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::settings::Settings;
+use emu_launcher_core::process::ManagedProcess;
 use serde::Deserialize;
-use std::{
-    env,
-    fs::{self, File},
-    io,
-    os::windows::process::CommandExt,
-    process::{Child, Command, ExitStatus, Stdio},
-    time::Duration,
-};
+use std::{env, io, path::PathBuf, process::Command, time::Duration};
 
-use crate::CREATE_NO_WINDOW;
+pub const SERVER_LOG: &str = "data/rust_server.log";
 
-pub struct LocalServer(Child);
-
-impl LocalServer {
-    pub fn start(settings: &Settings) -> io::Result<Self> {
-        let exe = env::var_os("TERA_SERVER_EXE")
-            .map_or_else(
-                || env::current_exe().map(|exe| exe.with_file_name("tera-server.exe")),
-                |path| Ok(path.into()),
-            )?
-            .canonicalize()
-            .map_err(|e| {
-                io::Error::new(e.kind(), format!("Could not find tera-server.exe: {e}"))
-            })?;
-        let data = settings.root.join("data");
-        fs::create_dir_all(&data)?;
-        let output = File::options()
-            .create(true)
-            .append(true)
-            .open(data.join("rust_server.log"))?;
-        let mut command = Command::new(exe);
-        command
-            .current_dir(&settings.root)
-            .arg("--managed")
-            .env("TERA_PORT", settings.port.to_string())
-            .env("TERA_STATUS_PORT", settings.status_port.to_string())
-            .stdin(Stdio::piped())
-            .stdout(output.try_clone()?)
-            .stderr(output)
-            .creation_flags(CREATE_NO_WINDOW);
-        if env::var_os("TERA_DATACENTER_PATH").is_none()
-            && let Some(root) = settings
-                .client_exe_path
-                .parent()
-                .and_then(std::path::Path::parent)
-        {
-            let datacenter = settings
-                .root
-                .join(root)
-                .join("S1Game/S1Data/DataCenter_Final_EUR.dat");
-            if datacenter.is_file() {
-                command.env("TERA_DATACENTER_PATH", datacenter.canonicalize()?);
-            }
+pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
+    let exe = env::var_os("TERA_SERVER_EXE")
+        .map_or_else(
+            || env::current_exe().map(|exe| exe.with_file_name("tera-server.exe")),
+            |path| Ok(PathBuf::from(path)),
+        )?
+        .canonicalize()
+        .map_err(|e| io::Error::new(e.kind(), format!("Could not find tera-server.exe: {e}")))?;
+    let mut command = Command::new(exe);
+    command
+        .current_dir(&settings.root)
+        .arg("--managed")
+        .env("TERA_PORT", settings.port.to_string())
+        .env("TERA_STATUS_PORT", settings.status_port.to_string());
+    if env::var_os("TERA_DATACENTER_PATH").is_none()
+        && let Some(client_root) = settings
+            .client_exe_path
+            .parent()
+            .and_then(std::path::Path::parent)
+    {
+        let datacenter = settings
+            .root
+            .join(client_root)
+            .join("S1Game/S1Data/DataCenter_Final_EUR.dat");
+        if datacenter.is_file() {
+            command.env("TERA_DATACENTER_PATH", datacenter.canonicalize()?);
         }
-        let child = command.spawn()?;
-        Ok(Self(child))
     }
-
-    pub fn stop(&mut self) {
-        drop(self.0.stdin.take());
-    }
-
-    pub fn exit_status(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.0.try_wait()
-    }
+    ManagedProcess::spawn(command, &settings.root.join(SERVER_LOG))
 }
 
 #[derive(Clone, Deserialize)]
@@ -86,12 +55,16 @@ struct GmReply {
     message: String,
 }
 
-pub fn status(port: u16) -> io::Result<Status> {
+fn http(timeout: Duration) -> reqwest::Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(2))
+        .timeout(timeout)
         .build()
+}
+
+pub fn status(port: u16) -> io::Result<Status> {
+    http(Duration::from_secs(2))
         .and_then(|client| {
             client
                 .get(format!("http://127.0.0.1:{port}/api/status"))
@@ -103,11 +76,7 @@ pub fn status(port: u16) -> io::Result<Status> {
 }
 
 pub fn send_gm_command(port: u16, player: &str, command: &str) -> io::Result<String> {
-    let reply: GmReply = reqwest::blocking::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(3))
-        .build()
+    let reply: GmReply = http(Duration::from_secs(3))
         .and_then(|client| {
             client
                 .post(format!("http://127.0.0.1:{port}/api/gm/command"))
@@ -117,23 +86,4 @@ pub fn send_gm_command(port: u16, player: &str, command: &str) -> io::Result<Str
         })
         .map_err(io::Error::other)?;
     Ok(reply.message)
-}
-
-pub fn tail_log(root: &std::path::Path, max_lines: usize) -> Vec<String> {
-    let Ok(text) = fs::read_to_string(root.join("data/rust_server.log")) else {
-        return Vec::new();
-    };
-    let lines: Vec<String> = text.lines().map(ToOwned::to_owned).collect();
-    let start = lines.len().saturating_sub(max_lines);
-    lines[start..].to_vec()
-}
-
-pub fn probe_tcp(host: &str, port: u16) -> bool {
-    use std::net::{TcpStream, ToSocketAddrs};
-    let Ok(mut addrs) = (host, port).to_socket_addrs() else {
-        return false;
-    };
-    addrs
-        .next()
-        .is_some_and(|addr| TcpStream::connect_timeout(&addr, Duration::from_millis(600)).is_ok())
 }

@@ -1,0 +1,11 @@
+[package]
+name = "emu-launcher-core"
+description = "Game-independent launcher services: configuration, changelog, probes and managed processes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

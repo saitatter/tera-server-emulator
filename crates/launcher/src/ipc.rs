@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::settings::Settings;
+use emu_launcher_core::{ClientLauncher, LaunchRequest};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -45,7 +45,7 @@ fn utf16(value: &str) -> Vec<u8> {
     value.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
 
-fn server_list(settings: &Settings) -> Vec<u8> {
+fn server_list(host: &str, port: u16) -> Vec<u8> {
     let mut entry = Vec::new();
     fixed(&mut entry, 1, 2800);
     for (field, value) in [
@@ -57,17 +57,13 @@ fn server_list(settings: &Settings) -> Vec<u8> {
     ] {
         bytes(&mut entry, field, &utf16(value));
     }
-    let ip = settings
-        .host
-        .parse::<Ipv4Addr>()
-        .map(u32::from)
-        .unwrap_or_default();
+    let ip = host.parse::<Ipv4Addr>().map(u32::from).unwrap_or_default();
     fixed(&mut entry, 7, ip);
-    fixed(&mut entry, 8, settings.port.into());
+    fixed(&mut entry, 8, port.into());
     fixed(&mut entry, 9, 1);
     bytes(&mut entry, 10, &[]);
-    if ip == 0 && !settings.host.is_empty() {
-        bytes(&mut entry, 11, &utf16(&settings.host));
+    if ip == 0 && !host.is_empty() {
+        bytes(&mut entry, 11, &utf16(host));
     }
     let mut result = Vec::new();
     bytes(&mut result, 1, &entry);
@@ -162,50 +158,46 @@ impl Broker {
             Ok(Self(hwnd))
         }
     }
+}
 
-    pub fn launch_multibox(&self, settings: &Settings) -> io::Result<Vec<u32>> {
-        let count = settings.client_count.clamp(1, 4);
-        let mut ids = Vec::with_capacity(count);
-        for index in 0..count {
-            let account = if index == 0 {
-                settings.account.clone()
-            } else {
-                format!("{}{}", settings.account, index + 1)
-            };
-            ids.push(self.launch_with_account(settings, account)?);
+impl ClientLauncher for Broker {
+    fn launch(&mut self, request: &LaunchRequest) -> io::Result<Vec<u32>> {
+        let exe = request.client_exe.canonicalize()?;
+        let directory = exe
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Invalid client path"))?;
+        let servers = server_list(&request.host, request.port);
+        let mut ids = Vec::with_capacity(request.accounts.len());
+        for account in &request.accounts {
+            let process = Command::new(&exe)
+                .current_dir(directory)
+                .args(&request.args)
+                .spawn()?;
+            let id = process.id();
+            CLIENTS.with_borrow_mut(|clients| {
+                clients.retain(|_, c| matches!(c.process.try_wait(), Ok(None)));
+                clients.insert(
+                    id,
+                    Client {
+                        process,
+                        account: account.clone(),
+                        servers: servers.clone(),
+                    },
+                );
+            });
+            ids.push(id);
         }
         Ok(ids)
     }
 
-    pub fn launch_with_account(&self, settings: &Settings, account: String) -> io::Result<u32> {
-        let exe = settings.client_exe_path.canonicalize()?;
-        let process = Command::new(&exe)
-            .current_dir(exe.parent().unwrap())
-            .arg(format!("-LANGUAGEEXT={}", settings.language))
-            .spawn()?;
-        let id = process.id();
-        CLIENTS.with_borrow_mut(|clients| {
-            clients.retain(|_, c| matches!(c.process.try_wait(), Ok(None)));
-            clients.insert(
-                id,
-                Client {
-                    process,
-                    account,
-                    servers: server_list(settings),
-                },
-            );
-        });
-        Ok(id)
-    }
-
-    pub fn running(&self) -> usize {
+    fn running(&mut self) -> usize {
         CLIENTS.with_borrow_mut(|clients| {
             clients.retain(|_, client| !matches!(client.process.try_wait(), Ok(Some(_))));
             clients.len()
         })
     }
 
-    pub fn stop_clients(&self) -> io::Result<()> {
+    fn stop_all(&mut self) -> io::Result<()> {
         CLIENTS.with_borrow_mut(|clients| {
             let mut last_error = None;
             for client in clients.values_mut() {

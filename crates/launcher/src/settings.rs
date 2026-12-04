@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use serde::Deserialize;
+use emu_launcher_core::config::JsonConfig;
+use serde::{Deserialize, Serialize};
 use std::{
-    env, fs, io,
+    env, io,
     path::{Path, PathBuf},
 };
 
-#[derive(Deserialize)]
+pub const CONFIG_PATH: &str = "data/launcher_config.json";
+
+#[derive(Deserialize, Serialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct Settings {
     pub client_exe_path: PathBuf,
@@ -41,13 +44,11 @@ impl Settings {
         let root = cwd
             .ancestors()
             .find(|p| p.join("crates/launcher/Cargo.toml").is_file())
-            .unwrap_or(&cwd);
-        let mut settings: Self = match fs::read(root.join("data/launcher_config.json")) {
-            Ok(raw) => serde_json::from_slice(&raw)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Self::default(),
-            Err(e) => return Err(e),
-        };
-        settings.root = root.to_path_buf();
+            .unwrap_or(&cwd)
+            .to_path_buf();
+        let mut settings: Self = JsonConfig::new(root.join(CONFIG_PATH)).load()?;
+        settings.root = root;
+        settings.status_port = 7802;
         if let Ok(value) = env::var("TERA_STATUS_PORT") {
             settings.status_port = value.parse().ok().filter(|&p| p != 0).ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "Invalid TERA_STATUS_PORT")
@@ -85,43 +86,21 @@ impl Settings {
         }
         settings.client_count = settings.client_count.clamp(1, 4);
         if settings.client_exe_path.is_relative() {
-            settings.client_exe_path = root.join(settings.client_exe_path);
+            settings.client_exe_path = settings.root.join(&settings.client_exe_path);
         }
         Ok(settings)
     }
 
-    pub fn set_client_count(&mut self, count: usize) -> io::Result<()> {
-        self.client_count = count.clamp(1, 4);
-        self.save_field("ClientCount", serde_json::to_value(self.client_count)?)
+    fn config(&self) -> JsonConfig {
+        JsonConfig::new(self.root.join(CONFIG_PATH))
     }
 
-    pub fn set_language(&mut self, language: &str) -> io::Result<()> {
-        self.language = language.to_string();
-        self.save_field("Language", serde_json::to_value(&self.language)?)
-    }
-
-    pub fn save_all(&self) -> io::Result<()> {
-        self.save_field(
-            "ClientExePath",
-            serde_json::to_value(&self.client_exe_path)?,
-        )?;
-        self.save_field("Host", serde_json::to_value(&self.host)?)?;
-        self.save_field("Port", serde_json::to_value(self.port)?)?;
-        self.save_field("Language", serde_json::to_value(&self.language)?)?;
-        self.save_field("Account", serde_json::to_value(&self.account)?)?;
-        self.save_field("ClientCount", serde_json::to_value(self.client_count)?)
+    pub fn save(&self) -> io::Result<()> {
+        self.config().save(self)
     }
 
     pub fn multibox_accounts(&self) -> Vec<String> {
-        (0..self.client_count.clamp(1, 4))
-            .map(|i| {
-                if i == 0 {
-                    self.account.clone()
-                } else {
-                    format!("{}{}", self.account, i + 1)
-                }
-            })
-            .collect()
+        emu_launcher_core::multibox_accounts(&self.account, self.client_count.clamp(1, 4))
     }
 
     pub fn set_client(&mut self, client: PathBuf) -> io::Result<()> {
@@ -136,30 +115,7 @@ impl Settings {
                 "Select a Windows executable",
             ));
         }
-        self.save_field("ClientExePath", serde_json::to_value(&client)?)?;
         self.client_exe_path = client;
-        Ok(())
-    }
-
-    fn save_field(&self, key: &str, value: serde_json::Value) -> io::Result<()> {
-        let data = self.root.join("data");
-        fs::create_dir_all(&data)?;
-        let path = data.join("launcher_config.json");
-        let mut config: serde_json::Value = match fs::read(&path) {
-            Ok(raw) => serde_json::from_slice(&raw)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => serde_json::json!({}),
-            Err(e) => return Err(e),
-        };
-        let fields = config.as_object_mut().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Launcher settings must be a JSON object",
-            )
-        })?;
-        fields.insert(key.into(), value);
-        let temporary = path.with_extension("tmp");
-        fs::write(&temporary, serde_json::to_vec_pretty(&config)?)?;
-        fs::rename(temporary, path)?;
         Ok(())
     }
 }

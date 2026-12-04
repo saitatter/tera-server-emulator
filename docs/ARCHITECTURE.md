@@ -14,11 +14,20 @@
 | `persistence.rs` | Shared database handle and blocking SQLite access used by async handlers. |
 | `npcs/` | Spawn visibility and quest phases, perception, movement, timed attacks, and passive debugging overrides. The registry owns actors and loot by world space. NPC replication checks each session's tracked actors. |
 
-Starter equipment and potions use the built-in loadout and per-character SQLite seed markers. The catalog's NPC population is independent of onboarding. In the launcher, `changelog.rs` owns Git history lookup and `server.rs` owns local server management and probes.
+Starter equipment and potions use the built-in loadout and per-character SQLite seed markers. The catalog's NPC population is independent of onboarding. In the launcher, `server.rs` owns the TERA server command line and the status and GM endpoints, and `ipc.rs` owns the client `WM_COPYDATA` broker.
 
 ### Implemented workspace
 
 The Cargo workspace under `crates/` has separate crates for transport crypto, generated protocol types, SQLite persistence, the DataCenter image, the game server, the HTTP portal and the GPUI launcher. The launcher owns the hidden Win32 message window on the GPUI thread and associates IPC replies with the client PID. Cargo generates protocol code into its build directory using the tracked opcode TSV and schemas.
+
+### Shared launcher kit
+
+`emu-launcher-core` and `emu-launcher-ui` contain nothing specific to TERA, so other emulator launchers can use them. They are planned to move to a separate `emu-launcher` repository, which game repositories will consume as a Git dependency pinned to a tag.
+
+- `emu-launcher-core` has no GUI. It provides the JSON configuration store with atomic, field-preserving writes, Conventional Commit changelog parsing from Git, TCP latency probes, the managed server process with log tail, multibox account names, and the `Brand` and `ClientLauncher` contracts a game implements.
+- `emu-launcher-ui` provides a `Theme` of color tokens, installed as a GPUI global, along with styled components, a single-line `TextInput` with selection, clipboard and IME support, and the window shell made of header, accent rule, body and play bar. A game changes its look by overriding `Theme` fields only.
+
+`tera-launcher` supplies the TERA theme, brand, emblem and pages, and implements `ClientLauncher` with the `WM_COPYDATA` broker.
 
 The Rust world visit owns an exclusive character reservation. Acknowledging topology registers its presence in a localhost-only status endpoint. The visit releases the reservation and saves position on lobby return, socket disconnect or managed shutdown. The launcher closes its child process's stdin pipe to request shutdown and polls the status endpoint independently of the visible window.
 
@@ -124,7 +133,7 @@ Set `TERA_TRACE_WORK_TRAVEL=1` before starting the Rust server to emit a `[WorkT
 tera-server-emulator/
 ├── assets/game/              # Curated gameplay tables (TSV) embedded by tera-assets
 ├── assets/protocol/          # GF 115.02 opcode map
-├── crates/                   # assets, codegen, crypto, database, datacenter, launcher, portal, profile, protocol, server
+├── crates/                   # assets, codegen, crypto, database, datacenter, emu-launcher-core, emu-launcher-ui, launcher, portal, profile, protocol, server
 ├── schemas/                  # Packet schemas compiled into tera-protocol
 ├── docs/                     # SESSION_HANDOFF, STATUS, PROTOCOL, ARCHITECTURE
 ├── AGENTS.md                 # Agent collaboration, evidence discipline, and semantic commit rules

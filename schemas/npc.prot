@@ -64,6 +64,13 @@ packet S_DESPAWN_NPC {
     uint32 Unk = 0;
 }
 
+# Historical serializer: NPC id and the AI event (4 entering caution, the `!` over its head;
+# 2 combat aggro target change; 5 taunt or forced aggro).
+packet S_NPC_AI_EVENT {
+    uint64 GameId;
+    int32 Event;
+}
+
 packet S_NPC_STATUS {
     uint64 GameId;
     bool Enraged = false;

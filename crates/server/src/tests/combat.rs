@@ -512,6 +512,8 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
         (caution.GameId, caution.Target != 0, caution.Status),
         (wolf.GameId, true, 1)
     );
+    let event = client.receive::<S_NPC_AI_EVENT>().await;
+    assert_eq!((event.GameId, event.Event), (wolf.GameId, 4));
 
     // A later tick enters the combat state, marks aggro, attacks, and kills the player.
     let combat = client.receive::<S_NPC_STATUS>().await;
@@ -1426,6 +1428,8 @@ async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_
         (alert.GameId, alert.Target, alert.Status),
         (mob.GameId, online::game_id(1), 1)
     );
+    let event = client.receive::<S_NPC_AI_EVENT>().await;
+    assert_eq!((event.GameId, event.Event), (mob.GameId, 4));
 
     // Axe Block (C_PRESS_SKILL 20100, hit_on_release=false) deals ZERO damage on press and release.
     client

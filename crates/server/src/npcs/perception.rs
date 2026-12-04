@@ -3,7 +3,12 @@
 use super::{NpcStatus, Online, SpawnedNpc, debug_passive, dist_sq_3d, heading_toward};
 use crate::online::Player;
 use std::{collections::HashMap, time::Instant};
-use tera_protocol::{packets::S_NPC_TARGET_USER, wire::Packet};
+use tera_protocol::{
+    packets::{S_NPC_AI_EVENT, S_NPC_TARGET_USER},
+    wire::Packet,
+};
+
+const NPC_AI_EVENT_CAUTION: i32 = 4;
 
 /// Nearest living player within `radius_sq` that shares the NPC's world space and sees it.
 /// `candidates` are the player IDs and positions in the NPC's zone, in player ID order, so ties
@@ -98,9 +103,21 @@ impl SpawnedNpc {
                     let heading = heading_toward(self.xyz, [spot.x, spot.y, spot.z]);
                     let heading_delta = i32::from(heading.wrapping_sub(self.heading)).abs();
                     if self.alert_target != Some(spot.id) || heading_delta > 512 {
+                        let entered = self.alert_target != Some(spot.id);
                         self.alert_target = Some(spot.id);
                         self.turn(online, heading);
                         self.broadcast_status(online, NpcStatus::Caution, spot.game_id());
+                        // The historical caution state announces itself with AI event 4,
+                        // which the client draws as the `!` over the NPC.
+                        if entered
+                            && let Ok(frame) = (S_NPC_AI_EVENT {
+                                GameId: self.game_id,
+                                Event: NPC_AI_EVENT_CAUTION,
+                            })
+                            .encode()
+                        {
+                            self.broadcast(online, &frame);
+                        }
                     }
                 }
                 _ => {

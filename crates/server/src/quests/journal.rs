@@ -110,36 +110,8 @@ fn snapshot(
                 ..Default::default()
             });
         }
-        if row.step != 0 && task.kind() == 3 {
-            let mut best: Option<(bool, f32, tera_datacenter::QuestPosition)> = None;
-            for work_id in task.work_object_ids() {
-                if let Some(work) = catalog.work_object(work_id) {
-                    for &pos in &work.locations {
-                        let same_zone = pos.zone_id == zone;
-                        let dist = (pos.x - origin[0]).powi(2) + (pos.y - origin[1]).powi(2);
-                        let better = match best {
-                            None => true,
-                            Some((best_same, best_dist, _)) => {
-                                (same_zone && !best_same)
-                                    || (same_zone == best_same && dist < best_dist)
-                            }
-                        };
-                        if better {
-                            best = Some((same_zone, dist, pos));
-                        }
-                    }
-                }
-            }
-            if let Some((_, _, pos)) = best {
-                dialogs.push(QuestDialogEntry {
-                    X: pos.x,
-                    Y: pos.y,
-                    Z: pos.z,
-                    Zone: pos.zone_id,
-                    ..Default::default()
-                });
-            }
-        }
+        // Work object tasks carry no dialog entry: the historical server lists only the
+        // task's NPC targets, and the client marks the task's objects from its own quest data.
         quests.push(QuestInfoEntry {
             Dialogs: dialogs,
             Id: row.id,

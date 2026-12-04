@@ -327,7 +327,15 @@ pub async fn dispatch(
             }
             .encode()?,
         ];
-        frames.extend(skills(db, catalog, visit).await?);
+        frames.extend(skills(db.clone(), catalog.clone(), visit).await?);
+        // Condition tasks waiting for this skill complete when it is learned.
+        let learned = request.Id & 0x0FFF_FFFF;
+        frames.extend(
+            crate::quests::credit_objectives(db, catalog, visit, move |_, task| {
+                task.learned_skill_credits(learned)
+            })
+            .await?,
+        );
         return Ok(frames);
     }
     if code == opcode::C_TOGGLE_TASK_INFO_WINDOW {

@@ -219,7 +219,14 @@ async fn use_configured_item(
             .encode()?,
         );
     }
-    frames.extend(inventory::initial(db, catalog, visit).await?);
+    frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    // Condition tasks count uses of this item after its normal effect.
+    frames.extend(
+        crate::quests::credit_objectives(db, catalog, visit, move |_, task| {
+            task.condition_item_credits(item)
+        })
+        .await?,
+    );
     Ok(Some(frames))
 }
 

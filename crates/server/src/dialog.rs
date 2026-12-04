@@ -977,6 +977,16 @@ async fn complete_quest(
     let gained_exp = reward.exp.max(0);
     let money_reward = reward.money.max(0);
     let previous_level = visit.character().Level;
+    // A repeatable quest pays its reward and restarts at its first task.
+    let repeat = quest
+        .repeat_limit()
+        .zip(quest.first_task().and_then(|task| {
+            Some(QuestStart {
+                id: quest_id,
+                step: task.id,
+                target_count: task.target_count()?,
+            })
+        }));
     let (completed, retry_delivery, progression) = with_database(db.clone(), move |db| {
         let current = db
             .progression(owner)
@@ -1015,6 +1025,17 @@ async fn complete_quest(
             })
             .collect();
         let progression = calculate_progression(current, gained_exp, money_reward, class);
+        if let Some((limit, restart)) = repeat {
+            let effects = QuestEffects {
+                items,
+                progression: Some(progression),
+                ..Default::default()
+            };
+            let completed = db
+                .repeat_quest_at_step(owner, quest_id, row.step, &effects, restart, limit)
+                .map_err(io::Error::other)?;
+            return Ok((completed, delivering, progression));
+        }
         let completed = db
             .complete_quest_at_step(
                 owner,
@@ -1147,7 +1168,9 @@ async fn credit_contact_objectives(
             };
             let credits = match task.kind() {
                 1 | 4 | 7 => task.contact_credits(contact),
-                tera_datacenter::HUNT_DELIVER => task.delivery_credits(contact, row.progress),
+                tera_datacenter::HUNT_DELIVER | tera_datacenter::GATHER_DELIVER => {
+                    task.delivery_credits(contact, row.progress)
+                }
                 _ => continue,
             };
             if credits.is_empty() {

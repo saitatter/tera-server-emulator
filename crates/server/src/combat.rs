@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::quests::effects::task_item_changes;
-
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
@@ -8,7 +6,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tera_database::{CharacterProgression, QuestEffects, QuestItemChange};
 use tera_datacenter::{QuestNpc, RuntimeCatalog, SkillAnimSeq};
 use tera_protocol::{
     opcode,
@@ -1762,135 +1759,26 @@ async fn credit_kill_objectives(
     visit: &mut Visit,
     killed: QuestNpc,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let owner = visit.character().Id;
-    let class = visit.character().Class;
-    let rules = catalog.clone();
-    let (changed, inventory_changed, gained_exp, progression) =
-        with_database(db.clone(), move |store| {
-            let rows = store.quest_journal(owner).map_err(io::Error::other)?;
-            let mut changed = Vec::new();
-            let mut inventory_changed = false;
-            let mut gained_exp = 0i64;
-            let mut progression: Option<CharacterProgression> = None;
-            for row in rows
-                .into_iter()
-                .filter(|row| !row.completed && row.step > 0)
-            {
-                let Some(quest) = rules.quest(row.id) else {
-                    continue;
-                };
-                let Some(task) = quest.task(row.step) else {
-                    continue;
-                };
-                // Hunt-and-deliver kills grant their quest item with the monster's chance.
-                let credits: Vec<_> = task
-                    .kill_credits(killed)
-                    .into_iter()
-                    .filter(|&(index, _)| {
-                        // The GF DataCenter strips `수여확률`; the curated table restores it.
-                        let percent = task.kill_credit_percent(index, killed).min(
-                            tera_assets::hunt_credit_percent(
-                                row.id,
-                                task.id,
-                                index,
-                                killed.hunting_zone_id,
-                                killed.template_id,
-                            ),
-                        );
-                        percent >= 100 || getrandom::u32().map_or(true, |roll| roll % 100 < percent)
-                    })
-                    .collect();
-                if credits.is_empty() {
-                    continue;
-                }
-                let next_task = task
-                    .next_id
-                    .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
-                let step_reward = next_task.and_then(|_| quest.reward(task.reward_group));
-                let mut items = task_item_changes(task);
-                if let Some(reward) = step_reward {
-                    items.extend(
-                        reward
-                            .items
-                            .iter()
-                            .filter(|item| {
-                                item.character_class
-                                    .is_none_or(|required| required == class)
-                            })
-                            .filter_map(|item| {
-                                Some(QuestItemChange {
-                                    item: item.item_id,
-                                    amount: i32::try_from(item.amount).ok()?,
-                                    restore_missing: false,
-                                })
-                            }),
-                    );
-                }
-                let (next_step, next_count) = next_task
-                    .map(|next| (next.id, next.target_count().unwrap_or(0)))
-                    .unwrap_or((0, 0));
-                let progression_effect = if let Some(reward) = step_reward
-                    && (reward.exp > 0 || reward.money > 0)
-                {
-                    let current = store
-                        .progression(owner)
-                        .map_err(io::Error::other)?
-                        .ok_or_else(|| {
-                            io::Error::new(io::ErrorKind::NotFound, "character progression missing")
-                        })?;
-                    Some(crate::progression::calculate_progression(
-                        current,
-                        reward.exp,
-                        reward.money,
-                        class,
-                    ))
-                } else {
-                    None
-                };
-                let transition = tera_database::QuestTransition {
-                    next_step,
-                    next_target_count: next_count,
-                    complete: false,
-                    effects: QuestEffects {
-                        items,
-                        progression: progression_effect,
-                        ..Default::default()
-                    },
-                };
-                if let Some(saved) = store
-                    .record_objectives(owner, row.id, task.id, &credits, &transition)
-                    .map_err(io::Error::other)?
-                {
-                    changed.push(row.id);
-                    let advanced = saved.step != task.id;
-                    inventory_changed |= advanced && !transition.effects.items.is_empty();
-                    if advanced && let Some(reward) = step_reward {
-                        gained_exp = gained_exp.saturating_add(reward.exp.max(0));
-                        if reward.exp > 0 || reward.money > 0 {
-                            progression = store.progression(owner).map_err(io::Error::other)?;
-                        }
-                    }
-                }
-            }
-            Ok((changed, inventory_changed, gained_exp, progression))
-        })
-        .await?;
-
-    let mut frames = Vec::new();
-    if let Some(progression) = progression {
-        frames.extend(visit.apply_progression(progression, gained_exp)?);
-    }
-    if inventory_changed {
-        frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-    }
-    if !changed.is_empty() {
-        frames.extend(
-            journal::refresh_with_updates(db.clone(), catalog.clone(), visit, changed).await?,
-        );
-        frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
-        frames.extend(crate::work_objects::sync(db, catalog, visit).await?);
-    }
-    Ok(frames)
+    crate::quests::credit_objectives(db, catalog, visit, move |quest_id, task| {
+        // Hunt kills grant their quest item with the monster's chance. The GF DataCenter strips
+        // `수여확률`; the curated table restores it.
+        task.kill_credits(killed)
+            .into_iter()
+            .filter(|&(index, _)| {
+                let percent =
+                    task.kill_credit_percent(index, killed)
+                        .min(tera_assets::hunt_credit_percent(
+                            quest_id,
+                            task.id,
+                            index,
+                            killed.hunting_zone_id,
+                            killed.template_id,
+                        ));
+                percent >= 100 || getrandom::u32().map_or(true, |roll| roll % 100 < percent)
+            })
+            .collect()
+    })
+    .await
 }
 
 fn dist_sq(a: [f32; 3], b: [f32; 3]) -> f32 {

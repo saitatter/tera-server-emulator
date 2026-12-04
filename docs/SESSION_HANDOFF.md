@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Quest kinds in progress: repeat, gather-deliver, condition, given-item visit, branch (2026-12-04)
+
+Work in progress; the local catalog was NOT regenerated with these changes, and none of them has been tested on the desktop.
+
+- Done (code, workspace Clippy and 89 tests pass): repeatable hunts `반복Task` (kind 12, restart after each turn-in; the new `quest_repeat_counts` table enforces finite limits), gather-and-deliver `채집Task` (kind 13), condition tasks using an item (14) or learning a skill (15), and `찔러준아이템전달Task` as an NPC visit. `quests::credit_objectives` is now the shared credit path for kills, item use and skill learning. `assets/game/quest/hunt_credit.tsv` also covers repeatable hunts (1,090 rows).
+- Pending: branch tasks `분기Task` (kind 16). The extractor and cache support converging branches only, but the server does not handle them yet. Automatic branches must be picked with `automatic_branch` on contact in `credit_contact_objectives`. Manual branches need a `Choice::Branch` dialog button per option in `build_choices`. **Do not regenerate the catalog before this is done**: branched quests would otherwise become offerable and get stuck.
+- Then: regenerate the catalog, add tests for each new kind, desktop checks, and the rest of `docs/REFERENCE_AUDIT.md` (combat: revive cancel, reaction positions, abnormality tooltips; inventory: dismantle, warehouse sort/move, pocket expansion, presets, bind, combine, repair).
+
 ## Reference audit: lock-on, merchant basket, kill counts and hunt-and-deliver quests (2026-12-04)
 
 The user asked to align inventory, questing and combat with the historical server. The findings and the remaining gaps are in [Reference audit](REFERENCE_AUDIT.md).

@@ -339,6 +339,70 @@ impl Store {
         Ok(true)
     }
 
+    /// Pays one turn-in of a repeatable quest at `step` and restarts it at `restart`. A
+    /// `limit` above zero caps the turn-ins; the last allowed one completes the quest.
+    pub fn repeat_quest_at_step(
+        &mut self,
+        owner: i32,
+        quest: i32,
+        step: i32,
+        effects: &QuestEffects,
+        restart: QuestStart,
+        limit: u32,
+    ) -> Result<bool> {
+        if step < 0 || restart.step <= 0 || restart.target_count < 0 || restart.id != quest {
+            return Ok(false);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let repeats: u32 = tx
+            .query_row(
+                "SELECT repeats FROM quest_repeat_counts WHERE character_id=?1 AND quest_id=?2",
+                params![owner, quest],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        if limit > 0 && repeats >= limit {
+            return Ok(false);
+        }
+        let last = limit > 0 && repeats + 1 >= limit;
+        let updated = if last {
+            tx.execute(
+                "UPDATE character_quests SET step=0,completed=1
+                 WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0",
+                params![owner, quest, step],
+            )?
+        } else {
+            tx.execute(
+                "UPDATE character_quests SET step=?4,progress=0,target_count=?5
+                 WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0",
+                params![owner, quest, step, restart.step, restart.target_count],
+            )?
+        };
+        if updated != 1 || !apply_effects(&tx, owner, effects)? {
+            return Ok(false);
+        }
+        tx.execute(
+            "DELETE FROM quest_objective_progress WHERE character_id=?1 AND quest_id=?2",
+            params![owner, quest],
+        )?;
+        tx.execute(
+            "INSERT INTO quest_repeat_counts (character_id,quest_id,repeats) VALUES (?1,?2,1)
+             ON CONFLICT(character_id,quest_id) DO UPDATE SET repeats=repeats+1",
+            params![owner, quest],
+        )?;
+        tx.execute(
+            "INSERT INTO quest_completion_times (character_id,quest_id,completion_time)
+             VALUES (?1,?2,unixepoch())
+             ON CONFLICT(character_id,quest_id) DO UPDATE SET completion_time=unixepoch()",
+            params![owner, quest],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn quest_completion_times(&self, owner: i32) -> Result<Vec<(i32, i64)>> {
         let mut query = self.connection.prepare_cached(
             "SELECT quest_id,completion_time FROM quest_completion_times

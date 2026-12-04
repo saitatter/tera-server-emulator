@@ -135,6 +135,12 @@ CREATE TABLE IF NOT EXISTS quest_completion_times (
     completion_time INTEGER NOT NULL,
     PRIMARY KEY (character_id, quest_id)
 );
+CREATE TABLE IF NOT EXISTS quest_repeat_counts (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    repeats INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
 CREATE TABLE IF NOT EXISTS character_parcels (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     character_id INTEGER NOT NULL,

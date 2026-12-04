@@ -142,9 +142,11 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     Ok(tables)
 }
 
-/// Quest item chances of hunt-and-deliver tasks (`사냥전달Task`). Each `아이템작성` row of a task
-/// is one objective; its monsters grant the item with `수여확률` percent. Only chances below
-/// 100 are listed, so an absent row means every kill counts.
+/// Quest item chances of hunt-and-deliver tasks (`사냥전달Task`) and repeatable hunts
+/// (`반복Task`). Each `아이템작성` row of a hunt-and-deliver task is one objective; a repeatable
+/// hunt has one objective with its monsters directly under `몬스터지정`. Monsters grant the
+/// item with `수여확률` percent. Only chances below 100 are listed, so an absent row means
+/// every kill counts.
 fn hunt_credit(directory: &Path) -> io::Result<Table> {
     let quests = directory.join("QuestData");
     let mut paths: Vec<PathBuf> = fs::read_dir(&quests)?
@@ -167,27 +169,33 @@ fn hunt_credit(directory: &Path) -> io::Result<Table> {
             let Some(header) = child(task, "Header") else {
                 continue;
             };
-            if child(header, "이름")
+            let repeat = match child(header, "이름")
                 .and_then(|name| name.text())
                 .map(str::trim)
-                != Some("사냥전달Task")
             {
-                continue;
-            }
+                Some("사냥전달Task") => false,
+                Some("반복Task") => true,
+                _ => continue,
+            };
             let Some(task_id) = task
                 .attribute("id")
                 .and_then(|id| id.trim().parse::<i32>().ok())
             else {
                 continue;
             };
-            let Some(items) = child(task, "Body").and_then(|body| child(body, "아이템작성"))
-            else {
+            let Some(body) = child(task, "Body") else {
                 continue;
             };
-            for (objective, item) in items.children().filter(Node::is_element).enumerate() {
-                let Some(monsters) = child(item, "몬스터지정") else {
-                    continue;
-                };
+            let groups: Vec<_> = if repeat {
+                child(body, "몬스터지정").into_iter().collect()
+            } else {
+                child(body, "아이템작성")
+                    .into_iter()
+                    .flat_map(|items| items.children().filter(Node::is_element))
+                    .filter_map(|item| child(item, "몬스터지정"))
+                    .collect()
+            };
+            for (objective, monsters) in groups.into_iter().enumerate() {
                 for monster in monsters.children().filter(Node::is_element) {
                     let text = |name| {
                         child(monster, name)

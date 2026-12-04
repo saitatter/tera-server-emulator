@@ -133,6 +133,27 @@ enum Kind {
     ReachArea,
     /// `사냥전달Task`; the cache's `HUNT_DELIVER`.
     HuntDeliver = 11,
+    /// `반복Task` that hunts for its items; the cache's `REPEAT_HUNT`.
+    RepeatHunt = 12,
+    /// `채집Task`; the cache's `GATHER_DELIVER`.
+    GatherDeliver = 13,
+    /// `조건Task` completed by using an item; the cache's `CONDITION_USE_ITEM`.
+    ConditionUseItem = 14,
+    /// `조건Task` completed by learning a skill; the cache's `CONDITION_LEARN_SKILL`.
+    ConditionLearnSkill = 15,
+    /// `분기Task`; the cache's `BRANCH`.
+    Branch = 16,
+}
+
+/// One path of a `분기Task`: its `연결Task`, `확률` for automatic branches and `선택지Text`.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct BranchOption {
+    next_id: i32,
+    #[serde(skip_serializing_if = "is_zero")]
+    percent: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
 }
 
 impl Serialize for Kind {
@@ -152,6 +173,8 @@ struct Objective {
     territory_id: i32,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     credit_percents: Vec<u8>,
+    #[serde(skip_serializing_if = "is_zero")]
+    skill_id: u32,
 }
 
 #[derive(Serialize)]
@@ -184,6 +207,17 @@ struct Task {
     item_use_duration_ms: u32,
     #[serde(skip_serializing_if = "is_zero")]
     item_use_social: u32,
+    /// Turn-ins a repeatable task allows; zero repeats without limit.
+    #[serde(skip_serializing_if = "is_zero")]
+    repeat_limit: u32,
+    /// The NPC a repeatable task is turned in to, when it is not the quest's start NPC.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn_in_npc: Option<QuestNpc>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    branches: Vec<BranchOption>,
+    /// `분기유형` 자동: the server picks a branch by `확률` instead of offering a choice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    branch_auto: bool,
     #[serde(skip)]
     source_task_name: String,
 }
@@ -358,6 +392,22 @@ impl<'a> Reader<'a> {
         self.strings.get(&id).cloned()
     }
 
+    fn branches(&self, body: Node<'a>) -> io::Result<Vec<BranchOption>> {
+        let mut options = Vec::new();
+        for row in body.child("분기작성")?.children()? {
+            let next_id = row.number_at("연결Task")?;
+            if next_id <= 0 {
+                return Ok(Vec::new());
+            }
+            options.push(BranchOption {
+                next_id,
+                percent: row.number_at("확률")?.max(0) as u32,
+                label: self.resolve_string(&row.text("선택지Text")?),
+            });
+        }
+        Ok(options)
+    }
+
     fn quest(&self, sheet: Node<'a>, quest_id: i32) -> io::Result<Quest> {
         let header = sheet.child("Header")?;
         let start = header.child("발생조건")?;
@@ -383,6 +433,7 @@ impl<'a> Reader<'a> {
             }
         }
         tasks.sort_by_key(|task| task.id);
+        unsupport_diverging_branches(&mut tasks);
         if quest_id == 59902
             && let Some(recipe) = &self.sticky_grass_recipe
         {
@@ -403,13 +454,17 @@ impl<'a> Reader<'a> {
             .collect();
         let mut used = HashSet::new();
         for task in &mut tasks {
+            // A granted item delivered without a work object sample is a visit: the quest
+            // gives a flag item the player only brings to the NPC.
             if task.kind == Kind::DeliverWorkSample && !sample_deliveries.contains(&task.id) {
-                task.kind = Kind::Unsupported;
-                task.objectives.clear();
+                task.kind = Kind::VisitNpc;
             }
             // A hunt-and-deliver task speaks through its delivery NPC, not its monsters.
-            let speaker = if task.kind == Kind::HuntDeliver {
+            let start_npc = start.npc("NPC대화")?;
+            let speaker = if matches!(task.kind, Kind::HuntDeliver | Kind::GatherDeliver) {
                 task.objectives.last().and_then(|goal| goal.targets.first())
+            } else if task.kind == Kind::RepeatHunt {
+                task.turn_in_npc.as_ref().or(start_npc.as_ref())
             } else {
                 task.objectives.iter().flat_map(|goal| &goal.targets).next()
             };
@@ -524,6 +579,22 @@ impl<'a> Reader<'a> {
             item_use_duration_ms: 0,
             item_use_social: 0,
             complete_abnormality_id: body.number_at("완료시이상상태적용")?.max(0) as u32,
+            repeat_limit: if kind == Kind::RepeatHunt {
+                repeat_limit(body)?.unwrap_or(0)
+            } else {
+                0
+            },
+            turn_in_npc: if kind == Kind::RepeatHunt {
+                body.npc("대상NPC지정")?
+            } else {
+                None
+            },
+            branches: if kind == Kind::Branch {
+                self.branches(body)?
+            } else {
+                Vec::new()
+            },
+            branch_auto: kind == Kind::Branch && body.text("분기유형")?.trim() == "자동",
             objectives,
             source_task_name: name,
         })
@@ -661,11 +732,23 @@ fn task_objectives(
                 .collect(),
         ),
         "사냥전달Task" => (Kind::HuntDeliver, hunt_delivery(body)?),
+        "반복Task" => (Kind::RepeatHunt, repeat_hunt(body)?.into_iter().collect()),
+        "채집Task" => (Kind::GatherDeliver, gather_delivery(body)?),
+        "조건Task" => condition(body)?,
+        "분기Task" => (
+            Kind::Branch,
+            body.npc("대상NPC지정")?
+                .into_iter()
+                .map(|npc| Objective {
+                    targets: vec![npc],
+                    required_count: 1,
+                    ..Objective::default()
+                })
+                .collect(),
+        ),
         "찔러준아이템전달Task" => {
-            let count = body.number_at("전달수량")?;
             let objectives = body
                 .npc("대상NPC지정")?
-                .filter(|_| count == 1)
                 .into_iter()
                 .map(|npc| Objective {
                     targets: vec![npc],
@@ -729,6 +812,133 @@ fn hunt_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
         ..Objective::default()
     });
     Ok(objectives)
+}
+
+/// A `반복Task` hunting for its items (`반복목표` 사냥): kills of the `몬스터지정` monsters grant
+/// one item each with `수여확률` percent, and `아이템작성/전달수량` items complete one round.
+fn repeat_hunt(body: Node<'_>) -> io::Result<Option<Objective>> {
+    if body.text("반복목표")?.trim() != "사냥" || repeat_limit(body)?.is_none() {
+        return Ok(None);
+    }
+    let count = body.child("아이템작성")?.number_at("전달수량")?;
+    let mut targets = Vec::new();
+    let mut credit_percents = Vec::new();
+    for monster in body.child("몬스터지정")?.children()? {
+        let Some(npc) = monster.npc("몬스터Id")? else {
+            return Ok(None);
+        };
+        let percent = match monster.text("수여확률")?.trim() {
+            "" => 100,
+            text => match text.parse::<u8>() {
+                Ok(percent @ 1..=100) => percent,
+                _ => return Ok(None),
+            },
+        };
+        if !targets.contains(&npc) {
+            targets.push(npc);
+            credit_percents.push(percent);
+        }
+    }
+    if count <= 0 || targets.is_empty() {
+        return Ok(None);
+    }
+    if credit_percents.iter().all(|&percent| percent == 100) {
+        credit_percents.clear();
+    }
+    Ok(Some(Objective {
+        targets,
+        required_count: count,
+        credit_percents,
+        ..Objective::default()
+    }))
+}
+
+/// `반복방식` 무한 repeats without limit (0); 유한 allows `반복횟수` turn-ins.
+fn repeat_limit(body: Node<'_>) -> io::Result<Option<u32>> {
+    Ok(match body.text("반복방식")?.trim() {
+        "무한" => Some(0),
+        "유한" => u32::try_from(body.number_at("반복횟수")?)
+            .ok()
+            .filter(|&limit| limit > 0),
+        _ => None,
+    })
+}
+
+/// `채집Task`: gather `채집물지정/콜렉션Id` until `전달아이템지정/전달수량` items are held, then
+/// deliver them to `대상NPC지정`. Timed gathers are not supported.
+fn gather_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
+    let timer = body.child("제한시간설정")?.text("제한시간")?;
+    let mut nodes = body.child("채집물지정")?.children()?;
+    let mut items = body.child("전달아이템지정")?.children()?;
+    let (Some(node), None, Some(item), None, Some(delivery)) = (
+        nodes.next(),
+        nodes.next(),
+        items.next(),
+        items.next(),
+        body.npc("대상NPC지정")?,
+    ) else {
+        return Ok(Vec::new());
+    };
+    let collection_id = node.number_at("콜렉션Id")?;
+    let item_id = item.number_at("아이템Id")?;
+    let count = item.number_at("전달수량")?;
+    if !matches!(timer.trim(), "" | "0,0") || collection_id <= 0 || item_id <= 0 || count <= 0 {
+        return Ok(Vec::new());
+    }
+    Ok(vec![
+        Objective {
+            collection_id,
+            item_id: item_id as u32,
+            required_count: count,
+            ..Objective::default()
+        },
+        Objective {
+            targets: vec![delivery],
+            required_count: 1,
+            ..Objective::default()
+        },
+    ])
+}
+
+/// `조건Task` completed by one `완료조건`: using `아이템갯수` of `아이템사용/아이템Id`, or learning
+/// `스킬습득/스킬Id`. Battlefield wins, enchant and gamble attempts are not supported.
+fn condition(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
+    let mut conditions = body.child("완료조건")?.children()?;
+    let (Some(condition), None) = (conditions.next(), conditions.next()) else {
+        return Ok((Kind::Unsupported, Vec::new()));
+    };
+    Ok(match condition.name()?.as_str() {
+        "아이템사용" => {
+            let item = condition.number_at("아이템Id")?;
+            let count = condition.number_at("아이템갯수")?.max(1);
+            (
+                Kind::ConditionUseItem,
+                (item > 0)
+                    .then_some(Objective {
+                        item_id: item as u32,
+                        required_count: count,
+                        ..Objective::default()
+                    })
+                    .into_iter()
+                    .collect(),
+            )
+        }
+        "스킬습득" => {
+            let skill = condition.number_at("스킬Id")?;
+            (
+                Kind::ConditionLearnSkill,
+                (skill > 0)
+                    .then_some(Objective {
+                        skill_id: skill as u32,
+                        required_count: 1,
+                        ..Objective::default()
+                    })
+                    .into_iter()
+                    .collect(),
+            )
+        }
+        _ => (Kind::Unsupported, Vec::new()),
+    })
 }
 
 fn gather(body: Node<'_>) -> io::Result<Option<Objective>> {
@@ -972,6 +1182,53 @@ pub(crate) fn task_inventory(quests: &BTreeMap<i32, Quest>) -> (usize, Vec<Unsup
         }
     }
     (tasks, unsupported)
+}
+
+/// Branch paths must end in one final task: the journal keeps no record of the path taken, and
+/// the turn-in reads the final task's NPC and reward. Branches of quests with several endings,
+/// or with branches that lead nowhere, stay unsupported.
+fn unsupport_diverging_branches(tasks: &mut [Task]) {
+    if !tasks.iter().any(|task| task.kind == Kind::Branch) {
+        return;
+    }
+    fn endings(tasks: &[Task], id: i32, path: &mut Vec<i32>, out: &mut HashSet<i32>) -> bool {
+        let Some(task) = tasks.iter().find(|task| task.id == id) else {
+            return false;
+        };
+        if path.contains(&id) {
+            return false;
+        }
+        path.push(id);
+        let valid = if task.kind == Kind::Branch {
+            !task.branches.is_empty()
+                && task
+                    .branches
+                    .iter()
+                    .all(|branch| endings(tasks, branch.next_id, path, out))
+        } else {
+            match task.next_id {
+                None => {
+                    out.insert(id);
+                    true
+                }
+                Some(next) => next > id && endings(tasks, next, path, out),
+            }
+        };
+        path.pop();
+        valid
+    }
+    let mut out = HashSet::new();
+    let converges = tasks
+        .first()
+        .is_some_and(|first| endings(tasks, first.id, &mut Vec::new(), &mut out))
+        && out.len() == 1;
+    if !converges {
+        for task in tasks.iter_mut().filter(|task| task.kind == Kind::Branch) {
+            task.kind = Kind::Unsupported;
+            task.objectives.clear();
+            task.branches.clear();
+        }
+    }
 }
 
 #[cfg(test)]

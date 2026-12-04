@@ -350,6 +350,30 @@ pub struct JournalTask {
     pub destination: Option<QuestPosition>,
     #[serde(default)]
     pub arrival_heading: Option<i16>,
+    /// Turn-ins a repeatable task allows; zero repeats without limit.
+    #[serde(default)]
+    pub repeat_limit: u32,
+    #[serde(default)]
+    turn_in_npc: Option<QuestNpc>,
+    /// Paths of a branch task.
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub branches: Vec<BranchOption>,
+    /// The server picks the branch by chance instead of offering a choice.
+    #[serde(default)]
+    pub branch_auto: bool,
+}
+
+/// One path of a branch task.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct BranchOption {
+    pub next_id: i32,
+    /// Weight of an automatic branch.
+    #[serde(default)]
+    pub percent: u32,
+    /// Choice text of a manual branch.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -378,6 +402,9 @@ struct JournalObjective {
     /// Hunt-and-deliver credit chance per target in percent (`수여확률`); empty means always.
     #[serde(default, deserialize_with = "null_to_default")]
     credit_percents: Vec<u8>,
+    /// Skill a condition task waits for the player to learn.
+    #[serde(default, deserialize_with = "null_to_default")]
+    skill_id: u32,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -413,9 +440,19 @@ impl JournalQuest {
             .filter(|&id| id > 0)
     }
 
+    /// Turn-ins allowed when the quest repeats: `Some(0)` without limit, `None` when it does not.
+    pub fn repeat_limit(&self) -> Option<u32> {
+        let task = self.final_task()?;
+        (task.kind == REPEAT_HUNT).then_some(task.repeat_limit)
+    }
+
     pub fn final_task(&self) -> Option<&JournalTask> {
         let mut current = self.tasks.first()?;
-        while let Some(next) = current.next_id {
+        // Supported branches converge, so the first branch reaches the final task.
+        while let Some(next) = current
+            .next_id
+            .or_else(|| current.branches.first().map(|branch| branch.next_id))
+        {
             if next <= current.id {
                 return None;
             }
@@ -428,7 +465,8 @@ impl JournalQuest {
         let task = self.final_task()?;
         match task.kind {
             1 | 4 | 7 => task.objectives.first()?.targets.first().copied(),
-            HUNT_DELIVER => task.delivery_npc(),
+            HUNT_DELIVER | GATHER_DELIVER => task.delivery_npc(),
+            REPEAT_HUNT => task.turn_in_npc.or(self.start_npc),
             3 | 9 | 10 => None,
             _ => self.start_npc,
         }
@@ -481,7 +519,11 @@ impl JournalQuest {
             return self.tasks.iter().find(|task| task.id == id);
         }
         let mut current = self.tasks.first()?;
-        while let Some(next) = current.next_id {
+        // Supported branches converge, so the first branch reaches the final task.
+        while let Some(next) = current
+            .next_id
+            .or_else(|| current.branches.first().map(|branch| branch.next_id))
+        {
             if next <= current.id {
                 return None;
             }
@@ -495,14 +537,60 @@ impl JournalQuest {
 /// the last objective is their delivery to an NPC once every collection objective is full.
 pub const HUNT_DELIVER: u8 = 11;
 
+/// Repeatable hunting task (`반복Task`): kills of the listed monsters grant quest items, and a
+/// turn-in pays the reward and starts the next round.
+pub const REPEAT_HUNT: u8 = 12;
+
+/// Gather-and-deliver task (`채집Task`): gathering the collection fills the first objective, and
+/// the last objective delivers the gathered items to an NPC.
+pub const GATHER_DELIVER: u8 = 13;
+
+/// Condition task completed by using an item (`조건Task` with `아이템사용`).
+pub const CONDITION_USE_ITEM: u8 = 14;
+
+/// Condition task completed by learning a skill (`조건Task` with `스킬습득`).
+pub const CONDITION_LEARN_SKILL: u8 = 15;
+
+/// Branch task (`분기Task`): at its NPC the quest continues on one of several paths, chosen by
+/// the player or by chance.
+pub const BRANCH: u8 = 16;
+
+fn delivers(kind: u8) -> bool {
+    matches!(kind, HUNT_DELIVER | GATHER_DELIVER)
+}
+
 impl JournalTask {
     pub fn kind(&self) -> u8 {
         self.kind
     }
 
+    /// The branch NPC of a branch task.
+    pub fn branch_npc(&self) -> Option<QuestNpc> {
+        (self.kind == BRANCH)
+            .then(|| self.objectives.first()?.targets.first().copied())
+            .flatten()
+    }
+
+    /// Picks an automatic branch from `roll` in `0..100` by the branches' weights; with no
+    /// weights the first branch is taken.
+    pub fn automatic_branch(&self, roll: u32) -> Option<i32> {
+        let total: u32 = self.branches.iter().map(|branch| branch.percent).sum();
+        if total == 0 {
+            return self.branches.first().map(|branch| branch.next_id);
+        }
+        let mut point = roll % 100 * total / 100;
+        for branch in &self.branches {
+            if point < branch.percent {
+                return Some(branch.next_id);
+            }
+            point -= branch.percent;
+        }
+        self.branches.last().map(|branch| branch.next_id)
+    }
+
     /// The delivery NPC of a hunt-and-deliver task.
     pub fn delivery_npc(&self) -> Option<QuestNpc> {
-        (self.kind == HUNT_DELIVER)
+        delivers(self.kind)
             .then(|| self.objectives.last()?.targets.first().copied())
             .flatten()
     }
@@ -518,7 +606,7 @@ impl JournalTask {
 
     /// Objectives the client tracks: a hunt-and-deliver task shows only its collections.
     pub fn tracked_objectives(&self) -> usize {
-        if self.kind == HUNT_DELIVER {
+        if delivers(self.kind) {
             self.objectives.len().saturating_sub(1)
         } else {
             self.objectives.len()
@@ -560,7 +648,7 @@ impl JournalTask {
     pub fn incomplete_target_npcs(&self, counts: &[i32]) -> Vec<QuestNpc> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        if self.kind == HUNT_DELIVER {
+        if delivers(self.kind) {
             let collections = self.objectives.len().saturating_sub(1);
             let collected =
                 self.objectives[..collections]
@@ -574,12 +662,12 @@ impl JournalTask {
             }
         }
         for (index, objective) in self.objectives.iter().enumerate() {
-            if matches!(self.kind, 2 | HUNT_DELIVER)
+            if matches!(self.kind, 2 | HUNT_DELIVER | REPEAT_HUNT)
                 && counts.get(index).copied().unwrap_or(0) >= objective.required_count
             {
                 continue;
             }
-            if self.kind == HUNT_DELIVER && index + 1 == self.objectives.len() {
+            if delivers(self.kind) && index + 1 == self.objectives.len() {
                 continue;
             }
             for &npc in &objective.targets {
@@ -652,7 +740,7 @@ impl JournalTask {
     /// Objectives a kill of `npc` advances, with each objective's required count as the cap.
     pub fn kill_credits(&self, npc: QuestNpc) -> Vec<(i32, i32)> {
         let collections = match self.kind {
-            2 => self.objectives.len(),
+            2 | REPEAT_HUNT => self.objectives.len(),
             HUNT_DELIVER => self.objectives.len().saturating_sub(1),
             _ => return Vec::new(),
         };
@@ -676,7 +764,7 @@ impl JournalTask {
     }
 
     pub fn collection_ids(&self) -> impl Iterator<Item = i32> + '_ {
-        (self.kind == 5)
+        matches!(self.kind, 5 | GATHER_DELIVER)
             .then(|| {
                 self.objectives
                     .iter()
@@ -687,15 +775,42 @@ impl JournalTask {
             .flatten()
     }
 
+    /// Objectives a gather of `collection_id` advances, capped at their required counts.
     pub fn gather_credits(&self, collection_id: i32) -> Vec<(i32, i32)> {
-        if self.kind != 5 || collection_id <= 0 {
+        if !matches!(self.kind, 5 | GATHER_DELIVER) || collection_id <= 0 {
             return Vec::new();
         }
         self.objectives
             .iter()
             .enumerate()
             .filter(|(_, goal)| goal.collection_id == collection_id && goal.required_count > 0)
-            .map(|(index, _)| (index as i32, 1))
+            .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
+    }
+
+    /// Objectives a use of `item_id` advances in a condition task.
+    pub fn condition_item_credits(&self, item_id: u32) -> Vec<(i32, i32)> {
+        if self.kind != CONDITION_USE_ITEM || item_id == 0 {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| goal.item_id == item_id && goal.required_count > 0)
+            .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
+    }
+
+    /// Objectives learning `skill_id` completes in a condition task.
+    pub fn learned_skill_credits(&self, skill_id: u32) -> Vec<(i32, i32)> {
+        if self.kind != CONDITION_LEARN_SKILL || skill_id == 0 {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| goal.skill_id == skill_id && goal.required_count > 0)
+            .map(|(index, goal)| (index as i32, goal.required_count))
             .collect()
     }
 
@@ -1312,6 +1427,7 @@ impl RuntimeCatalog {
                             item_id: 0,
                             territory_id,
                             credit_percents: Vec::new(),
+                            skill_id: 0,
                         });
                     } else {
                         for obj in &mut task.objectives {

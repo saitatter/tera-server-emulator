@@ -138,7 +138,7 @@ Rust incoming routes are declared in `crates/server/src/handlers.rs` through one
 | Component | Status | Notes |
 | :--- | :--- | :--- |
 | `tera-crypto` | Verified | SHA-0 matches FIPS 180 vectors; the Pike cipher matches known keystream vectors; bidirectional session crypto is tested. |
-| `tera-launcher` | Verified (Build) | GPUI desktop launcher with editable server settings, latency probes, server control, a server options page, a GM command catalog, multiboxing and logs, built on the shared `emu-launcher` kit. Desktop IPC and the new text inputs still need desktop verification. |
+| `tera-launcher` | Verified (Build) | GPUI desktop launcher with editable server settings, latency probes, server control, a server options page, a GM command catalog grouped by the categories of `assets/gm`, multiboxing and logs, built on the shared `emu-launcher` kit. Desktop IPC and the new text inputs still need desktop verification. |
 | `tera-server` | Verified (Headless) | Encrypted handshake, lobby, world entry, combat with the skill damage engine, quests, inventory and social systems over encrypted loopback. All former C# request routes are registered. |
 | `tera-datacenter` | Verified (Local Artifact) | Decrypts `DataCenter_Final_EUR.dat` v387463, extracts it losslessly and builds the runtime catalog (format 8). |
 | `tera-database` | Verified (Unit + Headless) | SQLite persistence for characters, inventory, quests and services; class HP and MP come from `assets/game`. |

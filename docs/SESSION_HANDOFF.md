@@ -1,5 +1,16 @@
 # Session Handoff
 
+## GM commands from the historical console (2026-12-04)
+
+- The user asked for every GM command of the historical server, with a progress category and a category layout like DarkBlood's. The historical WorldServer registers 549 console keywords (548 unique): 534 QA commands and 15 operator commands. `assets/gm/commands.tsv` catalogues all of them in 23 categories with original summaries; 35 diagnostics, anti-cheat and billing commands are out of scope. Nine emulator commands (`!item`, `!gold`, `!mail`, `!mount`, `!buff`, `!companion`, `!passive`, `!announce`, `!complete_quest`) sit in the same file.
+- `crates/server/src/gm.rs` runs every command inside the target session. In-game chat lines starting with `!` go there directly. The launcher bridge (`/api/gm/command`) forwards the line to the session through a work event and waits for its reply, so bridge commands now update the live client. Arguments are checked against the catalogued parameters.
+- 47 historical commands are implemented: level and experience, HP/MP, invincibility and immortality (`DamageGuard` on the online player, applied to NPC damage), death and resurrection, teleports (saved with the zone), items and money, quest start, task moves, forgetting and forced completion with rewards, skill learning and forgetting, cooldown reset and switch-off, abnormalities, notices, online list and server time. A catalogued command without a handler answers "catalogued but not implemented yet".
+- The launcher GM page builds its list from `tera_assets::gm::implemented()` with category titles as headings. All commands use the bridge, including the former chat-only ones.
+- `tera-codegen progress` adds a **GM commands** table to the README progress block: 47/513 (9 %). Opcode coverage rose to 259 because the GM handlers build new replies.
+- A new encrypted test drives level, quest, death, revive, money and unknown-command paths through chat. All 106 workspace tests, Clippy and the progress check passed.
+- Desktop checks: `!level 70` on one character, then relog to character select; the tutorial skip button should appear on the others (see the quest skip entry). Try a launcher command on an online character and an `!invincible` fight.
+- Next: NPC spawning, item and inventory commands, then the quest skip handler (`C_JUMP_QUEST`) and its `QuestJumpGroup` data.
+
 ## Tutorial quest skip (2026-12-04)
 
 - The GF client offers a quest skip on its own; the server does not add a dialog button for it. GF DataCenter `QuestJumpGroup` has two groups. Group 1 (`groupStringId` 701) lists the Stepstone chain `59901, 59902, 59903, 59904, 59905, 59906, 59909, 59910, 59911, 59912`, and group 2 (702) lists `50501`–`50531`. `StrSheet_Quest` 601 is "Skip this for now", and 602 asks "Do you want to skip {GroupString}? If you've completed all related quests, you'll get your reward. (You'll have then also completed the last quest.)"

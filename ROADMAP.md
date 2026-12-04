@@ -44,6 +44,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Extract the game-independent launcher kit (`emu-launcher-core`, `emu-launcher-ui`) with themes, editable text inputs, latency probes and a changelog with commit badges.
 - [x] Add the server options page, the GM command catalog with parameters, macros and pins, and move the kit to the separate `emu-launcher` repository pinned by tag.
 - [ ] Add a release updater to `tera-launcher` (the DarkBlood launcher has one) and confirm the new pages on the desktop.
+- [x] Catalogue the historical server's 548 GM console commands in 23 categories (`assets/gm`), run GM commands inside the target session from chat and the launcher bridge, and report coverage in the progress block. 47 of 513 in-scope commands are implemented.
+- [ ] Implement the remaining GM commands by category, starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`).
 - [ ] Verify IPC, GPUI launcher, and full world gameplay on the Windows desktop with unmodified `TERA.exe` before retiring the .NET entry points.
 
 ## Gameplay Fidelity v3

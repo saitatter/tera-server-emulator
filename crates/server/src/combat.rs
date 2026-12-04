@@ -479,7 +479,7 @@ pub async fn dispatch(
                 }
                 .encode()?,
             ];
-            if let Some(frame) = boss_gauge_stack_test(req.GameId, key, hp)? {
+            if let Some(frame) = boss_gauge_stack(req.GameId, key, hp, max_hp)? {
                 frames.push(frame);
             }
             Ok(frames)
@@ -1793,9 +1793,12 @@ async fn resolve_skill_hits(
             .encode()?;
             visit.broadcast_npc_viewers(outcome.npc_id, &boss_pkt);
             frames.push(boss_pkt);
-            if let Some(frame) =
-                boss_gauge_stack_test(outcome.npc_id, outcome.template.key, outcome.hp)?
-            {
+            if let Some(frame) = boss_gauge_stack(
+                outcome.npc_id,
+                outcome.template.key,
+                outcome.hp,
+                outcome.max_hp,
+            )? {
                 visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                 frames.push(frame);
             }
@@ -1841,27 +1844,32 @@ async fn resolve_skill_hits(
     Ok(frames)
 }
 
-fn boss_gauge_stack_test(game_id: u64, key: QuestNpc, hp: i64) -> io::Result<Option<Vec<u8>>> {
-    static STACK: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
-    let stack = STACK.get_or_init(|| {
-        std::env::var("TERA_BOSS_GAUGE_STACK_TEST")
-            .ok()?
-            .parse::<i32>()
-            .ok()
-            .filter(|value| *value > 0)
-    });
-    stack
-        .map(|value| {
-            S_BOSS_GAGE_STACK_INFO {
-                GameId: game_id,
-                HuntingZoneId: u32::from(key.hunting_zone_id),
-                TemplateId: key.template_id,
-                Stack: if hp > 0 { value } else { 0 },
-                ..Default::default()
-            }
-            .encode()
-        })
-        .transpose()
+/// The GF boss gauge shows its HP bar count (`X10`) through the stack marker, since the client
+/// no longer carries the historical `BossGage@layer`. The stack is the number of bars left.
+fn boss_gauge_stack(
+    game_id: u64,
+    key: QuestNpc,
+    hp: i64,
+    max_hp: i64,
+) -> io::Result<Option<Vec<u8>>> {
+    let Some(layers) = tera_assets::boss_gauge_layers(key.hunting_zone_id, key.template_id) else {
+        return Ok(None);
+    };
+    let stack = if hp <= 0 || max_hp <= 0 {
+        0
+    } else {
+        let layers = i64::from(layers);
+        ((hp.min(max_hp) * layers + max_hp - 1) / max_hp).clamp(1, layers) as i32
+    };
+    S_BOSS_GAGE_STACK_INFO {
+        GameId: game_id,
+        HuntingZoneId: u32::from(key.hunting_zone_id),
+        TemplateId: key.template_id,
+        Stack: stack,
+        ..Default::default()
+    }
+    .encode()
+    .map(Some)
 }
 
 async fn on_monster_killed(
@@ -1960,4 +1968,30 @@ fn dist_sq(a: [f32; 3], b: [f32; 3]) -> f32 {
     let dy = a[1] - b[1];
     let dz = a[2] - b[2];
     dx * dx + dy * dy + dz * dz
+}
+
+#[cfg(test)]
+mod boss_gauge_tests {
+    use super::*;
+
+    #[test]
+    fn boss_gauge_stack_counts_remaining_hp_bars() {
+        let predator = QuestNpc {
+            hunting_zone_id: 828,
+            template_id: 5000,
+        };
+        let stack = |hp| {
+            S_BOSS_GAGE_STACK_INFO::decode(
+                &boss_gauge_stack(7, predator, hp, 1000).unwrap().unwrap(),
+            )
+            .unwrap()
+            .Stack
+        };
+        assert_eq!([1000, 901, 900, 899, 1, 0].map(stack), [10, 10, 9, 9, 1, 0]);
+        let ordinary = QuestNpc {
+            hunting_zone_id: 828,
+            template_id: 5011,
+        };
+        assert!(boss_gauge_stack(7, ordinary, 10, 10).unwrap().is_none());
+    }
 }

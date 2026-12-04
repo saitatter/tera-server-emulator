@@ -139,6 +139,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     ];
     tables.push(npc_critical(directory)?);
     tables.push(hunt_credit(directory)?);
+    tables.push(boss_gauge_layers(directory)?);
     tables.extend(skill_links(directory)?);
     Ok(tables)
 }
@@ -304,6 +305,46 @@ fn skill_links(directory: &Path) -> io::Result<[Table; 2]> {
             ),
         },
     ])
+}
+
+/// HP bar count of each boss gauge (`BossGage.xml`). GF keeps the boss list but drops `layer`;
+/// a boss without its own value inherits the `Default` row.
+fn boss_gauge_layers(directory: &Path) -> io::Result<Table> {
+    let text = read(directory, "BossGage.xml")?;
+    let document = parse(&text)?;
+    let root = document.root_element();
+    let default = child(root, "Default")
+        .and_then(|node| node.attribute("layer"))
+        .map(str::trim)
+        .unwrap_or("1")
+        .to_owned();
+    let mut rows = BTreeMap::new();
+    for boss in root.descendants().filter(|node| node.has_tag_name("Boss")) {
+        let (Some(zone), Some(template)) = (
+            boss.attribute("huntingZoneId")
+                .and_then(|id| id.trim().parse::<u32>().ok()),
+            boss.attribute("templateId")
+                .and_then(|id| id.trim().parse::<u32>().ok()),
+        ) else {
+            continue;
+        };
+        let layer = boss
+            .attribute("layer")
+            .map_or(default.as_str(), str::trim)
+            .to_owned();
+        if layer.parse::<u32>().is_ok_and(|layer| layer > 1) {
+            rows.insert((zone, template), layer);
+        }
+    }
+    Ok(Table {
+        path: "combat/boss_gauge_layers.tsv",
+        content: tsv(
+            &["hunting_zone_id", "template_id", "layers"],
+            rows.into_iter().map(|((zone, template), layer)| {
+                vec![zone.to_string(), template.to_string(), layer]
+            }),
+        ),
+    })
 }
 
 /// Quest item chances of hunt-and-deliver tasks (`사냥전달Task`) and repeatable hunts

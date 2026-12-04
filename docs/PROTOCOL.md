@@ -18,7 +18,7 @@ The GF client sends a 16-byte `C_REQUEST_ABNORMALITY_TOOLTIP_VALUE` with target 
 
 The type-33 candidate flow accepts two item references in `C_MERGE_ITEM` and the contract ID in `C_MERGE_ITEM_EXECUTE`. Start and completion use `S_REQUEST_CONTRACT`, `S_MERGE_ITEM_EXECUTE_RESULT` and `S_CANCEL_CONTRACT`. The client can cancel before execution. The server waits for the authored prepare time and checks the current quest and selected inventory stack again at commit. Set `TERA_NATIVE_ITEM_MIX_TEST=1` before starting the server to exercise the same contract from `C_USE_ITEM`. The native GF panel and contract payload still need a desktop trace.
 
-`TERA_BOSS_GAUGE_STACK_TEST=10` sends the stack candidate after the HP packet. The schema carries the actor ID, hunting zone, template, enable byte, stack count, remaining time and two additional integers. HP stays authoritative. The relationship between the stack indicator and HP in GF remains unverified.
+The GF boss gauge shows the boss's HP bar count (`X10` on the Argon Predator) through its stack marker. The GF client reads no `BossGage@layer`, and its UI shows the marker only from `S_BOSS_GAGE_STACK_INFO`, which sets the marker frame to the stack plus one. The historical server filled this field from a per-user weak point counter, because the TW client still had the layer count in its own data. `assets/game/combat/boss_gauge_layers.tsv` restores the historical bar counts (`828:5000` has 10). Rust sends the number of bars left, `ceil(hp × layers / maxHp)`, after every boss gauge update and 0 on death. The HP packet keeps the whole pool, so the bar fill still covers total HP. Desktop confirmation of the countdown is pending.
 
 ## NPC encounters and damage meter compatibility (2026-12-04)
 

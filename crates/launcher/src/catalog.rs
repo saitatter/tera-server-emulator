@@ -3,7 +3,7 @@
 
 use emu_launcher_core::{
     gm::{Delivery, GmCommand, GmParam},
-    options::{OptionCategory, OptionKind, OptionSpec},
+    options::{OptionCategory, OptionSpec},
 };
 
 fn category(id: &str, title: &str) -> OptionCategory {
@@ -46,19 +46,6 @@ pub fn server_options() -> Vec<OptionSpec> {
             "Server name",
             "Name reported by the status endpoint.",
             "TeraEmu-115.02",
-        ),
-        OptionSpec::new(
-            "TERA_BOSS_GAUGE_STACK_TEST",
-            "test",
-            "Boss gauge stack marker",
-            "Sends the candidate S_BOSS_GAGE_STACK_INFO reply with this stack value. 0 disables it.",
-            OptionKind::Number {
-                default: 0.0,
-                min: 0.0,
-                max: 99.0,
-                integer: true,
-                presets: vec![0.0, 10.0],
-            },
         ),
         OptionSpec::toggle(
             "TERA_NATIVE_ITEM_MIX_TEST",

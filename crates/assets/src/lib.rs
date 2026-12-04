@@ -247,6 +247,19 @@ pub fn quest_branches(
         .map_or(&[], Vec::as_slice)
 }
 
+/// HP bar count of a boss gauge (`combat/boss_gauge_layers.tsv`), when it has more than one.
+pub fn boss_gauge_layers(hunting_zone: u16, template: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/boss_gauge_layers.tsv"))
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(hunting_zone, template))
+        .copied()
+}
+
 /// Category predicates stripped from the client. The key includes the ordered rule and destination.
 pub fn skill_connection_categories(
     template: u32,

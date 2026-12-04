@@ -1,5 +1,13 @@
 # Session Handoff
 
+## NPC spawn grace and walking leash return (2026-12-04)
+
+With `!passive 828:5000`, the Argon Predator stayed visible while idle and after being attacked. In normal runs it engaged 150 ms after spawning. The boss has a large model, so the likely cause is the client dropping an NPC that moves before its model has loaded. Newly visible NPCs now wait 1.5 s before perceiving players. The run also showed the leash teleporting the boss home and despawning it out of range. NPCs now walk home in the return state. [Protocol](PROTOCOL.md#boss-gauge-root-motion-and-npc-hit-areas-2026-12-04)
+
+Desktop checks: the boss stays visible when it spawns and engages normally (without `!passive`), and it runs back to its spawn when the player leaves its range.
+
+Rust formatting, Clippy and all Rust tests passed.
+
 ## Argon Predator rendering experiment (2026-12-04)
 
 The fourth desktop report says the Argon Predator disappears completely, with no nameplate or effects, right after it spawns. The trace shows one `S_SPAWN_NPC`, no despawn, continuous movement toward the player and accepted hits. The client therefore removes or hides an entity it still accepts damage for. Its spawn fields match other NPCs. The boss gets `S_NPC_LOCATION`, `S_NPC_STATUS` 2 and `S_NPC_TARGET_USER` within 4 ms of its spawn because its perception radius covers the player. `TERA_DEBUG_PASSIVE_NPCS=828:5000` keeps it idle so the next desktop run can tell whether the spawn or the immediate engagement hides it. The first attempt still engaged because the launcher had been started before the variable was set, so `!passive 828:5000` now toggles it in game. [Passive NPCs](PROFILING.md#passive-npcs-for-rendering-checks)

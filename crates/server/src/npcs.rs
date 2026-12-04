@@ -69,10 +69,17 @@ pub fn toggle_debug_passive(entry: &str) -> Option<bool> {
     })
 }
 
+/// Time a newly visible NPC waits before it perceives players.
+const NPC_SPAWN_GRACE: Duration = Duration::from_millis(1_500);
+const NPC_STATUS_PEACE: i32 = 0;
+const NPC_STATUS_RETURN: i32 = 3;
+
 /// Gap left between an NPC and its target when root motion is shortened to reach it.
 const ROOT_MOTION_STOP_SHORT: f32 = 40.0;
 const NPC_RUN_SPEED: i16 = 160;
 const NPC_STEP_UNITS: f32 = 36.0;
+/// Distance covered per tick while returning home (faster than a chase step).
+const NPC_RETURN_STEP_UNITS: f32 = 72.0;
 const NPC_PATROL_SPEED: i16 = 60;
 const NPC_PATROL_STEP: f32 = 12.0;
 const NPC_PATROL_PAUSE: Duration = Duration::from_secs(5);
@@ -224,6 +231,11 @@ pub struct SpawnedNpc {
     patrol_index: usize,
     next_patrol_at: Option<Instant>,
     pub alert_target: Option<i32>,
+    /// Walking back to the spawn point after losing the target (FSM return state).
+    returning: bool,
+    /// The NPC ignores perception until this time after it becomes visible, so the client can
+    /// finish loading its model before movement and combat packets arrive.
+    engage_after: Option<Instant>,
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
     pub next_attack_at: Option<Instant>,
@@ -271,6 +283,54 @@ impl SpawnedNpc {
             .get(self.attacks_started % in_range.len().max(1))
             .copied()
             .or_else(|| self.attack_skills.first())
+    }
+
+    /// One run step toward the spawn point; on arrival the NPC faces its spawn heading and
+    /// returns to peace.
+    fn step_home(&mut self, online: &Online) {
+        let from = self.xyz;
+        let remaining = dist_sq_3d(from, self.spawn_xyz).sqrt();
+        let arrived = remaining <= NPC_RETURN_STEP_UNITS;
+        self.xyz = if arrived {
+            self.spawn_xyz
+        } else {
+            let ratio = NPC_RETURN_STEP_UNITS / remaining;
+            std::array::from_fn(|i| from[i] + (self.spawn_xyz[i] - from[i]) * ratio)
+        };
+        self.heading = if arrived {
+            self.spawn_heading
+        } else {
+            heading_toward(from, self.spawn_xyz)
+        };
+        if let Ok(frame) = (S_NPC_LOCATION {
+            GameId: self.game_id,
+            X: from[0],
+            Y: from[1],
+            Z: from[2],
+            Heading: self.heading,
+            Speed: NPC_RUN_SPEED,
+            DestX: self.xyz[0],
+            DestY: self.xyz[1],
+            DestZ: self.xyz[2],
+            MoveType: if arrived { 0 } else { 2 },
+        })
+        .encode()
+        {
+            broadcast_space(online, self.space, &frame);
+        }
+        if arrived {
+            self.returning = false;
+            if let Ok(frame) = (S_NPC_STATUS {
+                GameId: self.game_id,
+                HpLevel: i32::from(self.hp_level()),
+                Status: NPC_STATUS_PEACE,
+                ..Default::default()
+            })
+            .encode()
+            {
+                broadcast_space(online, self.space, &frame);
+            }
+        }
     }
 
     fn patrol(&mut self, online: &Online, now: Instant) {
@@ -554,6 +614,8 @@ impl NpcRegistry {
                 patrol_index: 0,
                 next_patrol_at: None,
                 alert_target: None,
+                returning: false,
+                engage_after: None,
                 aggro_target: None,
                 active_attack: None,
                 next_attack_at: None,
@@ -663,6 +725,9 @@ impl NpcRegistry {
                 continue;
             }
             if d2 <= AOI_RADIUS_SQ && already_visible.insert(npc.game_id) {
+                if npc.aggro_target.is_none() {
+                    npc.engage_after = Some(Instant::now() + NPC_SPAWN_GRACE);
+                }
                 if !npc.template.is_villager {
                     eprintln!(
                         "[NpcSpawn] Spawning {}:{} (gid={:#x}, shape={}) at ({:.0},{:.0},{:.0}) dist={:.0}",
@@ -826,6 +891,7 @@ impl NpcRegistry {
             npc.respawn_at = Some(Instant::now() + Duration::from_millis(respawn_ms));
         } else if !npc.passive {
             npc.aggro_target = Some(attacker_char_id);
+            npc.returning = false;
         }
         let aggro_target_game_id = npc.aggro_target.map_or(0, game_id);
         let result = DamageResult {
@@ -1083,6 +1149,10 @@ impl NpcRegistry {
                 }
                 continue;
             }
+            if npc.returning && npc.aggro_target.is_none() && npc.active_attack.is_none() {
+                npc.step_home(&online);
+                continue;
+            }
             if npc.alert_target.is_none()
                 && npc.aggro_target.is_none()
                 && npc.active_attack.is_none()
@@ -1094,6 +1164,8 @@ impl NpcRegistry {
             // Alert & aggressive perception when idle.
             let perception = tera_profile::scope!("npc.tick.npcs.perception");
             if npc.aggro_target.is_none()
+                && !npc.returning
+                && npc.engage_after.is_none_or(|at| now >= at)
                 && !debug_passive(npc.template.key)
                 && ((!npc.passive && npc.can_be_attacked())
                     || npc.template.behavior.passive_caution)
@@ -1352,20 +1424,12 @@ impl NpcRegistry {
                     let _ = old.mailbox.try_send(frame);
                 }
                 if dist_sq_3d(npc.xyz, npc.spawn_xyz) > 4.0 {
-                    let from = npc.xyz;
-                    npc.xyz = npc.spawn_xyz;
-                    npc.heading = npc.spawn_heading;
-                    if let Ok(frame) = (S_NPC_LOCATION {
+                    npc.returning = true;
+                    if let Ok(frame) = (S_NPC_STATUS {
                         GameId: npc.game_id,
-                        X: from[0],
-                        Y: from[1],
-                        Z: from[2],
-                        Heading: npc.heading,
-                        Speed: NPC_RUN_SPEED,
-                        DestX: npc.xyz[0],
-                        DestY: npc.xyz[1],
-                        DestZ: npc.xyz[2],
-                        MoveType: 2,
+                        HpLevel: i32::from(npc.hp_level()),
+                        Status: NPC_STATUS_RETURN,
+                        ..Default::default()
                     })
                     .encode()
                     {

@@ -22,9 +22,9 @@ The Cargo workspace under `crates/` has separate crates for transport crypto, ge
 
 ### Shared launcher kit
 
-`tera-launcher` is built on the [`emu-launcher`](https://github.com/saitatter/emu-launcher) repository, a Git dependency pinned to a tag. The kit contains no TERA code and is shared with the DarkBlood launcher.
+`tera-launcher` is built on the [`emu-launcher`](https://github.com/saitatter/emu-launcher) crates (`emu-launcher-core` and `emu-launcher-ui` from crates.io). The kit contains no TERA code and is shared with the DarkBlood launcher.
 
-- `emu-launcher-core` has no GUI. It provides the JSON configuration store, Conventional Commit changelog parsing, TCP latency probes, the managed server process, option specs, the GM command catalog with `;` macros and pins, and the `Brand` and `ClientLauncher` contracts.
+- `emu-launcher-core` has no GUI. It provides the JSON configuration store, Conventional Commit changelog parsing, TCP latency probes, the managed server process, option specs, the GM command catalog with `;` macros and pins, self-update from GitHub Releases, and the `Brand` and `ClientLauncher` contracts.
 - `emu-launcher-ui` provides the `Theme` color tokens, styled components, `TextInput`, the window shell, `OptionsPanel` and `GmConsole`.
 
 `tera-launcher` supplies the TERA theme, brand and emblem, implements `ClientLauncher` with the `WM_COPYDATA` broker, and lists the `TERA_*` switches and GM commands in `catalog.rs`. When the launcher starts the local server it sets each active switch and removes inactive ones from the child environment, so the options page is authoritative. Chat-only GM commands (`!mount`, `!buff`, `!companion`, `!passive`) are copied to the clipboard; the others go to `/api/gm/command` for the selected character. Pins are stored in `data/gm_pins.json`.

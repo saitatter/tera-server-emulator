@@ -25,6 +25,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Repository rules on both repos: ruleset `main` (pull request with code-owner approval, required CI checks, no force push or deletion) and `release tags` (`v*` creation, update, deletion), both bypassed by repository admins, so the owner pushes directly (confirmed: GitHub reports the bypass). CODEOWNERS, issue forms, a PR template, `SECURITY.md` and branch rules in `CONTRIBUTING.md`; merged branches are deleted automatically.
 - A manual run of the release workflow produced both packages and matching checksums (13 MB zip, 10 MB installer). Unpacked into an empty folder, the bundled `tera-datacenter build-catalog` failed because `data/` did not exist yet; it now creates the output's parent. The packaged server then started from that folder on spare ports, loaded the tables and corrections and created its database.
 - README rewritten for visitors (install, status, build, docs), with the coverage tables and the workspace layout collapsed; the tool commands, every environment variable and the gameplay rules example moved to `ARCHITECTURE.md`. The repository About and topics describe the Rust project.
+- `emu-launcher` 0.3.0 is on crates.io (published by the owner; later tags publish through crates.io Trusted Publishing). `tera-launcher` now depends on `emu-launcher-core`/`emu-launcher-ui` `0.3` instead of the Git tag.
 - Not verified yet: the installer and the update flow on a desktop.
 
 ## Review fixes: loot, achievement rewards, zone saves, peer despawns (2026-12-05)

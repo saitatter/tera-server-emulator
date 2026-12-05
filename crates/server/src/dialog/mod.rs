@@ -76,6 +76,20 @@ enum Choice {
     },
 }
 
+impl Choice {
+    /// The quest a menu entry stands for. The historical server gives such a button the quest
+    /// ID as its button ID; the GF client drops quest-icon buttons without it.
+    fn quest(&self) -> Option<i32> {
+        match *self {
+            Self::ViewOffer(quest)
+            | Self::Accept(quest)
+            | Self::TurnIn(quest)
+            | Self::Story { quest, .. } => Some(quest),
+            _ => None,
+        }
+    }
+}
+
 struct Dialog {
     actor: u64,
     npc: QuestNpc,
@@ -497,6 +511,11 @@ pub async fn dispatch(
             .collect();
         visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
         let dialog_id = visit.dialogs.next_id;
+        for (choice, entry) in choices.iter().zip(buttons.iter_mut()) {
+            if let Some(quest) = choice.quest() {
+                entry.Id = quest as u32;
+            }
+        }
         visit.dialogs.active = Some(Dialog {
             actor: actor_id,
             npc: contact,
@@ -526,6 +545,17 @@ pub async fn dispatch(
         let Some(current) = visit.dialogs.active.as_ref() else {
             return Ok(Vec::new());
         };
+        // The client may answer a quest entry with its button ID (the quest ID) instead of its
+        // position.
+        let mut request = request;
+        if request.Index as usize > current.choices.len() + 1
+            && let Some(position) = current
+                .choices
+                .iter()
+                .position(|choice| choice.quest() == i32::try_from(request.Index).ok())
+        {
+            request.Index = position as u32 + 1;
+        }
         if request.Id != current.id
             || request.Index == 0
             || request.Index as usize > current.choices.len() + 1

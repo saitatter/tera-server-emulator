@@ -276,10 +276,12 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         ),
         ("Meet Guide", 16)
     );
+    // Quest entries carry the quest ID as their button ID; an answer naming it is accepted.
+    assert_eq!(scout_menu.Buttons[0].Id, 2001);
     client
         .send(C_DIALOG {
             Id: scout_menu.Id,
-            Index: scout_menu.Buttons[0].Index,
+            Index: scout_menu.Buttons[0].Id,
             ..Default::default()
         })
         .await;

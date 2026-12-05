@@ -16,6 +16,14 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
+## NPC menu type, quest offers, starter items and adventure coins (2026-12-05)
+
+- Desktop report: Glennock's menu showed only Cancel. The GF `S_DIALOG` handler opens the NPC menu window (the only one listing quest entries) for dialog type 1 alone; type 0 opened the conversation window, which ignores quest buttons. The menu now uses type 1 (confirmed on the desktop).
+- Quest offers (type 2) carry one `Accept` bar with the interaction key (button type 5), without Goodbye or the quest title, as in GF footage; closing the window declines.
+- After a turn-in the conversation stays open on the NPC's next quest offer when there is one, instead of closing (GF footage: 59902 follows 59901 without a new contact). The quest dialog test now covers it with a follow-up offer.
+- Starter items follow the historical creation data: 20 minor HP (6550) and 20 minor MP (6560) potions; Reapers get 6551/6561 ×20, 362 ×10, 391 ×3 and 200999 ×5. Before: 10 × 6550 and 10 × 6552. Existing characters keep their bags; only new characters get the new set.
+- Adventure coins: maximum 1,400 (GF footage at level 1) instead of 1,000. The historical servers have no adventure coin system (their "fatigability" is the production points, `FatigueConfig` max 4,000), so the regeneration rate is unknown; nothing spends coins yet, so they stay full.
+
 ## Sorcerer Fireball, Backstep and quest conversations (2026-12-05)
 
 - Desktop report: Fireball hit every enemy around the Sorcerer. Its only area is the projectile's flight range (radius 465, 360°, `MaxTargets` 1) and the server applied it around the caster, ignoring `MaxTargets`. Projectile skills now fly from the cast position toward the client's end point (or the named target), hit the first NPC within the projectile radius plus 30 units, and land after the launch delay plus flight time. The hit survives the caster's next skill. Every impact now honours its area's `MaxTargets` (8 when unset).

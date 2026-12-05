@@ -197,8 +197,10 @@ impl Visit {
             StaminaMax: self.stamina().1,
             ItemLevel: self.stat_inputs.item_level,
             ItemLevelInventory: self.stat_inputs.item_level,
-            AdventureCoins: 1000,
-            AdventureCoinsMax: 1000,
+            // Nothing spends adventure coins yet, so they stay full at the GF maximum (1,400 on
+            // a level 1 character in GF footage).
+            AdventureCoins: ADVENTURE_COINS_MAX,
+            AdventureCoinsMax: ADVENTURE_COINS_MAX,
             ..Default::default()
         }
     }
@@ -310,3 +312,5 @@ impl Visit {
         self.combat.stamina(self.class_resource())
     }
 }
+
+const ADVENTURE_COINS_MAX: u32 = 1400;

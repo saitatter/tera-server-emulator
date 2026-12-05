@@ -252,18 +252,30 @@ impl Store {
         Ok(true)
     }
 
-    pub fn ensure_starter_items(&mut self, owner: i32) -> Result<()> {
+    /// Seeds a new character's bag with the historical creation items: 20 minor HP and 20
+    /// minor MP potions; Reapers start with their own potions and three extra items.
+    pub fn ensure_starter_items(&mut self, owner: i32, class: i32) -> Result<()> {
+        const DEFAULT: &[(u32, u32)] = &[(6550, 20), (6560, 20)];
+        const REAPER: &[(u32, u32)] = &[(6551, 20), (6561, 20), (362, 10), (391, 3), (200999, 5)];
+        let items = if class == 8 { REAPER } else { DEFAULT };
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "WITH starter(item_id, slot, amount) AS (VALUES (6550, 0, 10), (6552, 1, 10))
-             INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
-             SELECT ?1, item_id, 0, slot, amount FROM starter
-             WHERE NOT EXISTS (SELECT 1 FROM inventory_seeded WHERE character_id = ?1)
-               AND NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ?1 AND container = 0)",
+        let seeded: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM inventory_seeded WHERE character_id = ?1)
+                 OR EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ?1 AND container = 0)",
             [owner],
+            |row| row.get(0),
         )?;
+        if !seeded {
+            for (slot, (item, amount)) in items.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
+                     VALUES (?1, ?2, 0, ?3, ?4)",
+                    params![owner, item, slot as i32, amount],
+                )?;
+            }
+        }
         tx.execute(
             "INSERT OR IGNORE INTO inventory_seeded (character_id) VALUES (?1)",
             [owner],

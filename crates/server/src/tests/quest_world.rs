@@ -167,6 +167,24 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
                     }]
                 }
             ]
+        },
+        {
+            "QuestId": 2003,
+            "IsMission": false,
+            "Title": "Follow Up",
+            "RequiredQuestId": 2001,
+            "StartNpc": {"HuntingZoneId": 9, "TemplateId": 93},
+            "OfferTextId": 200301,
+            "Tasks": [
+                {
+                    "Id": 1,
+                    "Kind": 1,
+                    "Objectives": [{
+                        "Targets": [{"HuntingZoneId": 9, "TemplateId": 94}],
+                        "RequiredCount": 1
+                    }]
+                }
+            ]
         }
     ]"#;
     std::fs::write(temp.path().join("quests.json"), quests).unwrap();
@@ -228,7 +246,12 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         .await;
     let offer = client.receive::<S_DIALOG>().await;
     assert_eq!((offer.Type, offer.Key1, offer.TextId), (2, 2001, 200101));
-    assert_eq!(offer.Buttons[0].Text, "Accept Meet Guide");
+    // One Accept bar with the interaction key, no Goodbye.
+    assert_eq!(offer.Buttons.len(), 1);
+    assert_eq!(
+        (offer.Buttons[0].Text.as_str(), offer.Buttons[0].Type),
+        ("Accept", 5)
+    );
     assert_eq!(offer.QuestRewards.len(), 1);
     assert_eq!(
         offer.QuestRewards[0]
@@ -381,7 +404,8 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!((chained.Quests[0].Id, chained.Quests[0].Step), (2002, 1));
     client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
     let giver_done = client.receive::<S_QUEST_VILLAGER_INFO>().await;
-    assert_eq!((giver_done.GameId, giver_done.Marker), (giver.GameId, 0));
+    // The giver now offers 2003 (ordinary quest, available marker 21).
+    assert_eq!((giver_done.GameId, giver_done.Marker), (giver.GameId, 21));
     let scout_chained = client.receive::<S_QUEST_VILLAGER_INFO>().await;
     assert_eq!(
         (scout_chained.GameId, scout_chained.Marker),
@@ -394,7 +418,12 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             .Message
             .contains("Completed Quest #2001")
     );
-    client.expect(opcode::S_DIALOG_CLOSE).await;
+    // The conversation stays open on the giver's next offer instead of closing.
+    let follow_up = client.receive_next::<S_DIALOG>().await;
+    assert_eq!(
+        (follow_up.Type, follow_up.Key1, follow_up.TextId),
+        (2, 2003, 200301)
+    );
 
     drop(client);
     server.await.unwrap();

@@ -589,34 +589,8 @@ pub async fn dispatch(
                     frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
                 }
                 Choice::ViewOffer(quest_id) => {
-                    if let Some(quest) = catalog.quest(quest_id) {
-                        let title = safe_title(&quest.title, quest_id);
-                        visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
-                        let id = visit.dialogs.next_id;
-                        let packet = S_DIALOG {
-                            Buttons: vec![
-                                button(&format!("Accept {title}"), 1, 2),
-                                button("Goodbye", 2, 1),
-                            ],
-                            QuestRewards: vec![dialog_reward(
-                                quest,
-                                0,
-                                visit.character().Class,
-                                visit.character().Level,
-                            )],
-                            GameId: dialog.actor,
-                            Type: 2,
-                            Key1: quest_id as u32,
-                            TextId: quest.offer_text_id,
-                            Id: id,
-                            ..Default::default()
-                        };
-                        visit.dialogs.active = Some(Dialog {
-                            id,
-                            choices: vec![Choice::Accept(quest_id)],
-                            ..dialog
-                        });
-                        return Ok(vec![packet.encode()?]);
+                    if let Some(packet) = open_offer(&catalog, visit, dialog, quest_id)? {
+                        return Ok(vec![packet]);
                     }
                 }
                 Choice::Accept(quest_id) => {
@@ -649,6 +623,21 @@ pub async fn dispatch(
                         )
                         .await?,
                     );
+                    // The conversation stays open on the NPC's next quest offer, if any.
+                    let snapshot = snapshot(db.clone(), visit.character().Id).await?;
+                    let next = build_choices(&catalog, dialog.npc, &snapshot.rows)
+                        .0
+                        .into_iter()
+                        .find_map(|choice| match choice {
+                            Choice::ViewOffer(id) => Some(id),
+                            _ => None,
+                        });
+                    if let Some(next) = next
+                        && let Some(packet) = open_offer(&catalog, visit, dialog, next)?
+                    {
+                        frames.push(packet);
+                        return Ok(frames);
+                    }
                 }
                 Choice::Branch { quest, step, next } => {
                     frames.extend(
@@ -679,6 +668,43 @@ pub async fn dispatch(
         return Ok(frames);
     }
     Ok(Vec::new())
+}
+
+/// Shows a quest's offer text and rewards with the single Accept bar (button type 5, the
+/// interaction key), as GF does; closing the window declines.
+fn open_offer(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    dialog: Dialog,
+    quest_id: i32,
+) -> io::Result<Option<Vec<u8>>> {
+    let Some(quest) = catalog.quest(quest_id) else {
+        return Ok(None);
+    };
+    visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
+    let id = visit.dialogs.next_id;
+    let packet = S_DIALOG {
+        Buttons: vec![button("Accept", 1, COMPLETE_BUTTON)],
+        QuestRewards: vec![dialog_reward(
+            quest,
+            0,
+            visit.character().Class,
+            visit.character().Level,
+        )],
+        GameId: dialog.actor,
+        Type: 2,
+        Key1: quest_id as u32,
+        TextId: quest.offer_text_id,
+        Id: id,
+        ..Default::default()
+    }
+    .encode()?;
+    visit.dialogs.active = Some(Dialog {
+        id,
+        choices: vec![Choice::Accept(quest_id)],
+        ..dialog
+    });
+    Ok(Some(packet))
 }
 
 /// Plays the quest conversation picked in the NPC's menu. Its talk objective counts now; a

@@ -68,7 +68,8 @@ pub async fn dispatch(
                     {
                         db.ensure_starter_equipment(id, req.Class)
                             .map_err(io::Error::other)?;
-                        db.ensure_starter_items(id).map_err(io::Error::other)?;
+                        db.ensure_starter_items(id, req.Class)
+                            .map_err(io::Error::other)?;
                         true
                     } else {
                         false

@@ -337,10 +337,10 @@ mod tests {
         assert_eq!((before[1].Hp, before[1].Mp), class_max_vitals(6, 1));
 
         db.ensure_starter_equipment(berserker_id, 3).unwrap();
-        db.ensure_starter_items(berserker_id).unwrap();
+        db.ensure_starter_items(berserker_id, 3).unwrap();
         // Second call is idempotent.
         db.ensure_starter_equipment(berserker_id, 3).unwrap();
-        db.ensure_starter_items(berserker_id).unwrap();
+        db.ensure_starter_items(berserker_id, 3).unwrap();
 
         let after = db.list("acc").unwrap();
         let eq = |index: usize| {

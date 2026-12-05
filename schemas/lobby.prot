@@ -77,8 +77,8 @@ struct LobbyEntry {
     int32 Slot;
     pad<13> GuildAwakeningSalesAndPet;
     float ItemLevel;
-    uint32 AdventureCoins = 1000;
-    uint32 MaxAdventureCoins = 1000;
+    uint32 AdventureCoins = 1400;
+    uint32 MaxAdventureCoins = 1400;
 }
 packet S_GET_USER_LIST {
     array<LobbyEntry> Characters;

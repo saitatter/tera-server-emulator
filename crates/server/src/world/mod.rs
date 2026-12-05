@@ -125,7 +125,7 @@ impl Visit {
             let mut state = store.select(&account, id).map_err(io::Error::other)?;
             if let Some(selected) = state.as_mut() {
                 store
-                    .ensure_starter_items(selected.character.Id)
+                    .ensure_starter_items(selected.character.Id, selected.character.Class)
                     .map_err(io::Error::other)?;
                 if selected.character.Equipment == [0; 48] {
                     store

@@ -22,70 +22,120 @@ use crate::{
     world::Visit,
 };
 
-/// Count templates: deaths, completed quests, money earned, monster kills, boss kills and
-/// looted items.
+/// Count templates.
 const DEATHS: i32 = 1001;
 const QUESTS_COMPLETED: i32 = 1002;
 const MONEY_EARNED: i32 = 1003;
+const PARTIES_MADE: i32 = 1005;
+const PARTIES_JOINED: i32 = 1006;
 const MONSTER_KILLS: i32 = 1009;
 const BOSS_KILLS: i32 = 1010;
 const ITEMS_LOOTED: i32 = 1018;
-/// Check templates: level reached, money held, quest completed, achievement accomplished.
+const ENCHANTS: i32 = 1025;
+/// Counted per abnormality (`value1`), the target is `max`.
+const ABNORMALITY_RECEIVED: i32 = 1074;
+/// Counted per item (`value1`), the target is `max`.
+const ITEM_USED: i32 = 1075;
+/// Check templates.
+const JOINED_PARTY: i32 = 1077;
 const LEVEL: i32 = 4002;
 const MONEY_HELD: i32 = 4003;
 const QUEST: i32 = 4012;
+const FRIENDS: i32 = 4020;
+const ENCHANT_LEVEL: i32 = 4021;
 const ACHIEVEMENT: i32 = 4023;
+const ITEM_BOUGHT: i32 = 4030;
+const ABNORMALITY_SUFFERED: i32 = 4032;
+const QUEST_COMPLETED: i32 = 4037;
 
 /// Something the character did that achievements count.
 #[derive(Clone, Copy)]
 pub enum Event {
     Death,
-    Kill { boss: bool },
+    Kill {
+        boss: bool,
+    },
     QuestCompleted,
     Looted,
     MoneyEarned(i64),
+    PartyMade,
+    PartyJoined,
+    /// A successful enchant to this level.
+    Enchanted(i64),
+    Abnormality(u32),
+    ItemUsed(u32),
+    ItemBought(u32),
+    /// Nothing to count: re-check state conditions (friends, level, money).
+    Check,
+}
+
+/// How an event changes a counter.
+enum Change {
+    Add(i32, i64, i64),
+    Raise(i32, i64, i64),
 }
 
 impl Event {
-    fn counters(self) -> Vec<(i32, i64)> {
+    fn changes(self) -> Vec<Change> {
+        use Change::{Add, Raise};
         match self {
-            Self::Death => vec![(DEATHS, 1)],
-            Self::Kill { boss: false } => vec![(MONSTER_KILLS, 1)],
-            Self::Kill { boss: true } => vec![(MONSTER_KILLS, 1), (BOSS_KILLS, 1)],
-            Self::QuestCompleted => vec![(QUESTS_COMPLETED, 1)],
-            Self::Looted => vec![(ITEMS_LOOTED, 1)],
-            Self::MoneyEarned(amount) if amount > 0 => vec![(MONEY_EARNED, amount)],
-            Self::MoneyEarned(_) => Vec::new(),
+            Self::Death => vec![Add(DEATHS, 0, 1)],
+            Self::Kill { boss: false } => vec![Add(MONSTER_KILLS, 0, 1)],
+            Self::Kill { boss: true } => vec![Add(MONSTER_KILLS, 0, 1), Add(BOSS_KILLS, 0, 1)],
+            Self::QuestCompleted => vec![Add(QUESTS_COMPLETED, 0, 1)],
+            Self::Looted => vec![Add(ITEMS_LOOTED, 0, 1)],
+            Self::MoneyEarned(amount) if amount > 0 => vec![Add(MONEY_EARNED, 0, amount)],
+            Self::PartyMade => vec![Add(PARTIES_MADE, 0, 1)],
+            Self::PartyJoined => vec![Add(PARTIES_JOINED, 0, 1)],
+            Self::Enchanted(level) => vec![Add(ENCHANTS, 0, 1), Raise(ENCHANT_LEVEL, 0, level)],
+            Self::Abnormality(id) => vec![Add(ABNORMALITY_RECEIVED, i64::from(id), 1)],
+            Self::ItemUsed(item) => vec![Add(ITEM_USED, i64::from(item), 1)],
+            Self::ItemBought(item) => vec![Add(ITEM_BOUGHT, i64::from(item), 1)],
+            Self::MoneyEarned(_) | Self::Check => Vec::new(),
         }
     }
 }
 
 /// What the conditions are checked against.
 struct State {
-    counters: HashMap<i32, i64>,
+    events: HashMap<(i32, i64), i64>,
     level: i32,
     money: i64,
+    friends: usize,
     quests: HashSet<i32>,
     accomplished: HashSet<i32>,
 }
 
 impl State {
+    fn event(&self, template: i32, param: i64) -> i64 {
+        self.events.get(&(template, param)).copied().unwrap_or(0)
+    }
+
     fn satisfies(&self, condition: &AchievementCondition) -> bool {
         let target = condition.value.max(1);
+        let param = condition.param;
         if condition.count {
             return match condition.template {
-                DEATHS | QUESTS_COMPLETED | MONEY_EARNED | MONSTER_KILLS | BOSS_KILLS
-                | ITEMS_LOOTED => self.counters.get(&condition.template).copied() >= Some(target),
+                DEATHS | QUESTS_COMPLETED | MONEY_EARNED | PARTIES_MADE | PARTIES_JOINED
+                | MONSTER_KILLS | BOSS_KILLS | ITEMS_LOOTED | ENCHANTS => {
+                    self.event(condition.template, 0) >= target
+                }
+                ABNORMALITY_RECEIVED | ITEM_USED => self.event(condition.template, param) >= target,
                 _ => false,
             };
         }
         match condition.template {
-            LEVEL => i64::from(self.level) >= target,
+            LEVEL => i64::from(self.level) >= param.max(1),
             MONEY_HELD => self.money >= target,
-            QUEST => i32::try_from(condition.value).is_ok_and(|id| self.quests.contains(&id)),
-            ACHIEVEMENT => {
-                i32::try_from(condition.value).is_ok_and(|id| self.accomplished.contains(&id))
+            QUEST | QUEST_COMPLETED => {
+                i32::try_from(param).is_ok_and(|id| self.quests.contains(&id))
             }
+            ACHIEVEMENT => i32::try_from(param).is_ok_and(|id| self.accomplished.contains(&id)),
+            FRIENDS => self.friends as i64 >= param.max(1),
+            ENCHANT_LEVEL => self.event(ENCHANT_LEVEL, 0) >= param.max(1),
+            ITEM_BOUGHT => self.event(ITEM_BOUGHT, param) >= 1,
+            ABNORMALITY_SUFFERED => self.event(ABNORMALITY_RECEIVED, param) >= 1,
+            JOINED_PARTY => self.event(PARTIES_JOINED, 0) + self.event(PARTIES_MADE, 0) >= target,
             _ => false,
         }
     }
@@ -103,22 +153,28 @@ pub async fn record(
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
     let class = visit.character().Class;
-    let counts: Vec<(i32, i64)> = events.iter().flat_map(|event| event.counters()).collect();
+    let changes: Vec<Change> = events.iter().flat_map(|event| event.changes()).collect();
     let rules = catalog.clone();
     let (accomplished, rewarded) = with_database(db.clone(), move |store| {
-        for (template, amount) in counts {
-            store
-                .add_achievement_counter(owner, template, amount)
-                .map_err(io::Error::other)?;
+        for change in changes {
+            match change {
+                Change::Add(template, param, amount) => {
+                    store
+                        .add_achievement_event(owner, template, param, amount)
+                        .map_err(io::Error::other)?;
+                }
+                Change::Raise(template, param, value) => store
+                    .raise_achievement_event(owner, template, param, value)
+                    .map_err(io::Error::other)?,
+            }
         }
         let progression = store
             .progression(owner)
             .map_err(io::Error::other)?
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "progression missing"))?;
         let mut state = State {
-            counters: store
-                .achievement_counters(owner)
-                .map_err(io::Error::other)?,
+            events: store.achievement_events(owner).map_err(io::Error::other)?,
+            friends: store.friend_count(owner).map_err(io::Error::other)?,
             level: progression.level,
             money: progression.money,
             quests: store

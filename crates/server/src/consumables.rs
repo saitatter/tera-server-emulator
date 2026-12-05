@@ -220,6 +220,9 @@ async fn use_configured_item(
         );
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    visit
+        .achievement_events
+        .push(crate::achievements::Event::ItemUsed(item));
     // Condition tasks count uses of this item after its normal effect.
     frames.extend(
         crate::quests::credit_objectives(db, catalog, visit, move |_, task| {

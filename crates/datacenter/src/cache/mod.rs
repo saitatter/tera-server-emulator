@@ -86,6 +86,9 @@ pub struct AchievementCondition {
     #[serde(default)]
     pub count: bool,
     pub template: i32,
+    /// The authored `value1`: a level, quest, abnormality or item.
+    #[serde(default)]
+    pub param: i64,
     #[serde(default)]
     pub value: i64,
 }

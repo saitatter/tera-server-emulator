@@ -225,14 +225,16 @@ struct Achievement {
     conditions: Vec<AchievementCondition>,
 }
 
-/// One `Condition` of an achievement: a state check or an event counter of `templateId`
-/// that must reach `value1` (or `max`).
+/// One `Condition` of an achievement: a state check or an event counter of `templateId`.
+/// `param` is `value1` (a level, quest, abnormality or item); `value` is the target, `max`
+/// when authored, otherwise `value1`.
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct AchievementCondition {
     id: i32,
     count: bool,
     template: i32,
+    param: i64,
     value: i64,
 }
 
@@ -279,13 +281,16 @@ fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
             let mut parsed = Vec::new();
             for condition in &conditions {
                 let condition = fields(doc, Some(*condition))?;
-                let target = condition
-                    .integer("value1", 0)
-                    .max(condition.integer("max", 0));
+                let param = condition.integer("value1", 0);
+                let target = match condition.integer("max", 0) {
+                    max if max > 0 => max,
+                    _ => param,
+                };
                 parsed.push(AchievementCondition {
                     id: condition.integer("id", 0),
                     count: condition.text("type") == "count",
                     template: condition.integer("templateId", 0),
+                    param: i64::from(param),
                     value: i64::from(target),
                 });
             }

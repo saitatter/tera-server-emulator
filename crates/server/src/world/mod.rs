@@ -71,6 +71,10 @@ pub struct Visit {
     pub companion_tick: Option<tokio::time::Instant>,
     /// GM protection against incoming damage, kept across zone changes.
     damage_guard: crate::online::DamageGuard,
+    /// Achievement events waiting for the session to count them after the current request.
+    pub achievement_events: Vec<crate::achievements::Event>,
+    /// Members of the last party roster this player received; 0 outside a party.
+    pub party_size: usize,
 }
 
 impl Drop for Visit {
@@ -170,6 +174,8 @@ impl Visit {
                 abnormalities: HashMap::new(),
                 companion_tick: None,
                 damage_guard: Default::default(),
+                achievement_events: Vec::new(),
+                party_size: 0,
             }))
         })
         .await

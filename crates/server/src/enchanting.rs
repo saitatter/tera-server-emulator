@@ -131,6 +131,9 @@ pub async fn dispatch(
                     "Enchant failed: check item, materials and gold.",
                 )?));
             };
+            visit
+                .achievement_events
+                .push(crate::achievements::Event::Enchanted(i64::from(level)));
             let mut frames = inventory::refresh_after_upgrade(db, catalog, visit, equipped).await?;
             frames.extend(system_chat(&format!(
                 "Enchanted item #{item} to +{level}!"

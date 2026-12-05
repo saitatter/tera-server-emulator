@@ -108,14 +108,18 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
         temp.path().join("achievements.json"),
         r#"[
             {"Id":52,"Classes":"common","Active":true,"Points":10,
-             "Conditions":[{"Id":0,"Template":4002,"Value":2}]},
+             "Conditions":[{"Id":0,"Template":4002,"Param":2,"Value":2}]},
             {"Id":1,"Classes":"common","Active":true,"Points":10,"Money":100,
              "RewardItems":[{"ItemId":500,"Amount":1}],
              "Conditions":[{"Id":0,"Count":true,"Template":1001,"Value":1}]},
             {"Id":1997,"Classes":"common","Active":true,"Points":50,
-             "Conditions":[{"Id":0,"Template":4023,"Value":52},{"Id":1,"Template":4023,"Value":1}]},
+             "Conditions":[{"Id":0,"Template":4023,"Param":52},{"Id":1,"Template":4023,"Param":1}]},
             {"Id":3,"Classes":"common","Active":false,
-             "Conditions":[{"Id":0,"Template":4002,"Value":1}]}
+             "Conditions":[{"Id":0,"Template":4002,"Param":1}]},
+            {"Id":5,"Classes":"common","Active":true,"Points":10,
+             "Conditions":[{"Id":0,"Count":true,"Template":1074,"Param":429017,"Value":2}]},
+            {"Id":6,"Classes":"common","Active":true,"Points":10,
+             "Conditions":[{"Id":0,"Template":4032,"Param":429017,"Value":429017}]}
         ]"#,
     )
     .unwrap();
@@ -129,7 +133,7 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
             client.achievements.Possible,
             client.achievements.Accomplished
         ),
-        (3, 0)
+        (5, 0)
     );
 
     let ids = |list: &S_LOAD_ACHIEVEMENT_LIST| {
@@ -160,6 +164,18 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
     assert_eq!(ids(&list), [1, 52, 1997]);
     assert_eq!((list.Accomplished, list.LaurelPoints), (3, 70));
 
+    // An abnormality counts per abnormality ID: the check needs it once, the counter twice.
+    let gm = |line: &str| C_CHAT {
+        Message: line.into(),
+        Channel: 0,
+    };
+    client.send(gm("!abnormality 429017 1000")).await;
+    let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
+    assert_eq!(ids(&list), [1, 6, 52, 1997]);
+    client.send(gm("!abnormality 429017 1000")).await;
+    let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
+    assert_eq!(ids(&list), [1, 5, 6, 52, 1997]);
+
     drop(client);
     server.await.unwrap();
     let store = Store::open(&path).unwrap();
@@ -171,5 +187,5 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
             .iter()
             .any(|item| item.template == 500)
     );
-    assert_eq!(store.achievement_counters(1).unwrap()[&1001], 1);
+    assert_eq!(store.achievement_events(1).unwrap()[&(1001, 0)], 1);
 }

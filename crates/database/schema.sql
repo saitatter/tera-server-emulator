@@ -163,11 +163,12 @@ CREATE TABLE IF NOT EXISTS character_parcels (
     created_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_parcels_char ON character_parcels(character_id);
-CREATE TABLE IF NOT EXISTS character_achievement_counters (
+CREATE TABLE IF NOT EXISTS character_achievement_events (
     character_id INTEGER NOT NULL,
     template_id INTEGER NOT NULL,
+    param INTEGER NOT NULL,
     value INTEGER NOT NULL,
-    PRIMARY KEY (character_id, template_id)
+    PRIMARY KEY (character_id, template_id, param)
 );
 CREATE TABLE IF NOT EXISTS character_achievements (
     character_id INTEGER NOT NULL,

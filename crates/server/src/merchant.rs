@@ -392,6 +392,7 @@ async fn commit(
         .map(|row| (row.item, row.amount))
         .collect();
     let sales: Vec<_> = merchant.sales.drain(..).map(|(_, row)| row).collect();
+    let bought: Vec<_> = purchases.iter().map(|&(item, _)| item).collect();
     let empty = merchant.basket(game_id)?;
     if purchases.is_empty() && sales.is_empty() {
         return Ok(vec![empty]);
@@ -402,6 +403,14 @@ async fn commit(
     })
     .await?;
     let mut frames = if updated {
+        for item in bought {
+            visit
+                .achievement_events
+                .push(crate::achievements::Event::ItemBought(item));
+        }
+        visit
+            .achievement_events
+            .push(crate::achievements::Event::MoneyEarned(money_delta.max(0)));
         inventory::initial(db, catalog, visit).await?
     } else {
         system_chat("Trade failed. Check inventory space, gold, and the selected items.")?

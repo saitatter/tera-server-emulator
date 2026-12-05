@@ -5,29 +5,59 @@ use std::collections::HashMap;
 
 use rusqlite::{Result, params};
 
-use crate::Store;
+use crate::{ContactList, Store};
 
 impl Store {
-    /// Event counters by condition template (kills, deaths, quests, money earned, ...).
-    pub fn achievement_counters(&self, owner: i32) -> Result<HashMap<i32, i64>> {
+    /// Event counters by condition template and parameter (0 when the template has none, or
+    /// the abnormality or item it counts).
+    pub fn achievement_events(&self, owner: i32) -> Result<HashMap<(i32, i64), i64>> {
         let mut query = self.connection.prepare_cached(
-            "SELECT template_id,value FROM character_achievement_counters WHERE character_id=?1",
+            "SELECT template_id,param,value FROM character_achievement_events
+             WHERE character_id=?1",
         )?;
         query
-            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map([owner], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?
             .collect()
     }
 
     /// Adds to an event counter and returns its new value.
-    pub fn add_achievement_counter(&self, owner: i32, template: i32, amount: i64) -> Result<i64> {
+    pub fn add_achievement_event(
+        &self,
+        owner: i32,
+        template: i32,
+        param: i64,
+        amount: i64,
+    ) -> Result<i64> {
         self.connection.query_row(
-            "INSERT INTO character_achievement_counters(character_id,template_id,value)
-             VALUES(?1,?2,?3)
-             ON CONFLICT(character_id,template_id) DO UPDATE SET value=value+excluded.value
+            "INSERT INTO character_achievement_events(character_id,template_id,param,value)
+             VALUES(?1,?2,?3,?4)
+             ON CONFLICT(character_id,template_id,param) DO UPDATE SET value=value+excluded.value
              RETURNING value",
-            params![owner, template, amount],
+            params![owner, template, param, amount],
             |row| row.get(0),
         )
+    }
+
+    /// Raises an event record to `value` when it is higher (a best enchant level).
+    pub fn raise_achievement_event(
+        &self,
+        owner: i32,
+        template: i32,
+        param: i64,
+        value: i64,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO character_achievement_events(character_id,template_id,param,value)
+             VALUES(?1,?2,?3,?4)
+             ON CONFLICT(character_id,template_id,param)
+             DO UPDATE SET value=max(value,excluded.value)",
+            params![owner, template, param, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn friend_count(&self, owner: i32) -> Result<usize> {
+        Ok(self.contacts(owner, ContactList::Friends)?.len())
     }
 
     /// Accomplished achievements with their completion time (unix seconds).
@@ -56,12 +86,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn counters_add_up_and_achievements_record_once() {
+    fn events_add_up_raise_and_achievements_record_once() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        assert_eq!(store.add_achievement_counter(7, 1009, 2).unwrap(), 2);
-        assert_eq!(store.add_achievement_counter(7, 1009, 3).unwrap(), 5);
-        assert_eq!(store.achievement_counters(7).unwrap()[&1009], 5);
-        assert!(store.achievement_counters(8).unwrap().is_empty());
+        assert_eq!(store.add_achievement_event(7, 1009, 0, 2).unwrap(), 2);
+        assert_eq!(store.add_achievement_event(7, 1009, 0, 3).unwrap(), 5);
+        store.add_achievement_event(7, 1074, 429017, 1).unwrap();
+        store.raise_achievement_event(7, 4021, 0, 3).unwrap();
+        store.raise_achievement_event(7, 4021, 0, 2).unwrap();
+        let events = store.achievement_events(7).unwrap();
+        assert_eq!(
+            (
+                events[&(1009, 0)],
+                events[&(1074, 429017)],
+                events[&(4021, 0)]
+            ),
+            (5, 1, 3)
+        );
+        assert!(store.achievement_events(8).unwrap().is_empty());
         assert!(store.accomplish_achievement(7, 19, 100).unwrap());
         assert!(!store.accomplish_achievement(7, 19, 200).unwrap());
         assert_eq!(store.accomplished_achievements(7).unwrap(), [(19, 100)]);

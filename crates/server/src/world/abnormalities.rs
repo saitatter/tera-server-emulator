@@ -14,6 +14,8 @@ impl Visit {
             return Ok(Vec::new());
         };
         let refreshed = self.abnormalities.insert(id, deadline).is_some();
+        self.achievement_events
+            .push(crate::achievements::Event::Abnormality(id));
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.abnormalities.insert(id, deadline);
         }

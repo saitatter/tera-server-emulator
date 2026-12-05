@@ -9,7 +9,7 @@ use crate::{
 };
 use std::{io, sync::Arc, time::Duration};
 use tera_datacenter::RuntimeCatalog;
-use tera_protocol::{OpcodeMap, field_u16};
+use tera_protocol::{OpcodeMap, field_u16, opcode, packets::S_PARTY_MEMBER_LIST, wire::Packet};
 use tokio::{
     net::{TcpStream, tcp::OwnedWriteHalf},
     time::Instant,
@@ -160,7 +160,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     tokio::select! {
                         packet = &mut frame => break packet?,
                         Some(message) = active.inbox.recv() => {
+                            note_party_roster(active, &message);
                             session.out.send(message).await?;
+                            flush_achievements(&ctx, &mut session.out, active).await?;
                         }
                         Some(event) = active.work_inbox.recv(), if active.entered() => {
                             let frames = match event {
@@ -186,6 +188,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 _ => Vec::new(),
                             };
                             session.out.send_all(frames).await?;
+                            flush_achievements(&ctx, &mut session.out, active).await?;
                             active.sync_online_visible_npcs();
                         }
                         _ = wait_until(active.gathering.deadline()) => {
@@ -207,6 +210,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             let _combat = tera_profile::scope!("session.combat_tick");
                             let frames = combat::tick(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active, ctx.timing.as_deref()).await?;
                             session.out.send_all(frames).await?;
+                            flush_achievements(&ctx, &mut session.out, active).await?;
                             active.sync_online_visible_npcs();
                         }
                         _ = wait_until(active.encounter_deadline), if active.entered() => {
@@ -238,5 +242,53 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                 break;
             }
         }
+        if let Some(active) = session.visit.as_mut() {
+            // A new friend can complete a friend-count achievement.
+            if code == opcode::C_ADD_FRIEND {
+                active
+                    .achievement_events
+                    .push(crate::achievements::Event::Check);
+            }
+            flush_achievements(&ctx, &mut session.out, active).await?;
+        }
     }
+}
+
+/// Counts the achievement events queued while handling a request or timer.
+async fn flush_achievements(
+    ctx: &ServerContext,
+    out: &mut Outbound,
+    active: &mut world::Visit,
+) -> io::Result<()> {
+    if active.achievement_events.is_empty() || !active.entered() {
+        return Ok(());
+    }
+    let events = std::mem::take(&mut active.achievement_events);
+    let frames =
+        crate::achievements::record(ctx.db.clone(), ctx.catalog.clone(), active, &events).await?;
+    out.send_all(frames).await
+}
+
+/// Party rosters reach the members through their mailboxes. The first roster after being
+/// alone counts as making a party for its leader and joining one for the others.
+fn note_party_roster(active: &mut world::Visit, message: &[u8]) {
+    if field_u16(message, 2).ok() != Some(opcode::S_PARTY_MEMBER_LIST) {
+        if field_u16(message, 2).ok() == Some(opcode::S_LEAVE_PARTY) {
+            active.party_size = 0;
+        }
+        return;
+    }
+    let Ok(roster) = S_PARTY_MEMBER_LIST::decode(message) else {
+        return;
+    };
+    let size = roster.Members.len();
+    if active.party_size == 0 && size > 1 {
+        let event = if roster.LeaderPlayerId == active.character().Id as u32 {
+            crate::achievements::Event::PartyMade
+        } else {
+            crate::achievements::Event::PartyJoined
+        };
+        active.achievement_events.push(event);
+    }
+    active.party_size = size;
 }

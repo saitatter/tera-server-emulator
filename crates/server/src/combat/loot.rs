@@ -56,7 +56,13 @@ pub(super) async fn handle_loot(
             drop.amount
         ))?);
     }
-    frames.extend(inventory::initial(db, catalog, visit).await?);
+    frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    let event = if item_id == GOLD_ITEM_ID {
+        crate::achievements::Event::MoneyEarned(i64::from(amount))
+    } else {
+        crate::achievements::Event::Looted
+    };
+    frames.extend(crate::achievements::record(db, catalog, visit, &[event]).await?);
     Ok(frames)
 }
 
@@ -107,6 +113,18 @@ pub(super) async fn on_monster_killed(
             dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), visit).await?,
         );
     }
+
+    frames.extend(
+        crate::achievements::record(
+            db.clone(),
+            catalog.clone(),
+            visit,
+            &[crate::achievements::Event::Kill {
+                boss: template.is_boss,
+            }],
+        )
+        .await?,
+    );
 
     // 3. Spawn loot drops.
     let space = visit.world_space();

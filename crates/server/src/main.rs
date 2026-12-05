@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod achievements;
 mod actors;
 mod combat;
 mod companions;

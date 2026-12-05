@@ -26,10 +26,12 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Tests: a projectile hits the NPC on its aim line instead of a closer one beside it, after its flight time; a Backstep with a zero destination starts where the client stands and ends 200 units behind it; quest dialog tests pick the conversation from the menu. All workspace tests and Clippy passed.
 - Desktop checks: restart the server, then Fireball into a group, Backstep, Glennock's menu at 59901 tasks 1 and 3, and his marker after gathering the sample.
 
-## Empty achievement window (2026-12-05)
+## Achievements: window, progress and rewards (2026-12-05)
 
-- Desktop report: the achievement window was empty. The GF client never sent `C_REQUEST_ACHIEVEMENT_LIST` in the traced session; the historical server pushes `S_LOAD_ACHIEVEMENT_LIST` from its on-spawn update instead (and from the explicit request). World entry now sends it after the crest list; the test login sequence expects it.
-- Achievements still only complete through their quest (`check` template 4012). GF `AchievementList` has 2,743 achievements and 3,733 conditions over about 100 templates (count 1001 deaths, 1002 quests, 1009 kills, 1010 bosses, 1011 dungeon bosses, check 4002 level, 4003 money, 4023 other achievements, exploration, crafting, PvP, events). Progress, `S_UPDATE_ACHIEVEMENT_PROGRESS`, `S_ACCOMPLISH_ACHIEVEMENT` and rewards are the proposed next slice.
+- Desktop report: the achievement window was empty. The GF client never sent `C_REQUEST_ACHIEVEMENT_LIST`; the historical server pushes `S_LOAD_ACHIEVEMENT_LIST` from its on-spawn update. World entry now sends it after the crest list (the test login expects it).
+- The catalog keeps every `AchievementList` condition (`Count` event or state check, `Template`, `Value`), `Active`, `Points`, `Money` and the `ItemReward` items the old extractor missed (772 achievements). Local catalog regenerated (previous: `data/game_data.before-achievements`); validation unchanged.
+- `achievements.rs`: per-character event counters (`character_achievement_counters`) for deaths 1001 (counted at revive), completed quests 1002, money earned 1003 (gold loot and quest money), monster kills 1009, boss kills 1010 and looted items 1018; state checks for level 4002, money held 4003, quest 4012 and other achievements 4023 (evaluated to a fixed point). Accomplishing stores the time (`character_achievements`), pays items and money, re-sends the list with laurel points and posts a chat notice. World entry and `!level` re-check states, so older progress catches up.
+- Not yet: `S_UPDATE_ACHIEVEMENT_PROGRESS` (partial counters in the window) and `S_ACCOMPLISH_ACHIEVEMENT` (the popup) need their GF layouts; TW writes progress as `{array requirements {int32 id, int32 type 1 count/2 check, int64 value}, int32 id}`. Titles, ability rewards, the any-of condition mode and the other ~90 templates (exploration, crafting, enchanting, dungeons, PvP, events) are open.
 
 ## Test layout and C# doc cleanup (2026-12-05)
 
@@ -172,17 +174,6 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - The regenerated catalog contains 18,670 tooltip values. Validation checked all 28 tables and only the abnormalities table differs from the previous catalog. The encrypted fixture checks the returned values and the lack of a reply after expiration. All 95 workspace tests passed with one benchmark ignored.
 - Workspace Clippy and the Release build passed. The Release server loaded the installed catalog and answered the status endpoint with a disposable database. The running desktop session held the debug executables open.
 - The next step is to populate and validate server-issued reaction state, starting with grounded knockdown. Desktop rendering of the tooltip and death panel remains open. Inventory work follows combat. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
-
-## Quest branches, objective coverage and revive cancellation (2026-12-04)
-
-- NPC contact picks automatic branches by weight and offers the localized choices for manual branches. The chosen route persists in SQLite. The terminal task supplies the turn-in NPC and reward when paths have separate endings.
-- GF revision `387463` preserves branch NPCs and option counts while leaving the option rows empty. The curated numeric table restores compatible links, probabilities and localization keys. The extractor checks the NPC, option count, forward links and supported tasks on every reachable route.
-- The local catalog was regenerated after the branch tests and validated across all 28 tables. It contains 84 branch tasks across 79 quests, 313 repeat hunts, 164 gather-and-deliver tasks, 71 use-item conditions, 11 learn-skill conditions and 193 additional NPC visits for granted-item delivery. It withholds 44 branch quests with missing or unsupported routes and ten quests whose required collections have no location in GF. Across 2,591 quests, the number with an unsupported task fell from 1,101 to 467.
-- Encrypted tests cover manual and weighted automatic branch choices, stale dialogs, branch-specific turn-in rewards, counted gathering and delivery, consumable use and skill learning. The storage test verifies the repeat hunt limit and reset. The GF desktop still needs to exercise these quest presentations.
-- Workspace formatting, Clippy, build and all 94 tests passed, with one benchmark ignored. The release server loaded the installed catalog and answered the status endpoint with a disposable database.
-- `C_CANCEL_REVIVE` returns the death panel for a dead character. The encrypted death test checks the reply and a later normal revive. The GF client still needs to verify the panel.
-- Next in the requested order are reaction positions and tracked buff tooltip values, then dismantling, warehouse sorting and moves, inventory expansion, presets, binding, combining and repair. See [Reference audit](REFERENCE_AUDIT.md) and [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up).
-- The existing GF client research includes a complete unpacked memory image, symbol and string inventories, the full DataCenter export, and UI script disassembly. Start the reaction and tooltip investigation from the confirmed GF code references to the reaction table and tooltip text. Their network call paths remain to be mapped.
 
 ## Next targets
 

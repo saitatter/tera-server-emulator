@@ -216,7 +216,9 @@ pub async fn dispatch(
             S_INGAMESHOP_PRODUCT_BEGIN::default().encode()?,
             S_INGAMESHOP_PRODUCT_END::default().encode()?,
         ]),
-        opcode::C_REQUEST_ACHIEVEMENT_LIST => Ok(vec![achievements(db, &catalog, visit).await?]),
+        opcode::C_REQUEST_ACHIEVEMENT_LIST => {
+            Ok(vec![crate::achievements::list(db, &catalog, visit).await?])
+        }
         opcode::C_SKILL_LEARN_LIST => {
             let character = visit.character();
             let (class, level, race, gender) = (
@@ -268,42 +270,6 @@ pub async fn dispatch(
         }
         _ => Ok(Vec::new()),
     }
-}
-
-/// Achievements for the class, completed when their quest is.
-pub async fn achievements(
-    db: Database,
-    catalog: &RuntimeCatalog,
-    visit: &Visit,
-) -> io::Result<Vec<u8>> {
-    let owner = visit.character().Id;
-    let completions: std::collections::HashMap<i32, i64> = with_database(db, move |store| {
-        store
-            .quest_completion_times(owner)
-            .map_err(io::Error::other)
-    })
-    .await?
-    .into_iter()
-    .collect();
-    let eligible: Vec<_> = catalog.achievements(visit.character().Class).collect();
-    let completed: Vec<_> = eligible
-        .iter()
-        .filter_map(|achievement| {
-            let time = *completions.get(&achievement.quest_id)?;
-            Some(AchievementCompletion {
-                Id: achievement.id as u32,
-                CompletionTime: time.max(0) as u64,
-            })
-        })
-        .collect();
-    S_LOAD_ACHIEVEMENT_LIST {
-        GameId: visit.game_id(),
-        Possible: eligible.len() as u32,
-        Accomplished: completed.len() as u32,
-        Achievements: completed,
-        ..Default::default()
-    }
-    .encode()
 }
 
 fn unix_days() -> i64 {

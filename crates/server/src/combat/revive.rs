@@ -5,6 +5,7 @@ use super::*;
 
 pub(super) async fn handle_revive(
     db: Database,
+    catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
@@ -31,7 +32,7 @@ pub(super) async fn handle_revive(
         max_mp,
     };
     let owner = visit.character().Id;
-    with_database(db, move |store| {
+    with_database(db.clone(), move |store| {
         store.save_vitals(owner, hp, mp).map_err(io::Error::other)
     })
     .await?;
@@ -49,5 +50,10 @@ pub(super) async fn handle_revive(
     visit.broadcast_space_except(&life);
     frames.push(life);
     frames.push(visit.build_stat_update().encode()?);
+    // Every revive follows a death; counting it here keeps the counter in the session.
+    frames.extend(
+        crate::achievements::record(db, catalog, visit, &[crate::achievements::Event::Death])
+            .await?,
+    );
     Ok(frames)
 }

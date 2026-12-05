@@ -175,7 +175,7 @@ pub(super) async fn complete_quest(
     } else {
         frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
     }
-    frames.extend(refresh_markers(db, catalog, visit).await?);
+    frames.extend(refresh_markers(db.clone(), catalog.clone(), visit).await?);
     frames.extend(system_chat(&format!(
         "Completed Quest #{quest_id}! Earned {} XP, {} copper{}.",
         gained_exp,
@@ -186,6 +186,18 @@ pub(super) async fn complete_quest(
             ""
         }
     ))?);
+    frames.extend(
+        crate::achievements::record(
+            db,
+            catalog,
+            visit,
+            &[
+                crate::achievements::Event::QuestCompleted,
+                crate::achievements::Event::MoneyEarned(money_reward),
+            ],
+        )
+        .await?,
+    );
     Ok(frames)
 }
 

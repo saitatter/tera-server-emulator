@@ -98,3 +98,78 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     assert!(store.list_parcels(1).unwrap().is_empty());
     assert_eq!(store.money(1).unwrap(), 100_500);
 }
+
+#[tokio::test]
+async fn achievements_count_events_check_states_and_pay_rewards() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    std::fs::write(
+        temp.path().join("achievements.json"),
+        r#"[
+            {"Id":52,"Classes":"common","Active":true,"Points":10,
+             "Conditions":[{"Id":0,"Template":4002,"Value":2}]},
+            {"Id":1,"Classes":"common","Active":true,"Points":10,"Money":100,
+             "RewardItems":[{"ItemId":500,"Amount":1}],
+             "Conditions":[{"Id":0,"Count":true,"Template":1001,"Value":1}]},
+            {"Id":1997,"Classes":"common","Active":true,"Points":50,
+             "Conditions":[{"Id":0,"Template":4023,"Value":52},{"Id":1,"Template":4023,"Value":1}]},
+            {"Id":3,"Classes":"common","Active":false,
+             "Conditions":[{"Id":0,"Template":4002,"Value":1}]}
+        ]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let money_before = db.lock().money(1).unwrap();
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    // World entry pushes the list; the inactive achievement is not offered.
+    assert_eq!(
+        (
+            client.achievements.Possible,
+            client.achievements.Accomplished
+        ),
+        (3, 0)
+    );
+
+    let ids = |list: &S_LOAD_ACHIEVEMENT_LIST| {
+        let mut ids: Vec<_> = list.Achievements.iter().map(|entry| entry.Id).collect();
+        ids.sort_unstable();
+        ids
+    };
+    client
+        .send(C_CHAT {
+            Message: "!level 2".into(),
+            Channel: 0,
+        })
+        .await;
+    let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
+    assert_eq!(ids(&list), [52]);
+
+    // A death counts once the character revives; it pays the reward and completes the
+    // achievement that needs both.
+    client
+        .send(C_CHAT {
+            Message: "!killme".into(),
+            Channel: 0,
+        })
+        .await;
+    client.receive_next::<S_SHOW_REVIVE_UI>().await;
+    client.send(C_REVIVE_NOW::default()).await;
+    let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
+    assert_eq!(ids(&list), [1, 52, 1997]);
+    assert_eq!((list.Accomplished, list.LaurelPoints), (3, 70));
+
+    drop(client);
+    server.await.unwrap();
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.money(1).unwrap(), money_before + 100);
+    assert!(
+        store
+            .items(1, tera_database::Container::Inventory)
+            .unwrap()
+            .iter()
+            .any(|item| item.template == 500)
+    );
+    assert_eq!(store.achievement_counters(1).unwrap()[&1001], 1);
+}

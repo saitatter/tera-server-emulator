@@ -55,17 +55,39 @@ pub struct RuntimeCatalog {
     achievements: Vec<Achievement>,
 }
 
-/// An achievement whose single condition is completing a quest.
+/// An achievement with its conditions and rewards (`AchievementList`).
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Achievement {
     pub id: i32,
     #[serde(default)]
     pub classes: String,
+    /// The quest of a single quest-completion condition (template 4012), when that is all.
     #[serde(default)]
     pub quest_id: i32,
     #[serde(default)]
     pub reward_items: Vec<QuestRewardItem>,
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub points: i32,
+    #[serde(default)]
+    pub money: i64,
+    #[serde(default)]
+    pub conditions: Vec<AchievementCondition>,
+}
+
+/// One achievement condition: a state `check` or an event `count` of `template` that must
+/// reach `value`.
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AchievementCondition {
+    pub id: i32,
+    #[serde(default)]
+    pub count: bool,
+    pub template: i32,
+    #[serde(default)]
+    pub value: i64,
 }
 
 impl Achievement {

@@ -159,7 +159,8 @@ async fn world_visit(
         replies.push(services::crest_info(db.clone(), v.character().Id).await?);
         // The historical server pushes the achievement list on every spawn; the GF window
         // shows nothing without it and does not request it on open.
-        replies.push(services::achievements(db.clone(), catalog, v).await?);
+        replies.extend(crate::achievements::record(db.clone(), catalog.clone(), v, &[]).await?);
+        replies.push(crate::achievements::list(db.clone(), catalog, v).await?);
         replies.extend(v.load_settings(owner.clone()).await?);
         replies.push(
             social::initial_block_list(db.clone(), ctx.players.clone(), v.character().Id).await?,

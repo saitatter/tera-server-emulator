@@ -774,6 +774,9 @@ async fn set_level(ctx: &ServerContext, visit: &mut Visit, level: i32) -> io::Re
     }
     frames.extend(visit.apply_vitals(vitals)?);
     frames.extend(journal::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?);
+    frames.extend(
+        crate::achievements::record(ctx.db.clone(), ctx.catalog.clone(), visit, &[]).await?,
+    );
     Ok(Outcome::done(
         format!("Level {previous} -> {level}."),
         frames,

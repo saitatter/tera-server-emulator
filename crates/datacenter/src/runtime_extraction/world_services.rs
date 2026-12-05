@@ -218,6 +218,26 @@ struct Achievement {
     classes: String,
     quest_id: i32,
     reward_items: Vec<QuestRewardItem>,
+    active: bool,
+    points: i32,
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    money: i64,
+    conditions: Vec<AchievementCondition>,
+}
+
+/// One `Condition` of an achievement: a state check or an event counter of `templateId`
+/// that must reach `value1` (or `max`).
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct AchievementCondition {
+    id: i32,
+    count: bool,
+    template: i32,
+    value: i64,
+}
+
+fn is_zero_i64(value: &i64) -> bool {
+    *value == 0
 }
 
 fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
@@ -239,14 +259,35 @@ fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
             }
             let mut conditions = Vec::new();
             let mut reward_items = Vec::new();
+            let mut money = 0i64;
             for child in doc.children(node)? {
                 match doc.name(child)?.as_str() {
                     "Condition" => conditions.push(child),
                     "Reward" | "Rewards" | "RewardList" => {
                         achievement_rewards(doc, child, &mut reward_items)?;
+                        for reward in doc.children(child)? {
+                            if doc.name(reward)? == "MoneyReward" {
+                                money += i64::from(
+                                    fields(doc, Some(reward))?.integer("amount", 0).max(0),
+                                );
+                            }
+                        }
                     }
                     _ => {}
                 }
+            }
+            let mut parsed = Vec::new();
+            for condition in &conditions {
+                let condition = fields(doc, Some(*condition))?;
+                let target = condition
+                    .integer("value1", 0)
+                    .max(condition.integer("max", 0));
+                parsed.push(AchievementCondition {
+                    id: condition.integer("id", 0),
+                    count: condition.text("type") == "count",
+                    template: condition.integer("templateId", 0),
+                    value: i64::from(target),
+                });
             }
             let mut quest_id = 0;
             if attrs.authored_flag("active")
@@ -262,6 +303,10 @@ fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
                 classes: attrs.text("classes").to_owned(),
                 quest_id,
                 reward_items,
+                active: attrs.authored_flag("active"),
+                points: attrs.integer("point", 0),
+                money,
+                conditions: parsed,
             });
         }
     }
@@ -277,7 +322,7 @@ fn achievement_rewards(
     while let Some(node) = pending.pop() {
         if matches!(
             doc.name(node)?.as_str(),
-            "Reward" | "RewardItem" | "Attributes" | "Item"
+            "Reward" | "RewardItem" | "ItemReward" | "Attributes" | "Item"
         ) {
             let attrs = fields(doc, Some(node))?;
             let id = ["templateId", "itemTemplateId"]

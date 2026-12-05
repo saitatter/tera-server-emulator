@@ -18,7 +18,6 @@ use crate::{
     inventory,
     npcs::GOLD_ITEM_ID,
     persistence::{Database, with_database},
-    social::system_chat,
     world::Visit,
 };
 
@@ -106,7 +105,42 @@ struct State {
     accomplished: HashSet<i32>,
 }
 
+/// The counter a counted condition reads.
+fn counter_key(condition: &AchievementCondition) -> Option<(i32, i64)> {
+    if !condition.count {
+        return None;
+    }
+    match condition.template {
+        ABNORMALITY_RECEIVED | ITEM_USED => Some((condition.template, condition.param)),
+        DEATHS | QUESTS_COMPLETED | MONEY_EARNED | PARTIES_MADE | PARTIES_JOINED
+        | MONSTER_KILLS | BOSS_KILLS | ITEMS_LOOTED | ENCHANTS => Some((condition.template, 0)),
+        _ => None,
+    }
+}
+
 impl State {
+    /// `S_UPDATE_ACHIEVEMENT_PROGRESS` entry: counted conditions carry the count so far,
+    /// checks carry 1 once they hold (the historical requirement types 1 and 2).
+    fn progress(&self, achievement: &tera_datacenter::Achievement) -> AchievementProgress {
+        AchievementProgress {
+            Requirements: achievement
+                .conditions
+                .iter()
+                .map(|condition| AchievementRequirement {
+                    Id: condition.id,
+                    Type: if condition.count { 1 } else { 2 },
+                    Value: match counter_key(condition) {
+                        Some((template, param)) => {
+                            self.event(template, param).min(condition.value.max(1))
+                        }
+                        None => i64::from(self.satisfies(condition)),
+                    },
+                })
+                .collect(),
+            Id: achievement.id,
+        }
+    }
+
     fn event(&self, template: i32, param: i64) -> i64 {
         self.events.get(&(template, param)).copied().unwrap_or(0)
     }
@@ -154,8 +188,16 @@ pub async fn record(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let changes: Vec<Change> = events.iter().flat_map(|event| event.changes()).collect();
+    let touched: HashSet<(i32, i64)> = changes
+        .iter()
+        .map(|change| match *change {
+            Change::Add(template, param, _) | Change::Raise(template, param, _) => {
+                (template, param)
+            }
+        })
+        .collect();
     let rules = catalog.clone();
-    let (accomplished, rewarded) = with_database(db.clone(), move |store| {
+    let (accomplished, rewarded, progress) = with_database(db.clone(), move |store| {
         for change in changes {
             match change {
                 Change::Add(template, param, amount) => {
@@ -200,10 +242,17 @@ pub async fn record(
                 if !achievement.active
                     || achievement.conditions.is_empty()
                     || state.accomplished.contains(&achievement.id)
-                    || !achievement
-                        .conditions
-                        .iter()
-                        .all(|condition| state.satisfies(condition))
+                    || !if achievement.any_condition {
+                        achievement
+                            .conditions
+                            .iter()
+                            .any(|condition| state.satisfies(condition))
+                    } else {
+                        achievement
+                            .conditions
+                            .iter()
+                            .all(|condition| state.satisfies(condition))
+                    }
                 {
                     continue;
                 }
@@ -214,7 +263,7 @@ pub async fn record(
                     continue;
                 }
                 state.accomplished.insert(achievement.id);
-                accomplished.push(achievement.id);
+                accomplished.push((achievement.id, now));
                 for item in achievement
                     .reward_items
                     .iter()
@@ -238,34 +287,172 @@ pub async fn record(
                 break;
             }
         }
-        Ok((accomplished, rewarded))
+        // Progress for the open achievements whose counters these events moved.
+        let progress: Vec<_> = rules
+            .achievements(class)
+            .filter(|achievement| {
+                achievement.active
+                    && !state.accomplished.contains(&achievement.id)
+                    && achievement.conditions.iter().any(|condition| {
+                        counter_key(condition).is_some_and(|key| touched.contains(&key))
+                    })
+            })
+            .take(MAX_PROGRESS_ENTRIES)
+            .map(|achievement| state.progress(achievement))
+            .collect();
+        Ok((accomplished, rewarded, progress))
     })
     .await?;
+    let mut frames = Vec::new();
+    if !progress.is_empty() {
+        frames.push(
+            S_UPDATE_ACHIEVEMENT_PROGRESS {
+                Achievements: progress,
+            }
+            .encode()?,
+        );
+    }
     if accomplished.is_empty() {
-        return Ok(Vec::new());
+        return Ok(frames);
     }
-    let mut frames = vec![list(db.clone(), &catalog, visit).await?];
-    for id in &accomplished {
-        frames.extend(system_chat(&format!("Achievement accomplished (#{id}).",))?);
-    }
+    // The historical server announces new achievements with `S_ACCOMPLISH_ACHIEVEMENT`
+    // (the popup); the list is re-sent as well so the window stays in step.
+    frames.push(
+        S_ACCOMPLISH_ACHIEVEMENT {
+            Achievements: accomplished
+                .iter()
+                .map(|&(id, time)| AccomplishedAchievement {
+                    Id: id,
+                    CompletionTime: time.max(0) as u64,
+                    New: true,
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .encode()?,
+    );
+    frames.push(list(db.clone(), &catalog, visit).await?);
     if rewarded {
         frames.extend(inventory::initial(db, catalog, visit).await?);
     }
     Ok(frames)
 }
 
-/// `S_LOAD_ACHIEVEMENT_LIST`: the accomplished achievements, how many the class can earn and
-/// the laurel points of the accomplished ones.
-pub async fn list(db: Database, catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<Vec<u8>> {
+/// Progress entries per packet: an entry with one requirement takes 32 bytes, and a frame
+/// holds at most 64 KiB.
+const MAX_PROGRESS_ENTRIES: usize = 1500;
+
+/// Progress of every open achievement with a counter already started, for world entry.
+pub async fn initial_progress(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+) -> io::Result<Option<Vec<u8>>> {
     let owner = visit.character().Id;
-    let done: HashMap<i32, i64> = with_database(db, move |store| {
+    let class = visit.character().Class;
+    let progress = with_database(db, move |store| {
+        let progression = store
+            .progression(owner)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "progression missing"))?;
+        let state = State {
+            events: store.achievement_events(owner).map_err(io::Error::other)?,
+            friends: store.friend_count(owner).map_err(io::Error::other)?,
+            level: progression.level,
+            money: progression.money,
+            quests: store
+                .quest_completion_times(owner)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .map(|(quest, _)| quest)
+                .collect(),
+            accomplished: store
+                .accomplished_achievements(owner)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect(),
+        };
+        Ok(catalog
+            .achievements(class)
+            .filter(|achievement| {
+                achievement.active
+                    && !state.accomplished.contains(&achievement.id)
+                    && achievement.conditions.iter().any(|condition| {
+                        counter_key(condition)
+                            .is_some_and(|(template, param)| state.event(template, param) > 0)
+                    })
+            })
+            .take(MAX_PROGRESS_ENTRIES)
+            .map(|achievement| state.progress(achievement))
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    if progress.is_empty() {
+        return Ok(None);
+    }
+    S_UPDATE_ACHIEVEMENT_PROGRESS {
+        Achievements: progress,
+    }
+    .encode()
+    .map(Some)
+}
+
+/// `C_APPLY_TITLE`: wears the title of an accomplished achievement (0 removes it) and shows
+/// it to the player and the players nearby.
+pub async fn apply_title(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    packet: &[u8],
+) -> io::Result<Vec<Vec<u8>>> {
+    let title = C_APPLY_TITLE::decode(packet)?.Title;
+    let owner = visit.character().Id;
+    let earned: HashSet<i32> = with_database(db.clone(), move |store| {
         store
             .accomplished_achievements(owner)
             .map_err(io::Error::other)
     })
     .await?
     .into_iter()
+    .map(|(id, _)| id)
     .collect();
+    let allowed = title == 0
+        || catalog
+            .achievements(visit.character().Class)
+            .any(|achievement| achievement.title == title && earned.contains(&achievement.id));
+    if !allowed {
+        return Ok(Vec::new());
+    }
+    with_database(db, move |store| {
+        store.set_title(owner, title).map_err(io::Error::other)
+    })
+    .await?;
+    let frame = S_APPLY_TITLE {
+        GameId: visit.game_id(),
+        Title: title,
+        ..Default::default()
+    }
+    .encode()?;
+    visit.broadcast_space_except(&frame);
+    Ok(vec![frame])
+}
+
+/// `S_LOAD_ACHIEVEMENT_LIST`: the accomplished achievements, how many the class can earn and
+/// the laurel points of the accomplished ones.
+pub async fn list(db: Database, catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<Vec<u8>> {
+    let owner = visit.character().Id;
+    let (done, title) = with_database(db, move |store| {
+        Ok((
+            store
+                .accomplished_achievements(owner)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .collect::<HashMap<i32, i64>>(),
+            store.title(owner).map_err(io::Error::other)?,
+        ))
+    })
+    .await?;
     let eligible: Vec<_> = catalog
         .achievements(visit.character().Class)
         .filter(|achievement| achievement.active)
@@ -292,6 +479,7 @@ pub async fn list(db: Database, catalog: &RuntimeCatalog, visit: &Visit) -> io::
                 CompletionTime: time.max(0) as u64,
             })
             .collect(),
+        Title: title.max(0) as u32,
         ..Default::default()
     }
     .encode()

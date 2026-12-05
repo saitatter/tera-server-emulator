@@ -219,6 +219,9 @@ pub async fn dispatch(
         opcode::C_REQUEST_ACHIEVEMENT_LIST => {
             Ok(vec![crate::achievements::list(db, &catalog, visit).await?])
         }
+        opcode::C_APPLY_TITLE => {
+            crate::achievements::apply_title(db, &catalog, visit, packet).await
+        }
         opcode::C_SKILL_LEARN_LIST => {
             let character = visit.character();
             let (class, level, race, gender) = (

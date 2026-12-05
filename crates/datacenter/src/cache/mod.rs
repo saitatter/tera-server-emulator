@@ -73,6 +73,12 @@ pub struct Achievement {
     pub points: i32,
     #[serde(default)]
     pub money: i64,
+    /// The title the achievement unlocks.
+    #[serde(default)]
+    pub title: i32,
+    /// Accomplished by any one condition instead of all of them.
+    #[serde(default)]
+    pub any_condition: bool,
     #[serde(default)]
     pub conditions: Vec<AchievementCondition>,
 }

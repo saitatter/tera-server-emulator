@@ -176,3 +176,7 @@ CREATE TABLE IF NOT EXISTS character_achievements (
     completion_time INTEGER NOT NULL,
     PRIMARY KEY (character_id, achievement_id)
 );
+CREATE TABLE IF NOT EXISTS character_titles (
+    character_id INTEGER PRIMARY KEY,
+    title INTEGER NOT NULL
+);

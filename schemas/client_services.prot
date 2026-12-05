@@ -34,6 +34,46 @@ struct AchievementHistoryEntry {
     uint64 CompletionTime;
 }
 
+# Achievement progress and accomplishment (layouts from the historical server writers).
+struct AchievementRequirement {
+    int32 Id;
+    # 1 counted event, 2 state check.
+    int32 Type;
+    # The count so far, or 1 when a check holds.
+    int64 Value;
+}
+
+struct AchievementProgress {
+    array<AchievementRequirement> Requirements;
+    int32 Id;
+}
+
+packet S_UPDATE_ACHIEVEMENT_PROGRESS {
+    array<AchievementProgress> Achievements;
+}
+
+struct AccomplishedAchievement {
+    int32 Id;
+    uint64 CompletionTime;
+    bool New = true;
+}
+
+packet S_ACCOMPLISH_ACHIEVEMENT {
+    array<AccomplishedAchievement> Achievements;
+    int32 Season = -1;
+    int32 Grade = 0;
+}
+
+packet C_APPLY_TITLE {
+    int32 Title;
+}
+
+packet S_APPLY_TITLE {
+    uint64 GameId;
+    int32 Title;
+    int64 TitleCount = 0;
+}
+
 packet S_LOAD_ACHIEVEMENT_LIST {
     array<AchievementCompletion> Achievements;
     array<AchievementHistoryEntry> History;

@@ -161,6 +161,8 @@ async fn world_visit(
         // shows nothing without it and does not request it on open.
         replies.extend(crate::achievements::record(db.clone(), catalog.clone(), v, &[]).await?);
         replies.push(crate::achievements::list(db.clone(), catalog, v).await?);
+        replies
+            .extend(crate::achievements::initial_progress(db.clone(), catalog.clone(), v).await?);
         replies.extend(v.load_settings(owner.clone()).await?);
         replies.push(
             social::initial_block_list(db.clone(), ctx.players.clone(), v.character().Id).await?,

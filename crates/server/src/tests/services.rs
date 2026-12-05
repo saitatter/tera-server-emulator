@@ -118,7 +118,7 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
              "Conditions":[{"Id":0,"Template":4002,"Param":1}]},
             {"Id":5,"Classes":"common","Active":true,"Points":10,
              "Conditions":[{"Id":0,"Count":true,"Template":1074,"Param":429017,"Value":2}]},
-            {"Id":6,"Classes":"common","Active":true,"Points":10,
+            {"Id":6,"Classes":"common","Active":true,"Points":10,"Title":77,
              "Conditions":[{"Id":0,"Template":4032,"Param":429017,"Value":429017}]}
         ]"#,
     )
@@ -170,8 +170,32 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
         Channel: 0,
     };
     client.send(gm("!abnormality 429017 1000")).await;
+    let progress = client.receive_next::<S_UPDATE_ACHIEVEMENT_PROGRESS>().await;
+    let counted = &progress.Achievements[0];
+    assert_eq!(
+        (
+            counted.Id,
+            counted.Requirements[0].Type,
+            counted.Requirements[0].Value
+        ),
+        (5, 1, 1)
+    );
+    let popup = client.receive_next::<S_ACCOMPLISH_ACHIEVEMENT>().await;
+    assert_eq!(
+        popup
+            .Achievements
+            .iter()
+            .map(|entry| (entry.Id, entry.New))
+            .collect::<Vec<_>>(),
+        [(6, true)]
+    );
     let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
     assert_eq!(ids(&list), [1, 6, 52, 1997]);
+
+    // Achievement 6 unlocked title 77.
+    client.send(C_APPLY_TITLE { Title: 77 }).await;
+    let applied = client.receive_next::<S_APPLY_TITLE>().await;
+    assert_eq!(applied.Title, 77);
     client.send(gm("!abnormality 429017 1000")).await;
     let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
     assert_eq!(ids(&list), [1, 5, 6, 52, 1997]);
@@ -188,4 +212,5 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
             .any(|item| item.template == 500)
     );
     assert_eq!(store.achievement_events(1).unwrap()[&(1001, 0)], 1);
+    assert_eq!(store.title(1).unwrap(), 77);
 }

@@ -222,6 +222,12 @@ struct Achievement {
     points: i32,
     #[serde(skip_serializing_if = "is_zero_i64")]
     money: i64,
+    /// The title this achievement unlocks (`TitleReward`), keyed by the achievement ID.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    title: i32,
+    /// Accomplished by any one condition instead of all of them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    any_condition: bool,
     conditions: Vec<AchievementCondition>,
 }
 
@@ -239,6 +245,10 @@ struct AchievementCondition {
 }
 
 fn is_zero_i64(value: &i64) -> bool {
+    *value == 0
+}
+
+fn is_zero_i32(value: &i32) -> bool {
     *value == 0
 }
 
@@ -262,12 +272,18 @@ fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
             let mut conditions = Vec::new();
             let mut reward_items = Vec::new();
             let mut money = 0i64;
+            let mut title = 0;
             for child in doc.children(node)? {
                 match doc.name(child)?.as_str() {
                     "Condition" => conditions.push(child),
                     "Reward" | "Rewards" | "RewardList" => {
                         achievement_rewards(doc, child, &mut reward_items)?;
                         for reward in doc.children(child)? {
+                            // The title string is `@Achievement:<id>501`: titles are keyed
+                            // by the achievement that unlocks them.
+                            if doc.name(reward)? == "TitleReward" {
+                                title = id;
+                            }
                             if doc.name(reward)? == "MoneyReward" {
                                 money += i64::from(
                                     fields(doc, Some(reward))?.integer("amount", 0).max(0),
@@ -311,6 +327,8 @@ fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
                 active: attrs.authored_flag("active"),
                 points: attrs.integer("point", 0),
                 money,
+                title,
+                any_condition: tera_assets::achievement_any_condition(id),
                 conditions: parsed,
             });
         }

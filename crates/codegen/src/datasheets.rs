@@ -140,6 +140,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(npc_critical(directory)?);
     tables.push(hunt_credit(directory)?);
     tables.push(complete_buttons(directory)?);
+    tables.push(achievement_any_condition(directory)?);
     tables.push(boss_gauge_layers(directory)?);
     tables.extend(skill_links(directory)?);
     Ok(tables)
@@ -353,6 +354,45 @@ fn boss_gauge_layers(directory: &Path) -> io::Result<Table> {
 /// hunt has one objective with its monsters directly under `몬스터지정`. Monsters grant the
 /// item with `수여확률` percent. Only chances below 100 are listed, so an absent row means
 /// every kill counts.
+/// Achievements accomplished by any one of their conditions (`conditionCheckMethod="OR"`),
+/// which GF strips from `AchievementList`.
+fn achievement_any_condition(directory: &Path) -> io::Result<Table> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("AchievementList") && name.ends_with(".xml"))
+        })
+        .collect();
+    paths.sort();
+    let mut ids = std::collections::BTreeSet::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        for node in document
+            .root_element()
+            .descendants()
+            .filter(|node| node.has_tag_name("Achievement"))
+        {
+            if node.attribute("conditionCheckMethod") == Some("OR")
+                && let Some(id) = node
+                    .attribute("id")
+                    .and_then(|id| id.trim().parse::<i32>().ok())
+            {
+                ids.insert(id);
+            }
+        }
+    }
+    Ok(Table {
+        path: "progression/achievement_any_condition.tsv",
+        content: tsv(
+            &["achievement_id"],
+            ids.into_iter().map(|id| vec![id.to_string()]),
+        ),
+    })
+}
+
 /// The `완료버튼Text` string of each quest task: the label of the conversation button that
 /// completes it. GF keeps the strings in `StrSheet_Quest` but strips the reference.
 fn complete_buttons(directory: &Path) -> io::Result<Table> {

@@ -249,6 +249,19 @@ pub fn quest_branches(
         .map_or(&[], Vec::as_slice)
 }
 
+/// Whether an achievement is accomplished by any one of its conditions
+/// (`progression/achievement_any_condition.tsv`); all of them are needed otherwise.
+pub fn achievement_any_condition(id: i32) -> bool {
+    static TABLE: OnceLock<std::collections::HashSet<i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("progression/achievement_any_condition.tsv"))
+                .map(|row| row.get(0))
+                .collect()
+        })
+        .contains(&id)
+}
+
 /// `StrSheet_Quest` string of the button that completes a quest task in its conversation
 /// (`quest/complete_buttons.tsv`, the historical `완료버튼Text`).
 pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {

@@ -60,6 +60,29 @@ impl Store {
         Ok(self.contacts(owner, ContactList::Friends)?.len())
     }
 
+    /// The applied achievement title; 0 when none.
+    pub fn title(&self, owner: i32) -> Result<i32> {
+        use rusqlite::OptionalExtension;
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT title FROM character_titles WHERE character_id=?1",
+                [owner],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0))
+    }
+
+    pub fn set_title(&self, owner: i32, title: i32) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO character_titles(character_id,title) VALUES(?1,?2)
+             ON CONFLICT(character_id) DO UPDATE SET title=excluded.title",
+            params![owner, title],
+        )?;
+        Ok(())
+    }
+
     /// Accomplished achievements with their completion time (unix seconds).
     pub fn accomplished_achievements(&self, owner: i32) -> Result<Vec<(i32, i64)>> {
         let mut query = self.connection.prepare_cached(
@@ -106,5 +129,9 @@ mod tests {
         assert!(store.accomplish_achievement(7, 19, 100).unwrap());
         assert!(!store.accomplish_achievement(7, 19, 200).unwrap());
         assert_eq!(store.accomplished_achievements(7).unwrap(), [(19, 100)]);
+        assert_eq!(store.title(7).unwrap(), 0);
+        store.set_title(7, 12).unwrap();
+        store.set_title(7, 13).unwrap();
+        assert_eq!(store.title(7).unwrap(), 13);
     }
 }

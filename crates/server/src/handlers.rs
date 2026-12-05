@@ -216,6 +216,7 @@ impl Registry {
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
+            C_APPLY_TITLE => C_APPLY_TITLE => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,
             C_RQ_SKILL_POLISHING_LIST => SkillPolishingListPacket => Services,
             C_RQ_SKILL_POLISHING_EXP_INFO => SkillPolishingExpPacket => Services,

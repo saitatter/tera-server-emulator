@@ -528,7 +528,7 @@ pub async fn dispatch(
                 Buttons: buttons,
                 QuestRewards: rewards,
                 GameId: actor_id,
-                Type: 0,
+                Type: MENU_DIALOG,
                 Key1: contact.template_id,
                 Key2: u32::from(contact.hunting_zone_id),
                 TextId: source_dialog_text_id(&catalog, source),
@@ -898,6 +898,10 @@ fn safe_title(title: &str, quest_id: i32) -> String {
         .collect()
 }
 
+/// Dialog type of the NPC menu. The GF client opens its menu window (the one that lists quest
+/// entries) only for type 1; every other type opens the conversation window, which drops
+/// quest-icon buttons and leaves only Cancel.
+const MENU_DIALOG: u32 = 1;
 /// Button type of a branch option or service entry.
 const OPTION_BUTTON: u32 = 1;
 /// Button type of the historical task completion button (`완료버튼Text`); the GF client draws

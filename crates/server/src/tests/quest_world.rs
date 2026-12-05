@@ -214,7 +214,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         })
         .await;
     let menu = client.receive::<S_DIALOG>().await;
-    assert_eq!((menu.Type, menu.Key1), (0, 93));
+    assert_eq!((menu.Type, menu.Key1), (1, 93));
     assert_eq!(menu.Buttons[0].Text, "Meet Guide");
     assert_eq!(menu.Buttons[1].Text, "Open Bank");
     assert_eq!(menu.Buttons[2].Text, "Tactics & Skills");
@@ -266,7 +266,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         })
         .await;
     let scout_menu = client.receive::<S_DIALOG>().await;
-    assert_eq!((scout_menu.Type, scout_menu.Key1), (0, 94));
+    assert_eq!((scout_menu.Type, scout_menu.Key1), (1, 94));
     // The in-progress mission entry (type 16) is the only button.
     assert_eq!(scout_menu.Buttons.len(), 1);
     assert_eq!(
@@ -697,7 +697,7 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
     let menu = client.receive::<S_DIALOG>().await;
     assert_eq!(
         (menu.Type, menu.Buttons[0].Text.as_str()),
-        (0, "Quest 4016")
+        (1, "Quest 4016")
     );
     let pick = |id| C_DIALOG {
         Id: id,

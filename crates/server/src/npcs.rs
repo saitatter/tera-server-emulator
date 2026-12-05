@@ -282,7 +282,10 @@ impl NpcRegistry {
             && npc.space == space
             && npc.alive
             && npc.can_be_attacked()
-            && (explicit_locked || dist_sq_3d(npc.xyz, origin) <= (range + 80.0).powi(2))
+            // The allowance for the target's body and movement grows with the area, so a
+            // contact-sized area does not reach a target the skill's main hit would.
+            && (explicit_locked
+                || dist_sq_3d(npc.xyz, origin) <= (range + range.min(80.0)).powi(2))
         {
             return vec![explicit_target];
         }

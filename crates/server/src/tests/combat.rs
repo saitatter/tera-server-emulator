@@ -1792,3 +1792,71 @@ async fn skill_window_lists_are_answered_over_encrypted_transport() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn contact_area_at_cast_start_does_not_hit_a_target_in_skill_range() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+    )
+    .unwrap();
+    // The target stands 70 units ahead: inside the punch's 80-unit area, outside the
+    // radius-1 contact area every Brawler punch opens with at t=0.
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16330.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101,
+            "SkillId": 10100,
+            "AttackRange": 80.0,
+            "AttackAngle": 160.0,
+            "StageDurationsMs": [600],
+            "TotalAtk": 10.0,
+            "Impacts": [
+                {"DelayMs": 0, "Power": 4.0,
+                 "Areas": [{"Radius": 1.0, "Angle": 360.0, "MaxTargets": 20, "Atk": 0.4}]},
+                {"DelayMs": 250, "Power": 10.0,
+                 "Areas": [{"Radius": 80.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}]}
+            ]
+        }]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16330.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            Target: mob.GameId,
+            ..Default::default()
+        })
+        .await;
+    receive_next::<S_ACTION_STAGE>(&mut client).await;
+    let started = std::time::Instant::now();
+    let hit = receive_next::<S_EACH_SKILL_RESULT>(&mut client).await;
+    assert_eq!(hit.Target, mob.GameId);
+    assert!(
+        started.elapsed() >= Duration::from_millis(200),
+        "the first hit landed {:?} after the action started",
+        started.elapsed()
+    );
+    drop(client);
+    server.await.unwrap();
+}

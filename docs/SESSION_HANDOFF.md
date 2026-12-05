@@ -1,5 +1,11 @@
 # Session Handoff
 
+## Hits landed at the start of the attack animation (2026-12-05)
+
+- Desktop report: enemies took damage too early in the attack animation. Every Brawler punch opens with a t=0 impact whose only area has radius 1 (360°, `atk` 0.4), followed by the real hits (for example 170 and 215 ms for Punch I). The server used the skill's overall range (80) for every impact, so the contact entry hit anything in range at the start of the animation.
+- Each impact now uses its widest area's radius and angle. The allowance for an explicitly targeted NPC is the area radius capped at 80 instead of a flat 80, so a contact-sized area only reaches targets in contact. NPC body radii are not in the GF DataCenter; the historical server's shape data would refine this.
+- A new encrypted test places a target 70 units ahead and checks that its first hit arrives after the delayed impact; it fails with the old logic. All workspace tests and Clippy passed.
+
 ## Combo chains reset when the action ends (2026-12-05)
 
 - Desktop report: the Brawler Punch combo continued from the remaining hit after releasing the button for a few seconds. The server kept the previous cast for the longer of its action and its connection abnormality (`10153060`, 3,000 ms from the start of each hit), so category rules still matched after the hit had finished.

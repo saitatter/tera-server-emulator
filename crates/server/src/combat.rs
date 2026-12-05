@@ -1560,7 +1560,10 @@ async fn play_skill(
                 1.0
             }
         }) * skill_factor;
-        let mut impacts: Vec<(i32, f32, f64)> = match skill_info.as_ref() {
+        // Each impact hits its own area. The widest area of an impact sets its reach, so a
+        // t=0 contact area (radius 1 on every Brawler punch) only touches targets in contact
+        // instead of everything in the skill's range at the start of the animation.
+        let mut impacts: Vec<(i32, f32, f64, f32, f32)> = match skill_info.as_ref() {
             Some(s) if !s.impacts.is_empty() => s
                 .impacts
                 .iter()
@@ -1570,18 +1573,24 @@ async fn play_skill(
                     } else {
                         1.0
                     };
-                    (i.delay_ms.max(0), m, i.power)
+                    let (reach, arc) = i
+                        .areas
+                        .iter()
+                        .filter(|area| area.radius > 0.0)
+                        .max_by(|a, b| a.radius.total_cmp(&b.radius))
+                        .map_or((range, angle), |area| (area.radius, area.angle));
+                    (i.delay_ms.max(0), m, i.power, reach, arc)
                 })
                 .collect(),
-            Some(s) => vec![(s.hit_delay_ms.max(0), 1.0, 0.0)],
-            None => vec![(0, 1.0, 0.0)],
+            Some(s) => vec![(s.hit_delay_ms.max(0), 1.0, 0.0, range, angle)],
+            None => vec![(0, 1.0, 0.0, range, angle)],
         };
         // The reference server deals no damage from areas without power, such as the t=0
         // lock-on entries. Without authored power, skip t=0 entries when delayed impacts exist.
-        if impacts.iter().any(|&(_, _, power)| power > 0.0) {
-            impacts.retain(|&(_, _, power)| power > 0.0);
-        } else if impacts.iter().any(|&(d, _, _)| d > 0) {
-            impacts.retain(|&(d, _, _)| d > 0);
+        if impacts.iter().any(|&(_, _, power, _, _)| power > 0.0) {
+            impacts.retain(|&(_, _, power, _, _)| power > 0.0);
+        } else if impacts.iter().any(|&(d, _, _, _, _)| d > 0) {
+            impacts.retain(|&(d, _, _, _, _)| d > 0);
         }
         let now_tokio = tokio::time::Instant::now();
         let hit_targets = if cast.targets.is_empty() {
@@ -1593,7 +1602,7 @@ async fn play_skill(
             .into_iter()
             .flat_map(|impact| hit_targets.iter().map(move |&target| (impact, target)))
             .collect();
-        for ((delay_ms, impact_mult, power), target) in impact_hits {
+        for ((delay_ms, impact_mult, power, range, angle), target) in impact_hits {
             let spec = HitSpec::new(skill_info.as_ref(), power, base_mult * impact_mult);
             if delay_ms > 0 {
                 visit.combat.pending_hits.push(PendingHit {

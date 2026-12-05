@@ -35,6 +35,8 @@ struct TestClient {
     skills: S_SKILL_LIST,
     completed: S_COMPLETED_MISSION_INFO,
     journal: S_QUEST_INFO,
+    /// The achievement list pushed at world entry.
+    achievements: S_LOAD_ACHIEVEMENT_LIST,
     stats: S_PLAYER_STAT_UPDATE,
 }
 
@@ -60,6 +62,7 @@ impl TestClient {
             skills: S_SKILL_LIST::default(),
             completed: S_COMPLETED_MISSION_INFO::default(),
             journal: S_QUEST_INFO::default(),
+            achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
             stats: S_PLAYER_STAT_UPDATE::default(),
         };
         let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
@@ -109,6 +112,7 @@ impl TestClient {
         client.journal = client.receive().await;
         client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
         client.expect(opcode::S_CREST_INFO).await;
+        client.achievements = client.receive().await;
         client.expect(opcode::S_VISITED_SECTION_LIST).await;
         client.expect(opcode::S_USER_BLOCK_LIST).await;
         client

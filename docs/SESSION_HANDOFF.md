@@ -26,6 +26,11 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Tests: a projectile hits the NPC on its aim line instead of a closer one beside it, after its flight time; a Backstep with a zero destination starts where the client stands and ends 200 units behind it; quest dialog tests pick the conversation from the menu. All workspace tests and Clippy passed.
 - Desktop checks: restart the server, then Fireball into a group, Backstep, Glennock's menu at 59901 tasks 1 and 3, and his marker after gathering the sample.
 
+## Empty achievement window (2026-12-05)
+
+- Desktop report: the achievement window was empty. The GF client never sent `C_REQUEST_ACHIEVEMENT_LIST` in the traced session; the historical server pushes `S_LOAD_ACHIEVEMENT_LIST` from its on-spawn update instead (and from the explicit request). World entry now sends it after the crest list; the test login sequence expects it.
+- Achievements still only complete through their quest (`check` template 4012). GF `AchievementList` has 2,743 achievements and 3,733 conditions over about 100 templates (count 1001 deaths, 1002 quests, 1009 kills, 1010 bosses, 1011 dungeon bosses, check 4002 level, 4003 money, 4023 other achievements, exploration, crafting, PvP, events). Progress, `S_UPDATE_ACHIEVEMENT_PROGRESS`, `S_ACCOMPLISH_ACHIEVEMENT` and rewards are the proposed next slice.
+
 ## Test layout and C# doc cleanup (2026-12-05)
 
 - Server tests: `tests/combat.rs` (1,857 lines) became `skills`, `npc_ai`, `world_content`, `services` and a smaller `combat`; quest tests moved from `world_interactions` to `quest_world`. The shared helpers `rules`, `ping` and `move_to` live in `tests.rs`, and `TestClient::receive_next` (skip frames until a packet type arrives, 3 s deadline) replaces the two free-function copies.

@@ -259,6 +259,7 @@ async fn verify_onboarding(npc_count: usize) {
         skills: S_SKILL_LIST::default(),
         completed: S_COMPLETED_MISSION_INFO::default(),
         journal: S_QUEST_INFO::default(),
+        achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
         stats: S_PLAYER_STAT_UPDATE::default(),
     };
     let mut login = vec![10, 0, 0, 0, 0, 0];

@@ -1484,12 +1484,10 @@ async fn play_skill(
         skill_id: player_skill_id,
         ready_at: now_stage
             + Duration::from_millis(u64::from(skill.rear_cancel_ms.saturating_sub(30))),
-        expires_at: now_stage
-            + Duration::from_millis(action_length.max(
-                connection_effect.map_or(0, |(effect, duration)| {
-                    duration.saturating_add(u64::from(effect.delay_ms))
-                }),
-            )),
+        // Category connections need the previous skill to still be playing: once its action
+        // ends, the button starts the chain from its first hit again. Abnormality connections
+        // check the abnormality itself, so the connection effect does not extend this window.
+        expires_at: now_stage + Duration::from_millis(action_length),
     });
     visit.combat.active_skill = Some(ActiveSkill {
         action_id,

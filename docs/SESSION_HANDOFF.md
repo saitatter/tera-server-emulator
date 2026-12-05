@@ -1,5 +1,12 @@
 # Session Handoff
 
+## Combo chains reset when the action ends (2026-12-05)
+
+- Desktop report: the Brawler Punch combo continued from the remaining hit after releasing the button for a few seconds. The server kept the previous cast for the longer of its action and its connection abnormality (`10153060`, 3,000 ms from the start of each hit), so category rules still matched after the hit had finished.
+- In the historical server, the connect path compares abnormality conditions against the caster's active abnormality list (the same list `FinishAbnormalityOnly` clears). Category conditions belong to the skill that is still playing. The previous cast now expires with its action; abnormality rules keep checking the abnormality directly.
+- The connection test now plays an opener with a long connection abnormality, waits for its action to end and checks that the button starts over. It fails with the old window and passes with the new one. All workspace tests and Clippy passed.
+- Desktop check: Punch, wait until the hit finishes, Punch again; it should start from the first hit. Holding the button should still chain the four hits.
+
 ## Skill window slow at level 70 (2026-12-04)
 
 - After `!level 70` the Brawler's skill window opened very slowly. The level-70 `S_SKILL_LIST` carried 182 entries: `granted_skills` sent every rank of each active skill (`10100` … `11200` are ranks 1–12 of one skill), so 29 active skills became 158 entries.

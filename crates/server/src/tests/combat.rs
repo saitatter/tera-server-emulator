@@ -1622,7 +1622,8 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
     std::fs::write(
         temp.path().join("player_skills.json"),
         r#"[
-            {"TemplateId":10101,"SkillId":11200,"IsNonDamaging":true,"StageDurationsMs":[1000],"Categories":[110]},
+            {"TemplateId":10101,"SkillId":11200,"IsNonDamaging":true,"StageDurationsMs":[1000],"Categories":[110],
+             "ConnectionEffect":{"AbnormalityId":113,"DelayMs":0}},
             {"TemplateId":10101,"SkillId":11100,"IsNonDamaging":true,"StageDurationsMs":[1000],"Categories":[999],
              "Connections":[{"SkillId":11230,"RequiredCategories":[110]}]},
             {"TemplateId":10101,"SkillId":11230,"IsNonDamaging":true,"StageDurationsMs":[150]},
@@ -1638,7 +1639,7 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
     .unwrap();
     std::fs::write(
         temp.path().join("abnormalities.json"),
-        r#"[{"Id":112,"DurationMs":5000}]"#,
+        r#"[{"Id":112,"DurationMs":5000},{"Id":113,"DurationMs":5000}]"#,
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
@@ -1679,6 +1680,24 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
         receive_next::<S_ACTION_END>(&mut client).await.SkillId,
         stage(11_230)
     );
+
+    // Once the opener's action has ended, the chain starts over even though the opener's
+    // connection abnormality still lasts.
+    client.send(cast(11_200)).await;
+    assert_eq!(
+        receive_next::<S_ACTION_STAGE>(&mut client).await.SkillId,
+        stage(11_200)
+    );
+    assert_eq!(
+        receive_next::<S_ACTION_END>(&mut client).await.SkillId,
+        stage(11_200)
+    );
+    client.send(cast(11_100)).await;
+    assert_eq!(
+        receive_next::<S_ACTION_STAGE>(&mut client).await.SkillId,
+        stage(11_100)
+    );
+    receive_next::<S_ACTION_END>(&mut client).await;
 
     // The opener's on-shot abnormality enables the abnormality connection.
     client.send(cast(12_000)).await;

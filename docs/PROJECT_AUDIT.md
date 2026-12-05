@@ -41,6 +41,7 @@ Repository policy allows curated, compact gameplay tables taken from publicly av
 
 ## 2. Server structure (high value)
 
+- **Done 2026-12-05:** `combat/` (`skills`, `hits`, `loot`, `revive`), `dialog/` (`world_npcs`, `quest_flow`), `world/` (`Visit` methods in `stats`, `abnormalities`, `presence`, `movement`, `settings`) and `datacenter` `cache/` (`load`, `world_content`, `journal`, `quests`, `skills`, `services`). No file in these modules exceeds 820 lines. `Visit` keeps its fields; its subsystems were already separate types.
 - **`Visit` is a god object** (28 fields in `world.rs`): vitals, abnormalities, combat, dialogs, gathering, merchant, work objects, companions and online-state mirroring. Split it into components owned by `Visit` (`Vitals`, `Abnormalities`, `CompanionState`) with their own methods, so `world.rs` keeps session identity and topology only.
 - **`combat.rs` (2,017 lines)** mixes skill resolution, cooldowns, connections, hit scheduling, loot and revive. Split into `combat/skills.rs` (cast and connections), `combat/hits.rs` (impacts and targets), `combat/cooldowns.rs`, `combat/loot.rs` and `combat/revive.rs`.
 - **`dialog.rs` (1,436 lines)** holds NPC dialogs, quest acceptance, completion, rewards and marker reconciliation. Move acceptance, completion and rewards to `quests/` next to `journal.rs` and `effects.rs`; keep `dialog.rs` for the dialog protocol.

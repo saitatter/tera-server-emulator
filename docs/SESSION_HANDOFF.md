@@ -16,6 +16,14 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
+## Module splits: combat, dialog, Visit and RuntimeCatalog (2026-12-05)
+
+- `combat.rs` (2,011 lines) is now `combat/`: `mod.rs` (state, tick, request dispatch), `skills.rs` (presses, connections, lock-on, cancel, the cast), `hits.rs` (hit resolution, boss gauge), `loot.rs` (pickup, kill rewards, kill objectives), `revive.rs`.
+- `dialog.rs` is `dialog/`: `mod.rs` (the dialog protocol and choices), `world_npcs.rs` (nearby NPCs and markers), `quest_flow.rs` (accept, complete, final rewards, contact objectives).
+- `world.rs` is `world/`: `Visit` keeps its struct, selection, load and packet handling in `mod.rs`; its methods moved to `stats`, `abnormalities`, `presence`, `movement` and `settings`.
+- `datacenter` `cache.rs` is `cache/`: `load`, `world_content`, `journal` (quest and task rules), `quests`, `skills`, `services`.
+- Moves only, no behaviour change: same 116 tests, Clippy clean.
+
 ## Logging, mutexes and local data cleanup (2026-12-05)
 
 - Server logging uses `tracing`. `TERA_LOG` takes a filter (default `info`); per-hit NPC combat (`combat`), spawn sends (`npc`) and view-range changes (`world`) are now `debug` and silent by default. Output goes to stderr without colours when not a terminal, so `data/rust_server.log` stays plain.

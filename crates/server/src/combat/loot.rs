@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Loot pickup, kill rewards and kill objectives.
+
+use super::*;
+
+pub(super) async fn handle_loot(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    packet: &[u8],
+) -> io::Result<Vec<Vec<u8>>> {
+    if visit.vitals().hp <= 0 {
+        return Ok(Vec::new());
+    }
+    let req = C_TRY_LOOT_DROPITEM::decode(packet)?;
+    let space = visit.world_space();
+    let (_, xyz) = visit.location();
+    let owner = visit.character().Id;
+    let Some(drop) = npcs.lock().claim_drop(space, req.GameId, owner, xyz) else {
+        return Ok(Vec::new());
+    };
+    let amount = u32::try_from(drop.amount).unwrap_or(0);
+    let item_id = drop.item_id;
+    let Some(balance) = with_database(db.clone(), move |store| {
+        store
+            .grant_loot(owner, item_id, amount, GOLD_ITEM_ID)
+            .map_err(io::Error::other)
+    })
+    .await?
+    else {
+        return Ok(Vec::new());
+    };
+    let loot_pkt = S_LOOT_DROPITEM {
+        DropId: drop.game_id,
+        LooterId: visit.game_id(),
+        OwnerId: drop.owner_game_id,
+        Success: true,
+    }
+    .encode()?;
+    let despawn_pkt = S_DESPAWN_DROPITEM {
+        GameId: drop.game_id,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&loot_pkt);
+    visit.broadcast_space_except(&despawn_pkt);
+    let mut frames = vec![loot_pkt, despawn_pkt];
+    if item_id == GOLD_ITEM_ID {
+        frames.extend(system_chat(&format!(
+            "Looted {} gold (Total: {balance}).",
+            drop.amount
+        ))?);
+    } else {
+        frames.extend(system_chat(&format!(
+            "Looted item #{item_id} x{}.",
+            drop.amount
+        ))?);
+    }
+    frames.extend(inventory::initial(db, catalog, visit).await?);
+    Ok(frames)
+}
+
+pub(super) async fn on_monster_killed(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    npc_id: u64,
+    xyz: [f32; 3],
+    template: &tera_datacenter::NpcTemplate,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    let owner = visit.character().Id;
+    let class = visit.character().Class;
+    let previous_level = visit.character().Level;
+    let gained_exp = npc_key_exp(template);
+
+    // 1. Award XP & persist progression.
+    let progression = with_database(db.clone(), move |store| {
+        let current = store
+            .progression(owner)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+            })?;
+        let next = crate::progression::calculate_progression(current, gained_exp, 0, class);
+        store
+            .save_progression(owner, next)
+            .map_err(io::Error::other)?;
+        Ok(next)
+    })
+    .await?;
+    frames.extend(visit.apply_progression(progression, gained_exp)?);
+    if visit.character().Level > previous_level {
+        frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
+    }
+
+    // 2. Credit active kill quests.
+    let quest_npc = npc_quest_key(template);
+    frames.extend(credit_kill_objectives(db.clone(), catalog.clone(), visit, quest_npc).await?);
+    if catalog
+        .encounter_stages(visit.location().0)
+        .next()
+        .is_some()
+    {
+        frames.extend(
+            dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), visit).await?,
+        );
+    }
+
+    // 3. Spawn loot drops.
+    let space = visit.world_space();
+    let killer_name = visit.character().Name.clone();
+    let drop_frames = npcs
+        .lock()
+        .spawn_loot(space, npc_id, xyz, owner, &killer_name, template)?;
+    for drop_frame in drop_frames {
+        visit.broadcast_space_except(&drop_frame);
+        frames.push(drop_frame);
+    }
+
+    Ok(frames)
+}
+
+pub(super) async fn credit_kill_objectives(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    killed: QuestNpc,
+) -> io::Result<Vec<Vec<u8>>> {
+    crate::quests::credit_objectives(db, catalog, visit, move |quest_id, task| {
+        // Hunt kills grant their quest item with the monster's chance. The GF DataCenter strips
+        // `수여확률`; the curated table restores it.
+        task.kill_credits(killed)
+            .into_iter()
+            .filter(|&(index, _)| {
+                let percent =
+                    task.kill_credit_percent(index, killed)
+                        .min(tera_assets::hunt_credit_percent(
+                            quest_id,
+                            task.id,
+                            index,
+                            killed.hunting_zone_id,
+                            killed.template_id,
+                        ));
+                percent >= 100 || getrandom::u32().map_or(true, |roll| roll % 100 < percent)
+            })
+            .collect()
+    })
+    .await
+}

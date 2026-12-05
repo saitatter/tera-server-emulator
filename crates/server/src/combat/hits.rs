@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Hit resolution against NPC targets and the boss gauge.
+
+use super::*;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn resolve_skill_hits(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    action_id: Option<u32>,
+    skill_id: u64,
+    xyz: [f32; 3],
+    heading: i16,
+    range: f32,
+    angle: f32,
+    spec: HitSpec,
+    explicit_target: u64,
+    timing: Option<(
+        &crate::timing::Trace,
+        std::time::Instant,
+        std::time::Instant,
+    )>,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    let mut kills = Vec::new();
+    let space = visit.world_space();
+    let char_id = visit.character().Id;
+    let template_id = visit.template_id();
+    let level = i64::from(visit.character().Level.max(1));
+    let targets = npcs.lock().find_targets(
+        space,
+        &visit.visible_npcs,
+        xyz,
+        heading,
+        range,
+        angle,
+        explicit_target,
+        visit.combat.fired_locks.contains(&explicit_target),
+    );
+    for target_id in targets {
+        if let Some(aid) = action_id
+            && let Some(active) = visit.combat.active_skill.as_mut()
+            && active.action_id == aid
+            && !active.hit_targets.insert(target_id)
+        {
+            continue;
+        }
+        visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
+        let hit_id = visit.combat.next_hit_id;
+        let stats = visit.combat_stats();
+        let defender = (spec.power > 0.0)
+            .then(|| npcs.lock().defender(space, target_id, xyz))
+            .flatten();
+        let (damage, is_crit) = if let Some((defender, direction)) = defender {
+            let attacker = crate::damage::Attacker::player(
+                visit.character().Class,
+                level as i32,
+                stats.gear.min_atk,
+                stats.gear.max_atk,
+                stats.power_bonus,
+            );
+            let hit = crate::damage::Hit {
+                power: spec.power,
+                physical_factor: f64::from(spec.physical_factor),
+                magical_factor: f64::from(spec.magical_factor),
+                damage_type: spec.damage_type,
+                ignore_defence_rate: 0.0,
+                critical_rate: 1.0,
+                direction,
+            };
+            let seed = (u64::from(hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id;
+            let outcome = crate::damage::resolve(
+                &attacker,
+                &defender,
+                &hit,
+                &mut crate::damage::SplitMix(seed),
+            );
+            (outcome.amount, outcome.critical)
+        } else {
+            visit.fallback_usage.record(Fallback::PlayerSkill {
+                template_id,
+                skill_id: (skill_id & SKILL_TEMPLATE_MASK) as u32,
+                reason: PlayerReason::EstimatedDamage,
+            });
+            // Deterministic-spread crit & variance roll seeded by hit_id.
+            let roll = hit_id.wrapping_mul(2_654_435_761) % 10_000;
+            let is_crit = roll < spec.legacy_crit_bp;
+            let variance = i64::from(hit_id.wrapping_mul(224_682_251) % (80 + level as u32 * 15));
+            (
+                stats.outgoing_damage(level as i32, variance, spec.legacy_multiplier, is_crit),
+                is_crit,
+            )
+        };
+        let (outcome, applied) = {
+            let mut registry = npcs.lock();
+            let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {
+                continue;
+            };
+            (outcome, timing.map(|_| std::time::Instant::now()))
+        };
+        if let Some(((trace, due, dispatch), applied)) = timing.zip(applied) {
+            trace.record(crate::timing::Sample {
+                event: "player_hit",
+                space: Some(space),
+                due,
+                dispatch,
+                applied,
+            });
+        }
+        let hit_pkt = S_EACH_SKILL_RESULT {
+            Source: visit.game_id(),
+            Target: outcome.npc_id,
+            TemplateId: template_id,
+            SkillId: skill_id,
+            OriginSkill: skill_id,
+            Id: hit_id,
+            Value: outcome.applied_damage,
+            Type: 1,
+            Crit: is_crit,
+            ..Default::default()
+        }
+        .encode()?;
+        let hp_pkt = S_CREATURE_CHANGE_HP {
+            CurHp: outcome.hp,
+            MaxHp: outcome.max_hp,
+            Diff: -outcome.applied_damage,
+            Type: 0,
+            Target: outcome.npc_id,
+            Source: visit.game_id(),
+            Crit: is_crit,
+            ..Default::default()
+        }
+        .encode()?;
+        let status = if outcome.killed {
+            NpcStatus::Dead
+        } else if outcome.aggro_target_game_id != 0 {
+            NpcStatus::Combat
+        } else {
+            NpcStatus::Peace
+        };
+        let status_pkt = status.encode(
+            outcome.npc_id,
+            compute_hp_level(outcome.hp, outcome.max_hp),
+            outcome.aggro_target_game_id,
+        )?;
+        let show_hp_pkt = S_SHOW_HP {
+            GameId: outcome.npc_id,
+            CurHp: outcome.hp,
+            MaxHp: outcome.max_hp,
+            Enemy: !outcome.template.is_villager,
+            ..Default::default()
+        }
+        .encode()?;
+        visit.broadcast_npc_viewers(outcome.npc_id, &hit_pkt);
+        visit.broadcast_npc_viewers(outcome.npc_id, &hp_pkt);
+        visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
+        frames.push(hit_pkt);
+        frames.push(hp_pkt);
+        frames.push(status_pkt);
+        frames.push(show_hp_pkt);
+        if outcome.template.is_boss || visit.combat.boss_gauges.contains(&outcome.npc_id) {
+            let boss_pkt = S_BOSS_GAGE_INFO {
+                GameId: outcome.npc_id,
+                HuntingZoneId: u32::from(outcome.template.key.hunting_zone_id),
+                TemplateId: outcome.template.key.template_id,
+                Target: visit.game_id(),
+                // The historical server passes the HP change here and always sets the final byte.
+                Unk1: i32::try_from(-outcome.applied_damage).unwrap_or(i32::MIN),
+                CurHp: outcome.hp,
+                MaxHp: outcome.max_hp,
+                Unk3: 1,
+                ..Default::default()
+            }
+            .encode()?;
+            visit.broadcast_npc_viewers(outcome.npc_id, &boss_pkt);
+            frames.push(boss_pkt);
+            if let Some(frame) = boss_gauge_stack(
+                outcome.npc_id,
+                outcome.template.key,
+                outcome.hp,
+                outcome.max_hp,
+            )? {
+                visit.broadcast_npc_viewers(outcome.npc_id, &frame);
+                frames.push(frame);
+            }
+        }
+        if outcome.newly_aggroed {
+            frames.push(
+                S_NPC_TARGET_USER {
+                    Target: outcome.npc_id,
+                    Status: 1,
+                }
+                .encode()?,
+            );
+        }
+        if outcome.killed {
+            let despawn = S_DESPAWN_NPC {
+                GameId: outcome.npc_id,
+                X: outcome.xyz[0],
+                Y: outcome.xyz[1],
+                Z: outcome.xyz[2],
+                Type: 5,
+                ..Default::default()
+            }
+            .encode()?;
+            visit.broadcast_npc_viewers(outcome.npc_id, &despawn);
+            frames.push(despawn);
+            kills.push(outcome);
+        }
+    }
+    for kill in kills {
+        frames.extend(
+            on_monster_killed(
+                db.clone(),
+                catalog.clone(),
+                npcs.clone(),
+                visit,
+                kill.npc_id,
+                kill.xyz,
+                &kill.template,
+            )
+            .await?,
+        );
+    }
+    Ok(frames)
+}
+
+/// The GF boss gauge shows its HP bar count (`X10`) through the stack marker, since the client
+/// no longer carries the historical `BossGage@layer`. The stack is the number of bars left.
+pub(super) fn boss_gauge_stack(
+    game_id: u64,
+    key: QuestNpc,
+    hp: i64,
+    max_hp: i64,
+) -> io::Result<Option<Vec<u8>>> {
+    let Some(layers) = tera_assets::boss_gauge_layers(key.hunting_zone_id, key.template_id) else {
+        return Ok(None);
+    };
+    let stack = if hp <= 0 || max_hp <= 0 {
+        0
+    } else {
+        let layers = i64::from(layers);
+        ((hp.min(max_hp) * layers + max_hp - 1) / max_hp).clamp(1, layers) as i32
+    };
+    S_BOSS_GAGE_STACK_INFO {
+        GameId: game_id,
+        HuntingZoneId: u32::from(key.hunting_zone_id),
+        TemplateId: key.template_id,
+        Stack: stack,
+        ..Default::default()
+    }
+    .encode()
+    .map(Some)
+}
+
+#[cfg(test)]
+mod boss_gauge_tests {
+    use super::*;
+
+    #[test]
+    fn boss_gauge_stack_counts_remaining_hp_bars() {
+        let predator = QuestNpc {
+            hunting_zone_id: 828,
+            template_id: 5000,
+        };
+        let stack = |hp| {
+            S_BOSS_GAGE_STACK_INFO::decode(
+                &boss_gauge_stack(7, predator, hp, 1000).unwrap().unwrap(),
+            )
+            .unwrap()
+            .Stack
+        };
+        assert_eq!([1000, 901, 900, 899, 1, 0].map(stack), [10, 10, 9, 9, 1, 0]);
+        let ordinary = QuestNpc {
+            hunting_zone_id: 828,
+            template_id: 5011,
+        };
+        assert!(boss_gauge_stack(7, ordinary, 10, 10).unwrap().is_none());
+    }
+}

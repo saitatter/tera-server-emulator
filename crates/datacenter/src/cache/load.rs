@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Loading the runtime catalog from cache files or the compiled tables.
+
+use super::*;
+
+impl RuntimeCatalog {
+    /// Loads a generated runtime catalog for the server. The directory must carry a manifest of
+    /// the current catalog format, so an outdated cache fails at startup instead of silently
+    /// dropping fields such as skill stamina costs.
+    pub fn load(directory: &Path) -> io::Result<Self> {
+        crate::catalog::require_current(directory)?;
+        Self::from_cache(directory)
+    }
+
+    pub fn from_cache(directory: &Path) -> io::Result<Self> {
+        crate::catalog::check_runtime_encoding(directory)?;
+        let skill_table = match fs::read_to_string(directory.join("skills.tsv")) {
+            Ok(data) => data,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error),
+        };
+        let template_skills = skill_table
+            .lines()
+            .skip(1)
+            .filter_map(|line| {
+                let (template, ids) = line.split_once('\t')?;
+                let template = template.parse().ok()?;
+                let ids = ids.split(',').filter_map(|id| id.parse().ok()).collect();
+                Some((template, ids))
+            })
+            .collect();
+        let quests: HashMap<_, _> = read_json::<Vec<JournalQuest>>(&directory.join("quests.json"))?
+            .into_iter()
+            .map(|quest| (quest.quest_id, quest))
+            .collect();
+        let work_objects: HashMap<_, _> =
+            read_json::<Vec<QuestWorkObject>>(&directory.join("work_objects.json"))?
+                .into_iter()
+                .map(|work| (work.template_id, work))
+                .collect();
+        let quest_collections: HashMap<i32, Vec<QuestPosition>> =
+            read_json::<Vec<QuestCollectionEntry>>(&directory.join("quest_collections.json"))?
+                .into_iter()
+                .map(|entry| (entry.template_id, entry.locations))
+                .collect();
+        let shop_items: Vec<ShopCatalogItem> = read_json(&directory.join("shop_items.json"))?;
+        let abnormalities =
+            read_json::<Vec<AbnormalityEntry>>(&directory.join("abnormalities.json"))?
+                .into_iter()
+                .filter(|entry| entry.stats.id > 0)
+                .map(|entry| (entry.stats.id, entry))
+                .collect();
+        let mut quests_by_territory: HashMap<_, Vec<_>> = HashMap::new();
+        for quest in quests.values() {
+            let zones: std::collections::BTreeSet<_> = quest
+                .start_area
+                .iter()
+                .chain(quest.tasks.iter().filter_map(JournalTask::reach_area))
+                .map(|area| area.zone_id)
+                .collect();
+            for zone in zones {
+                quests_by_territory
+                    .entry(zone)
+                    .or_default()
+                    .push(quest.quest_id);
+            }
+        }
+        let mut quests_by_npc = HashMap::<_, Vec<_>>::new();
+        for quest in quests.values() {
+            if let Some(npc) = quest.start_npc {
+                quests_by_npc.entry(npc).or_default().push(quest.quest_id);
+            }
+        }
+        for ids in quests_by_npc.values_mut() {
+            ids.sort_unstable();
+        }
+        for ids in quests_by_territory.values_mut() {
+            ids.sort_unstable();
+        }
+        Ok(Self {
+            items: ItemCatalog::from_cache(directory)?,
+            combat: CombatCatalog::from_cache(directory)?,
+            quests,
+            encounters: HashMap::new(),
+            opening_quests: HashMap::new(),
+            work_objects,
+            work_headings: HashMap::new(),
+            quest_collections,
+            quests_by_territory,
+            quests_by_npc,
+            class_skills: read_json(&directory.join("class_skills.json"))?,
+            template_skills,
+            upgrades: HashMap::new(),
+            storefronts: Vec::new(),
+            companion_items: HashMap::new(),
+            gathering_nodes: HashMap::new(),
+            quest_actors: Vec::new(),
+            shop_items,
+            abnormalities,
+            crests: read_json::<Vec<Crest>>(&directory.join("crests.json"))?
+                .into_iter()
+                .map(|crest| (crest.id, crest))
+                .collect(),
+            passivities: read_json::<Vec<Passivity>>(&directory.join("passivities.json"))?
+                .into_iter()
+                .map(|effect| (effect.id, effect))
+                .collect(),
+            crest_points: read_json(&directory.join("crest_max_points.json"))?,
+            achievements: read_json(&directory.join("achievements.json"))?,
+        })
+    }
+
+    pub fn load_gameplay_rules(&mut self, path: &Path) -> io::Result<()> {
+        let file = fs::File::open(path)?;
+        let rules: GameplayRules = serde_json::from_reader(io::BufReader::new(file))
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let mut upgrades = HashMap::new();
+        for rule in rules.upgrades {
+            if rule.item_id == 0
+                || rule.material_id == 0
+                || rule.item_id == rule.material_id
+                || rule.material_amount == 0
+                || rule.cost < 0
+                || rule.maximum_level == 0
+                || upgrades.insert(rule.item_id, rule).is_some()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate upgrade rule",
+                ));
+            }
+        }
+        for storefront in &rules.storefronts {
+            storefront.validate()?;
+        }
+        let mut companion_items = HashMap::new();
+        for companion in rules.companions {
+            if companion.item_id == 0
+                || companion.template.is_some_and(|template| !template.valid())
+                || companion_items
+                    .insert(companion.item_id, companion.template)
+                    .is_some()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate companion item",
+                ));
+            }
+        }
+        let mut node_ids = HashSet::new();
+        let mut gathering_nodes = HashMap::<_, Vec<_>>::new();
+        for node in rules.gathering_nodes {
+            if !node.valid() || !node_ids.insert(node.id) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate gathering node",
+                ));
+            }
+            gathering_nodes
+                .entry(node.zone_id())
+                .or_default()
+                .push(node);
+        }
+        let mut actor_keys = HashSet::new();
+        for actor in &rules.quest_actors {
+            let key = (
+                actor.zone_id(),
+                actor.template.hunting_zone_id,
+                actor.template.template_id,
+            );
+            if !actor.valid() || !actor_keys.insert(key) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate quest actor",
+                ));
+            }
+        }
+        self.upgrades = upgrades;
+        self.storefronts = rules.storefronts;
+        self.companion_items = companion_items;
+        self.gathering_nodes = gathering_nodes;
+        self.quest_actors = rules.quest_actors;
+        self.combat.apply_npc_rules(rules.npcs);
+        Ok(())
+    }
+}

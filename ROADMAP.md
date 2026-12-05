@@ -46,6 +46,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [ ] Add a release updater to `tera-launcher` (the DarkBlood launcher has one) and confirm the new pages on the desktop.
 - [x] Catalogue the historical server's 548 GM console commands in 23 categories (`assets/gm`), run GM commands inside the target session from chat and the launcher bridge, and report coverage in the progress block. 47 of 513 in-scope commands are implemented.
 - [ ] Implement the remaining GM commands by category, starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`).
+- [x] Import historical movie, teleport and item-use tasks for every quest GF ships them empty (148 tasks in 96 quests).
+- [ ] Add task kinds for the other stripped historical tasks: condition, branch, PC move, escort, dungeon event and Dark Rift (278 quests).
 - [ ] Verify IPC, GPUI launcher, and full world gameplay on the Windows desktop with unmodified `TERA.exe` before retiring the .NET entry points.
 
 ## Gameplay Fidelity v3

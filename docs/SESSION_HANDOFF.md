@@ -1,5 +1,13 @@
 # Session Handoff
 
+## Quest tasks imported from the historical datasheets (2026-12-05)
+
+- `import-world-content` now reads `QuestData/*.quest`. For every GF quest task without a kind, a historical movie, teleport or item-use task becomes an `instanceQuests` stage (`movieId`, `destination` with `arrivalHeading`, `useItemId`). Headings are degrees; the one row with 3640 wraps to 40°. A stage the defaults already define for the task wins.
+- On the TW 100.02 datasheets it added 77 movies, 38 teleports and 33 item uses across 96 quests. The hand-written Stepstone stages (59906 tasks 6–7, 59909, 59910, 59911, 59912) were removed from `config/world_content.json`; the import reproduces them.
+- The local `data/world_content.local.json` was updated by replacing only `instanceQuests` (backup `data/world_content.local.json.before-quest-tasks`). A full regeneration would drop the hand-written `npcPatrols` and change `npcPhases` (911 → 900) and `npcPlacements` (694 → 764); those differences are unexplained and were left alone.
+- An importer integration test covers the three kinds, the heading wrap, an unsupported escort task and a task GF already defines. The release server started with the real catalog and both overlays. All 111 workspace tests and Clippy passed.
+- The remaining 278 quests need new task kinds: condition (76), branch (65), PC move (59), visit, hunt, gather and hunt-collect variants GF ships empty, escort (31), dungeon event (29), Dark Rift (25) and smaller types.
+
 ## GM command reference and world content scope (2026-12-05)
 
 - The historical GM command reference (in the local server archive, kept out of Git) documents 189 of the catalogued commands. `assets/gm/commands.tsv` gained a `usage` column with their argument syntax, and their summaries now follow the reference.

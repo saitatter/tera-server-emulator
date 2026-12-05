@@ -85,36 +85,7 @@
         ]},
         {"taskId": 5, "encounterSpawns": [
           {"npc": {"huntingZoneId": 828, "templateId": 5000}, "position": {"zoneId": 9828, "x": 18379.777, "y": 10776.776, "z": -3317.145}, "heading": -15292, "delayMs": 1000, "boss": true}
-        ]},
-        {"taskId": 6, "movieId": 3002},
-        {"taskId": 7, "destination": {"zoneId": 5, "x": 19498, "y": 8785, "z": -3279}, "arrivalHeading": 182}
-      ]
-    },
-    {
-      "questId": 59909,
-      "stages": [
-        {"taskId": 4, "destination": {"zoneId": 5, "x": 29295, "y": 12756, "z": -1923}, "arrivalHeading": 3640}
-      ]
-    },
-    {
-      "questId": 59910,
-      "stages": [
-        {"taskId": 9, "movieId": 3004},
-        {"taskId": 12, "movieId": 3005},
-        {"taskId": 14, "destination": {"zoneId": 5, "x": 26254, "y": 6374, "z": -1742}}
-      ]
-    },
-    {
-      "questId": 59911,
-      "stages": [
-        {"taskId": 3, "movieId": 3006}
-      ]
-    },
-    {
-      "questId": 59912,
-      "stages": [
-        {"taskId": 2, "movieId": 3003},
-        {"taskId": 10, "useItemId": 81258}
+        ]}
       ]
     }
   ],

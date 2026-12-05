@@ -173,6 +173,7 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
         serde_json::json!({
             "added_npc_phases":1,"added_npc_placements":0,"added_npc_random_moves":1,"added_npc_combat_profiles":1,
             "added_perception_profiles":1,"added_work_effects":2,"added_work_headings":1,
+            "added_quest_movies":0,"added_quest_teleports":0,"added_quest_item_uses":0,
             "skipped_npc_phases":1,"incompatible_work_templates":[9103],
             "remapped_work_windows":[9101],"unsupported_work_effects":[9104]
         })
@@ -240,4 +241,93 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
     write(&source, "WorkObjectData.xml", "<unclosed>");
     assert!(!import().status.success());
     assert_eq!(fs::read(&output_path).unwrap(), output);
+}
+
+#[test]
+fn imports_movie_teleport_and_item_use_tasks_that_gf_ships_empty() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let catalog = temp.path().join("catalog");
+    fs::create_dir_all(source.join("QuestData")).unwrap();
+    fs::create_dir_all(&catalog).unwrap();
+    for (name, content) in [
+        ("teleports.json", "[]"),
+        ("abnormalities.json", "[]"),
+        ("npc_skills.json", "[]"),
+        ("work_objects.json", "[]"),
+        (
+            "npcs.tsv",
+            "hunting_zone_id	template_id	shape_id	level	max_hp	scale	villager	name
+",
+        ),
+    ] {
+        write(&catalog, name, content);
+    }
+    write(&source, "TeleportData.xml", "<TeleportData />");
+    write(&source, "WorkObjectData.xml", "<WorkObjectData />");
+    // Tasks 1-4 have no kind in GF; task 5 is already a GF task and keeps its own definition.
+    write(
+        &catalog,
+        "quests.json",
+        r#"[{"QuestId":800,"IsMission":false,"Tasks":[
+            {"Id":1,"NextId":2,"Kind":0},{"Id":2,"NextId":3,"Kind":0},
+            {"Id":3,"NextId":4,"Kind":0},{"Id":4,"NextId":5,"Kind":0},
+            {"Id":5,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":1,"TemplateId":2}],"RequiredCount":1}]}
+        ]}]"#,
+    );
+    write(
+        &source.join("QuestData"),
+        "000800.quest",
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<Quest id="800"><Tasks>
+  <Task id="1"><Header><Id>1</Id><이름>동영상재생Task</이름></Header><Body><동영상Id>3004</동영상Id></Body></Task>
+  <Task id="2"><Header><Id>2</Id><이름>텔레포트Task</이름></Header>
+    <Body><대륙Id>5</대륙Id><좌표>29295,12756,-1923</좌표><방향>3640</방향></Body></Task>
+  <Task id="3"><Header><Id>3</Id><이름>아이템사용Task</이름></Header>
+    <Body><아이템지정><아이템지정><아이템Id>81258</아이템Id><사용횟수>1</사용횟수></아이템지정></아이템지정></Body></Task>
+  <Task id="4"><Header><Id>4</Id><이름>호위Task</이름></Header><Body /></Task>
+  <Task id="5"><Header><Id>5</Id><이름>동영상재생Task</이름></Header><Body><동영상Id>9999</동영상Id></Body></Task>
+</Tasks></Quest>"#,
+    );
+    let output = temp.path().join("world.json");
+    let status = Command::new(env!("CARGO_BIN_EXE_tera-datacenter"))
+        .arg("import-world-content")
+        .arg("--input")
+        .arg(&source)
+        .arg("--catalog")
+        .arg(&catalog)
+        .arg("--output")
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        status.status.success(),
+        "{}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+    let world: Value = serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
+    let quest = world["instanceQuests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["questId"] == 800)
+        .unwrap();
+    let stages = quest["stages"].as_array().unwrap();
+    assert_eq!(stages.len(), 3, "{stages:?}");
+    assert_eq!(stages[0]["movieId"], 3004);
+    assert_eq!(stages[1]["destination"]["zoneId"], 5);
+    assert_eq!(stages[1]["destination"]["x"], 29295.0);
+    // 3640 degrees wraps to 40 degrees.
+    assert_eq!(stages[1]["arrivalHeading"], 7281);
+    assert_eq!(stages[2]["useItemId"], 81258);
+
+    let mut loaded = RuntimeCatalog::from_cache(&catalog).unwrap();
+    loaded.load_world_content(&output).unwrap();
+    let quest = loaded.quest(800).unwrap();
+    assert_eq!(
+        (1..=5)
+            .map(|id| quest.task(id).unwrap().kind())
+            .collect::<Vec<_>>(),
+        [9, 10, 6, 0, 1]
+    );
 }

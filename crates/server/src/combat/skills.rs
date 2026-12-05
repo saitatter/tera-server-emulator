@@ -617,6 +617,20 @@ pub(super) async fn play_skill(
             evade_dist
         };
     }
+    // The historical server works out where a moving stage ends (the caster's position plus
+    // the root motion along its facing) and sends it as the stage destination; the GF client
+    // moves toward that point. A Backstep arrives without a destination, so it would play in
+    // place. Terrain collision of the end point is not modelled.
+    let dest = if moves_caster && root_motion_distance.abs() >= 10.0 && dist_sq(dest, xyz) < 1.0 {
+        let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
+        [
+            xyz[0] + rad.cos() * root_motion_distance,
+            xyz[1] + rad.sin() * root_motion_distance,
+            xyz[2],
+        ]
+    } else {
+        dest
+    };
 
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;

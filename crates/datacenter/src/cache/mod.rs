@@ -364,6 +364,9 @@ pub struct JournalTask {
     pub reward_group: i32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub dialog_text_id: u32,
+    /// `완료버튼Text`: the label of the conversation button that completes the task.
+    #[serde(default)]
+    pub complete_button: Option<String>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub movie_id: u32,
     #[serde(default)]

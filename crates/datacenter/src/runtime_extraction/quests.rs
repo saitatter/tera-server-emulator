@@ -197,6 +197,10 @@ struct Task {
     position: Option<QuestPosition>,
     sample_name: Option<String>,
     dialog_text_id: i32,
+    /// `완료버튼Text`: the label of the conversation button that completes the task. GF strips
+    /// the reference; `quest/complete_buttons.tsv` restores its string ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    complete_button: Option<String>,
     area: Option<Area>,
     reward_group: i32,
     consumed_items: Vec<QuestItemAmount>,
@@ -613,6 +617,9 @@ impl<'a> Reader<'a> {
                 None
             },
             dialog_text_id: 0,
+            complete_button: tera_assets::quest_complete_button(quest_id, id)
+                .and_then(|string| self.strings.get(&string).cloned())
+                .filter(|label| !label.trim().is_empty()),
             area,
             reward_group: body.number_at("보상")?,
             consumed_items: if kind == Kind::DeliverItem {

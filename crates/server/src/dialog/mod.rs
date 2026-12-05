@@ -668,12 +668,21 @@ async fn open_story(
             quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step)) == Some(dialog.npc)
                 && (row.step == 0 || quest.terminal_delivery(row.step).is_some())
         });
+    // The task's own completion label (`완료버튼Text`, such as "Right. Okay.") closes the
+    // conversation, as in the historical dialogs.
+    let label = catalog
+        .quest(quest_id)
+        .and_then(|quest| quest.task(task_id))
+        .and_then(|task| task.complete_button.as_deref())
+        .map(|text| safe_title(text, quest_id));
     let (choices, buttons, rewards) = match turn_in {
         Some((quest, row)) => (
             vec![Choice::TurnIn(quest_id)],
             vec![
                 button(
-                    &format!("Complete {}", safe_title(&quest.title, quest_id)),
+                    &label.clone().unwrap_or_else(|| {
+                        format!("Complete {}", safe_title(&quest.title, quest_id))
+                    }),
                     1,
                     2,
                 ),
@@ -699,12 +708,12 @@ async fn open_story(
                     buttons.push(entry);
                 }
             }
-            let close = if choices.is_empty() {
-                "Continue"
-            } else {
-                "Goodbye"
+            let close = match label {
+                Some(text) if choices.is_empty() => text,
+                _ if choices.is_empty() => "Continue".to_owned(),
+                _ => "Goodbye".to_owned(),
             };
-            buttons.push(button(close, choices.len() as u32 + 1, 1));
+            buttons.push(button(&close, choices.len() as u32 + 1, 1));
             (choices, buttons, Vec::new())
         }
     };

@@ -139,6 +139,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     ];
     tables.push(npc_critical(directory)?);
     tables.push(hunt_credit(directory)?);
+    tables.push(complete_buttons(directory)?);
     tables.push(boss_gauge_layers(directory)?);
     tables.extend(skill_links(directory)?);
     Ok(tables)
@@ -352,6 +353,57 @@ fn boss_gauge_layers(directory: &Path) -> io::Result<Table> {
 /// hunt has one objective with its monsters directly under `몬스터지정`. Monsters grant the
 /// item with `수여확률` percent. Only chances below 100 are listed, so an absent row means
 /// every kill counts.
+/// The `완료버튼Text` string of each quest task: the label of the conversation button that
+/// completes it. GF keeps the strings in `StrSheet_Quest` but strips the reference.
+fn complete_buttons(directory: &Path) -> io::Result<Table> {
+    let quests = directory.join("QuestData");
+    let mut paths: Vec<PathBuf> = fs::read_dir(&quests)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "quest"))
+        .collect();
+    paths.sort();
+    let mut rows = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(quest) = root
+            .attribute("id")
+            .and_then(|id| id.trim().parse::<i32>().ok())
+        else {
+            continue;
+        };
+        for task in root.descendants().filter(|node| node.has_tag_name("Task")) {
+            let Some(task_id) = task
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            // The task body's own label, else the first visit group's.
+            let Some(string_id) = task
+                .descendants()
+                .filter(|node| node.has_tag_name("완료버튼Text"))
+                .filter_map(|node| node.text())
+                .filter_map(|text| text.trim().strip_prefix("@quest:"))
+                .find_map(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            rows.entry((quest, task_id)).or_insert(string_id);
+        }
+    }
+    Ok(Table {
+        path: "quest/complete_buttons.tsv",
+        content: tsv(
+            &["quest_id", "task_id", "string_id"],
+            rows.into_iter().map(|((quest, task), string)| {
+                vec![quest.to_string(), task.to_string(), string.to_string()]
+            }),
+        ),
+    })
+}
+
 fn hunt_credit(directory: &Path) -> io::Result<Table> {
     let quests = directory.join("QuestData");
     let mut paths: Vec<PathBuf> = fs::read_dir(&quests)?

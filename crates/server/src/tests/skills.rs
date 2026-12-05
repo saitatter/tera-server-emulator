@@ -712,6 +712,12 @@ async fn skill_without_destination_starts_where_the_client_stands() {
         (stage.X, stage.Y, stage.Heading),
         (16_313.0, 1_249.0, 32_480)
     );
+    // The stage names where the Backstep ends; the GF client moves toward it.
+    assert!(
+        (stage.DestX - 16_513.0).abs() < 5.0,
+        "the stage ends at {}",
+        stage.DestX
+    );
     let end = client.receive_next::<S_ACTION_END>().await;
     // 200 units backwards from a heading of about 178 degrees.
     assert!(

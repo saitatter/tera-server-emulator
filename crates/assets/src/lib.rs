@@ -249,6 +249,20 @@ pub fn quest_branches(
         .map_or(&[], Vec::as_slice)
 }
 
+/// `StrSheet_Quest` string of the button that completes a quest task in its conversation
+/// (`quest/complete_buttons.tsv`, the historical `완료버튼Text`).
+pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
+    static TABLE: OnceLock<HashMap<(i32, i32), i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("quest/complete_buttons.tsv"))
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(quest, task))
+        .copied()
+}
+
 /// HP bar count of a boss gauge (`combat/boss_gauge_layers.tsv`), when it has more than one.
 pub fn boss_gauge_layers(hunting_zone: u16, template: u32) -> Option<u32> {
     static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();

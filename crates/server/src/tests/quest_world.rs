@@ -135,6 +135,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
                     "NextId": 2,
                     "Kind": 1,
                     "DialogTextId": 200102,
+                    "CompleteButton": "Right. Okay.",
                     "Objectives": [{
                         "Targets": [{"HuntingZoneId": 9, "TemplateId": 94}],
                         "RequiredCount": 1
@@ -289,7 +290,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         (story.Type, story.QuestTaskId, story.TextId),
         (3, 1, 200102)
     );
-    assert_eq!(story.Buttons[0].Text, "Continue");
+    assert_eq!(story.Buttons[0].Text, "Right. Okay.");
 
     // Contact Quest Giver and pick the quest: credits task 2 -> step 0 (turn-in), sets the giver
     // marker to 2 and offers the turn-in inside the conversation.

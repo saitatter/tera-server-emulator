@@ -36,6 +36,7 @@ pub const IMPLEMENTED: &[&str] = &[
     // Movement & teleport
     "gopos",
     "iwanttomove",
+    "teleport",
     "move_to_village",
     "whereis",
     "showpos",
@@ -120,12 +121,18 @@ pub struct Command {
     /// False for diagnostics, anti-cheat and billing commands the emulator will not implement.
     pub in_scope: bool,
     pub params: Vec<Param>,
+    /// Argument syntax from the historical GM command reference, when documented.
+    pub documented_usage: &'static str,
     pub summary: &'static str,
 }
 
 impl Command {
-    /// Usage line such as `!jump_task <quest_id> <task>`.
+    /// Usage line such as `!jump_task <quest_id> <task>`. Commands without structured
+    /// parameters fall back to the documented syntax.
     pub fn usage(&self) -> String {
+        if self.params.is_empty() && !self.documented_usage.is_empty() {
+            return format!("!{} {}", self.name, self.documented_usage);
+        }
         let mut usage = format!("!{}", self.name);
         for param in &self.params {
             if param.optional {
@@ -230,7 +237,8 @@ pub fn commands() -> &'static [Command] {
                         .filter(|spec| !spec.is_empty())
                         .map(|spec| param(spec, line))
                         .collect(),
-                    summary: cell(5),
+                    documented_usage: cell(5),
+                    summary: cell(6),
                 }
             })
             .collect()

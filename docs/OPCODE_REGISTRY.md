@@ -37,7 +37,7 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 | Abnormalities | 6/8 (75%) | 2 | `███████████████░░░░░` 75% |
 | Skills & glyphs | 5/14 (35%) | 9 | `███████░░░░░░░░░░░░░` 35% |
 | Money & economy | 3/9 (33%) | 6 | `██████░░░░░░░░░░░░░░` 33% |
-| Movement & teleport | 5/19 (26%) | 14 | `█████░░░░░░░░░░░░░░░` 26% |
+| Movement & teleport | 6/19 (31%) | 13 | `██████░░░░░░░░░░░░░░` 31% |
 | Quests | 7/27 (25%) | 20 | `█████░░░░░░░░░░░░░░░` 25% |
 | Character & stats | 14/55 (25%) | 41 | `█████░░░░░░░░░░░░░░░` 25% |
 | Server & administration | 4/32 (12%) | 28 | `██░░░░░░░░░░░░░░░░░░` 12% |
@@ -57,7 +57,7 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 | Progression systems | 0/27 (0%) | 27 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Trade & stores | 0/12 (0%) | 12 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | World | 0/7 (0%) | 7 | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| **Total** | 47/513 (9%) | 466 | `█░░░░░░░░░░░░░░░░░░░` 9% |
+| **Total** | 48/513 (9%) | 465 | `█░░░░░░░░░░░░░░░░░░░` 9% |
 
 <details><summary>Implemented packets that still contain unknown fields (70)</summary>
 

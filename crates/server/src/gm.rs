@@ -129,6 +129,17 @@ pub(crate) async fn execute(
     run(ctx, visit, command.name, &args, line).await
 }
 
+/// `on`, `off`, or nothing to toggle `current`; the historical console takes `on`/`off` and
+/// `1`/`0`.
+fn switch(args: &Args, current: bool) -> Result<bool, String> {
+    match args.text(0).to_ascii_lowercase().as_str() {
+        "" => Ok(!current),
+        "on" | "1" => Ok(true),
+        "off" | "0" => Ok(false),
+        other => Err(format!("Expected on or off, not `{other}`.")),
+    }
+}
+
 fn int(args: &Args, index: usize) -> i64 {
     args.int(index).unwrap_or_default()
 }
@@ -192,11 +203,11 @@ async fn run(
             } else {
                 DamageGuard::Invincible
             };
-            let next = if visit.damage_guard() == guard {
-                DamageGuard::None
-            } else {
-                guard
+            let enabled = match switch(args, visit.damage_guard() == guard) {
+                Ok(enabled) => enabled,
+                Err(message) => return Ok(Outcome::fail(message)),
             };
+            let next = if enabled { guard } else { DamageGuard::None };
             visit.set_damage_guard(next);
             let state = match next {
                 DamageGuard::None => "off",
@@ -256,13 +267,13 @@ async fn run(
                 Vec::new(),
             ))
         }
-        "gopos" | "iwanttomove" | "move_to_village" => {
+        "gopos" | "iwanttomove" | "teleport" | "move_to_village" => {
             let (zone, xyz) = match name {
                 "gopos" => (
                     visit.location().0,
                     [int(args, 0), int(args, 1), int(args, 2)].map(|value| value as f32),
                 ),
-                "iwanttomove" => (
+                "iwanttomove" | "teleport" => (
                     int(args, 0) as i32,
                     [int(args, 1), int(args, 2), int(args, 3)].map(|value| value as f32),
                 ),
@@ -404,6 +415,14 @@ async fn run(
             )
             .await
         }
+        "clear_quest" if args.int(0).is_none() => {
+            let count = with_database(ctx.db.clone(), move |db| {
+                db.gm_clear_all_quests(owner).map_err(io::Error::other)
+            })
+            .await?;
+            let frames = quest_frames(ctx, visit).await?;
+            Ok(Outcome::done(format!("Forgot {count} quests."), frames))
+        }
         "clear_quest" => {
             let quest_id = int(args, 0) as i32;
             let cleared = with_database(ctx.db.clone(), move |db| {
@@ -533,7 +552,10 @@ async fn run(
             ))
         }
         "nocool" => {
-            visit.combat.no_cooldown = !visit.combat.no_cooldown;
+            visit.combat.no_cooldown = match switch(args, visit.combat.no_cooldown) {
+                Ok(enabled) => enabled,
+                Err(message) => return Ok(Outcome::fail(message)),
+            };
             let state = if visit.combat.no_cooldown {
                 "off"
             } else {
@@ -595,7 +617,8 @@ async fn run(
             Ok(Outcome::done(message, frames))
         }
         "companion" => {
-            let frames = companions::command(ctx.db.clone(), &ctx.catalog, visit, line)
+            let line = format!("!{}", line.trim_start_matches('!'));
+            let frames = companions::command(ctx.db.clone(), &ctx.catalog, visit, &line)
                 .await?
                 .unwrap_or_default();
             Ok(Outcome::done("", frames))

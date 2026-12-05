@@ -453,8 +453,13 @@ async fn chat(session: &mut Session, ctx: &ServerContext, packet: &[u8]) -> io::
     };
     let request = C_CHAT::decode(packet)?;
     let plain = social::plain_chat(&request.Message);
-    let frames = if plain.starts_with('!') {
-        let outcome = gm::execute(ctx, active, plain).await?;
+    // `!` is the emulator prefix; the historical console wrote `/@command`.
+    let command = plain
+        .strip_prefix("/@")
+        .or_else(|| plain.strip_prefix('@'))
+        .or_else(|| plain.strip_prefix('!'));
+    let frames = if let Some(command) = command {
+        let outcome = gm::execute(ctx, active, command).await?;
         let mut frames = outcome.frames;
         if !outcome.message.is_empty() {
             frames.extend(social::system_chat(&outcome.message)?);

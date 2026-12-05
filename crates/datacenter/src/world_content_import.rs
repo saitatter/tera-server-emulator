@@ -100,6 +100,7 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     defaults["npcCombatAi"] = Value::Array(combat_ai);
     defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
     defaults["workHeadings"] = Value::Array(headings);
+    shorten_f32(&mut defaults);
     let parent = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -413,6 +414,28 @@ fn descendant_text<'a>(parent: Option<Node<'a, '_>>, name: &str) -> Option<&'a s
         .text()
         .map(str::trim)
         .filter(|text| !text.is_empty())
+}
+
+/// Writes numbers that are exact binary32 values with their shortest binary32 spelling
+/// (`0.8` instead of `0.800000011920929`). The datasheets hold these as 32-bit floats and the
+/// server reads them back as 32-bit floats, so only the text changes.
+fn shorten_f32(value: &mut Value) {
+    match value {
+        Value::Number(number) => {
+            if let Some(wide) = number.as_f64().filter(|_| number.is_f64()) {
+                let narrow = wide as f32;
+                if f64::from(narrow) == wide
+                    && let Ok(short) = narrow.to_string().parse::<f64>()
+                    && let Some(short) = serde_json::Number::from_f64(short)
+                {
+                    *number = short;
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(shorten_f32),
+        Value::Object(fields) => fields.values_mut().for_each(shorten_f32),
+        _ => {}
+    }
 }
 
 fn files(directory: &Path, prefix: &str) -> io::Result<Vec<(i32, PathBuf)>> {

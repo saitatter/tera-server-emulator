@@ -188,8 +188,10 @@ The GF server loads [`config/world_content.json`](../config/world_content.json) 
 The Rust importer extends the checked-in defaults with compatible entries from a local XML datasheet directory. Pass the normalized Rust catalog used by the server to check NPC shapes and quest references, work template ownership and task windows, teleport zones, perception profiles and area abnormality IDs.
 
 ```powershell
-cargo run -p tera-datacenter --release --locked -- import-world-content --input "<local-datasheet-directory>" --catalog data/catalog-115 --output data/world_content.local.json
+cargo run -p tera-datacenter --release --locked -- import-world-content --input "<local-datasheet-directory>" --catalog data/game_data --output data/world_content.generated.json --tables assets/world
 ```
+
+`--tables` writes the result as the compact tables in [`assets/world`](../assets/world/README.md): one table per section and a child table per list of objects, with the per-NPC perception, wandering and combat AI sections split into shared profiles and an NPC-to-profile map (645 KB instead of 10.9 MB of JSON). `world-tables --check` proves the tables rebuild the same document. The server applies `config/world_content.json`, then the tables compiled into `tera-datacenter`; a `data/world_content.local.json` file replaces the tables when present, and `TERA_WORLD_CONTENT_PATH` replaces both.
 
 The importer atomically replaces the requested JSON file and prints counts and sorted IDs for incompatible work templates, remapped task windows and unsupported work effects. It also restores movie, teleport and item-use tasks that GF ships without a kind from `QuestData/*.quest`. The output is fully generated: put hand-checked corrections (phase windows, patrols, task stages) in `config/world_content.json`, never in the output, so a regeneration reproduces them. The generated camel-case overlay loads in the Rust server, including teleports, fixed item grants and weighted outcomes.
 

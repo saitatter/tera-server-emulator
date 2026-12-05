@@ -1,0 +1,34 @@
+# World content tables
+
+Normalized tables of the server-side world rules the GF client DataCenter does not ship: NPC combat AI, perception and aggro, wandering, quest-driven NPC visibility, extra placements, work-object headings and effects, and quest tasks restored from the historical datasheets. The build script of `tera-datacenter` compiles every `*.tsv` here into the server; `config/world_content.json` applies hand-checked corrections first.
+
+| Table | Contents |
+| --- | --- |
+| `npcCombatAi` → `_profiles` → `_profiles_attacks` → `_profiles_attacks_conditions` | Each NPC's AI profile, its flee rule, its attacks (skill, cooldown, distance, probability) and the conditions of each attack |
+| `npcPerceptions` → `_profiles` | Aggro, alert and leash ranges |
+| `npcRandomMoves` → `_profiles` | Idle wandering and social motions |
+| `npcPhases` | When quest progress shows or hides an NPC |
+| `npcPlacements`, `npcPatrols` | NPCs the client data does not place, and patrol routes |
+| `instanceQuests` → `_stages` (→ `_stages_area_fence`, `_stages_encounterSpawns`), `_startArea_fence` | Quest task stages: areas, encounters, movies, teleports and item use |
+| `workEffects` → `_outcomes` (→ `_spawns`, `_abnormalities`), `_grantItems` | Outcomes of work objects |
+| `workHeadings`, `workVisuals`, `teleports`, `openingQuests` | Work-object orientation, visual NPCs, teleport destinations and the opening quest |
+
+## Format
+
+- One column per field. A field of a nested object is a dotted column (`npc.huntingZoneId`, `action.skill`).
+- A list of objects is a child table named `<parent>_<field>`. Its `@parent` column holds the 1-based row of the parent row, and the parent records the count in `<field>[]`.
+- Each cell holds the field's JSON value; an empty cell is an absent field. Lists of plain values (`socials`, patrol points) and empty lists stay as JSON cells.
+- The per-NPC perception, wandering and combat AI rows share profiles: `<section>.tsv` maps each NPC to a `profile` row of `<section>_profiles.tsv`.
+
+The tables convert back to exactly the document `import-world-content` writes.
+
+## Regenerating
+
+From a local datasheet directory:
+
+```powershell
+cargo run -p tera-datacenter --release -- import-world-content --input <Datasheet directory> --catalog data/game_data --output data/world_content.generated.json --tables assets/world
+cargo run -p tera-datacenter --release -- world-tables --input data/world_content.generated.json --output assets/world --check
+```
+
+Writing replaces every `*.tsv` here. Put corrections in `config/world_content.json`, never in these tables, so a regeneration reproduces them. A `data/world_content.local.json` file, when present, replaces these tables at startup for experiments.

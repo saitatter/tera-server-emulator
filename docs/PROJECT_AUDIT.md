@@ -17,7 +17,10 @@ A review of code structure, data layout, tooling and documentation, with propose
 
 112 workspace tests pass, Clippy is clean with `-D warnings`, and CI checks formatting, build, tests, Clippy and the generated progress block.
 
-## 1. World content as compact tracked tables (high value)
+## 1. World content as compact tracked tables (high value) — done 2026-12-05
+
+Implemented as [`assets/world`](../assets/world/README.md): 645 KB of normalized tables compiled into the server, regenerated with `import-world-content --tables`.
+
 
 `data/world_content.local.json` is 10.9 MB of generated JSON that only exists on the machine that ran `import-world-content` with the historical datasheets. A fresh clone runs without NPC skills, aggro, wandering, quest phases or the restored quest tasks, so the public repository cannot reproduce the world the README describes.
 

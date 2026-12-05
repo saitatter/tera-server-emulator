@@ -11,6 +11,7 @@ mod runtime_extraction;
 mod storefront;
 mod territory;
 pub mod world_content_import;
+pub mod world_tables;
 use aes::{
     Aes128,
     cipher::{BlockEncrypt, KeyInit},

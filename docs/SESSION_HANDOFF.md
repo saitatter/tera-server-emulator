@@ -1,5 +1,14 @@
 # Session Handoff
 
+## World content as tracked TSV tables (2026-12-05)
+
+- `data/world_content.local.json` (10.9 MB, local only) is now `assets/world` (645 KB, 25 normalized TSV tables, tracked). Nested objects are dotted columns; every list of objects is a child table with an `@parent` row reference (combat AI profiles → attacks → conditions, quest stages → fences and encounter spawns, work effects → outcomes → spawns). Perception, wandering and combat AI share 629, 603 and 1,007 profiles. JSON remains only for empty lists, `socials` lists and the one config patrol's points. A first draft kept nested lists as JSON cells (95% of the combat AI bytes); the user flagged it and the tables were normalized.
+- The importer now writes exact binary32 values with their shortest spelling (`0.8`, not `0.800000011920929`). Every touched field is read as `f32`; the new import equals the previous one at binary32 precision.
+- `tera_datacenter::world_tables` writes and reads the tables losslessly; the build script embeds every `assets/world/*.tsv`, so new child tables need no code change. `import-world-content` gained `--tables <dir>`; `world-tables --input <json> --output <dir> [--check]` converts or checks.
+- The server applies `config/world_content.json`, then the compiled tables, unless `data/world_content.local.json` exists (it then replaces the tables). The local file was renamed to `data/world_content.local.json.before-tables` so the tracked tables take effect.
+- A release server started from an empty directory with only the config and the compiled tables. Unit tests cover child tables, profiles, stale-table removal and unknown sections; the importer test checks `--tables` and `--check`. All 116 workspace tests and Clippy passed.
+- Policy: `AGENTS.md` now names `assets/world` next to `assets/game` as curated compact tables.
+
 ## World content fully regenerated (2026-12-05)
 
 - The manual edits that only lived in `data/world_content.local.json` moved to `config/world_content.json`: the `599:118` patrol and `appearAfterTask` for the `828:101` phase. The output is now exactly what `import-world-content` produces.

@@ -290,6 +290,7 @@ fn imports_movie_teleport_and_item_use_tasks_that_gf_ships_empty() {
 </Tasks></Quest>"#,
     );
     let output = temp.path().join("world.json");
+    let tables = temp.path().join("tables");
     let status = Command::new(env!("CARGO_BIN_EXE_tera-datacenter"))
         .arg("import-world-content")
         .arg("--input")
@@ -298,6 +299,8 @@ fn imports_movie_teleport_and_item_use_tasks_that_gf_ships_empty() {
         .arg(&catalog)
         .arg("--output")
         .arg(&output)
+        .arg("--tables")
+        .arg(&tables)
         .output()
         .unwrap();
     assert!(
@@ -306,6 +309,23 @@ fn imports_movie_teleport_and_item_use_tasks_that_gf_ships_empty() {
         String::from_utf8_lossy(&status.stderr)
     );
     let world: Value = serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
+    // The compact tables rebuild the same document.
+    let rebuilt = tera_datacenter::world_tables::read_dir(&tables).unwrap();
+    for (section, entries) in world.as_object().unwrap() {
+        assert_eq!(&rebuilt[section], entries, "{section}");
+    }
+    let check = Command::new(env!("CARGO_BIN_EXE_tera-datacenter"))
+        .args(["world-tables", "--check", "--input"])
+        .arg(&output)
+        .arg("--output")
+        .arg(&tables)
+        .output()
+        .unwrap();
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
     let quest = world["instanceQuests"]
         .as_array()
         .unwrap()

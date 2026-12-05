@@ -118,8 +118,15 @@ async fn main() -> io::Result<()> {
     if let Some(path) = env::var_os("TERA_WORLD_CONTENT_PATH") {
         catalog.load_world_content(std::path::Path::new(&path))?;
     } else {
+        // Hand-checked corrections, then the generated tables (`assets/world`). A local import
+        // in `data/world_content.local.json` replaces the tables while experimenting.
         catalog.load_world_content(std::path::Path::new("config/world_content.json"))?;
-        catalog.load_world_content(std::path::Path::new("data/world_content.local.json"))?;
+        let local = std::path::Path::new("data/world_content.local.json");
+        if local.exists() {
+            catalog.load_world_content(local)?;
+        } else {
+            catalog.load_embedded_world_content()?;
+        }
     }
     if let Some(path) = env::var_os("TERA_GAMEPLAY_RULES_PATH") {
         catalog.load_gameplay_rules(std::path::Path::new(&path))?;

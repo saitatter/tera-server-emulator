@@ -343,7 +343,8 @@ fn main() -> io::Result<()> {
              tera-datacenter extract [--input FILE] --output NEW_DIRECTORY [--format json|xml] [--sheet NAME]...\n\
              tera-datacenter catalog --input EXTRACTED_DIRECTORY --output NEW_DIRECTORY [--format json|binary] [--jobs N] [--reuse PREVIOUS_CATALOG]\n\
              tera-datacenter pack --input CATALOG_DIRECTORY --output NEW_DIRECTORY [--reuse PREVIOUS_BINARY_CATALOG]\n\
-             tera-datacenter import-world-content --input DATASHEET_DIRECTORY --catalog CATALOG_DIRECTORY --output CONFIG_JSON\n\
+             tera-datacenter import-world-content --input DATASHEET_DIRECTORY --catalog CATALOG_DIRECTORY --output CONFIG_JSON [--tables TABLE_DIRECTORY]\n\
+             tera-datacenter world-tables --input WORLD_JSON --output TABLE_DIRECTORY [--check]\n\
              tera-datacenter validate --catalog CATALOG_DIRECTORY\n\
              tera-datacenter audit --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY [--output REPORT_JSON]\n\
              tera-datacenter coverage --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY --output NEW_DIRECTORY\n\
@@ -414,6 +415,7 @@ fn main() -> io::Result<()> {
                 return Ok(());
             }
             "import-world-content" => return import_world_content(&args[1..]),
+            "world-tables" => return world_tables(&args[1..]),
             "validate" => return check_catalog(&args[1..], CatalogCheck::Validate),
             "audit" => return check_catalog(&args[1..], CatalogCheck::Audit),
             "coverage" => return check_catalog(&args[1..], CatalogCheck::Coverage),
@@ -470,12 +472,13 @@ fn main() -> io::Result<()> {
 
 fn import_world_content(args: &[OsString]) -> io::Result<()> {
     let mut args = args.iter();
-    let (mut input, mut catalog, mut output) = (None, None, None);
+    let (mut input, mut catalog, mut output, mut tables) = (None, None, None, None);
     while let Some(flag) = args.next() {
         let slot = match flag.to_str() {
             Some("--input") if input.is_none() => &mut input,
             Some("--catalog") if catalog.is_none() => &mut catalog,
             Some("--output") if output.is_none() => &mut output,
+            Some("--tables") if tables.is_none() => &mut tables,
             _ => {
                 return Err(invalid(format!(
                     "Unexpected option {}",
@@ -492,7 +495,58 @@ fn import_world_content(args: &[OsString]) -> io::Result<()> {
     let catalog = catalog.ok_or_else(|| invalid("Missing --catalog directory"))?;
     let output = output.ok_or_else(|| invalid("Missing --output JSON path"))?;
     let report = tera_datacenter::world_content_import::import(&input, &catalog, &output)?;
+    if let Some(tables) = tables {
+        let document: serde_json::Value = serde_json::from_slice(&std::fs::read(&output)?)?;
+        tera_datacenter::world_tables::write(&document, &tables)?;
+    }
     let mut stdout = io::stdout().lock();
     serde_json::to_writer_pretty(&mut stdout, &report)?;
     std::io::Write::write_all(&mut stdout, b"\n")
+}
+
+/// `world-tables --input WORLD_JSON --output DIRECTORY [--check]`: writes the world-content
+/// tables, or checks that the tables in DIRECTORY rebuild the same document.
+fn world_tables(args: &[OsString]) -> io::Result<()> {
+    let mut args = args.iter();
+    let (mut input, mut output, mut check) = (None, None, false);
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--check") => check = true,
+            Some("--input") if input.is_none() => input = args.next().map(PathBuf::from),
+            Some("--output") if output.is_none() => output = args.next().map(PathBuf::from),
+            _ => {
+                return Err(invalid(format!(
+                    "Unexpected option {}",
+                    flag.to_string_lossy()
+                )));
+            }
+        }
+    }
+    let input = input.ok_or_else(|| invalid("Missing --input world-content JSON"))?;
+    let output = output.ok_or_else(|| invalid("Missing --output table directory"))?;
+    let document: serde_json::Value = serde_json::from_slice(&std::fs::read(&input)?)?;
+    if check {
+        let tables = tera_datacenter::world_tables::read_dir(&output)?;
+        let mut expected = document;
+        if let Some(object) = expected.as_object_mut() {
+            for (section, _) in tera_datacenter::world_tables::SECTIONS {
+                object
+                    .entry(*section)
+                    .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+            }
+        }
+        if tables != expected {
+            return Err(invalid(format!(
+                "{} does not match {}; rerun world-tables",
+                output.display(),
+                input.display()
+            )));
+        }
+        println!("World-content tables match {}", input.display());
+        return Ok(());
+    }
+    for (table, rows) in tera_datacenter::world_tables::write(&document, &output)? {
+        println!("{table}: {rows} rows");
+    }
+    Ok(())
 }

@@ -32,5 +32,30 @@ fn main() -> io::Result<()> {
         "cargo:rustc-env=TERA_CATALOG_GENERATOR={:x}",
         digest.finalize()
     );
-    Ok(())
+    embed_world_tables()
+}
+
+/// Lists every `assets/world/*.tsv` for `include_str!`, so new child tables need no code change.
+fn embed_world_tables() -> io::Result<()> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/world");
+    println!("cargo:rerun-if-changed={}", directory.display());
+    let mut names: Vec<String> = fs::read_dir(&directory)?
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "tsv").then(|| path.file_stem()?.to_str().map(str::to_owned))?
+        })
+        .collect();
+    names.sort();
+    let mut code = String::from("&[\n");
+    for name in names {
+        let path = directory.join(format!("{name}.tsv"));
+        println!("cargo:rerun-if-changed={}", path.display());
+        code.push_str(&format!(
+            "    ({name:?}, include_str!({:?})),\n",
+            path.canonicalize()?
+        ));
+    }
+    code.push(']');
+    let out = std::env::var_os("OUT_DIR").expect("OUT_DIR");
+    fs::write(Path::new(&out).join("world_tables.rs"), code)
 }

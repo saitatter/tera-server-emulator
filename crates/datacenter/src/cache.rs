@@ -1197,13 +1197,24 @@ impl RuntimeCatalog {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// Applies a world-content JSON file; a missing file is not an error.
     pub fn load_world_content(&mut self, path: &Path) -> io::Result<()> {
-        self.combat.apply_world_content(path)?;
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
+        match fs::read_to_string(path) {
+            Ok(text) => self.apply_world_content(&text),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Applies the world-content tables tracked in `assets/world`.
+    pub fn load_embedded_world_content(&mut self) -> io::Result<()> {
+        let text = serde_json::to_string(&crate::world_tables::embedded()?)?;
+        self.apply_world_content(&text)
+    }
+
+    /// Applies world content given as JSON text.
+    pub fn apply_world_content(&mut self, text: &str) -> io::Result<()> {
+        self.combat.apply_world_content(text)?;
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct WorldContentWorkFile {
@@ -1332,7 +1343,7 @@ impl RuntimeCatalog {
             y: f32,
             z: f32,
         }
-        let content: WorldContentWorkFile = serde_json::from_str(&text)
+        let content: WorldContentWorkFile = serde_json::from_str(text)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         for opening in content.opening_quests {
             if opening.zone_id > 0 && self.quests.contains_key(&opening.quest_id) {

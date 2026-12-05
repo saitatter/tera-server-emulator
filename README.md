@@ -1,6 +1,6 @@
 # TERA Online — Offline & LAN Server Emulator (`GF 115.02` x64)
 
-An open-source **TERA Online** PC server emulator and custom launcher written in **Rust** with a **GPUI** launcher, targeting the final official PC client (**Gameforge EU `115.02` x64**). The code is original. Curated gameplay tables in `assets/game` hold balance data that the client DataCenter does not ship, taken from publicly available TERA datasheets.
+An open-source **TERA Online** PC server emulator and custom launcher written in **Rust** with a **GPUI** launcher, targeting the final official PC client (**Gameforge EU `115.02` x64**). The code is original. Curated gameplay tables in `assets/game` and `assets/world` hold balance data and world rules (NPC AI, aggro, wandering, quest phases) that the client DataCenter does not ship, taken from publicly available TERA datasheets.
 
 Run the unmodified `TERA.exe` client locally or over LAN with native Bluehole/Pike stream cipher cryptography, typed binary packet serialization, a GPUI launcher with `WM_COPYDATA` IPC, and an automated Rust test suite.
 
@@ -236,6 +236,7 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 * **Game Server (`tera-server`)**: Encrypted login, lobby, world visits, combat with the skill damage engine, NPC simulation, quests, inventory, social systems and parties.
 * **DataCenter tooling (`tera-datacenter`)**: Reads the encrypted client DataCenter, extracts it losslessly and builds the runtime catalog.
 * **Gameplay tables (`tera-assets`)**: Curated TSV tables in `assets/game` for class stats, combat constants, HP/MP and experience.
+* **World tables**: Compact TSV tables in `assets/world` for NPC combat AI, perception, wandering, quest phases, placements and restored quest tasks, compiled into the server.
 * **Launcher (`tera-launcher`)**: GPUI desktop launcher with editable server settings, latency probes, server control, a server options page for the `TERA_*` switches, a GM command catalog with pinned macros (grouped by category; see [GM commands](assets/gm/README.md)), multiboxing and logs. It is built on the shared [`emu-launcher`](https://github.com/saitatter/emu-launcher) kit, pinned by tag.
 * **Portal (`tera-portal`)**: HTTP endpoint serving `/serverlist.xml` and `/health`.
 * **Profiler (`tera-profile`)**: Named scopes with a hierarchical report, enabled with `TERA_PROFILE_PATH`. [Profiling](docs/PROFILING.md)

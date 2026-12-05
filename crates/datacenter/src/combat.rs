@@ -985,13 +985,8 @@ struct WorldNpcPlacement {
 }
 
 impl CombatCatalog {
-    pub fn apply_world_content(&mut self, path: &Path) -> io::Result<()> {
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        let content: WorldContentFile = serde_json::from_str(&text)
+    pub fn apply_world_content(&mut self, text: &str) -> io::Result<()> {
+        let content: WorldContentFile = serde_json::from_str(text)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         for entry in content.npc_combat_ai {
             let key = QuestNpc {

@@ -1,5 +1,13 @@
 # Session Handoff
 
+## World content fully regenerated (2026-12-05)
+
+- The manual edits that only lived in `data/world_content.local.json` moved to `config/world_content.json`: the `599:118` patrol and `appearAfterTask` for the `828:101` phase. The output is now exactly what `import-world-content` produces.
+- The importer rejected NPC phases whose hide task targets the NPC itself (hiding at that task's start would block the quest), which left those NPCs visible for good. Such a phase is now kept with `hideAfterTask`, like the Tiaran sapling. Phases rose from 911 to 1,014, including `599:101` in 59909 and `829:104`/`829:109` in 59910. A phase whose NPC is targeted after its hide task stays rejected (`240:1050`). A new importer test covers both cases.
+- Full regeneration also adds 70 NPC placements (mainly hunting zones 27 and 827) that the current catalog validates. Report: 1,014 phases, 764 placements, 14,231 random moves, 4,675 combat profiles, 6,959 perception profiles, 261 work headings, 77 movies, 38 teleports, 33 item uses.
+- Backups: `data/world_content.local.json.before-full-import` (and the earlier `before-quest-tasks`). The release server started with the new file; all 112 workspace tests and Clippy passed.
+- Desktop checks: Stepstone NPC appearances through 59909 and 59910, and NPCs in zones 27 and 827 that were missing before.
+
 ## Quest tasks imported from the historical datasheets (2026-12-05)
 
 - `import-world-content` now reads `QuestData/*.quest`. For every GF quest task without a kind, a historical movie, teleport or item-use task becomes an `instanceQuests` stage (`movieId`, `destination` with `arrivalHeading`, `useItemId`). Headings are degrees; the one row with 3640 wraps to 40°. A stage the defaults already define for the task wins.

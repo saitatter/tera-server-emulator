@@ -191,7 +191,7 @@ The Rust importer extends the checked-in defaults with compatible entries from a
 cargo run -p tera-datacenter --release --locked -- import-world-content --input "<local-datasheet-directory>" --catalog data/catalog-115 --output data/world_content.local.json
 ```
 
-The importer atomically replaces the requested JSON file and prints counts and sorted IDs for incompatible work templates, remapped task windows and unsupported work effects. The generated camel-case overlay loads in the Rust server, including teleports, fixed item grants and weighted outcomes.
+The importer atomically replaces the requested JSON file and prints counts and sorted IDs for incompatible work templates, remapped task windows and unsupported work effects. It also restores movie, teleport and item-use tasks that GF ships without a kind from `QuestData/*.quest`. The output is fully generated: put hand-checked corrections (phase windows, patrols, task stages) in `config/world_content.json`, never in the output, so a regeneration reproduces them. The generated camel-case overlay loads in the Rust server, including teleports, fixed item grants and weighted outcomes.
 
 After an interaction credits its work objective, Rust selects at most one outcome in the declared order. Any remaining probability produces no effect. NPCs use the catalog template and appear at a sampled offset from the work object in its world instance. Living NPCs already created by the same object placement count toward the requested total. Defeated work NPCs are removed and can appear on a later successful interaction. Placement currently uses the work object's height, pending terrain and collision validation.
 

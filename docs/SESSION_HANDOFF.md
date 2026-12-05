@@ -16,6 +16,15 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
+## Sorcerer Fireball, Backstep and quest conversations (2026-12-05)
+
+- Desktop report: Fireball hit every enemy around the Sorcerer. Its only area is the projectile's flight range (radius 465, 360°, `MaxTargets` 1) and the server applied it around the caster, ignoring `MaxTargets`. Projectile skills now fly from the cast position toward the client's end point (or the named target), hit the first NPC within the projectile radius plus 30 units, and land after the launch delay plus flight time. The hit survives the caster's next skill. Every impact now honours its area's `MaxTargets` (8 when unset).
+- Desktop report: Backstep teleported the Sorcerer. The client sends `C_START_SKILL` with a zero destination; the server then discarded the cast's position and heading and replayed the skill from its last known location. The cast position and heading are now kept and the destination falls back to the position.
+- Desktop report: talking to Glennock for "Speak with Glennock" advanced the quest at once. NPC contact now opens the NPC menu (type 0) with one button per quest conversation; picking it credits the talk objective and plays the story (type 3), with the turn-in, manual branch options or Continue. Contact objectives without dialogue still count on contact.
+- `59901` "To Help by Gathering": Tiaran's Bark Sample is only quest text in GF (`59901005`, `59901006`), not an item, so nothing enters the inventory. At task 3 the server sends the active mission marker 11 on Glennock; the user's reference shows a red asterisk-like icon there. Which marker value draws that icon is not identified (same open point as the "snowflake" in PROTOCOL.md).
+- Tests: a projectile hits the NPC on its aim line instead of a closer one beside it, after its flight time; a Backstep with a zero destination starts where the client stands and ends 200 units behind it; quest dialog tests pick the conversation from the menu. All workspace tests and Clippy passed.
+- Desktop checks: restart the server, then Fireball into a group, Backstep, and Glennock's menu at 59901 tasks 1 and 3.
+
 ## Test layout and C# doc cleanup (2026-12-05)
 
 - Server tests: `tests/combat.rs` (1,857 lines) became `skills`, `npc_ai`, `world_content`, `services` and a smaller `combat`; quest tests moved from `world_interactions` to `quest_world`. The shared helpers `rules`, `ping` and `move_to` live in `tests.rs`, and `TestClient::receive_next` (skip frames until a packet type arrives, 3 s deadline) replaces the two free-function copies.
@@ -168,19 +177,6 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - `C_CANCEL_REVIVE` returns the death panel for a dead character. The encrypted death test checks the reply and a later normal revive. The GF client still needs to verify the panel.
 - Next in the requested order are reaction positions and tracked buff tooltip values, then dismantling, warehouse sorting and moves, inventory expansion, presets, binding, combining and repair. See [Reference audit](REFERENCE_AUDIT.md) and [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up).
 - The existing GF client research includes a complete unpacked memory image, symbol and string inventories, the full DataCenter export, and UI script disassembly. Start the reaction and tooltip investigation from the confirmed GF code references to the reaction table and tooltip text. Their network call paths remain to be mapped.
-
-## Reference audit: lock-on, merchant basket, kill counts and hunt-and-deliver quests (2026-12-04)
-
-The user asked to align inventory, questing and combat with the historical server. The findings and the remaining gaps are in [Reference audit](REFERENCE_AUDIT.md).
-
-- **Lock-on:** the server answers `C_CAN_LOCKON_TARGET`, drops targets on cancel, and `C_START_TARGETED_SKILL` hits every accepted target.
-- **Merchant:** items can be removed from the buy and sell baskets.
-- **Kill quests:** objective progress was capped at 1, so 701 kill tasks needing more kills could not complete. They now count to their required number.
-- **Hunt-and-deliver quests:** `사냥전달Task` is supported (kind 11): collect from the listed monsters, then deliver to the NPC. `assets/game/quest/hunt_credit.tsv` restores the per-monster chance that GF strips. Blocked quests dropped from 1,501 to 1,101 of 2,591. The local catalog was rebuilt (previous: `data/game_data.v13c-backup`).
-- The Counter crash fix (one entry per animation sequence) is in the same local catalog and still needs a desktop retest.
-- Workspace Clippy and 89 tests passed, and the release server was rebuilt.
-- Desktop checks: an Archer or Sorcerer lock-on skill on several mobs, removing items from a merchant basket, a kill quest needing several kills, and a hunt-and-deliver quest (for example quest 223) through its delivery.
-- Next: repeatable, condition, branch and counted gather quest tasks. Then revive cancellation and reaction positions, then dismantling and warehouse sorting.
 
 ## Next targets
 

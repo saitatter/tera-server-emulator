@@ -63,7 +63,17 @@ enum Choice {
     ViewOffer(i32),
     Accept(i32),
     TurnIn(i32),
-    Branch { quest: i32, step: i32, next: i32 },
+    Branch {
+        quest: i32,
+        step: i32,
+        next: i32,
+    },
+    /// A quest conversation at this NPC: the quest, its task and the task's dialogue.
+    Story {
+        quest: i32,
+        task: i32,
+        text: u32,
+    },
 }
 
 struct Dialog {
@@ -369,22 +379,71 @@ pub async fn dispatch(
         if let Some(work_frames) = work_objects::prepare_visual_npc(visit, contact)? {
             return Ok(work_frames);
         }
+        // Quest conversations wait in the NPC's menu, as in the official flow: the player
+        // picks the quest, and only then does its talk objective count.
         let before = snapshot(db.clone(), visit.character().Id).await?;
-        let story = before.rows.iter().find_map(|row| {
-            (!row.completed)
-                .then(|| catalog.quest(row.id))
-                .flatten()
-                .and_then(|quest| {
-                    quest
-                        .story_dialog(row.terminal_task.unwrap_or(row.step), contact)
-                        .map(|task| (quest.quest_id, task.id, task.dialog_text_id()))
+        let stories: Vec<Choice> = before
+            .rows
+            .iter()
+            .filter(|row| !row.completed)
+            .filter_map(|row| {
+                let quest = catalog.quest(row.id)?;
+                let task = quest.story_dialog(row.terminal_task.unwrap_or(row.step), contact)?;
+                Some(Choice::Story {
+                    quest: quest.quest_id,
+                    task: task.id,
+                    text: task.dialog_text_id(),
                 })
-        });
-        let mut frames =
-            credit_contact_objectives(db.clone(), catalog.clone(), visit, contact, None).await?;
+            })
+            .take(5)
+            .collect();
+        let deferred: Vec<i32> = stories
+            .iter()
+            .filter_map(|choice| match choice {
+                Choice::Story { quest, .. } => Some(*quest),
+                _ => None,
+            })
+            .collect();
+        let mut frames = credit_contact_objectives(
+            db.clone(),
+            catalog.clone(),
+            visit,
+            contact,
+            ContactCredit::Contact {
+                deferred: deferred.clone(),
+            },
+        )
+        .await?;
         let snapshot = snapshot(db.clone(), visit.character().Id).await?;
         frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot.rows)?);
-        let (mut choices, mut buttons) = build_choices(&catalog, contact, &snapshot.rows);
+        let (offers, offer_buttons) = build_choices(&catalog, contact, &snapshot.rows);
+        let mut choices = Vec::new();
+        let mut buttons = Vec::new();
+        for story in stories {
+            let Choice::Story { quest, .. } = story else {
+                continue;
+            };
+            let title = catalog.quest(quest).map_or_else(
+                || format!("Quest {quest}"),
+                |journal| safe_title(&journal.title, quest),
+            );
+            choices.push(story);
+            buttons.push(button(&title, choices.len() as u32, 2));
+        }
+        // A quest with a conversation here is turned in, or branches, inside that conversation.
+        for (choice, mut entry) in offers.into_iter().zip(offer_buttons) {
+            let in_story = match choice {
+                Choice::TurnIn(id) | Choice::Branch { quest: id, .. } => deferred.contains(&id),
+                _ => false,
+            };
+            if choices.len() >= 5 || in_story {
+                continue;
+            }
+            choices.push(choice);
+            entry.Id = choices.len() as u32;
+            entry.Index = entry.Id;
+            buttons.push(entry);
+        }
         if let ActorSource::Storefront(index) = source
             && choices.len() < 5
         {
@@ -402,25 +461,7 @@ pub async fn dispatch(
             choices.push(choice);
             buttons.push(button(label, choices.len() as u32, 1));
         }
-
-        let mut dialog_type = 0;
-        let mut key1 = contact.template_id;
-        let mut key2 = u32::from(contact.hunting_zone_id);
-        let mut task_id = 0;
-        let mut text_id = source_dialog_text_id(&catalog, source);
-        if let Some((quest_id, id, dialogue)) = story {
-            dialog_type = 3;
-            key1 = quest_id as u32;
-            key2 = 0;
-            text_id = dialogue;
-            task_id = id as u32;
-        }
-        let close_text = if dialog_type == 3 && choices.is_empty() {
-            "Continue"
-        } else {
-            "Goodbye"
-        };
-        buttons.push(button(close_text, choices.len() as u32 + 1, 1));
+        buttons.push(button("Goodbye", choices.len() as u32 + 1, 1));
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
                 .quest(*id)
@@ -452,11 +493,10 @@ pub async fn dispatch(
                 Buttons: buttons,
                 QuestRewards: rewards,
                 GameId: actor_id,
-                Type: dialog_type,
-                Key1: key1,
-                Key2: key2,
-                QuestTaskId: task_id,
-                TextId: text_id,
+                Type: 0,
+                Key1: contact.template_id,
+                Key2: u32::from(contact.hunting_zone_id),
+                TextId: source_dialog_text_id(&catalog, source),
                 Id: dialog_id,
                 ..Default::default()
             }
@@ -571,11 +611,15 @@ pub async fn dispatch(
                             catalog.clone(),
                             visit,
                             dialog.npc,
-                            Some((quest, step, next)),
+                            ContactCredit::Branch { quest, step, next },
                         )
                         .await?,
                     );
                     frames.extend(refresh_markers(db, catalog, visit).await?);
+                }
+                Choice::Story { quest, task, text } => {
+                    frames.extend(open_story(db, catalog, visit, dialog, quest, task, text).await?);
+                    return Ok(frames);
                 }
             }
         }
@@ -589,6 +633,101 @@ pub async fn dispatch(
         return Ok(frames);
     }
     Ok(Vec::new())
+}
+
+/// Plays the quest conversation picked in the NPC's menu. Its talk objective counts now; a
+/// quest that ends here offers its turn-in with the rewards, the others close with Continue.
+async fn open_story(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    dialog: Dialog,
+    quest_id: i32,
+    task_id: i32,
+    text_id: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = credit_contact_objectives(
+        db.clone(),
+        catalog.clone(),
+        visit,
+        dialog.npc,
+        ContactCredit::Story(quest_id),
+    )
+    .await?;
+    let snapshot = snapshot(db, visit.character().Id).await?;
+    frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot.rows)?);
+    let turn_in = catalog
+        .quest(quest_id)
+        .zip(
+            snapshot
+                .rows
+                .iter()
+                .find(|row| row.id == quest_id && !row.completed),
+        )
+        .filter(|(quest, row)| {
+            quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step)) == Some(dialog.npc)
+                && (row.step == 0 || quest.terminal_delivery(row.step).is_some())
+        });
+    let (choices, buttons, rewards) = match turn_in {
+        Some((quest, row)) => (
+            vec![Choice::TurnIn(quest_id)],
+            vec![
+                button(
+                    &format!("Complete {}", safe_title(&quest.title, quest_id)),
+                    1,
+                    2,
+                ),
+                button("Goodbye", 2, 1),
+            ],
+            vec![dialog_reward(
+                quest,
+                row.terminal_task.unwrap_or(row.step),
+                visit.character().Class,
+                snapshot.progression.level,
+            )],
+        ),
+        // A manual branch task offers its options inside the conversation.
+        None => {
+            let (offers, labels) = build_choices(&catalog, dialog.npc, &snapshot.rows);
+            let mut choices = Vec::new();
+            let mut buttons = Vec::new();
+            for (choice, mut entry) in offers.into_iter().zip(labels) {
+                if matches!(choice, Choice::Branch { quest, .. } if quest == quest_id) {
+                    choices.push(choice);
+                    entry.Id = choices.len() as u32;
+                    entry.Index = entry.Id;
+                    buttons.push(entry);
+                }
+            }
+            let close = if choices.is_empty() {
+                "Continue"
+            } else {
+                "Goodbye"
+            };
+            buttons.push(button(close, choices.len() as u32 + 1, 1));
+            (choices, buttons, Vec::new())
+        }
+    };
+    visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
+    let id = visit.dialogs.next_id;
+    let packet = S_DIALOG {
+        Buttons: buttons,
+        QuestRewards: rewards,
+        GameId: dialog.actor,
+        Type: 3,
+        Key1: quest_id as u32,
+        QuestTaskId: task_id as u32,
+        TextId: text_id,
+        Id: id,
+        ..Default::default()
+    };
+    visit.dialogs.active = Some(Dialog {
+        id,
+        choices,
+        ..dialog
+    });
+    frames.push(packet.encode()?);
+    Ok(frames)
 }
 
 async fn snapshot(db: Database, owner: i32) -> io::Result<QuestSnapshot> {

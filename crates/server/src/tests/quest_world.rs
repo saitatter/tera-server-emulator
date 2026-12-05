@@ -256,10 +256,23 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     );
     client.expect(opcode::S_DIALOG_CLOSE).await;
 
-    // Contact Scout: credits task 1, advances to task 2, clears scout marker, sets giver active (11).
+    // Contact Scout: the menu lists the quest conversation; the visit counts once it is picked.
+    // Choosing it credits task 1, advances to task 2, clears the scout marker and sets the giver
+    // active (11).
     client
         .send(C_NPC_CONTACT {
             GameId: scout.GameId,
+        })
+        .await;
+    let scout_menu = client.receive::<S_DIALOG>().await;
+    assert_eq!((scout_menu.Type, scout_menu.Key1), (0, 94));
+    assert_eq!(scout_menu.Buttons[0].Text, "Meet Guide");
+    assert_eq!(scout_menu.Buttons.len(), 2);
+    client
+        .send(C_DIALOG {
+            Id: scout_menu.Id,
+            Index: scout_menu.Buttons[0].Index,
+            ..Default::default()
         })
         .await;
     let after_visit = next_quest_snapshot(&mut client).await;
@@ -276,11 +289,29 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         (story.Type, story.QuestTaskId, story.TextId),
         (3, 1, 200102)
     );
+    assert_eq!(story.Buttons[0].Text, "Continue");
 
-    // Contact Quest Giver: credits task 2 -> step 0 (turn-in), sets giver marker to 2, offers turn-in.
+    // Contact Quest Giver and pick the quest: credits task 2 -> step 0 (turn-in), sets the giver
+    // marker to 2 and offers the turn-in inside the conversation.
     client
         .send(C_NPC_CONTACT {
             GameId: giver.GameId,
+        })
+        .await;
+    let giver_menu = client.receive::<S_DIALOG>().await;
+    assert_eq!(
+        giver_menu
+            .Buttons
+            .iter()
+            .map(|button| button.Text.as_str())
+            .collect::<Vec<_>>(),
+        ["Meet Guide", "Open Bank", "Tactics & Skills", "Goodbye"]
+    );
+    client
+        .send(C_DIALOG {
+            Id: giver_menu.Id,
+            Index: giver_menu.Buttons[0].Index,
+            ..Default::default()
         })
         .await;
     let ready = next_quest_snapshot(&mut client).await;
@@ -647,13 +678,27 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
         GameId: guide.GameId,
     };
     client.send(contact.clone()).await;
+    let menu = client.receive::<S_DIALOG>().await;
+    assert_eq!(
+        (menu.Type, menu.Buttons[0].Text.as_str()),
+        (0, "Quest 4016")
+    );
+    let pick = |id| C_DIALOG {
+        Id: id,
+        Index: 1,
+        ..Default::default()
+    };
+    client.send(pick(menu.Id)).await;
     let first = client.receive::<S_DIALOG>().await;
+    assert_eq!((first.Type, first.QuestTaskId), (3, 1));
+    // A newer menu makes the first conversation stale.
     client.send(contact.clone()).await;
     let menu = client.receive::<S_DIALOG>().await;
-    assert_eq!((menu.Type, menu.QuestTaskId), (3, 1));
-    assert_eq!(menu.Buttons[0].Text, "Take the road");
-    assert_eq!(menu.Buttons[1].Text, "Take the trail");
-    for (id, index) in [(first.Id, 1), (menu.Id, 2)] {
+    client.send(pick(menu.Id)).await;
+    let story = client.receive::<S_DIALOG>().await;
+    assert_eq!(story.Buttons[0].Text, "Take the road");
+    assert_eq!(story.Buttons[1].Text, "Take the trail");
+    for (id, index) in [(first.Id, 1), (story.Id, 2)] {
         client
             .send(C_DIALOG {
                 Id: id,

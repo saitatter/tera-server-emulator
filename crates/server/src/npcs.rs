@@ -64,6 +64,9 @@ impl NpcStatus {
 
 /// Gap left between an NPC and its target when root motion is shortened to reach it.
 const ROOT_MOTION_STOP_SHORT: f32 = 40.0;
+/// Height difference a projectile still treats as the same level: the aim point sits on the
+/// target's body while NPC positions are at its feet.
+const PROJECTILE_HEIGHT_TOLERANCE: f32 = 200.0;
 static NEXT_WORLD_NPC_ID: AtomicU64 = AtomicU64::new(0x0000_A000_0000_0001);
 static NEXT_DROP_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0001);
 
@@ -272,8 +275,10 @@ impl NpcRegistry {
         heading: i16,
         range: f32,
         angle_deg: f32,
+        max_targets: usize,
         explicit_target: u64,
         explicit_locked: bool,
+        explicit_only: bool,
     ) -> Vec<u64> {
         let range = if range > 0.0 { range } else { 220.0 };
         let range_sq = range * range;
@@ -289,6 +294,9 @@ impl NpcRegistry {
                 || dist_sq_3d(npc.xyz, origin) <= (range + range.min(80.0)).powi(2))
         {
             return vec![explicit_target];
+        }
+        if explicit_only {
+            return Vec::new();
         }
         let rad = f32::from(heading) * (PI / 32_768.0);
         let (fx, fy) = (rad.cos(), rad.sin());
@@ -324,7 +332,42 @@ impl NpcRegistry {
             })
             .collect();
         hits.sort_by(|(a, _), (b, _)| a.total_cmp(b));
-        hits.into_iter().map(|(_, id)| id).take(8).collect()
+        hits.into_iter()
+            .map(|(_, id)| id)
+            .take(max_targets.max(1))
+            .collect()
+    }
+
+    /// The first attackable NPC a projectile meets on its way from `origin` along the
+    /// horizontal direction `dir` (unit length) over `length` units, and how far it flew.
+    /// `radius` is the projectile's own radius plus an allowance for the target's body.
+    pub fn projectile_target(
+        &self,
+        space: WorldSpace,
+        visible: &HashSet<u64>,
+        origin: [f32; 3],
+        dir: [f32; 2],
+        length: f32,
+        radius: f32,
+    ) -> Option<(u64, f32)> {
+        self.npcs
+            .values()
+            .filter(|npc| {
+                npc.space == space
+                    && npc.alive
+                    && npc.can_be_attacked()
+                    && visible.contains(&npc.game_id)
+                    && (npc.xyz[2] - origin[2]).abs() <= PROJECTILE_HEIGHT_TOLERANCE
+            })
+            .filter_map(|npc| {
+                let dx = npc.xyz[0] - origin[0];
+                let dy = npc.xyz[1] - origin[1];
+                let along = dx * dir[0] + dy * dir[1];
+                let side = dx * dir[1] - dy * dir[0];
+                (along >= -radius && along <= length + radius && side.abs() <= radius)
+                    .then_some((npc.game_id, along.max(0.0)))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
     }
 
     /// Combat stats of an attackable NPC and the side the attacker stands on. `None` when the

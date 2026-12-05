@@ -594,3 +594,131 @@ async fn contact_area_at_cast_start_does_not_hit_a_target_in_skill_range() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn projectile_hits_the_first_npc_on_its_path_when_it_arrives() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+    )
+    .unwrap();
+    // One mob 250 units to the side, closer than the one 300 units ahead on the aim line.
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16260.0\t1503.0\t-4410.0\n\
+         5\t827\t5017\t16560.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    // A Fireball-like skill: its only area is the flight range around the caster.
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101,
+            "SkillId": 10100,
+            "AttackRange": 465.0,
+            "AttackAngle": 360.0,
+            "StageDurationsMs": [939],
+            "TotalAtk": 10.0,
+            "Impacts": [{"DelayMs": 636, "Power": 10.0,
+                "Areas": [{"Radius": 465.0, "Angle": 360.0, "MaxTargets": 1, "Atk": 1.0}]}],
+            "Projectile": {"Speed": 930.0, "Range": 465.0, "Radius": 45.0, "LaunchDelayMs": 136}
+        }]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut mobs = [
+        client.receive::<S_SPAWN_NPC>().await,
+        client.receive::<S_SPAWN_NPC>().await,
+    ];
+    mobs.sort_by(|a, b| a.X.total_cmp(&b.X));
+    let [side, ahead] = mobs.map(|mob| mob.GameId);
+
+    let fire = |x: f32, y: f32| C_START_INSTANCE_SKILL {
+        SkillId: (1u64 << 28) | 10100,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        Endpoints: vec![SkillEndpoint {
+            X: x,
+            Y: y,
+            Z: -4380.0,
+        }],
+        ..Default::default()
+    };
+    client.send(fire(16700.0, 1253.0)).await;
+    client.receive_next::<S_ACTION_STAGE>().await;
+    let started = std::time::Instant::now();
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, ahead);
+    // Launch (136 ms) and 300 units at 930 units per second.
+    assert!(
+        started.elapsed() >= Duration::from_millis(400),
+        "the projectile landed {:?} after the cast",
+        started.elapsed()
+    );
+
+    client.send(fire(16260.0, 1700.0)).await;
+    client.receive_next::<S_ACTION_STAGE>().await;
+    assert_eq!(
+        client.receive_next::<S_EACH_SKILL_RESULT>().await.Target,
+        side
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn skill_without_destination_starts_where_the_client_stands() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101,
+            "SkillId": 70100,
+            "IsNonDamaging": true,
+            "MovesCaster": true,
+            "RootMotionDistance": -200.0,
+            "StageDurationsMs": [757]
+        }]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    // A Backstep arrives with a zero destination, a little ahead of the last reported position
+    // and facing the other way.
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 70100,
+            Heading: 32_480,
+            X: 16_313.0,
+            Y: 1_249.0,
+            Z: -4_410.0,
+            Moving: true,
+            ..Default::default()
+        })
+        .await;
+    let stage = client.receive_next::<S_ACTION_STAGE>().await;
+    assert_eq!(
+        (stage.X, stage.Y, stage.Heading),
+        (16_313.0, 1_249.0, 32_480)
+    );
+    let end = client.receive_next::<S_ACTION_END>().await;
+    // 200 units backwards from a heading of about 178 degrees.
+    assert!(
+        (end.X - 16_513.0).abs() < 5.0,
+        "the action ended at {}",
+        end.X
+    );
+    drop(client);
+    server.await.unwrap();
+}

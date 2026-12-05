@@ -13,8 +13,7 @@ pub(super) async fn resolve_skill_hits(
     skill_id: u64,
     xyz: [f32; 3],
     heading: i16,
-    range: f32,
-    angle: f32,
+    reach: Reach,
     spec: HitSpec,
     explicit_target: u64,
     timing: Option<(
@@ -34,10 +33,12 @@ pub(super) async fn resolve_skill_hits(
         &visit.visible_npcs,
         xyz,
         heading,
-        range,
-        angle,
+        reach.range,
+        reach.angle,
+        reach.max_targets,
         explicit_target,
         visit.combat.fired_locks.contains(&explicit_target),
+        reach.explicit_only,
     );
     for target_id in targets {
         if let Some(aid) = action_id

@@ -80,10 +80,40 @@ struct PendingHit {
     due_at: tokio::time::Instant,
     action_id: u32,
     skill_id: u64,
-    range: f32,
-    angle: f32,
+    reach: Reach,
     spec: HitSpec,
     target: u64,
+    /// Where the hit is measured from. A projectile keeps its launch point while the caster
+    /// moves on; other impacts follow the caster.
+    origin: Option<[f32; 3]>,
+}
+
+/// The area one impact reaches.
+#[derive(Clone, Copy)]
+struct Reach {
+    range: f32,
+    angle: f32,
+    /// `MaxTargets` of the impact's widest area.
+    max_targets: usize,
+    /// A projectile hits only the NPC it collided with: no area search follows when that
+    /// target is gone, and the hit lands even after the caster's action ended.
+    explicit_only: bool,
+}
+
+impl Reach {
+    const DEFAULT_MAX_TARGETS: usize = 8;
+
+    fn area(range: f32, angle: f32, max_targets: i32) -> Self {
+        Self {
+            range,
+            angle,
+            max_targets: usize::try_from(max_targets)
+                .ok()
+                .filter(|&n| n > 0)
+                .unwrap_or(Self::DEFAULT_MAX_TARGETS),
+            explicit_only: false,
+        }
+    }
 }
 
 /// Damage inputs of one skill impact.
@@ -303,10 +333,13 @@ pub async fn tick(
         visit.combat.pending_hits = remaining;
         let active_id = visit.combat.active_skill.as_ref().map(|a| a.action_id);
         for hit in due {
-            if visit.vitals().hp <= 0 || active_id != Some(hit.action_id) {
+            if visit.vitals().hp <= 0
+                || (!hit.reach.explicit_only && active_id != Some(hit.action_id))
+            {
                 continue;
             }
-            let (_, xyz) = visit.location();
+            let (_, location) = visit.location();
+            let xyz = hit.origin.unwrap_or(location);
             let heading = visit.heading();
             frames.extend(
                 resolve_skill_hits(
@@ -318,8 +351,7 @@ pub async fn tick(
                     hit.skill_id,
                     xyz,
                     heading,
-                    hit.range,
-                    hit.angle,
+                    hit.reach,
                     hit.spec,
                     hit.target,
                     timing.map(|trace| (trace, hit.due_at.into_std(), std::time::Instant::now())),

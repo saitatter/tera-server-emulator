@@ -110,8 +110,7 @@ pub(super) async fn handle_release_press_skill(
                 finished.skill_id,
                 xyz,
                 heading,
-                range,
-                info.attack_angle,
+                Reach::area(range, info.attack_angle, 0),
                 HitSpec::new(
                     Some(info),
                     info.impacts
@@ -522,14 +521,20 @@ pub(super) async fn play_skill(
     }
 
     let (_, current_xyz) = visit.location();
-    let (xyz, heading, dest) = if is_valid_coord(cast.xyz)
-        && is_valid_coord(cast.dest)
-        && dist_sq(cast.xyz, current_xyz) <= 1500.0 * 1500.0
-    {
-        (cast.xyz, cast.heading, cast.dest)
-    } else {
-        (current_xyz, visit.heading(), current_xyz)
-    };
+    // Skills without a destination (a Sorcerer Backstep sends zeros) still carry the client's
+    // position and facing; replaying them from the server's last known location moved the
+    // caster back to it.
+    let (xyz, heading, dest) =
+        if is_valid_coord(cast.xyz) && dist_sq(cast.xyz, current_xyz) <= 1500.0 * 1500.0 {
+            let dest = if is_valid_coord(cast.dest) {
+                cast.dest
+            } else {
+                cast.xyz
+            };
+            (cast.xyz, cast.heading, dest)
+        } else {
+            (current_xyz, visit.heading(), current_xyz)
+        };
     if let Some(previous) = visit.combat.active_skill.take() {
         let (_, [px, py, pz]) = visit.location();
         let cancel_prev = S_ACTION_END {
@@ -738,7 +743,7 @@ pub(super) async fn play_skill(
         // Each impact hits its own area. The widest area of an impact sets its reach, so a
         // t=0 contact area (radius 1 on every Brawler punch) only touches targets in contact
         // instead of everything in the skill's range at the start of the animation.
-        let mut impacts: Vec<(i32, f32, f64, f32, f32)> = match skill_info.as_ref() {
+        let mut impacts: Vec<(i32, f32, f64, Reach)> = match skill_info.as_ref() {
             Some(s) if !s.impacts.is_empty() => s
                 .impacts
                 .iter()
@@ -748,46 +753,77 @@ pub(super) async fn play_skill(
                     } else {
                         1.0
                     };
-                    let (reach, arc) = i
+                    let reach = i
                         .areas
                         .iter()
                         .filter(|area| area.radius > 0.0)
                         .max_by(|a, b| a.radius.total_cmp(&b.radius))
-                        .map_or((range, angle), |area| (area.radius, area.angle));
-                    (i.delay_ms.max(0), m, i.power, reach, arc)
+                        .map_or(Reach::area(range, angle, 0), |area| {
+                            Reach::area(area.radius, area.angle, area.max_targets)
+                        });
+                    (i.delay_ms.max(0), m, i.power, reach)
                 })
                 .collect(),
-            Some(s) => vec![(s.hit_delay_ms.max(0), 1.0, 0.0, range, angle)],
-            None => vec![(0, 1.0, 0.0, range, angle)],
+            Some(s) => vec![(
+                s.hit_delay_ms.max(0),
+                1.0,
+                0.0,
+                Reach::area(range, angle, 0),
+            )],
+            None => vec![(0, 1.0, 0.0, Reach::area(range, angle, 0))],
         };
         // The reference server deals no damage from areas without power, such as the t=0
         // lock-on entries. Without authored power, skip t=0 entries when delayed impacts exist.
-        if impacts.iter().any(|&(_, _, power, _, _)| power > 0.0) {
-            impacts.retain(|&(_, _, power, _, _)| power > 0.0);
-        } else if impacts.iter().any(|&(d, _, _, _, _)| d > 0) {
-            impacts.retain(|&(d, _, _, _, _)| d > 0);
+        if impacts.iter().any(|&(_, _, power, _)| power > 0.0) {
+            impacts.retain(|&(_, _, power, _)| power > 0.0);
+        } else if impacts.iter().any(|&(d, _, _, _)| d > 0) {
+            impacts.retain(|&(d, _, _, _)| d > 0);
         }
-        let now_tokio = tokio::time::Instant::now();
-        let hit_targets = if cast.targets.is_empty() {
+        let mut hit_targets = if cast.targets.is_empty() {
             vec![cast.target]
         } else {
             cast.targets.clone()
         };
+        let mut origin = None;
+        // A projectile skill's area is its flight range around the caster, not an explosion
+        // there: it hits the first NPC on its path, when it gets there.
+        if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
+            let first_delay = impacts.iter().map(|&(d, ..)| d).min().unwrap_or(0);
+            match aim_projectile(&npcs, visit, projectile, xyz, heading, dest, cast.target) {
+                Some((target, flight)) => {
+                    let arrival = projectile.launch_delay_ms.max(0)
+                        + (flight / projectile.speed.max(1.0) * 1000.0) as i32;
+                    for (delay, _, _, reach) in &mut impacts {
+                        *delay = arrival + (*delay - first_delay);
+                        *reach = Reach {
+                            range: flight + projectile.radius + PROJECTILE_BODY_ALLOWANCE,
+                            angle: 360.0,
+                            max_targets: 1,
+                            explicit_only: true,
+                        };
+                    }
+                    hit_targets = vec![target];
+                    origin = Some(xyz);
+                }
+                None => impacts.clear(),
+            }
+        }
+        let now_tokio = tokio::time::Instant::now();
         let impact_hits: Vec<_> = impacts
             .into_iter()
             .flat_map(|impact| hit_targets.iter().map(move |&target| (impact, target)))
             .collect();
-        for ((delay_ms, impact_mult, power, range, angle), target) in impact_hits {
+        for ((delay_ms, impact_mult, power, reach), target) in impact_hits {
             let spec = HitSpec::new(skill_info.as_ref(), power, base_mult * impact_mult);
             if delay_ms > 0 {
                 visit.combat.pending_hits.push(PendingHit {
                     due_at: now_tokio + Duration::from_millis(delay_ms as u64),
                     action_id,
                     skill_id: cast.skill_id,
-                    range,
-                    angle,
+                    reach,
                     spec,
                     target,
+                    origin,
                 });
             } else {
                 frames.extend(
@@ -800,8 +836,7 @@ pub(super) async fn play_skill(
                         cast.skill_id,
                         xyz,
                         heading,
-                        range,
-                        angle,
+                        reach,
                         spec,
                         target,
                         None,
@@ -813,4 +848,49 @@ pub(super) async fn play_skill(
     }
 
     Ok(frames)
+}
+
+/// Room for an NPC's body around a projectile's own radius. GF ships no NPC body radii.
+const PROJECTILE_BODY_ALLOWANCE: f32 = 30.0;
+
+/// The NPC a projectile hits and how far it flies to reach it. The client aims with the
+/// cast's destination (its crosshair end point) or names a target; the projectile stops at
+/// the end point, so it does not pass through the terrain the crosshair rests on.
+fn aim_projectile(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    projectile: tera_datacenter::ProjectileSpec,
+    origin: [f32; 3],
+    heading: i16,
+    dest: [f32; 3],
+    target: u64,
+) -> Option<(u64, f32)> {
+    let space = visit.world_space();
+    let registry = npcs.lock();
+    let reach = projectile.range + projectile.radius + PROJECTILE_BODY_ALLOWANCE;
+    if target != 0
+        && visit.visible_npcs.contains(&target)
+        && let Some(xyz) = registry.npc_position(space, target)
+    {
+        let flight = dist_sq(origin, xyz).sqrt();
+        if flight <= reach {
+            return Some((target, flight));
+        }
+    }
+    let (dx, dy) = (dest[0] - origin[0], dest[1] - origin[1]);
+    let aimed = (dx * dx + dy * dy).sqrt();
+    let (dir, length) = if aimed > 1.0 {
+        ([dx / aimed, dy / aimed], aimed.min(projectile.range))
+    } else {
+        let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
+        ([rad.cos(), rad.sin()], projectile.range)
+    };
+    registry.projectile_target(
+        space,
+        &visit.visible_npcs,
+        origin,
+        dir,
+        length,
+        projectile.radius + PROJECTILE_BODY_ALLOWANCE,
+    )
 }

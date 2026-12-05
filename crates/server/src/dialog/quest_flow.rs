@@ -297,12 +297,23 @@ pub(super) fn reward_item_changes(reward: &QuestReward, class: i32) -> Vec<Quest
         .collect()
 }
 
+/// Which contact objectives a conversation credits.
+pub(super) enum ContactCredit {
+    /// Every objective at the NPC, except the quests whose story the player opens from the
+    /// NPC's menu.
+    Contact { deferred: Vec<i32> },
+    /// The quest whose story the player selected in the menu.
+    Story(i32),
+    /// A manual branch option: quest, task and the task it leads to.
+    Branch { quest: i32, step: i32, next: i32 },
+}
+
 pub(super) async fn credit_contact_objectives(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     contact: QuestNpc,
-    selection: Option<(i32, i32, i32)>,
+    credit: ContactCredit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
     let class = visit.character().Class;
@@ -316,6 +327,11 @@ pub(super) async fn credit_contact_objectives(
         for row in rows
             .into_iter()
             .filter(|row| !row.completed && row.step > 0)
+            .filter(|row| match &credit {
+                ContactCredit::Contact { deferred } => !deferred.contains(&row.id),
+                ContactCredit::Story(quest) => row.id == *quest,
+                ContactCredit::Branch { .. } => true,
+            })
         {
             let Some(quest) = rules.quest(row.id) else {
                 continue;
@@ -325,15 +341,15 @@ pub(super) async fn credit_contact_objectives(
             };
             let (credits, next_id) = if task.kind() == BRANCH && task.branch_npc() == Some(contact)
             {
-                let next = match selection {
-                    Some((id, step, next))
+                let next = match credit {
+                    ContactCredit::Branch { quest, step, next }
                         if !task.branch_auto
-                            && (id, step) == (row.id, row.step)
+                            && (quest, step) == (row.id, row.step)
                             && task.branches.iter().any(|option| option.next_id == next) =>
                     {
                         Some(next)
                     }
-                    None if task.branch_auto => {
+                    ContactCredit::Contact { .. } | ContactCredit::Story(_) if task.branch_auto => {
                         let roll = getrandom::u32()
                             .map_err(|error| io::Error::other(error.to_string()))?;
                         task.automatic_branch(roll)
@@ -344,7 +360,7 @@ pub(super) async fn credit_contact_objectives(
                     continue;
                 };
                 (task.contact_credits(contact), Some(next))
-            } else if selection.is_none() {
+            } else if !matches!(credit, ContactCredit::Branch { .. }) {
                 let credits = match task.kind() {
                     1 | 4 | 7 => task.contact_credits(contact),
                     HUNT_DELIVER | GATHER_DELIVER => task.delivery_credits(contact, row.progress),

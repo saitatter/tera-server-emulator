@@ -22,6 +22,9 @@ pub struct Settings {
     pub root: PathBuf,
     #[serde(skip)]
     pub status_port: u16,
+    /// Running from a source checkout (`cargo run`): no self-update, Git changelog.
+    #[serde(skip)]
+    pub development: bool,
 }
 
 impl Default for Settings {
@@ -36,20 +39,30 @@ impl Default for Settings {
             server_options: OptionValues::new(),
             root: PathBuf::new(),
             status_port: 7802,
+            development: false,
         }
     }
 }
 
 impl Settings {
     pub fn load() -> io::Result<Self> {
+        // A source checkout keeps its data in the repository; an installed or portable copy
+        // keeps it next to the executables, whatever the working directory is.
         let cwd = env::current_dir()?;
-        let root = cwd
+        let checkout = cwd
             .ancestors()
             .find(|p| p.join("crates/launcher/Cargo.toml").is_file())
-            .unwrap_or(&cwd)
-            .to_path_buf();
+            .map(Path::to_path_buf);
+        let development = checkout.is_some();
+        let root = match checkout {
+            Some(root) => root,
+            None => env::current_exe()?
+                .parent()
+                .map_or_else(|| cwd.clone(), Path::to_path_buf),
+        };
         let mut settings: Self = JsonConfig::new(root.join(CONFIG_PATH)).load()?;
         settings.root = root;
+        settings.development = development;
         settings.status_port = 7802;
         if let Ok(value) = env::var("TERA_STATUS_PORT") {
             settings.status_port = value.parse().ok().filter(|&p| p != 0).ok_or_else(|| {

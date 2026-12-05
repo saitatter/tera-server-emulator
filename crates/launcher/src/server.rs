@@ -27,20 +27,6 @@ pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
             command.env_remove(&spec.key);
         }
     }
-    if env::var_os("TERA_DATACENTER_PATH").is_none()
-        && let Some(client_root) = settings
-            .client_exe_path
-            .parent()
-            .and_then(std::path::Path::parent)
-    {
-        let datacenter = settings
-            .root
-            .join(client_root)
-            .join("S1Game/S1Data/DataCenter_Final_EUR.dat");
-        if datacenter.is_file() {
-            command.env("TERA_DATACENTER_PATH", datacenter.canonicalize()?);
-        }
-    }
     ManagedProcess::spawn(command, &settings.root.join(SERVER_LOG))
 }
 

@@ -274,6 +274,18 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
+## Installing a release
+
+Alpha builds are on [GitHub Releases](https://github.com/saitatter/tera-server-emulator/releases); see [CHANGELOG.md](CHANGELOG.md) for what each contains.
+
+1. You need your own **TERA GF `115.02` (x64)** client; no game files are included.
+2. Run `tera-emulator-<version>-windows-x64-setup.exe` (per-user install, no administrator rights) or unpack `tera-emulator-<version>-windows-x64-portable.zip` anywhere writable.
+3. Start **TERA Emulator**, click the client badge and select `Client\Binaries\TERA.exe`.
+4. Start the local server. The first start builds the server's game data from your client's `DataCenter_Final_EUR.dat` into `data/game_data` (about 20 seconds).
+5. Press **PLAY TERA**.
+
+The launcher checks for a newer release at start and shows an update button. Updates replace the program files and keep `data/` (characters, settings, game data). Check a download against the release's `SHA256SUMS.txt` with `Get-FileHash`.
+
 ## Running Locally
 
 ### Prerequisites
@@ -281,9 +293,10 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 * [Rust](https://rustup.rs/) 1.93 or later
 * Extracted **TERA GF `115.02` (x64)** client
 
-### 1. Start the Game Server
+### 1. Build the game data and start the server
+The server loads a catalog generated from your client DataCenter (the launcher does this on its own when it starts the server):
 ```powershell
-$env:TERA_DATACENTER_PATH = "<path-to-tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat"
+cargo run --release -p tera-datacenter -- build-catalog --input "<path-to-tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
 cargo run --release -p tera-server
 ```
 *Listens on `127.0.0.1:7801` with built-in GF `115.02` opcodes.*

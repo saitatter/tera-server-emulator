@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in the server, launcher or client session behaves wrongly.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Never attach game files (`TERA.exe`, `DataCenter_*.dat`, `.gpk`), your SQLite database or account data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a Sorcerer, finish quest 59901
+        2. Talk to Glennock
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Emulator version or commit
+      description: The launcher's About page or `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Login and lobby, World and movement, Combat and skills, Quests and dialogs, Items and inventory, Party and other players, Launcher, Installer or update, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant part of `data/rust_server.log`, or the launcher log. A packet trace (`TERA_PACKET_TRACE_PATH`) helps for protocol issues.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or video

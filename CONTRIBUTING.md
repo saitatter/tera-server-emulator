@@ -25,4 +25,19 @@ All commits must follow **Conventional Commits** (`type(scope): imperative summa
 1. Format Rust changes with the official `cargo fmt --all` command. CI checks the formatted workspace and runs Clippy.
 2. Run `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 3. Keep all documentation and code comments in English.
-4. Repository owner (`saitatter`) commits directly on `main`. External contributors should open Pull Requests targeting `main`. Force pushes to `main` are prohibited.
+4. Fill in the pull request template: what changed, the evidence behind it, and the checks.
+
+## Branches and reviews
+
+- `main` is protected by a repository ruleset: changes arrive through pull requests, the CI jobs must pass, one approving review from the code owner is required, and force pushes and deletion are blocked.
+- The repository owner (`saitatter`) bypasses the ruleset and pushes verified commits directly to `main`.
+- Everyone else works on a branch in a fork (or a feature branch) and opens a pull request targeting `main`. Keep pull requests focused; rebase on `main` rather than merging it in.
+- Release tags (`v*`) can only be created by the owner.
+
+## Issues
+
+Use the issue forms: a bug report needs the emulator version, steps and logs; a feature request needs evidence of the official behaviour. Never attach game files, databases or account data. Report security problems privately (see [SECURITY.md](SECURITY.md)).
+
+## Releases
+
+The owner tags `vX.Y.Z[-alpha.N]` on `main`; the release workflow builds the installer and the portable package and publishes them on GitHub Releases, where the launcher's updater finds them. TERA releases are alpha (`0.x.y-alpha.N`) until the roadmap's playable milestone.

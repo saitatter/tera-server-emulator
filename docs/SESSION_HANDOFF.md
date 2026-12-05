@@ -16,6 +16,15 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
+## Releases, self-update and repository rules (2026-12-05)
+
+- Version `0.1.0-alpha.1`; TERA stays alpha until the playable milestone. `CHANGELOG.md` holds one section per release. A `v*` tag runs `.github/workflows/release.yml`: tests, release build of `tera-server`, `tera-launcher`, `tera-datacenter`, staging (`TeraEmulator/` with `config/world_content.json`, LICENSE, README, CHANGELOG), the portable zip, the Inno Setup installer (`packaging/installer.iss`, per user in `%LOCALAPPDATA%\Programs\TERA Emulator`, no admin), `SHA256SUMS.txt` and a GitHub (pre-)release with the changelog section. A manual run only uploads the files as an artifact.
+- Game data is never shipped. `tera-datacenter build-catalog --input <DataCenter> --output <dir>` does an image-only extraction (no 9 GB element dump) into a staging folder, builds the catalog and removes the staging folder: 17 s, byte-identical to the local catalog. `check-catalog --catalog <dir>` fails unless the format is current. The launcher runs both before starting the server (catalog into `data/game_data.new`, swapped in, old kept as `game_data.previous`).
+- Launcher: outside a source checkout the root is the executable's folder; release builds use the Windows GUI subsystem; the dead `TERA_DATACENTER_PATH` hand-off is gone. At start it removes `*.old` leftovers and asks GitHub for a newer release (pre-releases included); the footer then shows an update button that downloads the matching package (installer when `unins000.exe` is present, else portable), checks SHA-256, then runs the installer silently or unpacks over the install folder (never `data/`) and restarts. The News tab still reads Git history only in a checkout.
+- `emu-launcher` 0.3.0 adds the `update` module (unit tests for release choice, digests, portable apply and cleanup), crates.io metadata (`cargo publish --workspace --dry-run` passes) and a publish workflow that needs the `CARGO_REGISTRY_TOKEN` secret; it creates the GitHub release from the kit's `CHANGELOG.md`. Kit releases 0.1.0–0.3.0 are published as normal releases with notes.
+- Repository rules on both repos: ruleset `main` (pull request with code-owner approval, required CI checks, no force push or deletion) and `release tags` (`v*` creation, update, deletion), both bypassed by repository admins, so the owner pushes directly (confirmed: GitHub reports the bypass). CODEOWNERS, issue forms, a PR template, `SECURITY.md` and branch rules in `CONTRIBUTING.md`; merged branches are deleted automatically.
+- Not verified yet: the installer and the update flow on a desktop.
+
 ## Review fixes: loot, achievement rewards, zone saves, peer despawns (2026-12-05)
 
 - A loot pickup into a full bag removed the drop from the registry and lost it. A failed grant now puts the drop back and tells the player the bag is full; the combat test fills the bag, fails, frees it and loots the same drop.

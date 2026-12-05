@@ -116,6 +116,8 @@ pub enum ExtractFormat {
     #[default]
     Json,
     Xml,
+    /// Only the unpacked image and the summary, enough to generate a catalog; no element dump.
+    ImageOnly,
 }
 
 #[derive(Default, Serialize)]
@@ -306,18 +308,19 @@ pub fn extract_as(
     }
 
     fs::create_dir(output)?;
-    let mut out = match format {
+    let mut out: Box<dyn Write> = match format {
         ExtractFormat::Json => {
             let mut out = BufWriter::new(File::create_new(output.join("elements.json"))?);
             writeln!(out, "[")?;
-            out
+            Box::new(out)
         }
         ExtractFormat::Xml => {
             let mut out = BufWriter::new(File::create_new(output.join("elements.xml"))?);
             writeln!(out, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
             writeln!(out, "<datacenter revision=\"{}\">", doc.version)?;
-            out
+            Box::new(out)
         }
+        ExtractFormat::ImageOnly => Box::new(io::sink()),
     };
     let mut counts = Counts::default();
     let mut coverage = BTreeMap::<String, SheetCoverage>::new();
@@ -343,6 +346,7 @@ pub fn extract_as(
                 serde_json::to_writer(&mut out, &row)?;
             }
             ExtractFormat::Xml => xml::write_row(&mut out, &row)?,
+            ExtractFormat::ImageOnly => {}
         }
         counts.count(&attributes);
         if let Some(sheet) = sheet {
@@ -361,6 +365,7 @@ pub fn extract_as(
     match format {
         ExtractFormat::Json => writeln!(out, "\n]")?,
         ExtractFormat::Xml => writeln!(out, "</datacenter>")?,
+        ExtractFormat::ImageOnly => {}
     }
     out.flush()?;
 
@@ -379,6 +384,7 @@ pub fn extract_as(
             elements_format: match format {
                 ExtractFormat::Json => None,
                 ExtractFormat::Xml => Some("xml"),
+                ExtractFormat::ImageOnly => Some("none"),
             },
             datacenter_revision: doc.version,
             selected_sheets: selected,

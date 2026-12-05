@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// Release builds are window applications: no console behind the launcher.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod catalog;
 mod ipc;
+mod release;
 mod server;
 mod settings;
 mod views;
@@ -10,6 +13,7 @@ use emu_launcher_core::{
     changelog::{self, CommitEntry},
     probe,
     process::{ManagedProcess, tail_lines},
+    update,
 };
 use emu_launcher_ui::{
     ActiveTheme, GmConsole, GmConsoleEvent, OptionsEvent, OptionsPanel, TextInput, TextInputEvent,
@@ -94,6 +98,11 @@ struct Launcher {
     server_log_tail: Vec<String>,
     stopping: bool,
     running_clients: usize,
+    /// Building the runtime catalog before the server starts.
+    preparing: bool,
+    /// A newer release, once the background check found one.
+    update: Option<update::Release>,
+    updating: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -192,10 +201,17 @@ impl Launcher {
             server_log_tail: Vec::new(),
             stopping: false,
             running_clients: 0,
+            preparing: false,
+            update: None,
+            updating: false,
             _subscriptions: subscriptions,
         };
         view.refresh_changelog(cx);
         view.poll(cx);
+        if !view.settings.development {
+            update::remove_leftovers(&view.settings.root, release::PROTECTED);
+            view.check_for_update(cx);
+        }
         view
     }
 
@@ -272,19 +288,155 @@ impl Launcher {
             process.request_stop();
             self.stopping = true;
             self.log_event("[Server] Stopping local server...");
-        } else {
-            match server::start_local(&self.settings) {
-                Ok(process) => {
-                    self.local_server = Some(process);
-                    self.message = "Starting local Rust server...".into();
-                    self.log_event("[Server] Started tera-server.exe");
+            cx.notify();
+            return;
+        }
+        if self.preparing || self.updating {
+            return;
+        }
+        // The server needs a catalog built from this client's DataCenter; make it first.
+        let root = self.settings.root.clone();
+        let datacenter = release::datacenter(&self.settings);
+        let executor = cx.background_executor().clone();
+        self.preparing = true;
+        cx.spawn(async move |view, cx| {
+            let check_root = root.clone();
+            let ready = executor
+                .spawn(async move { release::catalog_ready(&check_root) })
+                .await;
+            let built = match ready {
+                Ok(true) => Ok(false),
+                Ok(false) => {
+                    let Some(datacenter) = datacenter else {
+                        let _ = view.update(cx, |view, cx| {
+                            view.preparing = false;
+                            view.message = "Set the client (TERA.exe) first: the server's game \
+                                            data is built from its DataCenter."
+                                .into();
+                            cx.notify();
+                        });
+                        return;
+                    };
+                    let _ = view.update(cx, |view, cx| {
+                        view.message = "Preparing game data from the client DataCenter \
+                                        (about 20 seconds)..."
+                            .into();
+                        view.log_event(format!(
+                            "[Setup] Building the catalog from {}",
+                            datacenter.display()
+                        ));
+                        cx.notify();
+                    });
+                    executor
+                        .spawn(async move { release::build_catalog(&root, &datacenter) })
+                        .await
+                        .map(|()| true)
                 }
-                Err(error) => {
-                    self.message = error.to_string();
-                    self.log_event(format!("[Server] Start failed: {error}"));
+                // Without the tool (a partial checkout) the server reports any problem itself.
+                Err(error) => Err(error),
+            };
+            let _ = view.update(cx, |view, cx| {
+                view.preparing = false;
+                match built {
+                    Ok(true) => view.log_event("[Setup] Game data ready."),
+                    Ok(false) => {}
+                    Err(error) => view.log_event(format!("[Setup] Catalog check failed: {error}")),
                 }
+                view.start_server(cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn start_server(&mut self, cx: &mut Context<Self>) {
+        match server::start_local(&self.settings) {
+            Ok(process) => {
+                self.local_server = Some(process);
+                self.message = "Starting local Rust server...".into();
+                self.log_event("[Server] Started tera-server.exe");
+            }
+            Err(error) => {
+                self.message = error.to_string();
+                self.log_event(format!("[Server] Start failed: {error}"));
             }
         }
+        cx.notify();
+    }
+
+    fn check_for_update(&mut self, cx: &mut Context<Self>) {
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |view, cx| {
+            let found = executor
+                .spawn(
+                    async move { update::latest(&release::update_source(), &release::version()) },
+                )
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                match found {
+                    Ok(Some(found)) => {
+                        view.log_event(format!("[Update] {} is available.", found.tag));
+                        view.update = Some(found);
+                    }
+                    Ok(None) => {}
+                    Err(error) => view.log_event(format!("[Update] Check failed: {error}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Downloads and installs the newer release, then hands over to it.
+    fn install_update(&mut self, cx: &mut Context<Self>) {
+        let Some(found) = self.update.clone() else {
+            return;
+        };
+        if self.updating {
+            return;
+        }
+        if self.local_server.is_some() || self.preparing {
+            self.message = "Stop the local server before updating.".into();
+            cx.notify();
+            return;
+        }
+        self.updating = true;
+        self.message = format!("Downloading {}...", found.tag);
+        let root = self.settings.root.clone();
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |view, cx| {
+            let result = executor
+                .spawn(async move {
+                    let source = release::update_source();
+                    let kind = update::install_kind(&root);
+                    let package = update::download_verified(
+                        &source,
+                        &found,
+                        kind,
+                        &root.join("data/updates"),
+                        |_, _| {},
+                    )?;
+                    match kind {
+                        update::InstallKind::Installer => update::run_installer(&package),
+                        update::InstallKind::Portable => {
+                            update::apply_portable(&package, &root, release::PROTECTED)?;
+                            let _ = std::fs::remove_file(&package);
+                            update::restart()
+                        }
+                    }
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| match result {
+                Ok(()) => cx.quit(),
+                Err(error) => {
+                    view.updating = false;
+                    view.message = format!("Update failed: {error}");
+                    view.log_event(format!("[Update] {}", view.message));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         cx.notify();
     }
 

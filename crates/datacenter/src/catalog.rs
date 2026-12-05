@@ -24,6 +24,11 @@ pub use integrity::{audit, validate};
 const FORMAT_VERSION: u32 = 13;
 const GENERATOR: &str = env!("TERA_CATALOG_GENERATOR");
 
+/// Fails unless `directory` holds a catalog in the current format.
+pub fn check_current(directory: &Path) -> io::Result<()> {
+    require_current(directory)
+}
+
 pub(crate) fn require_current(directory: &Path) -> io::Result<()> {
     let manifest = integrity::read_manifest(directory).map_err(|error| {
         io::Error::new(

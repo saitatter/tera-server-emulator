@@ -342,6 +342,8 @@ fn main() -> io::Result<()> {
             "tera-datacenter inspect [--input FILE] [--sheet NAME [--where FIELD=VALUE] [--depth N] [--limit N]]\n\
              tera-datacenter extract [--input FILE] --output NEW_DIRECTORY [--format json|xml] [--sheet NAME]...\n\
              tera-datacenter catalog --input EXTRACTED_DIRECTORY --output NEW_DIRECTORY [--format json|binary] [--jobs N] [--reuse PREVIOUS_CATALOG]\n\
+             tera-datacenter build-catalog [--input FILE] --output NEW_DIRECTORY [--format json|binary]
+             tera-datacenter check-catalog --catalog CATALOG_DIRECTORY
              tera-datacenter pack --input CATALOG_DIRECTORY --output NEW_DIRECTORY [--reuse PREVIOUS_BINARY_CATALOG]\n\
              tera-datacenter import-world-content --input DATASHEET_DIRECTORY --catalog CATALOG_DIRECTORY --output CONFIG_JSON [--tables TABLE_DIRECTORY]\n\
              tera-datacenter world-tables --input WORLD_JSON --output TABLE_DIRECTORY [--check]\n\
@@ -413,6 +415,15 @@ fn main() -> io::Result<()> {
                     println!("Reused {reused} verified binary tables");
                 }
                 return Ok(());
+            }
+            "build-catalog" => return build_catalog(&args[1..]),
+            "check-catalog" => {
+                return match args.get(1..3) {
+                    Some([flag, path]) if flag == "--catalog" => {
+                        catalog::check_current(std::path::Path::new(path))
+                    }
+                    _ => Err(invalid("Usage: check-catalog --catalog CATALOG_DIRECTORY")),
+                };
             }
             "import-world-content" => return import_world_content(&args[1..]),
             "world-tables" => return world_tables(&args[1..]),
@@ -506,6 +517,67 @@ fn import_world_content(args: &[OsString]) -> io::Result<()> {
 
 /// `world-tables --input WORLD_JSON --output DIRECTORY [--check]`: writes the world-content
 /// tables, or checks that the tables in DIRECTORY rebuild the same document.
+/// Builds the server's runtime catalog straight from a client DataCenter: an image-only
+/// extraction into a staging directory next to the output (no element dump), the catalog,
+/// then the staging directory is removed. This is what the launcher runs on first start.
+fn build_catalog(args: &[OsString]) -> io::Result<()> {
+    let mut input = None;
+    let mut output = None;
+    let mut binary = false;
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let value = args
+            .next()
+            .ok_or_else(|| invalid(format!("Missing value for {}", flag.to_string_lossy())))?;
+        match flag.to_str() {
+            Some("--input") => input = Some(PathBuf::from(value)),
+            Some("--output") => output = Some(PathBuf::from(value)),
+            Some("--format") => {
+                binary = match value.to_str() {
+                    Some("json") => false,
+                    Some("binary") => true,
+                    _ => return Err(invalid("Catalog format must be json or binary")),
+                }
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "Unknown option {}",
+                    flag.to_string_lossy()
+                )));
+            }
+        }
+    }
+    let output = output.ok_or_else(|| invalid("Missing --output directory"))?;
+    let mut staging = output.clone().into_os_string();
+    staging.push(".extracting");
+    let staging = PathBuf::from(staging);
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    let document = load_document(&input.unwrap_or_else(default_datacenter))?;
+    let result = export::extract_as(
+        &document,
+        &staging,
+        &BTreeSet::new(),
+        export::ExtractFormat::ImageOnly,
+    )
+    .and_then(|()| {
+        drop(document);
+        catalog::generate_with(
+            &staging,
+            &output,
+            catalog::GenerateOptions {
+                jobs: None,
+                reuse: None,
+                binary,
+            },
+        )
+    });
+    let cleanup = fs::remove_dir_all(&staging);
+    result?;
+    cleanup
+}
+
 fn world_tables(args: &[OsString]) -> io::Result<()> {
     let mut args = args.iter();
     let (mut input, mut output, mut check) = (None, None, false);

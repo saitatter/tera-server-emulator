@@ -111,10 +111,21 @@ impl Launcher {
             0 | 1 => format!("\u{25B6}  {}", self.brand.play_label),
             n => format!("\u{25B6}  {} ({n}x)", self.brand.play_label),
         };
+        let update = self.update.as_ref().map(|found| {
+            let label = if self.updating {
+                format!("Updating to {}...", found.tag)
+            } else {
+                format!("\u{2B06}  Update to {}", found.tag)
+            };
+            button(t, "install-update", label)
+                .text_color(rgb(t.gold))
+                .on_click(cx.listener(|view, _, _, cx| view.install_update(cx)))
+        });
         let actions = div()
             .flex()
             .items_center()
             .gap(px(8.))
+            .children(update)
             .child(
                 button(t, "save-config", "Save Config")
                     .on_click(cx.listener(|view, _, _, cx| view.save_config(cx))),

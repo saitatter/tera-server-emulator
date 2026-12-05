@@ -244,6 +244,18 @@ pub async fn dispatch(
                 .collect();
             Ok(vec![S_SKILL_LEARN_LIST { Skills: skills }.encode()?])
         }
+        // Skill advancement and class enhancement are not modelled yet. The client asks for
+        // both lists at login and whenever the skill window opens; empty replies describe a
+        // character with nothing advanced or unlocked.
+        opcode::C_RQ_SKILL_POLISHING_LIST => {
+            Ok(vec![S_RP_SKILL_POLISHING_LIST::default().encode()?])
+        }
+        opcode::C_RQ_SKILL_POLISHING_EXP_INFO => {
+            Ok(vec![S_RP_SKILL_POLISHING_EXP_INFO::default().encode()?])
+        }
+        opcode::C_CLASS_ENHANCE_SKILL_LIST => {
+            Ok(vec![S_CLASS_ENHANCE_SKILL_LIST::default().encode()?])
+        }
         opcode::C_TELEPORT_TO_VILLAGE => {
             let owner = visit.character().Id;
             with_database(db, move |store| {

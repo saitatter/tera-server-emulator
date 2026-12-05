@@ -399,3 +399,44 @@ packet C_CANCEL_LOCKON_TARGET {
     uint64 Target;
     uint64 SkillId;
 }
+
+# Skill advancement (GF 115.02). The historical writer and the GF reader agree on both arrays:
+# option entries are 13 bytes with their links, level entries 12 bytes.
+struct SkillPolishingOption {
+    int32 Skill;
+    int32 Option;
+    bool Active;
+}
+
+struct SkillPolishingLevel {
+    int32 Skill;
+    int32 Level;
+}
+
+packet S_RP_SKILL_POLISHING_LIST {
+    array<SkillPolishingOption> Options;
+    array<SkillPolishingLevel> Levels;
+}
+
+# Three 32-bit values, then the experience and the thresholds of the previous and current level.
+# The historical writer puts the advancement level third; the first two values are unnamed.
+packet S_RP_SKILL_POLISHING_EXP_INFO {
+    int32 Unk1 = 0;
+    int32 Unk2 = 0;
+    int32 Level = 1;
+    int64 Exp = 0;
+    int64 PreviousLevelExp = 0;
+    int64 NextLevelExp = 0;
+}
+
+# Class enhancement (GF 115.02): the client reads one linked array of three 32-bit values per
+# entry and nothing else. Their meaning is not mapped yet.
+struct ClassEnhanceSkillEntry {
+    int32 Unk1;
+    int32 Unk2;
+    int32 Unk3;
+}
+
+packet S_CLASS_ENHANCE_SKILL_LIST {
+    array<ClassEnhanceSkillEntry> Skills;
+}

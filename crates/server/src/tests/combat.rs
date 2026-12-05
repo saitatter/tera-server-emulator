@@ -1750,3 +1750,26 @@ async fn chasing_npc_sends_the_end_of_its_approach_as_destination() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn skill_window_lists_are_answered_over_encrypted_transport() {
+    let db = test_store(Path::new(":memory:"));
+    let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    // The client asks for these lists at login and whenever the skill window opens.
+    for request in [
+        opcode::C_RQ_SKILL_POLISHING_LIST,
+        opcode::C_RQ_SKILL_POLISHING_EXP_INFO,
+        opcode::C_CLASS_ENHANCE_SKILL_LIST,
+    ] {
+        client.write(frame(request, &[]).unwrap()).await;
+    }
+    let polishing = client.receive::<S_RP_SKILL_POLISHING_LIST>().await;
+    assert!(polishing.Options.is_empty() && polishing.Levels.is_empty());
+    let exp = client.receive::<S_RP_SKILL_POLISHING_EXP_INFO>().await;
+    assert_eq!((exp.Level, exp.Exp), (1, 0));
+    let enhance = client.receive::<S_CLASS_ENHANCE_SKILL_LIST>().await;
+    assert!(enhance.Skills.is_empty());
+    drop(client);
+    server.await.unwrap();
+}

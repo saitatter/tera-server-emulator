@@ -48,6 +48,9 @@ type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
 type EventGuidePacket = RawPacket<{ opcode::C_EVENT_GUIDE }>;
 type AchievementListPacket = RawPacket<{ opcode::C_REQUEST_ACHIEVEMENT_LIST }>;
 type SkillLearnListPacket = RawPacket<{ opcode::C_SKILL_LEARN_LIST }>;
+type SkillPolishingListPacket = RawPacket<{ opcode::C_RQ_SKILL_POLISHING_LIST }>;
+type SkillPolishingExpPacket = RawPacket<{ opcode::C_RQ_SKILL_POLISHING_EXP_INFO }>;
+type ClassEnhanceListPacket = RawPacket<{ opcode::C_CLASS_ENHANCE_SKILL_LIST }>;
 type StoreProductsPacket = RawPacket<{ opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIST }>;
 type FacialPacket = RawPacket<{ opcode::C_FACIAL_ATTACHMENT }>;
 type SerenGuidePacket = RawPacket<{ opcode::C_REQUEST_SEREN_GUIDE }>;
@@ -214,6 +217,9 @@ impl Registry {
             C_EVENT_GUIDE => EventGuidePacket => Services,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,
+            C_RQ_SKILL_POLISHING_LIST => SkillPolishingListPacket => Services,
+            C_RQ_SKILL_POLISHING_EXP_INFO => SkillPolishingExpPacket => Services,
+            C_CLASS_ENHANCE_SKILL_LIST => ClassEnhanceListPacket => Services,
             C_REQUEST_INGAMESTORE_PRODUCT_LIST => StoreProductsPacket => Services,
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,

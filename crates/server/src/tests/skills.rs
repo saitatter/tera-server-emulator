@@ -687,7 +687,8 @@ async fn skill_without_destination_starts_where_the_client_stands() {
             "IsNonDamaging": true,
             "MovesCaster": true,
             "RootMotionDistance": -200.0,
-            "StageDurationsMs": [757]
+            "StageDurationsMs": [757],
+            "StageAnimSeqs": [[{"DurationMs": 757, "XyRate": 2.0, "ZRate": 1.0, "Distance": -100.0}]]
         }]"#,
     )
     .unwrap();
@@ -712,7 +713,8 @@ async fn skill_without_destination_starts_where_the_client_stands() {
         (stage.X, stage.Y, stage.Heading),
         (16_313.0, 1_249.0, 32_480)
     );
-    // The stage names where the Backstep ends; the GF client moves toward it.
+    // The stage names where the Backstep ends and leaves the motion to the animation.
+    assert!(stage.AnimSeq.is_empty());
     assert!(
         (stage.DestX - 16_513.0).abs() < 5.0,
         "the stage ends at {}",

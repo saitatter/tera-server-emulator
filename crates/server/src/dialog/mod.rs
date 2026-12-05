@@ -427,8 +427,25 @@ pub async fn dispatch(
                 || format!("Quest {quest}"),
                 |journal| safe_title(&journal.title, quest),
             );
+            let state = catalog
+                .quest(quest)
+                .zip(match story {
+                    Choice::Story { task, .. } => Some(task),
+                    _ => None,
+                })
+                .and_then(|(journal, task)| journal.task(task))
+                .map_or(QuestButton::Active, |task| {
+                    if task.reward_group != 0 {
+                        QuestButton::TurnIn
+                    } else {
+                        QuestButton::Active
+                    }
+                });
+            let kind = catalog
+                .quest(quest)
+                .map_or(OPTION_BUTTON, |journal| quest_button(journal, state));
             choices.push(story);
-            buttons.push(button(&title, choices.len() as u32, 2));
+            buttons.push(button(&title, choices.len() as u32, kind));
         }
         // A quest with a conversation here is turned in, or branches, inside that conversation.
         for (choice, mut entry) in offers.into_iter().zip(offer_buttons) {
@@ -461,7 +478,6 @@ pub async fn dispatch(
             choices.push(choice);
             buttons.push(button(label, choices.len() as u32, 1));
         }
-        buttons.push(button("Goodbye", choices.len() as u32 + 1, 1));
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
                 .quest(*id)
@@ -678,16 +694,13 @@ async fn open_story(
     let (choices, buttons, rewards) = match turn_in {
         Some((quest, row)) => (
             vec![Choice::TurnIn(quest_id)],
-            vec![
-                button(
-                    &label.clone().unwrap_or_else(|| {
-                        format!("Complete {}", safe_title(&quest.title, quest_id))
-                    }),
-                    1,
-                    2,
-                ),
-                button("Goodbye", 2, 1),
-            ],
+            vec![button(
+                &label
+                    .clone()
+                    .unwrap_or_else(|| format!("Complete {}", safe_title(&quest.title, quest_id))),
+                1,
+                COMPLETE_BUTTON,
+            )],
             vec![dialog_reward(
                 quest,
                 row.terminal_task.unwrap_or(row.step),
@@ -708,12 +721,10 @@ async fn open_story(
                     buttons.push(entry);
                 }
             }
-            let close = match label {
-                Some(text) if choices.is_empty() => text,
-                _ if choices.is_empty() => "Continue".to_owned(),
-                _ => "Goodbye".to_owned(),
-            };
-            buttons.push(button(&close, choices.len() as u32 + 1, 1));
+            if choices.is_empty() {
+                let close = label.unwrap_or_else(|| "Continue".to_owned());
+                buttons.push(button(&close, 1, COMPLETE_BUTTON));
+            }
             (choices, buttons, Vec::new())
         }
     };
@@ -785,7 +796,7 @@ fn build_choices(
                 step: row.step,
                 next: option.next_id,
             });
-            buttons.push(button(&label, choices.len() as u32, 2));
+            buttons.push(button(&label, choices.len() as u32, OPTION_BUTTON));
         }
     }
     for row in rows.iter().filter(|row| !row.completed) {
@@ -795,14 +806,19 @@ fn build_choices(
         }) && choices.len() < 5
         {
             choices.push(Choice::TurnIn(row.id));
-            let title = catalog.quest(row.id).map_or_else(
-                || format!("Quest {}", row.id),
-                |quest| safe_title(&quest.title, row.id),
+            let (title, kind) = catalog.quest(row.id).map_or_else(
+                || (format!("Quest {}", row.id), OPTION_BUTTON),
+                |quest| {
+                    (
+                        safe_title(&quest.title, row.id),
+                        quest_button(quest, QuestButton::TurnIn),
+                    )
+                },
             );
             buttons.push(button(
                 &format!("Complete {title}"),
                 choices.len() as u32,
-                2,
+                kind,
             ));
         }
     }
@@ -818,7 +834,11 @@ fn build_choices(
             choices.push(Choice::Accept(quest.quest_id));
             format!("Accept {title}")
         };
-        buttons.push(button(&label, choices.len() as u32, 2));
+        buttons.push(button(
+            &label,
+            choices.len() as u32,
+            quest_button(quest, QuestButton::Available),
+        ));
     }
     (choices, buttons)
 }
@@ -846,6 +866,33 @@ fn safe_title(title: &str, quest_id: i32) -> String {
             _ => character,
         })
         .collect()
+}
+
+/// Button type of a branch option or service entry.
+const OPTION_BUTTON: u32 = 1;
+/// Button type of the historical task completion button (`완료버튼Text`); the GF client draws
+/// it as the bar at the bottom of the conversation with the interaction key.
+const COMPLETE_BUTTON: u32 = 5;
+
+#[derive(Clone, Copy)]
+enum QuestButton {
+    Available,
+    Active,
+    TurnIn,
+}
+
+/// Historical NPC menu button types of a quest entry: they choose the quest icon. Guild,
+/// daily and the other quest types (and the repeatable variants, one higher) are not
+/// modelled yet.
+fn quest_button(quest: &JournalQuest, state: QuestButton) -> u32 {
+    match (state, quest.is_mission) {
+        (QuestButton::Available, false) => 27,
+        (QuestButton::Available, true) => 14,
+        (QuestButton::Active, false) => 37,
+        (QuestButton::Active, true) => 16,
+        (QuestButton::TurnIn, false) => 20,
+        (QuestButton::TurnIn, true) => 13,
+    }
 }
 
 fn button(label: &str, index: u32, kind: u32) -> DialogButtonEntry {

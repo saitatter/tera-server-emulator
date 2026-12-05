@@ -599,7 +599,7 @@ pub(super) async fn play_skill(
             || vec![invincible_ms.max(700)],
             |s| s.stage_durations_ms.clone(),
         );
-    let stage_anim_seqs = skill_info
+    let mut stage_anim_seqs = skill_info
         .as_ref()
         .map_or_else(Vec::new, |s| s.stage_anim_seqs.clone());
     let moves_caster = skill_info.as_ref().is_some_and(|s| s.moves_caster);
@@ -622,6 +622,10 @@ pub(super) async fn play_skill(
     // moves toward that point. A Backstep arrives without a destination, so it would play in
     // place. Terrain collision of the end point is not modelled.
     let dest = if moves_caster && root_motion_distance.abs() >= 10.0 && dist_sq(dest, xyz) < 1.0 {
+        // With the full path free, the historical server sends no anim sequence: the client
+        // plays the animation's own root motion. Explicit distances (only sent when terrain
+        // cuts the path short) replace it, and the Backstep's -100 x 2 kept it in place.
+        stage_anim_seqs.clear();
         let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
         [
             xyz[0] + rad.cos() * root_motion_distance,

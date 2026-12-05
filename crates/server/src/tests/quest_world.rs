@@ -267,8 +267,15 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         .await;
     let scout_menu = client.receive::<S_DIALOG>().await;
     assert_eq!((scout_menu.Type, scout_menu.Key1), (0, 94));
-    assert_eq!(scout_menu.Buttons[0].Text, "Meet Guide");
-    assert_eq!(scout_menu.Buttons.len(), 2);
+    // The in-progress mission entry (type 16) is the only button.
+    assert_eq!(scout_menu.Buttons.len(), 1);
+    assert_eq!(
+        (
+            scout_menu.Buttons[0].Text.as_str(),
+            scout_menu.Buttons[0].Type
+        ),
+        ("Meet Guide", 16)
+    );
     client
         .send(C_DIALOG {
             Id: scout_menu.Id,
@@ -306,7 +313,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             .iter()
             .map(|button| button.Text.as_str())
             .collect::<Vec<_>>(),
-        ["Meet Guide", "Open Bank", "Tactics & Skills", "Goodbye"]
+        ["Meet Guide", "Open Bank", "Tactics & Skills"]
     );
     client
         .send(C_DIALOG {
@@ -327,7 +334,12 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         (turnin.Type, turnin.QuestTaskId, turnin.TextId),
         (3, 2, 200103)
     );
-    assert_eq!(turnin.Buttons[0].Text, "Complete Meet Guide");
+    // One completion bar, as the historical conversations send it.
+    assert_eq!(turnin.Buttons.len(), 1);
+    assert_eq!(
+        (turnin.Buttons[0].Text.as_str(), turnin.Buttons[0].Type),
+        ("Complete Meet Guide", 5)
+    );
 
     // Turn in quest 2001: awards XP/gold/item 500, levels up to 2, auto-chains 2002, reconciles markers.
     client
@@ -608,8 +620,9 @@ async fn counted_gather_requires_two_collections_before_delivery() {
         assert_eq!(store.quest_journal(1).unwrap()[0].progress, progress);
         if progress == 1 {
             client.send(contact.clone()).await;
+            // Nothing to deliver yet: the menu has no quest entry (and no Goodbye button).
             let menu = client.receive::<S_DIALOG>().await;
-            assert_eq!(menu.Buttons[0].Text, "Goodbye");
+            assert!(menu.Buttons.is_empty());
         }
     }
     assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 19);

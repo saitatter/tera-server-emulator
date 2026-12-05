@@ -1,5 +1,12 @@
 # Session Handoff
 
+## Stepstone quest gaps: sapling, teleport, movies and item use (2026-12-05)
+
+- Desktop report: after talking to Glennock again at "Pour water on the Tiaran Sapling" (59905 task 2), the sapling vanished. The sapling is NPC `827:233` at the work object's position. The historical row hides it at 59905 task 4, past GF's two tasks; the manual phase in `config/world_content.json` hid it at the start of task 2, the moment it has to be watered. It now hides after task 2 (`hideAfterTask`). The local `data/world_content.local.json` carried the same rule and got the same one-line change (backup `data/world_content.local.json.before-sapling-fix`).
+- Desktop report: 59909 "For Anya's Sake" stopped after reading Captain Emun's note. Task 4 is a historical teleport task (zone 5, 29295/12756/-1923, heading 3640 = 20°) that GF stripped to an empty task. A comparison of every Stepstone task against the historical datasheets found six more stripped tasks: movies 3004 and 3005 (59910 tasks 9 and 12), the teleport back to Anya (59910 task 14), movie 3006 (59911 task 3), movie 3003 (59912 task 2) and using item 81258 (59912 task 10). `config/world_content.json` restores all seven; the overlay gained `useItemId` for the last one, with a catalog unit test.
+- A character already stuck at 59909 task 4 is teleported and moved to task 5 when the server syncs its work tasks after the restart.
+- Desktop checks: Glennock then watering in 59905, the rest of 59909 after Emun's note, and the 59910–59912 movies.
+
 ## Hits landed at the start of the attack animation (2026-12-05)
 
 - Desktop report: enemies took damage too early in the attack animation. Every Brawler punch opens with a t=0 impact whose only area has radius 1 (360°, `atk` 0.4), followed by the real hits (for example 170 and 215 ms for Punch I). The server used the skill's overall range (80) for every impact, so the contact entry hit anything in range at the start of the animation.

@@ -1243,6 +1243,9 @@ impl RuntimeCatalog {
             destination: Option<WorldPos>,
             #[serde(default)]
             arrival_heading: Option<i16>,
+            /// Item the task asks the player to use (a use-item task stripped from GF).
+            #[serde(default)]
+            use_item_id: u32,
             #[serde(default)]
             encounter_spawns: Vec<WorldEncounterSpawn>,
         }
@@ -1498,6 +1501,27 @@ impl RuntimeCatalog {
                     task.kind = 9;
                     task.movie_id = stage.movie_id;
                 }
+                if stage.use_item_id > 0 {
+                    task.kind = 6;
+                    if let Some(goal) = task
+                        .objectives
+                        .iter_mut()
+                        .find(|goal| goal.item_id == stage.use_item_id)
+                    {
+                        goal.required_count = goal.required_count.max(1);
+                    } else {
+                        task.objectives.push(JournalObjective {
+                            targets: Vec::new(),
+                            required_count: 1,
+                            work_object_id: 0,
+                            collection_id: 0,
+                            item_id: stage.use_item_id,
+                            territory_id: 0,
+                            credit_percents: Vec::new(),
+                            skill_id: 0,
+                        });
+                    }
+                }
                 if let Some(dest) = stage.destination {
                     task.kind = 10;
                     task.destination = Some(QuestPosition {
@@ -1726,6 +1750,50 @@ mod journal_task_tests {
             template_id: 7,
         };
         assert_eq!(quest.task(1).unwrap().kill_credits(wolf), [(0, 5)]);
+    }
+
+    #[test]
+    fn world_content_restores_stripped_teleport_movie_and_use_item_tasks() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("quests.json"),
+            r#"[{"QuestId":7,"IsMission":false,"Tasks":[
+                {"Id":1,"NextId":2,"Kind":0},
+                {"Id":2,"NextId":3,"Kind":0},
+                {"Id":3,"NextId":4,"Kind":0,"Objectives":[{"ItemId":500,"RequiredCount":1}]},
+                {"Id":4,"Kind":0}]}]"#,
+        )
+        .unwrap();
+        let overlay = directory.path().join("world.json");
+        std::fs::write(
+            &overlay,
+            r#"{"instanceQuests":[{"questId":7,"stages":[
+                {"taskId":1,"destination":{"zoneId":5,"x":1,"y":2,"z":3},"arrivalHeading":3640},
+                {"taskId":2,"movieId":3004},
+                {"taskId":3,"useItemId":500},
+                {"taskId":4,"useItemId":600}]}]}"#,
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+        catalog.load_world_content(&overlay).unwrap();
+        let quest = catalog.quest(7).unwrap();
+        let teleport = quest.task(1).unwrap();
+        assert_eq!(teleport.kind(), 10);
+        assert_eq!(teleport.arrival_heading, Some(3640));
+        assert!(teleport.destination.is_some_and(|dest| dest.zone_id == 5));
+        assert_eq!(quest.task(2).unwrap().kind(), 9);
+        assert_eq!(quest.task(3).unwrap().kind(), 6);
+        assert_eq!(quest.task(3).unwrap().target_count(), Some(1));
+        // A use-item task without the objective gains it.
+        assert_eq!(quest.task(4).unwrap().kind(), 6);
+        assert!(
+            quest
+                .task(4)
+                .unwrap()
+                .objectives
+                .iter()
+                .any(|goal| goal.item_id == 600)
+        );
     }
 
     #[test]

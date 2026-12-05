@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+use tera_database::QuestStart;
+
+#[tokio::test]
+async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE characters SET race = 3 WHERE id = 1", [])
+        .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+            {"TemplateId":10701,"SkillId":9020100,"CooldownMs":1800000,"StageDurationsMs":[500],"IsNonDamaging":true,"SelfAbnormalities":[{"DelayMs":300,"AbnormalityId":90300}]},
+            {"TemplateId":10701,"SkillId":20100,"StaminaCost":500,"IsNonDamaging":true,"StageDurationsMs":[150]},
+            {"TemplateId":10701,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[150]}
+        ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":90300,"DurationMs":180000,"CombatSpeedBonus":30}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let cast = |id| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16260.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+
+    client.send(cast(9_020_100)).await;
+    let cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(
+        (cd.Milliseconds, cd.UsedStacks, cd.NextStackMilliseconds),
+        (1_800_000, 0, 0)
+    );
+    client.expect(opcode::S_ACTION_STAGE).await;
+    let buff = client.receive::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((buff.Id, buff.Duration), (90_300, 180_000));
+    assert_eq!(
+        client.receive::<S_PLAYER_STAT_UPDATE>().await.RunSpeedBonus,
+        0
+    );
+    client.expect(opcode::S_ACTION_END).await;
+
+    // Warrior RE follows combat/stamina.tsv: 1,500 maximum, 10 % per one-second tick.
+    for remaining in [1000, 500, 0] {
+        client.send(cast(20_100)).await;
+        let update = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
+        assert_eq!(
+            (update.Current, update.Max, update.MaxBonus),
+            (remaining, 1500, 0)
+        );
+        client.expect(opcode::S_ACTION_STAGE).await;
+        client.expect(opcode::S_ACTION_END).await;
+    }
+    client.send(cast(20_100)).await;
+    assert_eq!(
+        client.receive::<S_CANNOT_START_SKILL>().await.SkillId,
+        (1u64 << 28) | 20_100
+    );
+    client.send(cast(10_100)).await;
+    client.expect(opcode::S_USER_STATUS).await;
+    let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!((stats.RunSpeedBonus, stats.Stamina), (30, 0));
+    client.expect(opcode::S_ACTION_STAGE).await;
+    client.expect(opcode::S_ACTION_END).await;
+    let recovery = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
+    assert_eq!((recovery.Current, recovery.MaxBonus), (150, 0));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+         VALUES (1,840001,14,1,1);",
+        )
+        .unwrap();
+    for id in [9002, 9003, 9004] {
+        db.lock().set_crest(1, id, true).unwrap();
+    }
+    for (name, data) in [
+        (
+            "equipment_stats.json",
+            r#"[{"ItemId":840001,"MinAtk":900,"MaxAtk":1000,"Defense":160,"ItemLevel":15}]"#,
+        ),
+        (
+            "class_skills.json",
+            r#"{"0":[{"SkillId":10001,"IsActive":false,"RequiredLevel":1,"Race":-1,"Gender":-1}]}"#,
+        ),
+        (
+            "player_skills.json",
+            r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[1013],"MpCost":50,"CooldownMs":1000,"AttackRange":300,"AttackAngle":360,"CriticalChanceBasisPoints":0}]"#,
+        ),
+        (
+            "crests.json",
+            r#"[
+            {"Id":9002,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":9002},
+            {"Id":9003,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":9003},
+            {"Id":9004,"CharacterClass":1,"RequiredLevel":1,"CostPoints":2,"PassivityId":9004}]"#,
+        ),
+        ("crest_max_points.json", r#"{"1":4}"#),
+        (
+            "passivities.json",
+            r#"[
+            {"Id":10001,"Type":18,"Method":2,"Value":50,"Condition":0},
+            {"Id":9002,"Type":71,"Method":3,"Value":0.5,"Condition":0,"SkillCategory":1013},
+            {"Id":9003,"Type":72,"Method":2,"Value":-20,"Condition":0,"SkillCategory":1013},
+            {"Id":9004,"Type":72,"Method":2,"Value":-50,"Condition":0,"SkillCategory":1013}]"#,
+        ),
+        (
+            "npcs.tsv",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n9\t501\t0\t1\t5000\t1\t0\tDummy\n",
+        ),
+        (
+            "spawns.tsv",
+            "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9\t501\t16280\t1253\t-4410\n",
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), data).unwrap();
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    assert_eq!(
+        (
+            client.stats.AttackMax,
+            client.stats.Defense,
+            client.stats.RunSpeedBonus
+        ),
+        (1155, 255, 50)
+    );
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: mob.X,
+            DestY: mob.Y,
+            DestZ: mob.Z,
+            Target: mob.GameId,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        client
+            .receive::<S_START_COOLTIME_SKILL>()
+            .await
+            .Milliseconds,
+        500
+    );
+    assert_eq!(client.receive::<S_PLAYER_CHANGE_MP>().await.Diff, -30);
+    client.expect(opcode::S_USER_STATUS).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    assert!(client.receive::<S_EACH_SKILL_RESULT>().await.Value >= 1235);
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_transport() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    db.lock()
+        .accept_quest(
+            1,
+            QuestStart {
+                id: 4015,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":4015,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":15,"Objectives":[{"SkillId":220100,"RequiredCount":1}]}
+        ]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":98270001,"DurationMs":300,
+             "TooltipValues":[{"EffectType":3,"Value":1.125},{"EffectType":4,"Value":25.0}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Learn a new skill and verify S_SKILL_LEARN_RESULT + updated S_SKILL_LIST.
+    client
+        .send(C_SKILL_LEARN_REQUEST {
+            Id: 220100,
+            Active: true,
+            ..Default::default()
+        })
+        .await;
+    let learned = client.receive::<S_SKILL_LEARN_RESULT>().await;
+    assert!(learned.Success && learned.NewSkill == 220100);
+    let skill_list = client.receive::<S_SKILL_LIST>().await;
+    assert!(skill_list.Skills.iter().any(|s| s.Id == 220100));
+    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
+    client
+        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
+        .await;
+    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+    client.expect(opcode::S_QUEST_INFO).await;
+    client.expect(opcode::S_UPDATE_QUEST).await;
+
+    // Mount via !mount, then verify auto-dismount on skill cast.
+    client
+        .send(C_CHAT {
+            Message: "!mount 214".into(),
+            Channel: 0,
+        })
+        .await;
+    let mounted = client.receive::<S_MOUNT_VEHICLE>().await;
+    assert_eq!((mounted.GameId, mounted.Id), (online::game_id(1), 214));
+    client.expect(opcode::S_CHAT).await;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16260.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        client.receive::<S_UNMOUNT_VEHICLE>().await.GameId,
+        online::game_id(1)
+    );
+    client.expect(opcode::S_USER_STATUS).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    client.expect(opcode::S_ACTION_END).await;
+
+    // Apply abnormality, refresh it, then observe timed expiration.
+    client
+        .send(C_CHAT {
+            Message: "!buff 98270001 300".into(),
+            Channel: 0,
+        })
+        .await;
+    let begin = client.receive::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((begin.Id, begin.Duration), (98270001, 300));
+    client.expect(opcode::S_CHAT).await;
+    let tooltip_request = C_REQUEST_ABNORMALITY_TOOLTIP_VALUE {
+        Target: online::game_id(1),
+        Id: begin.Id,
+    };
+    client.send(tooltip_request.clone()).await;
+    let tooltip = client.receive::<S_ABNORMALITY_TOOLTIP_VALUE>().await;
+    assert_eq!(
+        (tooltip.Target, tooltip.Id),
+        (tooltip_request.Target, begin.Id)
+    );
+    assert_eq!(
+        tooltip
+            .Values
+            .iter()
+            .map(|value| (value.Type, value.Value))
+            .collect::<Vec<_>>(),
+        [(3, 1.125), (4, 25.0)]
+    );
+    client
+        .send(C_CHAT {
+            Message: "!buff 98270001 300".into(),
+            Channel: 0,
+        })
+        .await;
+    let refresh = client.receive::<S_ABNORMALITY_REFRESH>().await;
+    assert_eq!(refresh.Id, 98270001);
+    client.expect(opcode::S_CHAT).await;
+    let ended = client.receive::<S_ABNORMALITY_END>().await;
+    assert_eq!((ended.Target, ended.Id), (online::game_id(1), 98270001));
+    client.send(tooltip_request).await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    assert!(store.learned_skills(1).unwrap().contains(&220100));
+    assert_eq!(store.quest_journal(1).unwrap()[0].terminal_task, Some(1));
+}
+
+#[tokio::test]
+async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101, "SkillId": 10100, "AttackRange": 100.0, "AttackAngle": 360.0,
+            "StageDurationsMs": [150]
+        }]"#,
+    )
+    .unwrap();
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 501},
+            "Name": "Distant Slime", "Level": 2, "MaxHp": 100000,
+            "Spawns": [{"ZoneId": 5, "X": 17160.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+
+    let lock = C_CAN_LOCKON_TARGET {
+        Target: mob.GameId,
+        Unk: 3,
+        SkillId: (1u64 << 28) | 10100,
+    };
+    client.send(lock.clone()).await;
+    let accepted = client.receive_next::<S_CAN_LOCKON_TARGET>().await;
+    assert_eq!(
+        (
+            accepted.Target,
+            accepted.Unk,
+            accepted.SkillId,
+            accepted.Success
+        ),
+        (mob.GameId, 3, lock.SkillId, true)
+    );
+    client.send(lock.clone()).await;
+    assert!(!client.receive_next::<S_CAN_LOCKON_TARGET>().await.Success);
+    client
+        .send(C_CAN_LOCKON_TARGET {
+            Target: 0xDEAD,
+            ..lock.clone()
+        })
+        .await;
+    assert!(!client.receive_next::<S_CAN_LOCKON_TARGET>().await.Success);
+
+    // The mob stands 900 units away, far outside the 100-unit area, yet the locked target is hit.
+    client
+        .send(C_START_TARGETED_SKILL {
+            Targets: vec![TargetedSkillTarget {
+                GameId: mob.GameId,
+                HitCylinderId: 0,
+            }],
+            SkillId: lock.SkillId,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16260.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, mob.GameId);
+    assert!(hit.Value > 0);
+
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn connected_skills_follow_category_and_abnormality_rules() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    // 11200 opens a category chain into 11230. 12100 shows its follow-up 12130 only while the
+    // opener's on-shot abnormality 112 lasts, and 13100 is a change button that becomes 13110.
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+            {"TemplateId":10101,"SkillId":11200,"IsNonDamaging":true,"StageDurationsMs":[1000],"Categories":[110],
+             "ConnectionEffect":{"AbnormalityId":113,"DelayMs":0}},
+            {"TemplateId":10101,"SkillId":11100,"IsNonDamaging":true,"StageDurationsMs":[1000],"Categories":[999],
+             "Connections":[{"SkillId":11230,"RequiredCategories":[110]}]},
+            {"TemplateId":10101,"SkillId":11230,"IsNonDamaging":true,"StageDurationsMs":[150]},
+            {"TemplateId":10101,"SkillId":12000,"IsNonDamaging":true,"StageDurationsMs":[150],
+             "ConnectionEffect":{"AbnormalityId":112,"DelayMs":0}},
+            {"TemplateId":10101,"SkillId":12100,"IsNonDamaging":true,"StageDurationsMs":[150],
+             "Connections":[{"SkillId":12130,"RequiredAbnormality":112}]},
+            {"TemplateId":10101,"SkillId":12130,"IsNonDamaging":true,"StageDurationsMs":[150]},
+            {"TemplateId":10101,"SkillId":13100,"RedirectSkillId":13110},
+            {"TemplateId":10101,"SkillId":13110,"IsNonDamaging":true,"StageDurationsMs":[150]}
+        ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":112,"DurationMs":5000},{"Id":113,"DurationMs":5000}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let cast = |id| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16260.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+    let stage = |id: u32| (1u64 << 28) | u64::from(id);
+
+    // Without a previous category match the button plays itself.
+    client.send(cast(11_100)).await;
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        stage(11_100)
+    );
+    client.send(cast(11_200)).await;
+    assert_eq!(client.receive_next::<S_ACTION_END>().await.Type, 4);
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        stage(11_200)
+    );
+    // During the category-110 opener the same button resolves to its connected skill.
+    client.send(cast(11_100)).await;
+    assert_eq!(client.receive_next::<S_ACTION_END>().await.Type, 4);
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        stage(11_230)
+    );
+    assert_eq!(
+        client.receive_next::<S_ACTION_END>().await.SkillId,
+        stage(11_230)
+    );
+
+    // Once the opener's action has ended, the chain starts over even though the opener's
+    // connection abnormality still lasts.
+    client.send(cast(11_200)).await;
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        stage(11_200)
+    );
+    assert_eq!(
+        client.receive_next::<S_ACTION_END>().await.SkillId,
+        stage(11_200)
+    );
+    client.send(cast(11_100)).await;
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        stage(11_100)
+    );
+    client.receive_next::<S_ACTION_END>().await;
+
+    // The opener's on-shot abnormality enables the abnormality connection.
+    client.send(cast(12_000)).await;
+    client.receive_next::<S_ACTION_STAGE>().await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 112);
+    client.receive_next::<S_ACTION_END>().await;
+    client.send(cast(12_100)).await;
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        stage(12_130)
+    );
+    client.receive_next::<S_ACTION_END>().await;
+
+    // A change button with no action of its own plays its redirect.
+    client.send(cast(13_100)).await;
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        stage(13_110)
+    );
+    client.receive_next::<S_ACTION_END>().await;
+
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn skill_window_lists_are_answered_over_encrypted_transport() {
+    let db = test_store(Path::new(":memory:"));
+    let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    // The client asks for these lists at login and whenever the skill window opens.
+    for request in [
+        opcode::C_RQ_SKILL_POLISHING_LIST,
+        opcode::C_RQ_SKILL_POLISHING_EXP_INFO,
+        opcode::C_CLASS_ENHANCE_SKILL_LIST,
+    ] {
+        client.write(frame(request, &[]).unwrap()).await;
+    }
+    let polishing = client.receive::<S_RP_SKILL_POLISHING_LIST>().await;
+    assert!(polishing.Options.is_empty() && polishing.Levels.is_empty());
+    let exp = client.receive::<S_RP_SKILL_POLISHING_EXP_INFO>().await;
+    assert_eq!((exp.Level, exp.Exp), (1, 0));
+    let enhance = client.receive::<S_CLASS_ENHANCE_SKILL_LIST>().await;
+    assert!(enhance.Skills.is_empty());
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn contact_area_at_cast_start_does_not_hit_a_target_in_skill_range() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+    )
+    .unwrap();
+    // The target stands 70 units ahead: inside the punch's 80-unit area, outside the
+    // radius-1 contact area every Brawler punch opens with at t=0.
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16330.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101,
+            "SkillId": 10100,
+            "AttackRange": 80.0,
+            "AttackAngle": 160.0,
+            "StageDurationsMs": [600],
+            "TotalAtk": 10.0,
+            "Impacts": [
+                {"DelayMs": 0, "Power": 4.0,
+                 "Areas": [{"Radius": 1.0, "Angle": 360.0, "MaxTargets": 20, "Atk": 0.4}]},
+                {"DelayMs": 250, "Power": 10.0,
+                 "Areas": [{"Radius": 80.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}]}
+            ]
+        }]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16330.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            Target: mob.GameId,
+            ..Default::default()
+        })
+        .await;
+    client.receive_next::<S_ACTION_STAGE>().await;
+    let started = std::time::Instant::now();
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, mob.GameId);
+    assert!(
+        started.elapsed() >= Duration::from_millis(200),
+        "the first hit landed {:?} after the action started",
+        started.elapsed()
+    );
+    drop(client);
+    server.await.unwrap();
+}

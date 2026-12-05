@@ -65,6 +65,7 @@ Repository policy allows curated, compact gameplay tables taken from publicly av
 
 ## 5. Tests (medium value)
 
+- Done 2026-12-05: combat tests split into `skills`, `npc_ai`, `world_content`, `services` and `combat`; quest tests moved from `world_interactions` to `quest_world`; one `TestClient::receive_next` replaces the two copies. The catalog fixture builder is still open.
 - `tests/combat.rs` (1,862 lines) and `tests/world_interactions.rs` (1,196) are long; split by feature (skills, connections, NPC AI, loot).
 - `receive_next` is duplicated in two test modules; move it to `TestClient` next to the new `read`.
 - Several tests build catalog fixtures from inline JSON strings. A small builder (`CatalogFixture::new().quest(...).skill(...)`) would shorten them and keep field names checked by the compiler.
@@ -72,6 +73,7 @@ Repository policy allows curated, compact gameplay tables taken from publicly av
 ## 6. Documentation (medium value)
 
 - Done 2026-12-05: `docs/SESSION_HANDOFF.md` (was 932 lines) is capped at 200 lines; older sessions stay in git history and the gitignored `docs/SESSION_HISTORY.local.md`.
+- Done 2026-12-05: the C#-era verification logs left `STATUS.md`; remaining mentions are marked as historical.
 - `ARCHITECTURE.md` and `STATUS.md` still describe the retired C# baseline in several paragraphs (20 references). Rewrite them as Rust-only and move the parity history to `docs/history/`.
 - `docs/OPCODE_REGISTRY.md` (2,446 lines) is generated and fine.
 

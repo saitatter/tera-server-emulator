@@ -21,7 +21,12 @@ mod gm;
 mod inventory;
 mod journal;
 mod merchant;
+mod npc_ai;
+mod quest_world;
+mod services;
+mod skills;
 mod work_outcomes;
+mod world_content;
 mod world_interactions;
 
 struct TestClient {
@@ -126,6 +131,16 @@ impl TestClient {
         .await
         .expect("response deadline")
         .unwrap()
+    }
+
+    /// Reads frames until one of type `P` arrives, skipping the others.
+    async fn receive_next<P: Packet>(&mut self) -> P {
+        loop {
+            let bytes = self.read().await;
+            if field_u16(&bytes, 2).unwrap() == P::OPCODE {
+                return P::decode(&bytes).unwrap();
+            }
+        }
     }
 
     async fn expect(&mut self, opcode: u16) -> Vec<u8> {
@@ -452,4 +467,33 @@ async fn solo_zones_hide_peers_and_local_chat_but_keep_global_chat() {
     drop(boris);
     drop(alice);
     server.await.unwrap();
+}
+
+fn rules(temp: &tempfile::TempDir, json: &str) -> Arc<RuntimeCatalog> {
+    let path = temp.path().join("gameplay.json");
+    std::fs::write(&path, json).unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&path).unwrap();
+    Arc::new(catalog)
+}
+
+async fn ping(client: &mut TestClient) {
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+}
+
+async fn move_to(client: &mut TestClient, x: f32) {
+    client
+        .send(C_PLAYER_LOCATION {
+            X: x,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: x,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
 }

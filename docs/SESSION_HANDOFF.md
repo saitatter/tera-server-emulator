@@ -16,6 +16,11 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
+## Test layout and C# doc cleanup (2026-12-05)
+
+- Server tests: `tests/combat.rs` (1,857 lines) became `skills`, `npc_ai`, `world_content`, `services` and a smaller `combat`; quest tests moved from `world_interactions` to `quest_world`. The shared helpers `rules`, `ping` and `move_to` live in `tests.rs`, and `TestClient::receive_next` (skip frames until a packet type arrives, 3 s deadline) replaces the two free-function copies.
+- `STATUS.md` lost its C#-era verification logs (in git history); `ARCHITECTURE.md` and `STATUS.md` mention C# only as the retired implementation.
+
 ## Module splits: combat, dialog, Visit and RuntimeCatalog (2026-12-05)
 
 - `combat.rs` (2,011 lines) is now `combat/`: `mod.rs` (state, tick, request dispatch), `skills.rs` (presses, connections, lock-on, cancel, the cast), `hits.rs` (hit resolution, boss gauge), `loot.rs` (pickup, kill rewards, kill objectives), `revive.rs`.
@@ -179,6 +184,6 @@ The user asked to align inventory, questing and combat with the historical serve
 
 ## Next targets
 
-1. Audit follow-ups in `docs/PROJECT_AUDIT.md`: `tracing` and `parking_lot`, then splitting `combat.rs`, `dialog.rs`, `Visit` and `RuntimeCatalog`, then removing the C# descriptions from `ARCHITECTURE.md` and `STATUS.md`.
+1. Remaining audit items in `docs/PROJECT_AUDIT.md`: catalog fixture builder for tests, hard-coded content IDs, a database connection pool for more than LAN use.
 2. Desktop checks listed in the sessions above (Stepstone 59905–59912, combo resets, hit timing, level-70 skill window).
 3. New quest task kinds for the 278 quests still missing them (condition, branch, PC move, escort, dungeon event, Dark Rift).

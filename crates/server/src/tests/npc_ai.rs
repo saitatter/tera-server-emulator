@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+#[tokio::test]
+async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Fierce Wolf",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {
+                "Aggressive": true,
+                "AggroRadius": 300.0,
+                "AlertRadius": 350.0,
+                "AttackRange": 250.0,
+                "AttackDamage": 99999,
+                "AttackCooldownMs": 500
+            },
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    let wolf = client.receive::<S_SPAWN_NPC>().await;
+    assert!(wolf.Aggressive);
+
+    // The first tick that spots the player turns the wolf toward it in the caution state (the
+    // `!` marker), even though the player already stands inside its aggro radius.
+    let turn = client.receive::<S_NPC_LOCATION>().await;
+    assert_eq!(turn.GameId, wolf.GameId);
+    let caution = client.receive::<S_NPC_STATUS>().await;
+    assert_eq!(
+        (caution.GameId, caution.Target != 0, caution.Status),
+        (wolf.GameId, true, 1)
+    );
+    let event = client.receive::<S_NPC_AI_EVENT>().await;
+    assert_eq!((event.GameId, event.Event), (wolf.GameId, 4));
+
+    // A later tick enters the combat state, marks aggro, attacks, and kills the player.
+    let combat = client.receive::<S_NPC_STATUS>().await;
+    assert_eq!(
+        (combat.GameId, combat.Target != 0, combat.Status),
+        (wolf.GameId, true, 2)
+    );
+    let aggro = client.receive::<S_NPC_TARGET_USER>().await;
+    assert_eq!((aggro.Target, aggro.Status), (wolf.GameId, 1));
+    let mob_stage = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(mob_stage.SkillId & 0xFFFF, 1106);
+    assert_eq!(mob_stage.Speed, 1.0);
+    let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!((hit.Source, hit.Target), (wolf.GameId, online::game_id(1)));
+    let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!((hp.Target, hp.CurHp), (online::game_id(1), 0));
+    let dead = client.receive::<S_CREATURE_LIFE>().await;
+    assert!(!dead.Alive);
+    client.expect(opcode::S_SHOW_REVIVE_UI).await;
+    let clear = client.receive::<S_NPC_TARGET_USER>().await;
+    assert_eq!((clear.Target, clear.Status), (wolf.GameId, 0));
+    client.expect(opcode::S_ACTION_END).await;
+
+    client.send(C_CANCEL_REVIVE {}).await;
+    let panel = client.receive::<S_SHOW_DEAD_UI>().await;
+    assert!(!panel.AlternateRevive);
+
+    // Revival restores `Revival@recoveryRateHp` of maximum HP and full MP.
+    client.send(C_REVIVE_NOW { Type: 0, Id: 0 }).await;
+    let revived_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
+    let expected = (revived_hp.MaxHp as f64 * tera_assets::constant("revival_hp_rate"))
+        .round_ties_even() as i64;
+    assert_eq!(revived_hp.CurHp, expected);
+    client.expect(opcode::S_PLAYER_CHANGE_MP).await;
+    let alive = client.receive::<S_CREATURE_LIFE>().await;
+    assert!(alive.Alive);
+    assert!(!alive.RelativePosition && !alive.RevivedByItem && !alive.RevivedByPassive);
+    let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(stats.Hp, expected);
+
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    let progression = store.progression(1).unwrap().unwrap();
+    assert_eq!(progression.hp, expected);
+}
+
+#[tokio::test]
+async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+
+    // 1 villager NPC (599:121) from spawns.tsv + 1 ambient critter (599:700) from ambient_npcs.json.
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         599\t121\t100\t1\t5000\t1.0\t1\tGuide\n\
+         599\t700\t200\t1\t100\t1.0\t0\tMole\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t599\t121\t16290.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("ambient_npcs.json"),
+        r#"[{"Spawn":{"ContinentId":5,"HuntingZoneId":599,"TemplateId":700,"X":16310.0,"Y":1253.0,"Z":-4410.0},"Heading":0,"PatrolPoints":[]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId": 4001,
+            "IsMission": true,
+            "Title": "Meet Guide",
+            "StartNpc": {"HuntingZoneId": 599, "TemplateId": 121},
+            "Tasks": [{"Id": 1, "Kind": 1, "Objectives": [{"Targets": [{"HuntingZoneId": 599, "TemplateId": 121}], "RequiredCount": 1}]}]
+        }]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101,
+            "SkillId": 20100,
+            "AttackRange": 250.0,
+            "AttackAngle": 360.0,
+            "HitOnRelease": true,
+            "StageDurationsMs": [200]
+        }]"#,
+    )
+    .unwrap();
+
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Both the spawns.tsv villager (with quest marker) and the ambient_npcs.json critter spawn.
+    let mut guide_id = 0u64;
+    let mut mole_id = 0u64;
+    let mut saw_villager_marker = false;
+    let mut saw_world_marker = false;
+    for _ in 0..4 {
+        let packet = tokio::time::timeout(
+            Duration::from_secs(2),
+            read_frame(&mut client.stream, &mut client.crypto.inbound),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_SPAWN_NPC => {
+                let npc = S_SPAWN_NPC::decode(&packet).unwrap();
+                if npc.TemplateId == 121 {
+                    guide_id = npc.GameId;
+                    assert_eq!(npc.QuestInfo, 13); // AVAILABLE_MISSION_MARKER
+                } else if npc.TemplateId == 700 {
+                    mole_id = npc.GameId;
+                }
+            }
+            opcode::S_QUEST_VILLAGER_INFO => saw_villager_marker = true,
+            opcode::S_WORLD_QUEST_VILLAGER_INFO => saw_world_marker = true,
+            other => panic!("unexpected packet {other}"),
+        }
+    }
+    assert!(guide_id != 0 && mole_id != 0 && saw_villager_marker && saw_world_marker);
+
+    // Contacting the real spawns.tsv villager opens S_DIALOG with quest 4001 offered.
+    client.send(C_NPC_CONTACT { GameId: guide_id }).await;
+    let dialog = client.receive::<S_DIALOG>().await;
+    assert_eq!(dialog.GameId, guide_id);
+    assert!(dialog.Buttons.iter().any(|b| b.Text.contains("Meet Guide")));
+
+    // Held skill (C_PRESS_SKILL Press=true -> hold 300ms > 200ms stage -> Press=false resolves hit & ends).
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 20100,
+            Press: true,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    client.expect(opcode::S_USER_STATUS).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 20100,
+            Press: false,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, mole_id);
+    client.expect(opcode::S_CREATURE_CHANGE_HP).await;
+    client.expect(opcode::S_NPC_STATUS).await;
+    let mole_hp = client.receive::<S_SHOW_HP>().await;
+    assert_eq!(
+        (mole_hp.GameId, mole_hp.CurHp, mole_hp.Enemy),
+        (mole_id, 0, true)
+    );
+    client.expect(opcode::S_DESPAWN_NPC).await;
+    client.expect(opcode::S_PLAYER_CHANGE_EXP).await;
+    client.expect(opcode::S_SPAWN_DROPITEM).await;
+    client.expect(opcode::S_ACTION_END).await;
+
+    // Return to lobby, then send C_SAVE_CLIENT_USER_SETTING (as GF client does on logout).
+    client
+        .write(frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_PREPARE_RETURN_TO_LOBBY).await;
+    client.expect(opcode::S_RETURN_TO_LOBBY).await;
+    client
+        .send(C_SAVE_CLIENT_USER_SETTING {
+            Data: vec![1, 2, 3, 4, 5],
+        })
+        .await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    drop(client);
+    server.await.unwrap();
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(
+        store
+            .client_settings(tera_database::SettingsOwner::Character(1))
+            .unwrap(),
+        Some(vec![1, 2, 3, 4, 5])
+    );
+}
+
+#[tokio::test]
+async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t5000\t1.0\t0\tGhilliedhu\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+            {
+                "TemplateId": 10101,
+                "SkillId": 20100,
+                "IsNonDamaging": false,
+                "HitOnRelease": false,
+                "AttackRange": 280.0,
+                "AttackAngle": 360.0
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10100,
+                "AttackRange": 250.0,
+                "AttackAngle": 360.0,
+                "StageDurationsMs": [240],
+                "Impacts": [
+                    {"DelayMs": 0, "DamageMultiplier": 1.0},
+                    {"DelayMs": 80, "DamageMultiplier": 1.0},
+                    {"DelayMs": 140, "DamageMultiplier": 1.0}
+                ]
+            }
+        ]"#,
+    )
+    .unwrap();
+    let world_content = temp.path().join("world_content.json");
+    std::fs::write(
+        &world_content,
+        r#"{
+            "npcPerceptions": [
+                {"npc": {"huntingZoneId": 827, "templateId": 5017}, "shapeId": 300930, "perception": {"alertRadius": 200, "alertAngle": 360, "viewRadius": 150, "viewAngle": 360, "aggressive": false, "leashRange": 2000}}
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_world_content(&world_content).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+    assert_eq!(mob.TemplateId, 5017);
+
+    // Non-aggressive mob with alertRadius=200 turns to watch the player (S_NPC_LOCATION + S_NPC_STATUS Status=1).
+    let turn = client.receive::<S_NPC_LOCATION>().await;
+    assert_eq!(turn.GameId, mob.GameId);
+    let alert = client.receive::<S_NPC_STATUS>().await;
+    assert_eq!(
+        (alert.GameId, alert.Target, alert.Status),
+        (mob.GameId, online::game_id(1), 1)
+    );
+    let event = client.receive::<S_NPC_AI_EVENT>().await;
+    assert_eq!((event.GameId, event.Event), (mob.GameId, 4));
+
+    // Axe Block (C_PRESS_SKILL 20100, hit_on_release=false) deals ZERO damage on press and release.
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 20100,
+            Press: true,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    client.expect(opcode::S_USER_STATUS).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    client
+        .send(C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 20100,
+            Press: false,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        })
+        .await;
+    client.expect(opcode::S_ACTION_END).await;
+
+    // Basic attack 10100 with Impacts [0, 80, 140] skips t=0 and hits mob ONCE (not 3 times!).
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16360.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            Target: mob.GameId,
+            ..Default::default()
+        })
+        .await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, mob.GameId);
+    client.expect(opcode::S_CREATURE_CHANGE_HP).await;
+    client.expect(opcode::S_NPC_STATUS).await;
+    client.expect(opcode::S_SHOW_HP).await;
+    client.expect(opcode::S_NPC_TARGET_USER).await;
+    // Wait for player's S_ACTION_END and verify no second hit from the player occurred.
+    loop {
+        let packet = tokio::time::timeout(
+            Duration::from_secs(2),
+            read_frame(&mut client.stream, &mut client.crypto.inbound),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_EACH_SKILL_RESULT => {
+                let r = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
+                assert_ne!(r.Source, online::game_id(1), "melee swing hit twice!");
+            }
+            opcode::S_ACTION_END => {
+                let end = S_ACTION_END::decode(&packet).unwrap();
+                if end.GameId == online::game_id(1) {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn chasing_npc_sends_the_end_of_its_approach_as_destination() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 503},
+            "Name": "Runner",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {
+                "Aggressive": true,
+                "AggroRadius": 1000.0,
+                "AlertRadius": 1100.0,
+                "AttackRange": 100.0,
+                "AttackDamage": 1,
+                "AttackCooldownMs": 500
+            },
+            "Spawns": [{"ZoneId": 5, "X": 16860.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let runner = client.receive::<S_SPAWN_NPC>().await;
+    let step = loop {
+        let movement = client.receive_next::<S_NPC_LOCATION>().await;
+        if movement.GameId == runner.GameId && movement.MoveType == 0 {
+            break movement;
+        }
+    };
+    let travel = ((step.DestX - step.X).powi(2) + (step.DestY - step.Y).powi(2)).sqrt();
+    // One 200 ms tick covers at most a few dozen units; the destination is the approach end.
+    assert!(travel > 300.0, "destination only {travel} units ahead");
+    assert!(step.DestX > 16260.0 && step.DestX < step.X);
+    drop(client);
+    server.await.unwrap();
+}

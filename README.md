@@ -1,115 +1,37 @@
-# TERA Online — Offline & LAN Server Emulator (`GF 115.02` x64)
+# TERA Online: Offline & LAN Server Emulator
 
-An open-source **TERA Online** PC server emulator and custom launcher written in **Rust** with a **GPUI** launcher, targeting the final official PC client (**Gameforge EU `115.02` x64**). The code is original. Curated gameplay tables in `assets/game` and `assets/world` hold balance data and world rules (NPC AI, aggro, wandering, quest phases) that the client DataCenter does not ship, taken from publicly available TERA datasheets.
+[![CI](https://github.com/saitatter/tera-server-emulator/actions/workflows/ci.yml/badge.svg)](https://github.com/saitatter/tera-server-emulator/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/saitatter/tera-server-emulator?include_prereleases&label=release)](https://github.com/saitatter/tera-server-emulator/releases)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-Run the unmodified `TERA.exe` client locally or over LAN with native Bluehole/Pike stream cipher cryptography, typed binary packet serialization, a GPUI launcher with `WM_COPYDATA` IPC, and an automated Rust test suite.
+An open-source server emulator and launcher, written in Rust, that lets the unmodified final **TERA Online** PC client (**Gameforge EU `115.02` x64**) play offline or over a LAN.
 
-## Rust workspace
+> **Alpha.** Login, character creation, combat, quests on Stepstone Isle, inventory and several systems work; much of the game does not yet. See [what works](#status) and the [changelog](CHANGELOG.md).
 
-On Windows with Rust 1.93 or later, run `cargo build --workspace --locked` and `cargo test --workspace --locked`. The Rust server supports encrypted login, character management, world visits, peer visibility and movement, chat, contacts, party rosters, persistent inventory and warehouse operations, and saved quest journals. Configured NPC actors can offer quest dialogue, accept quests, advance NPC visit and delivery tasks, and turn in quests with persistent rewards. Rust zone replication and local chat honor `TERA_SOLO_ZONES`. From an interactive Windows desktop, run `cargo run -p tera-launcher -- --client <path-to-TERA.exe>`. The launcher can start the sibling `tera-server.exe`, save the client path, and query online status on localhost. Use `TERA_SERVER_EXE` to select the server executable and `TERA_STATUS_PORT` to override port 7802. Managed server output is recorded in `data/rust_server.log`. `TERA_LOG` sets the server log filter (default `info`; for example `info,combat=debug,npc=debug`).
+## Install
 
-Rust loads the generated runtime catalog from `TERA_GAME_DATA_PATH` or `data/game_data`. The server refuses to start unless the directory has a `catalog_manifest.json` with the current catalog format. Generate the catalog with `tera-datacenter extract` and `tera-datacenter catalog` (see below) and place the output in `data/game_data`.
+1. You need your own **TERA GF `115.02` (x64)** client ([supported build](#supported-client)); no game files are included.
+2. Download the latest [release](https://github.com/saitatter/tera-server-emulator/releases): the installer (`...-setup.exe`, per user, no administrator rights) or the portable zip.
+3. Start **TERA Emulator**, click the client badge and select `Client\Binaries\TERA.exe`.
+4. Start the local server. The first start builds the server's game data from your client's DataCenter (about 20 seconds).
+5. Press **PLAY TERA**.
 
-Rust reads optional storefront, gathering, companion and quest actor definitions from `TERA_GAMEPLAY_RULES_PATH`. Storefronts define a range in one zone and authoritative buy and sell prices. An omitted or zero price disables that direction. `QuestActors` define the NPCs Rust spawns for quest and service contact; configure positions and templates from the local normalized catalog.
+The launcher offers updates when a new release is out and never touches `data/` (characters, settings, game data).
 
-```json
-{
-  "Storefronts": [{
-    "Name": "Local Supplies",
-    "ZoneId": 5,
-    "Position": [100.0, 200.0, 300.0],
-    "Radius": 250.0,
-    "Npc": {"HuntingZoneId": 9, "TemplateId": 90},
-    "Offers": [{"ItemId": 900001, "BuyPrice": 600, "SellPrice": 40}]
-  }],
-  "GatheringNodes": [{
-    "Id": 1,
-    "TemplateId": 91,
-    "Position": {"ZoneId": 5, "X": 150.0, "Y": 200.0, "Z": 300.0},
-    "Reward": {"ItemId": 900002, "Amount": 2},
-    "PrepareMs": 3000,
-    "RespawnMs": 30000
-  }],
-  "Companions": [{
-    "ItemId": 900003,
-    "Template": {"HuntingZoneId": 9, "TemplateId": 92}
-  }],
-  "QuestActors": [{
-    "Name": "Stepstone Guide",
-    "Template": {"HuntingZoneId": 9, "TemplateId": 93},
-    "Position": {"ZoneId": 5, "X": 170.0, "Y": 200.0, "Z": 300.0},
-    "Radius": 300.0,
-    "DialogueTextId": 0,
-    "Services": ["Banker", "SkillTrainer"]
-  }]
-}
-```
+## Status
 
-The example values illustrate the file format. Configure positions, templates and items for your local catalog. Adding `Npc` lets the player open the storefront by talking to that actor. The type 9 contract also supports direct opening at an in-range storefront. Gathering uses a stable, unique node `Id` to persist each character's cooldown. `PrepareMs` and `RespawnMs` default to the values shown.
+Working, with headless tests and desktop checks:
 
-Using a configured companion item registers it and consumes one unit of the selected stack. With an actor `Template` configured, use `!companion <item-id>` to summon it, `!companion` to list registered items, or `!companion 0` to dismiss it. An actor template may specify a `ShapeId` override. Quest actors can offer banker and skill list dialog choices; quest definitions in `quests.json` provide start NPCs, objective contacts, dialogue IDs, prerequisite IDs, and rewards.
+- Encrypted login, lobby, character creation and world entry; several clients on one PC or a LAN.
+- Movement, chat, parties and other players; GM commands in chat (`!command`) and in the launcher.
+- Class skills with chains, projectiles and cooldowns; NPC AI, loot, death and revive.
+- Quests with NPC menus, conversations, offers, turn-ins, branches, gathering, work objects, movies and teleports.
+- Inventory, equipment, potions, merchants, bank, parcels, crests, enchanting, achievements and titles.
 
-Rust accepts eligible territorial quests on world entry or when a character crosses into a configured `StartArea`. In normalized `quests.json`, a reach task uses `Kind: 8`, an `Area` polygon with vertical bounds, and an objective with matching `TerritoryId` and `RequiredCount`. Its item consumption, grants and restoration apply on step advancement. Set `AutoComplete: true` on a quest whose final reach step completes it. NPC dialog now supports offers, turn-ins, visit and delivery task credit, reward previews, class-filtered item rewards, progression and automatic follow-ups. Other scripted quest triggers, marker reconciliation and desktop parity remain in progress.
+Per-component detail is in [docs/STATUS.md](docs/STATUS.md), the plan in [ROADMAP.md](ROADMAP.md).
 
-Run `cargo run -p tera-portal` for the standalone HTTP portal. The Rust DataCenter tool supports read-only inspection and raw extraction. Omit `--input` to use `TERA_DATACENTER_PATH` or the default relative client path.
-
-```powershell
-cargo run -p tera-datacenter --locked -- inspect --input "<client-DataCenter-path>"
-cargo run -p tera-datacenter --release --locked -- extract --input "<client-DataCenter-path>" --output data/extracted-115-skills --sheet SkillData
-```
-
-Omit `--sheet` for a full export. Use a new directory under the ignored `data/` directory. A full export includes the unpacked image and can use several gigabytes. The file format and inventory reports are described in [DataCenter extraction](docs/ARCHITECTURE.md#datacenter-extraction).
-
-Generate the Rust runtime catalog from a full export:
-
-```powershell
-cargo run -p tera-datacenter --release --locked -- extract --input "<client-DataCenter-path>" --output data/extracted-115
-cargo run -p tera-datacenter --release --locked -- catalog --input data/extracted-115 --output data/catalog-115
-```
-
-Pass `--format xml` to `extract` for the XML representation. A full export in either format can build a runtime catalog. Use `--jobs 1` for a serial catalog build, or pass `--reuse` with a previous catalog directory to reuse a verified build.
-
-```powershell
-cargo run -p tera-datacenter --release --locked -- pack --input data/catalog-115 --output data/catalog-115-binary
-$env:TERA_GAME_DATA_PATH = "data/catalog-115-binary"
-```
-
-Use `catalog --format binary` to generate the packed format directly. Pass `pack --reuse PREVIOUS_BINARY_DIRECTORY` to reuse individual unchanged binary tables after rebuilding the JSON catalog. All outputs use new directories.
-
-Set `TERA_GAME_DATA_PATH` to `data/catalog-115` to run the Rust server with the generated catalog. See [runtime catalog generation](docs/ARCHITECTURE.md#runtime-catalog-generation).
-
-Use the optional world-content importer to validate local XML rules against that catalog and generate the server overlay. [World-content import](docs/ARCHITECTURE.md#world-content-import)
-
-```powershell
-cargo run -p tera-datacenter --release --locked -- validate --catalog data/catalog-115
-cargo run -p tera-datacenter --release --locked -- audit --input data/extracted-115 --catalog data/catalog-115 --output data/unresolved_references.json
-cargo run -p tera-datacenter --release --locked -- coverage --input data/extracted-115 --catalog data/catalog-115 --output data/coverage-115
-cargo run -p tera-datacenter --release --locked -- diff --old data/extracted-100 --new data/extracted-115 --sheet SkillData
-```
-
-Measure full extraction, catalog generation and catalog loading with three repeated runs. Allow about 10 GB of free space in the scratch directory for the GF image.
-
-```powershell
-cargo run -p tera-datacenter --release --locked --example benchmark -- --input "<client-DataCenter-path>" --scratch data --runs 3
-```
-
-Format Rust files with the official `cargo fmt --all`. CI checks the result with stable Rust.
-
-## Supported Client
-
-The emulator targets the final Gameforge EU PC build (`115.02` x64). Opcode mappings and protocol layouts are verified against this build.
-
-| | |
-| :--- | :--- |
-| Build | Gameforge EU `115.02` (final official PC release, 2022-06) |
-| Executable | `Client\Binaries\TERA.exe` (PE32+ x64, 24,069,176 bytes, packed on disk) |
-| `TERA.exe` SHA-256 | `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95` |
-| DataCenter | `Client\S1Game\S1Data\DataCenter_Final_EUR.dat` (64,141,378 bytes) |
-| `DataCenter_Final_EUR.dat` SHA-256 | `8d08c8e2a8db146fea9ef2732ab8a48646b3ac836e81359b211a888c1409174e` |
-
-The game client and its assets are not part of this repository.
-
-## Progress by System
+<details>
+<summary><b>Protocol and GM command coverage</b> (generated)</summary>
 
 <!-- PROGRESS:START -->
 _Generated by `cargo run -p tera-codegen -- progress`; do not edit by hand._
@@ -229,114 +151,71 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 
 <!-- PROGRESS:END -->
 
-## Current Status & Implemented Features
+</details>
 
-* **Transport & Cryptography (`tera-crypto`)**: SHA-0 (FIPS 180) key expansion, 4×128-byte handshake key derivation, and the Pike 3-register stream cipher verified against known-answer keystream vectors.
-* **Protocol (`tera-protocol`)**: GF `115.02` opcode map and typed packet codecs generated from `schemas/*.prot`.
-* **Game Server (`tera-server`)**: Encrypted login, lobby, world visits, combat with the skill damage engine, NPC simulation, quests, inventory, social systems and parties.
-* **DataCenter tooling (`tera-datacenter`)**: Reads the encrypted client DataCenter, extracts it losslessly and builds the runtime catalog.
-* **Gameplay tables (`tera-assets`)**: Curated TSV tables in `assets/game` for class stats, combat constants, HP/MP and experience.
-* **World tables**: Compact TSV tables in `assets/world` for NPC combat AI, perception, wandering, quest phases, placements and restored quest tasks, compiled into the server.
-* **Launcher (`tera-launcher`)**: GPUI desktop launcher with editable server settings, latency probes, server control, a server options page for the `TERA_*` switches, a GM command catalog with pinned macros (grouped by category; see [GM commands](assets/gm/README.md)), multiboxing and logs. It is built on the shared [`emu-launcher`](https://github.com/saitatter/emu-launcher) kit, pinned by tag.
-* **Portal (`tera-portal`)**: HTTP endpoint serving `/serverlist.xml` and `/health`.
-* **Profiler (`tera-profile`)**: Named scopes with a hierarchical report, enabled with `TERA_PROFILE_PATH`. [Profiling](docs/PROFILING.md)
+## Supported client
 
-## Architecture & Codebase
-
-```text
-tera-server-emulator/
-├── assets/
-│   ├── game/                 # Curated gameplay tables (TSV), embedded by tera-assets
-│   └── protocol/             # GF 115.02 opcode map
-├── crates/
-│   ├── assets/               # Typed access to assets/game
-│   ├── codegen/              # Protocol progress and gameplay table generation
-│   ├── crypto/               # SHA-0, key derivation, Pike stream cipher
-│   ├── database/             # SQLite persistence
-│   ├── datacenter/           # DataCenter reader, extraction, runtime catalog
-│   ├── launcher/             # GPUI launcher
-│   ├── portal/               # HTTP portal
-│   ├── profile/              # Named-scope profiler
-│   ├── protocol/             # Opcodes and schema-generated packet codecs
-│   └── server/               # Game server
-├── schemas/                  # Shared packet schemas
-└── docs/                     # SESSION_HANDOFF, STATUS, PROTOCOL, ARCHITECTURE
-```
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for design rules and module boundaries.
-
-## Automated Test Suite
-
-Run all unit and protocol tests headlessly (no game window required):
-
-```powershell
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
-```
-
-## Installing a release
-
-Alpha builds are on [GitHub Releases](https://github.com/saitatter/tera-server-emulator/releases); see [CHANGELOG.md](CHANGELOG.md) for what each contains.
-
-1. You need your own **TERA GF `115.02` (x64)** client; no game files are included.
-2. Run `tera-emulator-<version>-windows-x64-setup.exe` (per-user install, no administrator rights) or unpack `tera-emulator-<version>-windows-x64-portable.zip` anywhere writable.
-3. Start **TERA Emulator**, click the client badge and select `Client\Binaries\TERA.exe`.
-4. Start the local server. The first start builds the server's game data from your client's `DataCenter_Final_EUR.dat` into `data/game_data` (about 20 seconds).
-5. Press **PLAY TERA**.
-
-The launcher checks for a newer release at start and shows an update button. Updates replace the program files and keep `data/` (characters, settings, game data). Check a download against the release's `SHA256SUMS.txt` with `Get-FileHash`.
-
-## Running Locally
-
-### Prerequisites
-* Windows 10/11 (x64)
-* [Rust](https://rustup.rs/) 1.93 or later
-* Extracted **TERA GF `115.02` (x64)** client
-
-### 1. Build the game data and start the server
-The server loads a catalog generated from your client DataCenter (the launcher does this on its own when it starts the server):
-```powershell
-cargo run --release -p tera-datacenter -- build-catalog --input "<path-to-tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
-cargo run --release -p tera-server
-```
-*Listens on `127.0.0.1:7801` with built-in GF `115.02` opcodes.*
-
-### 2. Launch Unmodified `TERA.exe`
-From a desktop PowerShell window:
-```powershell
-cargo run --release -p tera-launcher -- --client "<path-to-tera>\Client\Binaries\TERA.exe"
-```
-
-### 3. Optional Portal HTTP Endpoint
-```powershell
-cargo run -p tera-portal
-```
-*Serves `/serverlist.xml` and `/health` on `http://127.0.0.1:8080`.*
-
-### Local gameplay configuration
-
-| Environment variable | Purpose |
+| | |
 | :--- | :--- |
-| `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
-| `TERA_GAME_DATA_PATH` | Directory containing an explicitly selected normalized catalog. Use this with original quest and combat definitions. |
-| `TERA_FALLBACK_USAGE_PATH` | Rust runtime fallback report path. Defaults to `data/fallback_usage.json` and refreshes every 30 seconds and at graceful shutdown. |
-| `TERA_TRACE_WORK_TRAVEL` | Set to `1` to log the interval between a work-object departure script and the topology load in the same response sequence. |
-| `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings, and teleport destinations. |
-| `TERA_GAMEPLAY_RULES_PATH` | JSON file with local XP thresholds, NPC behavior, loot, gathering, recipes, merchants, companions, upgrades, revive points, and navigation blockers. |
+| Build | Gameforge EU `115.02` (final official PC release, 2022-06) |
+| Executable | `Client\Binaries\TERA.exe` (PE32+ x64, 24,069,176 bytes, packed on disk) |
+| `TERA.exe` SHA-256 | `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95` |
+| DataCenter | `Client\S1Game\S1Data\DataCenter_Final_EUR.dat` (64,141,378 bytes) |
+| `DataCenter_Final_EUR.dat` SHA-256 | `8d08c8e2a8db146fea9ef2732ab8a48646b3ac836e81359b211a888c1409174e` |
 
-See [Local gameplay rules](docs/ARCHITECTURE.md#local-gameplay-rules) for the configuration fields and chat commands.
+## Building from source
+
+Windows 10/11 x64 and [Rust](https://rustup.rs/) 1.93 or later.
+
+```powershell
+cargo build --workspace --locked
+cargo test --workspace --locked
+
+# Game data from your client, then the server (127.0.0.1:7801)
+cargo run --release -p tera-datacenter -- build-catalog --input "<tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
+cargo run --release -p tera-server
+
+# The launcher, from a desktop PowerShell window
+cargo run --release -p tera-launcher -- --client "<tera>\Client\Binaries\TERA.exe"
+```
+
+The launcher can also start the server itself and builds the game data when it is missing. Server settings, environment variables, the gameplay rules file and every DataCenter tool command are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#server-environment-variables).
+
+<details>
+<summary><b>Workspace layout</b></summary>
+
+| Crate | Contents |
+| :--- | :--- |
+| `crates/crypto` | SHA-0 key expansion, handshake key derivation, the Pike stream cipher |
+| `crates/protocol` | GF `115.02` opcode map and packet codecs generated from `schemas/*.prot` |
+| `crates/server` | Game server: login, lobby, world, combat, NPCs, quests, items, social, parties |
+| `crates/database` | SQLite persistence |
+| `crates/datacenter` | DataCenter reader, extraction and runtime catalog (`tera-datacenter`) |
+| `crates/assets` | Curated gameplay tables from `assets/game` (class stats, combat constants, experience) |
+| `crates/launcher` | GPUI launcher, built on the shared [`emu-launcher`](https://github.com/saitatter/emu-launcher) kit |
+| `crates/portal` | Optional HTTP endpoint with `/serverlist.xml` and `/health` |
+| `crates/codegen`, `crates/profile` | Progress and table generation; the named-scope profiler |
+
+`assets/world` holds compact tables (NPC AI, perception, wandering, quest phases, placements, restored quest tasks) taken from public TERA datasheets, since the client DataCenter does not ship them. Design rules and module boundaries: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+</details>
 
 ## Documentation
 
-* [Session Handoff](docs/SESSION_HANDOFF.md): Latest findings, active setup, and next investigation target.
-* [Research & Status](docs/STATUS.md): Verified client SHA-256 hashes and per-component status.
-* [Protocol Reference](docs/PROTOCOL.md): `WM_COPYDATA` launcher IPC, Pike cipher, framing, and GF `115.02` opcodes.
-* [First Login and Client Panels](docs/CLIENT_UI.md): Tiaran's bark, NPC dialogs and markers, inventory, starting gear, achievements, calendar, and shop behavior.
-* [Architecture](docs/ARCHITECTURE.md): Solution layout and implementation rules.
-* [Roadmap](ROADMAP.md): Phased milestones from login to world gameplay.
-* [Agent Guidelines](AGENTS.md): Working instructions, evidence discipline, and commit conventions.
-* [Generalization plan](docs/GENERALIZATION.md): Data sources for current special cases, the dispatch refactor and the simulation cadence recommendation.
-* [Contributing](CONTRIBUTING.md): AGPL-3.0, data policy and Conventional Commits guidelines.
+| Document | Contents |
+| :--- | :--- |
+| [STATUS](docs/STATUS.md) | Verified client hashes and per-component status |
+| [ROADMAP](ROADMAP.md) | Milestones from login to world gameplay |
+| [PROTOCOL](docs/PROTOCOL.md) | Launcher IPC, cipher, framing and GF `115.02` packets |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | Workspace, design rules, configuration and tools |
+| [CLIENT_UI](docs/CLIENT_UI.md) | First login and client panels: dialogs, markers, inventory, achievements |
+| [OPCODE_REGISTRY](docs/OPCODE_REGISTRY.md) | Every opcode and unknown field |
+| [SESSION_HANDOFF](docs/SESSION_HANDOFF.md) | Latest findings and the next investigation |
+| [CHANGELOG](CHANGELOG.md) | Changes per release |
+
+## Contributing
+
+Contributions are welcome through pull requests; read [CONTRIBUTING.md](CONTRIBUTING.md) (Conventional Commits, tests, data policy) and use the issue forms for bugs and missing behaviour. Report security problems privately ([SECURITY.md](SECURITY.md)). [AGENTS.md](AGENTS.md) holds the working rules for coding agents.
 
 ## License
 

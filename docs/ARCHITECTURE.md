@@ -49,6 +49,36 @@ A full export also writes `image.dat`, the byte-exact unpacked image. This retai
 
 `extract --format xml` streams the same preorder rows and raw record words into `elements.xml`. Fixed XML tag names carry DataCenter names as text. Hexadecimal code units preserve invalid UTF-16 and characters outside XML 1.0. Full XML exports retain `image.dat` for catalog generation. Selective XML comparisons stream one record at a time.
 
+### DataCenter tool commands
+
+Omit `--input` to use `TERA_DATACENTER_PATH` or the default relative client path. Every output goes to a new directory; use one under the ignored `data/` directory. A full export includes the unpacked image and needs several gigabytes.
+
+```powershell
+# Runtime catalog in one step (what the launcher runs; image-only extraction, about 20 s)
+cargo run -p tera-datacenter --release --locked -- build-catalog --input "<client-DataCenter-path>" --output data/game_data
+cargo run -p tera-datacenter --release --locked -- check-catalog --catalog data/game_data
+
+# Inspection and raw extraction (add --format xml for XML; --sheet selects sheets)
+cargo run -p tera-datacenter --locked -- inspect --input "<client-DataCenter-path>"
+cargo run -p tera-datacenter --release --locked -- extract --input "<client-DataCenter-path>" --output data/extracted-115
+cargo run -p tera-datacenter --release --locked -- extract --input "<client-DataCenter-path>" --output data/extracted-115-skills --sheet SkillData
+
+# Catalog from a full export (--jobs 1 for a serial build, --reuse to copy a verified build)
+cargo run -p tera-datacenter --release --locked -- catalog --input data/extracted-115 --output data/catalog-115
+cargo run -p tera-datacenter --release --locked -- pack --input data/catalog-115 --output data/catalog-115-binary
+
+# Checks and comparisons
+cargo run -p tera-datacenter --release --locked -- validate --catalog data/catalog-115
+cargo run -p tera-datacenter --release --locked -- audit --input data/extracted-115 --catalog data/catalog-115 --output data/unresolved_references.json
+cargo run -p tera-datacenter --release --locked -- coverage --input data/extracted-115 --catalog data/catalog-115 --output data/coverage-115
+cargo run -p tera-datacenter --release --locked -- diff --old data/extracted-100 --new data/extracted-115 --sheet SkillData
+
+# Benchmark: extraction, catalog generation and loading, three runs (about 10 GB scratch)
+cargo run -p tera-datacenter --release --locked --example benchmark -- --input "<client-DataCenter-path>" --scratch data --runs 3
+```
+
+Point the server at another catalog with `TERA_GAME_DATA_PATH` (for example `data/catalog-115-binary`). `catalog --format binary` produces the packed format directly; `pack --reuse PREVIOUS_BINARY_DIRECTORY` reuses unchanged binary tables.
+
 ### Runtime catalog generation
 
 `tera-datacenter catalog` reads `image.dat` from a full extraction after checking its size and revision against `extraction_summary.json`. It writes deterministic `item_metadata.json`, `class_skills.json`, `player_skills.json`, `npc_skills.json` and `skills.tsv` into a new directory, then writes `catalog_manifest.json` with the format version, source revision and record counts. The item file includes category, level and cooldown maps. It includes the authored item level for entries with a cooldown and no equipment template.
@@ -181,6 +211,62 @@ The GF server loads [`config/world_content.json`](../config/world_content.json) 
 | `InstanceQuests` | A quest, its prerequisite, solo entrance and start territory, plus task-specific movement areas, encounter spawns, movies and exit destinations. The server restores eligible quests and phases at world entry. |
 | `NpcPerceptions` | An optional shape guard and the alert and view radii and angles, aggression flag, and leash. Imports apply a template profile when its matching placements agree. |
 
+### Server environment variables
+
+| Variable | Purpose |
+| :--- | :--- |
+| `TERA_PORT`, `TERA_STATUS_PORT` | Game port (default 7801) and status/GM bridge port (default 7802). The portal also reads `TERA_PORT` unless `TERA_GAME_PORT` is set. |
+| `TERA_LOG` | Log filter, default `info` (for example `info,combat=debug,npc=debug`). Managed server output goes to `data/rust_server.log`. |
+| `TERA_GAME_DATA_PATH` | Runtime catalog directory, default `data/game_data`. The server refuses a catalog in an outdated format. |
+| `TERA_DB_PATH` | SQLite database, default `data/tera.db`. |
+| `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
+| `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings and teleport destinations; replaces the tables and corrections. |
+| `TERA_GAMEPLAY_RULES_PATH` | JSON file with storefronts, gathering nodes, companions, quest actors and other local rules (below). |
+| `TERA_FALLBACK_USAGE_PATH` | Runtime fallback report, default `data/fallback_usage.json`, refreshed every 30 seconds and at shutdown. |
+| `TERA_PACKET_TRACE_PATH` | Writes a TSV trace of every packet for desktop investigations. |
+| `TERA_TRACE_WORK_TRAVEL` | `1` logs the interval between a work-object departure script and the topology load. |
+| `TERA_PROFILE_PATH` | Enables the named-scope profiler ([Profiling](PROFILING.md)). |
+| `TERA_SERVER_EXE`, `TERA_CLIENT_EXE` | Launcher overrides for the server executable and the client path. |
+
+### Gameplay rules file
+
+`TERA_GAMEPLAY_RULES_PATH` names a JSON file like this one; the values only illustrate the format, so configure positions, templates and items from your local catalog.
+
+```json
+{
+  "Storefronts": [{
+    "Name": "Local Supplies",
+    "ZoneId": 5,
+    "Position": [100.0, 200.0, 300.0],
+    "Radius": 250.0,
+    "Npc": {"HuntingZoneId": 9, "TemplateId": 90},
+    "Offers": [{"ItemId": 900001, "BuyPrice": 600, "SellPrice": 40}]
+  }],
+  "GatheringNodes": [{
+    "Id": 1,
+    "TemplateId": 91,
+    "Position": {"ZoneId": 5, "X": 150.0, "Y": 200.0, "Z": 300.0},
+    "Reward": {"ItemId": 900002, "Amount": 2},
+    "PrepareMs": 3000,
+    "RespawnMs": 30000
+  }],
+  "Companions": [{
+    "ItemId": 900003,
+    "Template": {"HuntingZoneId": 9, "TemplateId": 92}
+  }],
+  "QuestActors": [{
+    "Name": "Stepstone Guide",
+    "Template": {"HuntingZoneId": 9, "TemplateId": 93},
+    "Position": {"ZoneId": 5, "X": 170.0, "Y": 200.0, "Z": 300.0},
+    "Radius": 300.0,
+    "DialogueTextId": 0,
+    "Services": ["Banker", "SkillTrainer"]
+  }]
+}
+```
+
+An omitted or zero storefront price disables that direction; an `Npc` lets players open the storefront by talking to that actor. A gathering node's stable `Id` keys each character's cooldown. Using a configured companion item registers it; `!companion <item-id>` summons it, `!companion` lists registered items and `!companion 0` dismisses it, and an actor template may override `ShapeId`.
+
 ### World-content import
 
 `openingQuests` binds a zone to its fresh-character quest and optional intro movie. `workHeadings` binds a work-object template and exact catalog position to its wire heading. The importer adds a heading only after a unique positional match and discards conflicting orientations at the same location.
@@ -191,7 +277,7 @@ The Rust importer extends the checked-in defaults with compatible entries from a
 cargo run -p tera-datacenter --release --locked -- import-world-content --input "<local-datasheet-directory>" --catalog data/game_data --output data/world_content.generated.json --tables assets/world
 ```
 
-`--tables` writes the result as the compact tables in [`assets/world`](../assets/world/README.md): one table per section and a child table per list of objects, with the per-NPC perception, wandering and combat AI sections split into shared profiles and an NPC-to-profile map (645 KB instead of 10.9 MB of JSON). `world-tables --check` proves the tables rebuild the same document. The server applies `config/world_content.json`, then the tables compiled into `tera-datacenter`; a `data/world_content.local.json` file replaces the tables when present, and `TERA_WORLD_CONTENT_PATH` replaces both.
+`--tables` writes the result as the compact tables in [`assets/world`](../assets/world/README.md): one table per section and a child table per list of objects, with the per-NPC perception, wandering and combat AI sections split into shared profiles and an NPC-to-profile map (645 KB instead of 10.9 MB of JSON). `world-tables --check` proves the tables rebuild the same document. The server applies the tables compiled into `tera-datacenter` (or `data/world_content.local.json`, which replaces them when present), then `config/world_content.json`, so a hand-checked correction wins wherever both name the same key; `TERA_WORLD_CONTENT_PATH` replaces all of them.
 
 The importer atomically replaces the requested JSON file and prints counts and sorted IDs for incompatible work templates, remapped task windows and unsupported work effects. It also restores movie, teleport and item-use tasks that GF ships without a kind from `QuestData/*.quest`. The output is fully generated: put hand-checked corrections (phase windows, patrols, task stages) in `config/world_content.json`, never in the output, so a regeneration reproduces them. The generated camel-case overlay loads in the Rust server, including teleports, fixed item grants and weighted outcomes.
 

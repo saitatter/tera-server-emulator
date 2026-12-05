@@ -548,6 +548,10 @@ fn build_catalog(args: &[OsString]) -> io::Result<()> {
         }
     }
     let output = output.ok_or_else(|| invalid("Missing --output directory"))?;
+    // A fresh install has no `data/` folder yet.
+    if let Some(parent) = output.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
     let mut staging = output.clone().into_os_string();
     staging.push(".extracting");
     let staging = PathBuf::from(staging);

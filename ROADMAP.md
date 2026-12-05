@@ -12,7 +12,7 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 
 - [x] Compile the GF opcode registry and typed codecs from the shared schemas, verify against the C# encoders, port SHA-0 and Pike, and exercise encrypted arbiter login.
 - [x] Centralize Rust incoming route declarations in a compile-checked opcode, packet-type, and handler-group registry. Use official `rustfmt` and remove the custom spacing tool.
-- [x] Generate Rust request-route coverage against the C# baseline for the README, opcode registry, and GitHub Actions summary. [Progress by system](README.md#progress-by-system)
+- [x] Generate Rust request-route coverage against the C# baseline for the README, opcode registry, and GitHub Actions summary. [Protocol coverage](README.md#status)
 - [x] Replace the C# progress generator with `cargo run -p tera-codegen -- progress`. It reports per-system opcode coverage against all GF opcodes and unknown fields per implemented packet, and CI checks it with `--check`.
 - [x] Port the playtime, simple-tip, right-item list, event guide and flying-location requests to Rust. Remove the C# `Tera.Portal`, which the Rust portal replaces.
 - [x] Port the achievement list, skill learn list, quest sharing and the empty native store catalog. Register appearance, guide, village-info and projectile-hit requests as explicitly ignored.

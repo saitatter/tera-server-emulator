@@ -714,10 +714,11 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
     client.receive::<S_DIALOG>().await;
     client.send(contact.clone()).await;
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 6);
+    // Task 6 pays a reward, so its NPC already shows the turn-in marker.
+    assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
     client.receive::<S_DIALOG>().await;
     client.send(contact).await;
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 6);
-    assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
     let turn_in = client.receive::<S_DIALOG>().await;
     let reward = &turn_in.QuestRewards[0].Items[0];
     assert_eq!((reward.Id, reward.Amount), (501, 2));

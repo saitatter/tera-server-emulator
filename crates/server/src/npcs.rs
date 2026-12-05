@@ -540,6 +540,13 @@ impl NpcRegistry {
         self.drops.remove(&drop_id)
     }
 
+    /// Puts back a drop whose pickup failed (full bag, storage error), so it can still be
+    /// looted. A claimed drop is out of the registry while its grant runs, which keeps a
+    /// second looter from taking it at the same time.
+    pub fn restore_drop(&mut self, drop: LootDrop) {
+        self.drops.entry(drop.game_id).or_insert(drop);
+    }
+
     pub fn cleanup_solo(&mut self, char_id: i32) {
         self.initialized_spaces
             .retain(|space| !matches!(space, WorldSpace::Solo(_, owner) if *owner == char_id));
@@ -1135,6 +1142,7 @@ mod tests {
                 displayed: Default::default(),
                 companion: None,
                 displayed_companions: Default::default(),
+                pending_despawns: Vec::new(),
                 pending_quest_share: None,
                 visible_npcs: registry.npcs.keys().copied().collect(),
                 damage_guard: Default::default(),

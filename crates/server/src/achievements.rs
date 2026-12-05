@@ -16,7 +16,6 @@ use tera_protocol::{packets::*, wire::Packet};
 
 use crate::{
     inventory,
-    npcs::GOLD_ITEM_ID,
     persistence::{Database, with_database},
     world::Visit,
 };
@@ -256,32 +255,28 @@ pub async fn record(
                 {
                     continue;
                 }
-                if !store
-                    .accomplish_achievement(owner, achievement.id, now)
-                    .map_err(io::Error::other)?
-                {
-                    continue;
-                }
-                state.accomplished.insert(achievement.id);
-                accomplished.push((achievement.id, now));
-                for item in achievement
+                let items: Vec<_> = achievement
                     .reward_items
                     .iter()
                     .filter(|item| item.character_class.is_none_or(|only| only == class))
-                {
-                    rewarded |= store
-                        .grant_loot(owner, item.item_id, item.amount, GOLD_ITEM_ID)
-                        .map_err(io::Error::other)?
-                        .is_some();
-                }
-                if let Ok(money) = u32::try_from(achievement.money)
-                    && money > 0
-                {
-                    rewarded |= store
-                        .grant_loot(owner, GOLD_ITEM_ID, money, GOLD_ITEM_ID)
-                        .map_err(io::Error::other)?
-                        .is_some();
-                }
+                    .map(|item| (item.item_id, item.amount))
+                    .collect();
+                // Completion and rewards are stored together; what does not fit is mailed.
+                let Some(direct) = store
+                    .accomplish_achievement_with_rewards(
+                        owner,
+                        achievement.id,
+                        now,
+                        &items,
+                        u32::try_from(achievement.money).unwrap_or(0),
+                    )
+                    .map_err(io::Error::other)?
+                else {
+                    continue;
+                };
+                rewarded |= direct;
+                state.accomplished.insert(achievement.id);
+                accomplished.push((achievement.id, now));
             }
             if accomplished.len() == before {
                 break;

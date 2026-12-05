@@ -265,7 +265,7 @@ pub async fn dispatch(
             let owner = visit.character().Id;
             with_database(db, move |store| {
                 store
-                    .save_location(owner, SAFE_VILLAGE_XYZ, 0)
+                    .save_location(owner, SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ, 0)
                     .map_err(io::Error::other)
             })
             .await?;

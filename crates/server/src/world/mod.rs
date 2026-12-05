@@ -95,6 +95,7 @@ impl Drop for Visit {
             if self.entered
                 && let Err(e) = db.save_world_state(
                     self.state.character.Id,
+                    self.state.zone,
                     self.state.xyz,
                     self.state.heading,
                     hp,
@@ -256,6 +257,7 @@ impl Visit {
                 displayed: Default::default(),
                 companion: None,
                 displayed_companions: Default::default(),
+                pending_despawns: Vec::new(),
                 pending_quest_share: None,
                 visible_npcs: Default::default(),
                 damage_guard: self.damage_guard,

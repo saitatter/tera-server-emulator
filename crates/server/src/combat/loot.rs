@@ -22,14 +22,22 @@ pub(super) async fn handle_loot(
     };
     let amount = u32::try_from(drop.amount).unwrap_or(0);
     let item_id = drop.item_id;
-    let Some(balance) = with_database(db.clone(), move |store| {
+    let granted = with_database(db.clone(), move |store| {
         store
             .grant_loot(owner, item_id, amount, GOLD_ITEM_ID)
             .map_err(io::Error::other)
     })
-    .await?
-    else {
-        return Ok(Vec::new());
+    .await;
+    let balance = match granted {
+        Ok(Some(balance)) => balance,
+        Ok(None) => {
+            npcs.lock().restore_drop(drop);
+            return system_chat("Your inventory is full.");
+        }
+        Err(error) => {
+            npcs.lock().restore_drop(drop);
+            return Err(error);
+        }
     };
     let loot_pkt = S_LOOT_DROPITEM {
         DropId: drop.game_id,

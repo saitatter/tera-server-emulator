@@ -156,19 +156,23 @@ impl Store {
         self.selected_ids.remove(&id);
     }
 
-    pub fn save_location(&self, id: i32, xyz: [f32; 3], heading: i16) -> Result<()> {
-        self.connection
+    /// Stores where a character stands. The zone is always written with the coordinates,
+    /// so a teleport into another zone can never pair the old zone with new coordinates.
+    pub fn save_location(&self, id: i32, zone: i32, xyz: [f32; 3], heading: i16) -> Result<bool> {
+        Ok(self
+            .connection
             .prepare_cached(
-                "UPDATE characters SET x = ?2, y = ?3, z = ?4, heading = ?5,
-                                       last_logout_time = unixepoch() WHERE id = ?1",
+                "UPDATE characters SET zone_id = ?2, x = ?3, y = ?4, z = ?5, heading = ?6
+                 WHERE id = ?1",
             )?
-            .execute(params![id, xyz[0], xyz[1], xyz[2], heading])?;
-        Ok(())
+            .execute(params![id, zone, xyz[0], xyz[1], xyz[2], heading])?
+            == 1)
     }
 
     pub fn save_world_state(
         &self,
         id: i32,
+        zone: i32,
         xyz: [f32; 3],
         heading: i16,
         hp: i64,
@@ -176,10 +180,11 @@ impl Store {
     ) -> Result<()> {
         self.connection
             .prepare_cached(
-                "UPDATE characters SET x = ?2, y = ?3, z = ?4, heading = ?5, hp = ?6, mp = ?7,
-                                       last_logout_time = unixepoch() WHERE id = ?1",
+                "UPDATE characters SET zone_id = ?2, x = ?3, y = ?4, z = ?5, heading = ?6,
+                                       hp = ?7, mp = ?8, last_logout_time = unixepoch()
+                 WHERE id = ?1",
             )?
-            .execute(params![id, xyz[0], xyz[1], xyz[2], heading, hp, mp])?;
+            .execute(params![id, zone, xyz[0], xyz[1], xyz[2], heading, hp, mp])?;
         Ok(())
     }
 
@@ -297,10 +302,13 @@ mod tests {
         assert!(db.select("one", first.Id).unwrap().is_none());
         assert!(!db.delete("one", first.Id).unwrap());
         let location = [123.0, -220.0, 0.0];
-        db.save_location(first.Id, location, 75).unwrap();
+        assert!(db.save_location(first.Id, 13, location, 75).unwrap());
         db.release(first.Id);
         let selected = db.select("one", first.Id).unwrap().unwrap();
-        assert_eq!((selected.xyz, selected.heading), (location, 75));
+        assert_eq!(
+            (selected.zone, selected.xyz, selected.heading),
+            (13, location, 75)
+        );
         db.release(first.Id);
         assert!(db.delete("one", first.Id).unwrap());
         assert!(db.can_create("one").unwrap());

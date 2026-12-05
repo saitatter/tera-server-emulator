@@ -11,6 +11,12 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
         .lock()
         .create_parcel(1, "GM", "Welcome", "Starter gift", 500, 777, 2)
         .unwrap();
+    // Start outside the village zone so the village teleport changes zones.
+    assert!(
+        db.lock()
+            .save_location(1, 13, [100.0, 200.0, 300.0], 0)
+            .unwrap()
+    );
 
     let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -97,6 +103,14 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     assert_eq!(store.active_crests(1).unwrap(), [25002, 25003]);
     assert!(store.list_parcels(1).unwrap().is_empty());
     assert_eq!(store.money(1).unwrap(), 100_500);
+    // The village teleport stored the village zone with its coordinates.
+    let zone: i32 = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT zone_id FROM characters WHERE id=1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(zone, 5);
 }
 
 #[tokio::test]

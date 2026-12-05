@@ -135,19 +135,6 @@ impl Store {
     }
 
     /// Saves the zone and position a teleport moved the character to.
-    pub fn gm_save_position(
-        &self,
-        owner: i32,
-        zone: i32,
-        xyz: [f32; 3],
-        heading: i16,
-    ) -> Result<bool> {
-        Ok(self.connection.execute(
-            "UPDATE characters SET zone_id=?2,x=?3,y=?4,z=?5,heading=?6 WHERE id=?1",
-            params![owner, zone, xyz[0], xyz[1], xyz[2], heading],
-        )? == 1)
-    }
-
     pub fn gm_forget_skill(&self, owner: i32, skill_id: u64) -> Result<bool> {
         Ok(self.connection.execute(
             "DELETE FROM character_learned_skills WHERE character_id=?1 AND skill_id=?2",

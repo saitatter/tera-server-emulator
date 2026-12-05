@@ -108,6 +108,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
 
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
+    let store = db.clone();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
 
@@ -191,12 +192,38 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     client.send(cast).await;
     client.expect(opcode::S_CANNOT_START_SKILL).await;
 
+    // With a full bag the pickup fails and the drop stays on the ground.
+    let stock: Vec<_> = (0..Container::Inventory.capacity())
+        .map(|slot| (100 + slot, 1))
+        .collect();
+    store.lock().exchange(1, &stock, 0).unwrap().unwrap();
+    let loot = C_TRY_LOOT_DROPITEM {
+        GameId: drop_pkt.GameId,
+    };
+    client.send(loot.clone()).await;
+    assert!(
+        client
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("inventory is full")
+    );
+    // Free the bag again; the same drop can now be picked up.
+    store
+        .lock()
+        .exchange(
+            1,
+            &stock
+                .iter()
+                .map(|&(item, _)| (item, -1))
+                .collect::<Vec<_>>(),
+            0,
+        )
+        .unwrap()
+        .unwrap();
+
     // Pick up the loot drop.
-    client
-        .send(C_TRY_LOOT_DROPITEM {
-            GameId: drop_pkt.GameId,
-        })
-        .await;
+    client.send(loot).await;
     let looted = client.receive::<S_LOOT_DROPITEM>().await;
     assert_eq!((looted.DropId, looted.Success), (drop_pkt.GameId, true));
     let drop_gone = client.receive::<S_DESPAWN_DROPITEM>().await;

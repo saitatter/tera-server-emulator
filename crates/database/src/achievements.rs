@@ -3,9 +3,12 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Result, params};
+use rusqlite::{Result, TransactionBehavior, params};
 
-use crate::{ContactList, Store};
+use crate::{
+    ContactList, Store,
+    services::{add_item, change_balance},
+};
 
 impl Store {
     /// Event counters by condition template and parameter (0 when the template has none, or
@@ -101,6 +104,72 @@ impl Store {
              VALUES(?1,?2,?3)",
             params![owner, achievement, time],
         )? == 1)
+    }
+
+    /// Records an accomplished achievement together with its rewards, in one transaction.
+    /// Items that do not fit the bag, and money past the purse limit, go out as a parcel so
+    /// nothing is lost. `None` when the achievement was already accomplished; otherwise
+    /// whether anything reached the bag or purse directly.
+    pub fn accomplish_achievement_with_rewards(
+        &mut self,
+        owner: i32,
+        achievement: i32,
+        time: i64,
+        items: &[(u32, u32)],
+        money: u32,
+    ) -> Result<Option<bool>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "INSERT OR IGNORE INTO character_achievements(character_id,achievement_id,completion_time)
+             VALUES(?1,?2,?3)",
+            params![owner, achievement, time],
+        )? != 1
+        {
+            return Ok(None);
+        }
+        let mut direct = false;
+        let mut mailed_money = 0i64;
+        if money > 0 {
+            if change_balance(&tx, owner, i64::from(money))?.is_some() {
+                direct = true;
+            } else {
+                mailed_money = i64::from(money);
+            }
+        }
+        let mut mailed = Vec::new();
+        for &(item, amount) in items {
+            if amount == 0 {
+                continue;
+            }
+            if add_item(&tx, owner, item, amount)? {
+                direct = true;
+            } else {
+                mailed.push((item, amount));
+            }
+        }
+        // One parcel per item; the first also carries money that did not fit.
+        if mailed.is_empty() && mailed_money > 0 {
+            mailed.push((0, 0));
+        }
+        for (index, (item, amount)) in mailed.into_iter().enumerate() {
+            tx.execute(
+                "INSERT INTO character_parcels
+                 (character_id,sender,title,body,money,item_id,item_amount,status,claimed,created_at)
+                 VALUES (?1,'Achievements','Achievement reward',?2,?3,?4,?5,0,0,?6)",
+                params![
+                    owner,
+                    format!("Reward for achievement #{achievement}; your inventory was full."),
+                    if index == 0 { mailed_money } else { 0 },
+                    i64::from(item),
+                    i64::from(amount),
+                    time
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(Some(direct))
     }
 }
 

@@ -281,7 +281,7 @@ async fn run(
             };
             let heading = visit.heading();
             with_database(ctx.db.clone(), move |db| {
-                db.gm_save_position(owner, zone, xyz, heading)
+                db.save_location(owner, zone, xyz, heading)
                     .map_err(io::Error::other)
             })
             .await?;

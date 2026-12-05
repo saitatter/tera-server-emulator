@@ -157,7 +157,7 @@ async fn main() {
     let mut n = 0;
     measure("sqlite_location", 1000, || {
         n += 1;
-        db.save_location(id, [n as f32, 2.0, 3.0], 4).unwrap();
+        db.save_location(id, 1, [n as f32, 2.0, 3.0], 4).unwrap();
     });
     for clients in [1, 16, 64, 256] {
         network(clients, 500).await;

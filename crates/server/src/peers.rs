@@ -7,7 +7,25 @@ use tera_protocol::{
     wire::Packet,
 };
 
-use crate::online::Online;
+use crate::online::{Online, Player};
+
+/// Retries the viewer's pending despawns; true when none are left.
+fn flush_despawns(viewer: &mut Player) -> bool {
+    while let Some(frame) = viewer.pending_despawns.first() {
+        if viewer.mailbox.try_send(frame.clone()).is_err() {
+            return false;
+        }
+        viewer.pending_despawns.remove(0);
+    }
+    true
+}
+
+/// Sends a despawn, keeping it for a retry when the viewer's mailbox is full.
+fn send_despawn(viewer: &mut Player, frame: Vec<u8>) {
+    if !flush_despawns(viewer) || viewer.mailbox.try_send(frame.clone()).is_err() {
+        viewer.pending_despawns.push(frame);
+    }
+}
 
 impl Online {
     pub fn equipment(&mut self, actor: i32, change: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
@@ -45,6 +63,9 @@ impl Online {
     }
 
     pub fn reconcile(&mut self, player: i32, rebuild_receiver: bool) -> io::Result<()> {
+        if let Some(viewer) = self.players.get_mut(&player) {
+            flush_despawns(viewer);
+        }
         let Some(viewer) = self.players.get(&player) else {
             return Ok(());
         };
@@ -103,9 +124,7 @@ impl Online {
                 GameId: id,
                 ..Default::default()
             };
-            if viewer.mailbox.try_send(packet.encode()?).is_err() {
-                return Ok(());
-            }
+            send_despawn(viewer, packet.encode()?);
             viewer.displayed_companions.remove(&owner);
         }
         if viewer.displayed.contains(&owner)
@@ -126,7 +145,7 @@ impl Online {
         (packet.X, packet.Y, packet.Z) = (source.x, source.y, source.z);
         packet.Heading = source.heading;
         let viewer = self.players.get_mut(&viewer).unwrap();
-        if viewer.mailbox.try_send(packet.encode()?).is_ok() {
+        if flush_despawns(viewer) && viewer.mailbox.try_send(packet.encode()?).is_ok() {
             viewer.displayed.insert(actor);
         }
         Ok(())
@@ -139,9 +158,8 @@ impl Online {
                 GameId: crate::online::game_id(actor),
                 ..Default::default()
             };
-            if viewer.mailbox.try_send(packet.encode()?).is_ok() {
-                viewer.displayed.remove(&actor);
-            }
+            send_despawn(viewer, packet.encode()?);
+            viewer.displayed.remove(&actor);
         }
         Ok(())
     }
@@ -164,7 +182,7 @@ impl Online {
                     ..Default::default()
                 };
                 if let Ok(frame) = packet.encode() {
-                    let _ = viewer.mailbox.try_send(frame);
+                    send_despawn(viewer, frame);
                 }
             }
         }
@@ -186,5 +204,71 @@ impl Online {
             let _ = peer.mailbox.try_send(frame.clone());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use tera_protocol::packets::S_SPAWN_USER;
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    fn player(id: i32, mailbox: mpsc::Sender<Vec<u8>>) -> Player {
+        let (work_mailbox, _) = mpsc::channel(1);
+        Player {
+            id,
+            name: String::new(),
+            zone: 5,
+            level: 1,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            class: 0,
+            race: 0,
+            gender: 0,
+            hp: 100,
+            mp: 100,
+            max_hp: 100,
+            max_mp: 100,
+            mana: Default::default(),
+            incoming_stats: Default::default(),
+            abnormalities: Default::default(),
+            mailbox,
+            work_mailbox,
+            avatar: Arc::new(S_SPAWN_USER::default()),
+            heading: 0,
+            displayed: Default::default(),
+            companion: None,
+            displayed_companions: Default::default(),
+            pending_despawns: Vec::new(),
+            pending_quest_share: None,
+            visible_npcs: Default::default(),
+            damage_guard: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_despawn_that_meets_a_full_mailbox_is_retried() {
+        let (viewer_mailbox, mut viewer_inbox) = mpsc::channel(1);
+        let (actor_mailbox, _actor_inbox) = mpsc::channel(8);
+        let mut online = Online::default();
+        online.players.insert(1, player(1, viewer_mailbox));
+        online.players.insert(2, player(2, actor_mailbox));
+        online.reconcile(1, false).unwrap();
+        assert!(online.players[&1].displayed.contains(&2));
+        // The spawn fills the viewer's one-frame mailbox, so the despawn has to wait.
+        online.remove(2);
+        assert_eq!(online.players[&1].pending_despawns.len(), 1);
+        viewer_inbox.try_recv().unwrap();
+        online.reconcile(1, false).unwrap();
+        assert!(online.players[&1].pending_despawns.is_empty());
+        let frame = viewer_inbox.try_recv().unwrap();
+        assert_eq!(
+            u16::from_le_bytes([frame[2], frame[3]]),
+            tera_protocol::opcode::S_DESPAWN_USER
+        );
     }
 }

@@ -57,8 +57,10 @@ Until the server emulator implementation is complete:
 
 ## Known gaps
 
-- `C_CHECK_VERSION` and `C_LOGIN_ARBITER` live decryption with the verified Pike cipher is queued for the next live test.
-- `DataCenter_Final_EUR.dat` reader is not implemented yet.
-- Character persistence (SQLite) and world entry (`S_LOGIN`, `S_LOAD_TOPO`, `S_SPAWN_ME`) are not implemented yet.
+See `docs/STATUS.md` and `ROADMAP.md` for the current state. Structural gaps worth knowing before you start:
+
+- The server loads a prebuilt runtime catalog (`data/game_data`, made with `tera-datacenter extract` and `catalog` from the client DataCenter); it does not read `DataCenter_Final_EUR.dat` itself.
+- Many quest task kinds the GF client data strips (condition, branch, escort, dungeon events) are not modelled yet.
+- Peer replication, parties and the LAN flow have headless tests but little multi-client desktop verification.
 
 Update status/protocol/roadmap when milestones are actually verified. Gameplay requires observed character/map control and persistent state, not a splash screen or server list.

@@ -562,6 +562,40 @@ mod tests {
     }
 
     #[test]
+    fn achievement_rewards_are_stored_with_completion_and_mailed_when_the_bag_is_full() {
+        let mut db = store();
+        let stock: Vec<_> = (0..Container::Inventory.capacity())
+            .map(|slot| (100 + slot, 1))
+            .collect();
+        db.exchange(1, &stock, 0).unwrap().unwrap();
+        let money = db.money(1).unwrap();
+        // The money fits the purse; both items go to parcels instead of being lost.
+        assert_eq!(
+            db.accomplish_achievement_with_rewards(1, 19, 100, &[(99, 2), (98, 1)], 40)
+                .unwrap(),
+            Some(true)
+        );
+        assert_eq!(db.money(1).unwrap(), money + 40);
+        let mut parcels: Vec<_> = db
+            .list_parcels(1)
+            .unwrap()
+            .into_iter()
+            .map(|parcel| (parcel.item_id, parcel.item_amount, parcel.money))
+            .collect();
+        parcels.sort_unstable();
+        assert_eq!(parcels, [(98, 1, 0), (99, 2, 0)]);
+        // A second evaluation neither completes it again nor pays twice.
+        assert_eq!(
+            db.accomplish_achievement_with_rewards(1, 19, 200, &[(99, 2)], 40)
+                .unwrap(),
+            None
+        );
+        assert_eq!(db.money(1).unwrap(), money + 40);
+        assert_eq!(db.list_parcels(1).unwrap().len(), 2);
+        assert_eq!(db.accomplished_achievements(1).unwrap(), [(19, 100)]);
+    }
+
+    #[test]
     fn parcel_claim_rolls_back_until_space_is_available_and_pays_once() {
         let mut db = store();
         let stock: Vec<_> = (0..Container::Inventory.capacity())

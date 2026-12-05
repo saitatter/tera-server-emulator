@@ -33,6 +33,9 @@ pub struct Player {
     pub displayed: BTreeSet<i32>,
     pub companion: Option<S_SPAWN_NPC>,
     pub displayed_companions: BTreeMap<i32, u64>,
+    /// Despawns that did not fit this player's full mailbox. They are retried before any
+    /// other peer frame, so a departed avatar or companion never lingers on screen.
+    pub pending_despawns: Vec<Vec<u8>>,
     pub visible_npcs: HashSet<u64>,
     /// Quest another player in the same space offered to share.
     pub pending_quest_share: Option<i32>,

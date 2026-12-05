@@ -51,7 +51,10 @@ async fn main() -> std::io::Result<()> {
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(2800),
+        // The game server reads `TERA_PORT`; the portal accepts the same variable so one
+        // setting moves both. `TERA_GAME_PORT` stays for a portal fronting another host.
         port: env::var("TERA_GAME_PORT")
+            .or_else(|_| env::var("TERA_PORT"))
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(7801),

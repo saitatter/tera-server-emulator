@@ -379,8 +379,12 @@ pub async fn initial_progress(
                 achievement.active
                     && !state.accomplished.contains(&achievement.id)
                     && achievement.conditions.iter().any(|condition| {
-                        counter_key(condition)
-                            .is_some_and(|(template, param)| state.event(template, param) > 0)
+                        // A started counter, or a met check of a multi-condition achievement
+                        // (one of the two achievements another one needs).
+                        counter_key(condition).map_or_else(
+                            || achievement.conditions.len() > 1 && state.satisfies(condition),
+                            |(template, param)| state.event(template, param) > 0,
+                        )
                     })
             })
             .take(MAX_PROGRESS_ENTRIES)

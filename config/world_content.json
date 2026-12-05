@@ -22,7 +22,7 @@
     { "npc": { "huntingZoneId": 827, "templateId": 242 }, "shapeId": 530011, "appear": { "questId": 59904, "taskId": 2 }, "hide": { "questId": 59904, "taskId": 3 } },
     { "npc": { "huntingZoneId": 827, "templateId": 233 }, "shapeId": 531037, "hide": { "questId": 59905, "taskId": 2 }, "hideAfterTask": true },
     { "npc": { "huntingZoneId": 827, "templateId": 236 }, "shapeId": 531037, "appear": { "questId": 59905 } },
-    { "npc": { "huntingZoneId": 828, "templateId": 101 }, "shapeId": 531110, "appear": { "questId": 59906, "taskId": 1 }, "hide": { "questId": 59906, "taskId": 2 }, "hideAfterTask": true },
+    { "npc": { "huntingZoneId": 828, "templateId": 101 }, "shapeId": 531110, "appear": { "questId": 59906, "taskId": 1 }, "hide": { "questId": 59906, "taskId": 2 }, "hideAfterTask": true, "appearAfterTask": true },
     { "npc": { "huntingZoneId": 828, "templateId": 5006 }, "shapeId": 301750, "appear": { "questId": 59906, "taskId": 3 }, "hide": { "questId": 59906, "taskId": 4 } },
     { "npc": { "huntingZoneId": 828, "templateId": 5011 }, "shapeId": 300740, "appear": { "questId": 59906, "taskId": 3 }, "hide": { "questId": 59906, "taskId": 4 } },
     { "npc": { "huntingZoneId": 828, "templateId": 5000 }, "shapeId": 300722, "appear": { "questId": 59906, "taskId": 5 }, "hide": { "questId": 59906, "taskId": 6 } },
@@ -86,6 +86,22 @@
         {"taskId": 5, "encounterSpawns": [
           {"npc": {"huntingZoneId": 828, "templateId": 5000}, "position": {"zoneId": 9828, "x": 18379.777, "y": 10776.776, "z": -3317.145}, "heading": -15292, "delayMs": 1000, "boss": true}
         ]}
+      ]
+    }
+  ],
+  "npcPatrols": [
+    {
+      "npc": {"huntingZoneId": 599, "templateId": 118},
+      "zoneId": 5,
+      "points": [
+        [17729.3418, 2563.8809, -4391.1846],
+        [17675.5859, 2428.3867, -4399.8096],
+        [17514.5996, 2387.8315, -4415.5791],
+        [17531.377, 2306.0745, -4420.8169],
+        [17650.8359, 2455.8271, -4399.5747],
+        [17773.1543, 2528.0581, -4391.0391],
+        [17873.5078, 2665.6282, -4387.1729],
+        [17731.0723, 2562.1226, -4391.1343]
       ]
     }
   ],

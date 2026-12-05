@@ -577,14 +577,24 @@ fn import_phases(
                 continue;
             }
             let inclusive = appear.0 > 0 && appear == hide;
+            // An NPC the hide task itself targets (Glennock's sapling, 901's 63:1311) must stay
+            // through that task: hiding at its start would block the quest. It hides after it.
+            let mut hide_after = false;
             if shape <= 0
                 || !npc(key).is_some_and(|npc| {
-                    catalog
+                    let accepted = catalog
                         .combat
                         .npc(npc)
                         .is_some_and(|template| template.shape_id == shape as u32)
-                        && phase_matches(catalog, npc, appear, true, inclusive)
-                        && phase_matches(catalog, npc, hide, false, inclusive)
+                        && phase_matches(catalog, npc, appear, true, inclusive);
+                    if !accepted {
+                        return false;
+                    }
+                    if phase_matches(catalog, npc, hide, false, inclusive) {
+                        return true;
+                    }
+                    hide_after = phase_matches(catalog, npc, hide, false, true);
+                    hide_after
                 })
             {
                 report.skipped_npc_phases += 1;
@@ -601,7 +611,7 @@ fn import_phases(
             // and Tiaran's Root is the objective of 59901 task 2; 599:196 (2..3) and 599:197
             // (8..9) likewise mark the work objects of 59902 tasks 3 and 9.
             let marker = row.attribute("race") == Some("marker") && hide.1 > 0;
-            if inclusive || marker {
+            if inclusive || marker || hide_after {
                 phase["hideAfterTask"] = json!(true);
             }
             if marker && !inclusive && appear.1 > 0 {

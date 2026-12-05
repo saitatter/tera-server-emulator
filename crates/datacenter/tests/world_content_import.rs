@@ -331,3 +331,73 @@ fn imports_movie_teleport_and_item_use_tasks_that_gf_ships_empty() {
         [9, 10, 6, 0, 1]
     );
 }
+
+#[test]
+fn an_npc_the_hide_task_targets_hides_after_that_task() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let catalog = temp.path().join("catalog");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&catalog).unwrap();
+    for (name, content) in [
+        ("teleports.json", "[]"),
+        ("abnormalities.json", "[]"),
+        ("npc_skills.json", "[]"),
+        ("work_objects.json", "[]"),
+        (
+            "npcs.tsv",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
+             90\t1\t41\t1\t100\t1\t1\tSapling\n\
+             90\t2\t42\t1\t100\t1\t1\tLater\n",
+        ),
+    ] {
+        write(&catalog, name, content);
+    }
+    // Task 2 talks to NPC 1, the NPC the historical row hides at task 2. NPC 2 is the target of
+    // task 3, after its hide task, so its row stays rejected.
+    write(
+        &catalog,
+        "quests.json",
+        r#"[{"QuestId":900,"IsMission":false,"Tasks":[
+            {"Id":1,"NextId":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":90,"TemplateId":3}],"RequiredCount":1}]},
+            {"Id":2,"NextId":3,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":90,"TemplateId":1}],"RequiredCount":1}]},
+            {"Id":3,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":90,"TemplateId":2}],"RequiredCount":1}]}
+        ]}]"#,
+    );
+    write(&source, "TeleportData.xml", "<TeleportData />");
+    write(&source, "WorkObjectData.xml", "<WorkObjectData />");
+    write(
+        &source,
+        "NpcData_90.xml",
+        r#"<NpcData>
+        <Template id="1" shapeId="41" hideQuestId="900" hideQuestTaskId="2"/>
+        <Template id="2" shapeId="42" hideQuestId="900" hideQuestTaskId="2"/>
+    </NpcData>"#,
+    );
+    let output = temp.path().join("world.json");
+    let result = Command::new(env!("CARGO_BIN_EXE_tera-datacenter"))
+        .args(["import-world-content", "--input"])
+        .arg(&source)
+        .arg("--catalog")
+        .arg(&catalog)
+        .arg("--output")
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let world: Value = serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
+    let phases: Vec<&Value> = world["npcPhases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|phase| phase["npc"]["huntingZoneId"] == 90)
+        .collect();
+    assert_eq!(phases.len(), 1, "{phases:?}");
+    assert_eq!(phases[0]["npc"]["templateId"], 1);
+    assert_eq!(phases[0]["hide"]["taskId"], 2);
+    assert_eq!(phases[0]["hideAfterTask"], true);
+}

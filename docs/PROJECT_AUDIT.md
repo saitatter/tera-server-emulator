@@ -56,6 +56,7 @@ Repository policy allows curated, compact gameplay tables taken from publicly av
 
 ## 4. Robustness and observability (medium value)
 
+- **Done 2026-12-05:** `tracing` with `TERA_LOG` and `parking_lot` mutexes in the server. `tempfile` stays a normal dependency: the fallback and timing reports write through it.
 - **Logging**: the server prints with 17 `eprintln!` calls and has no levels or targets. Adopting `tracing` with an env filter (`TERA_LOG=combat=debug`) keeps the combat and NPC diagnostics but lets them be turned off.
 - **Panics**: 172 `unwrap()` calls outside tests in the server, 53 of them `lock().unwrap()` on `std::sync::Mutex`. A poisoned lock takes the whole server down. Switch the shared state to `parking_lot::Mutex` (no poisoning) and review the remaining unwraps on network input paths.
 - **Hard-coded content IDs** remain in server code (`HEALTH_POTION_ID`, `MANA_POTION_ID`, the safe village position, `GOLD_ITEM_ID`). `docs/GENERALIZATION.md` already plans to move them to catalog data or `assets/game/combat/constants.tsv`.
@@ -77,7 +78,7 @@ Repository policy allows curated, compact gameplay tables taken from publicly av
 
 `data/` holds 62 GB in 194 entries, 112 of them backups, probes and smoke runs. The largest are `client-dump` (15.4 GB, keep), `p0-final-*` (10.1 GB), two full DataCenter extractions of 9.2 GB each (`extracted-115` and `extract-v3-release-*`), `skilldata-sheet` (5.6 GB) and twelve `game_data.*` catalog backups (0.2 GB each). Keeping one extraction, the current catalog plus one backup, and deleting the probe directories would free about 35 GB. Nothing in `data/` is tracked.
 
-`crates/style` is an empty directory left from an earlier layout.
+Done 2026-12-05: 177 probe, smoke, repeat, backup and duplicate-extraction entries were deleted (62 GB to 26 GB), keeping `client-dump`, `extracted-115`, `game_data` plus one backup, the database, configs and research folders. The empty `crates/style` was removed.
 
 ## 8. Protocol and features (tracked elsewhere)
 

@@ -30,7 +30,6 @@ pub(super) async fn status(State(state): State<HttpState>) -> Json<Status> {
     let players: Vec<_> = state
         .players
         .lock()
-        .unwrap()
         .players
         .values()
         .map(|player| PlayerStatus {

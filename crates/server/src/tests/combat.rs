@@ -96,7 +96,7 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
         )
         .unwrap();
     for id in [9002, 9003, 9004] {
-        db.lock().unwrap().set_crest(1, id, true).unwrap();
+        db.lock().set_crest(1, id, true).unwrap();
     }
     for (name, data) in [
         (
@@ -186,7 +186,6 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
 
     // Seed an active kill quest (3001) requiring 1 kill of NPC 9:501.
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             QuestStart {
@@ -568,7 +567,6 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     let path = temp.path().join("test.db");
     let db = test_store(&path);
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             QuestStart {
@@ -705,7 +703,6 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     let db = empty_inventory_fixture(&path);
     let parcel_id = db
         .lock()
-        .unwrap()
         .create_parcel(1, "GM", "Welcome", "Starter gift", 500, 777, 2)
         .unwrap();
 
@@ -957,7 +954,6 @@ async fn world_content_phases_filter_npcs_and_quest_collections_spawn_sticky_gra
     let db = test_store(&path);
     // Character 1 is on quest 59902 step 6 (Gather Sticky Grass #402).
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             QuestStart {
@@ -1048,7 +1044,7 @@ async fn verify_needle_and_thread(native_contract: bool) {
     let path = temp.path().join("test.db");
     let db = test_store(&path);
     {
-        let mut store = db.lock().unwrap();
+        let mut store = db.lock();
         store
             .accept_quest(
                 1,
@@ -1224,7 +1220,6 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     let path = temp.path().join("test.db");
     let db = test_store(&path);
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             QuestStart {

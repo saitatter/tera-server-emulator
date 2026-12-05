@@ -655,7 +655,6 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             tera_database::QuestStart {
@@ -800,7 +799,6 @@ async fn counted_gather_requires_two_collections_before_delivery() {
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             tera_database::QuestStart {
@@ -885,7 +883,6 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             tera_database::QuestStart {
@@ -993,7 +990,6 @@ async fn moving_cancels_work_object_preparation() {
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             tera_database::QuestStart {
@@ -1114,7 +1110,6 @@ async fn quest_collections_stay_in_the_world_and_only_the_gathered_node_leaves()
     drop(client);
 
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             tera_database::QuestStart {

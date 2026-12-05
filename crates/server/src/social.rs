@@ -237,7 +237,7 @@ pub fn chat(
 
     match request.Channel {
         1 | 32 => {
-            let parties = parties.lock().unwrap();
+            let parties = parties.lock();
             let members = parties.members(owner.Id);
             if members.is_empty() {
                 return system_chat("You are not in a party.");
@@ -247,7 +247,7 @@ pub fn chat(
             }
         }
         channel => {
-            let registry = players.lock().unwrap();
+            let registry = players.lock();
             let Some(sender) = registry.players.get(&owner.Id) else {
                 return Ok(Vec::new());
             };

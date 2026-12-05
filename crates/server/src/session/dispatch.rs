@@ -76,7 +76,7 @@ pub(super) struct Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if let Some(visit) = &self.visit {
-            self.npcs.lock().unwrap().cleanup_solo(visit.character().Id);
+            self.npcs.lock().cleanup_solo(visit.character().Id);
         }
     }
 }

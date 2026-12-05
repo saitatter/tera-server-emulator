@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use parking_lot::Mutex;
 
 use std::{
     io::{self, BufWriter, Write},
     path::Path,
-    sync::Mutex,
     time::Instant,
 };
 
@@ -33,7 +33,7 @@ impl Trace {
     }
 
     pub fn record(&self, sample: Sample) {
-        let mut state = self.samples.lock().unwrap();
+        let mut state = self.samples.lock();
         if state.0.len() < CAPACITY {
             state.0.push(sample);
         } else {
@@ -42,7 +42,7 @@ impl Trace {
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        let (samples, dropped) = &*self.samples.lock().unwrap();
+        let (samples, dropped) = &*self.samples.lock();
         let directory = path
             .parent()
             .filter(|dir| !dir.as_os_str().is_empty())

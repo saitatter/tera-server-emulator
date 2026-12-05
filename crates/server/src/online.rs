@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use parking_lot::Mutex;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 use tera_protocol::packets::{S_SPAWN_NPC, S_SPAWN_USER};
 use tokio::sync::mpsc;
@@ -109,7 +110,6 @@ pub type Players = Arc<Mutex<Online>>;
 pub fn find_player(players: &Players, name: &str) -> Option<Player> {
     players
         .lock()
-        .unwrap()
         .players
         .values()
         .find(|player| player.name.eq_ignore_ascii_case(name))

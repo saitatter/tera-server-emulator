@@ -702,7 +702,7 @@ fn apply_outcome(
     }
     let origin = [position.x, position.y, position.z];
     let space = visit.world_space();
-    let mut registry = npcs.lock().unwrap();
+    let mut registry = npcs.lock();
     let roll = getrandom::u32().map_or_else(
         |_| registry.unit_roll(),
         |bits| (bits >> 8) as f32 / 16_777_216.0,

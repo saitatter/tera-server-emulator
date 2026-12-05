@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use parking_lot::Mutex;
 
-use std::{
-    path::Path,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use tera_database::Store;
 use tera_protocol::{packets::*, wire::Packet};
@@ -159,7 +156,6 @@ fn test_store(path: &Path) -> persistence::Database {
     let db = Arc::new(Mutex::new(Store::open(path).unwrap()));
     for (account, name) in [("first", "Alice"), ("second", "Boris")] {
         db.lock()
-            .unwrap()
             .create(
                 account,
                 &C_CREATE_USER {
@@ -207,7 +203,7 @@ async fn host_test_world_observed(
 ) {
     let opcodes = Arc::new(OpcodeMap::load(None).unwrap());
     let players = online::Players::default();
-    players.lock().unwrap().solo_zones.extend(solo_zone);
+    players.lock().solo_zones.extend(solo_zone);
     let parties = party::Parties::default();
     let world_npcs = npcs::WorldNpcs::default();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -222,10 +218,7 @@ async fn host_test_world_observed(
             let mut interval = tokio::time::interval(Duration::from_millis(80));
             loop {
                 interval.tick().await;
-                sim_npcs
-                    .lock()
-                    .unwrap()
-                    .tick(&sim_players, &sim_fallbacks, None);
+                sim_npcs.lock().tick(&sim_players, &sim_fallbacks, None);
             }
         });
         let mut sessions = JoinSet::new();

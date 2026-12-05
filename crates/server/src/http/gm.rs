@@ -44,14 +44,7 @@ pub(super) async fn gm_command(
     let name = word.strip_prefix('!').unwrap_or(word).to_ascii_lowercase();
 
     let target = if req.player.trim().is_empty() {
-        state
-            .players
-            .lock()
-            .unwrap()
-            .players
-            .values()
-            .next()
-            .cloned()
+        state.players.lock().players.values().next().cloned()
     } else {
         find_player(&state.players, req.player.trim())
     };
@@ -67,7 +60,7 @@ pub(super) async fn gm_command(
                 );
             }
             if let Ok(frames) = system_chat(&format!("[GM] {message}")) {
-                for player in state.players.lock().unwrap().players.values() {
+                for player in state.players.lock().players.values() {
                     for frame in &frames {
                         let _ = player.mailbox.try_send(frame.clone());
                     }

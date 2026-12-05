@@ -13,6 +13,7 @@ mod handlers;
 mod http;
 mod inventory;
 mod lobby;
+mod logging;
 mod merchant;
 mod npcs;
 mod online;
@@ -56,8 +57,9 @@ async fn shutdown(managed: bool) {
 const NPC_TICK_MS: u64 = 200;
 #[tokio::main]
 async fn main() -> io::Result<()> {
+    logging::init();
     handlers::Registry::validate()?;
-    eprintln!(
+    tracing::info!(
         "Registered {} packet handler routes",
         handlers::Registry::route_count()
     );
@@ -81,13 +83,13 @@ async fn main() -> io::Result<()> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
-    let db = Arc::new(std::sync::Mutex::new(
+    let db = Arc::new(parking_lot::Mutex::new(
         tera_database::Store::open(&path).map_err(io::Error::other)?,
     ));
     let path = env::var_os("TERA_OPCODE_MAP").map(std::path::PathBuf::from);
     let opcodes = Arc::new(OpcodeMap::load(path.as_deref())?);
     let players = online::Players::default();
-    players.lock().unwrap().solo_zones = env::var("TERA_SOLO_ZONES")
+    players.lock().solo_zones = env::var("TERA_SOLO_ZONES")
         .unwrap_or_default()
         .split(',')
         .map(str::trim)
@@ -99,13 +101,13 @@ async fn main() -> io::Result<()> {
     let world_npcs = npcs::WorldNpcs::default();
     let impact_deadlines = env::var("TERA_NPC_IMPACT_DEADLINES").is_ok_and(|value| value == "1");
     if impact_deadlines {
-        world_npcs.lock().unwrap().enable_impact_deadlines();
+        world_npcs.lock().enable_impact_deadlines();
     }
     let fallback_usage = Arc::new(fallbacks::Usage::default());
     let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
     let profile_path = tera_profile::enable_from_env("TERA_PROFILE_PATH");
     if let Some(path) = packet_trace::enable_from_env("TERA_PACKET_TRACE_PATH")? {
-        eprintln!("Packet trace: {}", path.display());
+        tracing::info!("Packet trace: {}", path.display());
     }
     let timing_path = env::var_os("TERA_TIMING_TRACE_PATH").map(std::path::PathBuf::from);
     let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
@@ -131,11 +133,7 @@ async fn main() -> io::Result<()> {
     if let Some(path) = env::var_os("TERA_GAMEPLAY_RULES_PATH") {
         catalog.load_gameplay_rules(std::path::Path::new(&path))?;
     }
-    players
-        .lock()
-        .unwrap()
-        .solo_zones
-        .extend(catalog.encounter_zones());
+    players.lock().solo_zones.extend(catalog.encounter_zones());
     let catalog = Arc::new(catalog);
     let router = http::router(http::HttpState {
         server: name.clone(),
@@ -144,7 +142,7 @@ async fn main() -> io::Result<()> {
         catalog: catalog.clone(),
     });
     let status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
-    eprintln!("Rust game server listening on {}", listener.local_addr()?);
+    tracing::info!("Rust game server listening on {}", listener.local_addr()?);
     let (closing, _) = watch::channel(false);
     let sim_npcs = world_npcs.clone();
     let sim_players = players.clone();
@@ -158,7 +156,7 @@ async fn main() -> io::Result<()> {
         let mut ticks: u64 = 0;
         loop {
             let impact_at = if impact_deadlines {
-                sim_npcs.lock().unwrap().next_impact_deadline()
+                sim_npcs.lock().next_impact_deadline()
             } else {
                 None
             };
@@ -172,14 +170,14 @@ async fn main() -> io::Result<()> {
                 } => {
                     let _impacts = tera_profile::scope!("npc.impacts");
                     let lock = tera_profile::scope!("npc.impacts.lock_npcs");
-                    let mut npcs = sim_npcs.lock().unwrap();
+                    let mut npcs = sim_npcs.lock();
                     lock.stop();
                     npcs.dispatch_impacts(&sim_players, sim_timing.as_deref());
                 }
                 due = interval.tick() => {
                     ticks = ticks.wrapping_add(1);
                     let lock = tera_profile::scope!("npc.lock_npcs");
-                    let mut npcs = sim_npcs.lock().unwrap();
+                    let mut npcs = sim_npcs.lock();
                     lock.stop();
                     let dispatch = sim_timing.as_ref().map(|_| std::time::Instant::now());
                     npcs.tick(&sim_players, &sim_fallbacks, sim_timing.as_deref());
@@ -220,7 +218,7 @@ async fn main() -> io::Result<()> {
             result = listener.accept() => result?,
             _ = &mut shutdown => break,
             Some(result) = sessions.join_next() => {
-                if let Err(e) = result { eprintln!("Session task ended: {e}"); }
+                if let Err(e) = result { tracing::warn!("Session task ended: {e}"); }
                 continue;
             }
         };
@@ -249,7 +247,7 @@ async fn main() -> io::Result<()> {
                     io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
                 )
             {
-                eprintln!("Session ended: {err}");
+                tracing::info!("Session ended: {err}");
             }
         });
     }

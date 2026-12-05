@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use parking_lot::Mutex;
 
 use std::{
     collections::HashMap,
     io,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -199,7 +200,7 @@ impl Directory {
         self.invites
             .retain(|_, invite| invite.sender.id != player && invite.recipient.id != player);
         if let Err(error) = self.leave(player) {
-            eprintln!("Could not publish party update: {error}");
+            tracing::warn!("Could not publish party update: {error}");
         }
     }
 
@@ -361,7 +362,7 @@ pub async fn dispatch(
         if request.Type != INVITE_TYPE {
             return Ok(Vec::new());
         }
-        let Some(sender) = players.lock().unwrap().players.get(&player).cloned() else {
+        let Some(sender) = players.lock().players.get(&player).cloned() else {
             return Ok(Vec::new());
         };
         let Some(recipient) = find_player(players, request.Name.trim()) else {
@@ -377,7 +378,7 @@ pub async fn dispatch(
         {
             return system_chat("That player is not accepting invitations from you.");
         }
-        return parties.lock().unwrap().invite(sender, recipient);
+        return parties.lock().invite(sender, recipient);
     }
 
     if matches!(
@@ -388,7 +389,7 @@ pub async fn dispatch(
         return Ok(Vec::new());
     }
 
-    let mut directory = parties.lock().unwrap();
+    let mut directory = parties.lock();
     match code {
         opcode::C_REPLY_THROUGH_ARBITER_CONTRACT => {
             if let Some((id, accept)) = arbiter_response(packet) {

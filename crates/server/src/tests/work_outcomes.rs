@@ -7,7 +7,6 @@ async fn run_work_outcome(solo: bool) {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             QuestStart {

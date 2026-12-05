@@ -172,7 +172,7 @@ async fn world_visit(
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
     }
     if code == opcode::C_RETURN_TO_LOBBY {
-        npcs.lock().unwrap().cleanup_solo(v.character().Id);
+        npcs.lock().cleanup_solo(v.character().Id);
         session.visit = None;
     }
     session.out.send_all(replies).await?;

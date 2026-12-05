@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-
 //! Opt-in packet trace for desktop investigations. `TERA_PACKET_TRACE_PATH` names a TSV file
 //! that receives one line per frame: milliseconds since start, connection, direction, canonical
 //! opcode name, frame length and the payload in hex. The file holds a full session capture, so
 //! keep it under the gitignored `data/` directory.
 
+use parking_lot::Mutex;
 use std::{
     fs::File,
     io::{self, LineWriter, Write},
     path::Path,
-    sync::{Mutex, OnceLock},
+    sync::OnceLock,
     time::Instant,
 };
 
@@ -55,7 +55,5 @@ pub fn record(connection: u32, outgoing: bool, frame: &[u8]) {
         line.push_str(&format!("{byte:02x}"));
     }
     line.push('\n');
-    if let Ok(mut out) = trace.out.lock() {
-        let _ = out.write_all(line.as_bytes());
-    }
+    let _ = trace.out.lock().write_all(line.as_bytes());
 }

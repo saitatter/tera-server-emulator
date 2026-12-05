@@ -98,7 +98,7 @@ fn build(spaces: i32, npcs_per_space: usize, players_per_space: i32) -> (NpcRegi
     }
     let players = Players::default();
     {
-        let mut online = players.lock().unwrap();
+        let mut online = players.lock();
         let mut id = 1;
         for zone in 1..=spaces {
             let visible: HashSet<u64> = registry
@@ -233,7 +233,7 @@ fn npc_tick_storage() {
 
         let ids: Vec<u64> = registry.npcs.keys().copied().collect();
         let mut soa = Soa::from(&registry);
-        let online = players.lock().unwrap();
+        let online = players.lock();
         let flat: Vec<_> = online
             .players
             .values()

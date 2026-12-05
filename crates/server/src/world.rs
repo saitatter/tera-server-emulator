@@ -73,23 +73,15 @@ impl Drop for Visit {
         let mut mp = self.state.character.Mp;
         if self.entered {
             self.inbox.close();
-            if let Some(player) = self
-                .online
-                .lock()
-                .unwrap()
-                .players
-                .get(&self.state.character.Id)
-            {
+            if let Some(player) = self.online.lock().players.get(&self.state.character.Id) {
                 hp = player.hp;
                 mp = player.mp;
             }
-            self.online.lock().unwrap().remove(self.state.character.Id);
-            self.parties
-                .lock()
-                .unwrap()
-                .disconnect(self.state.character.Id);
+            self.online.lock().remove(self.state.character.Id);
+            self.parties.lock().disconnect(self.state.character.Id);
         }
-        if let Ok(mut db) = self.db.lock() {
+        {
+            let mut db = self.db.lock();
             if self.entered
                 && let Err(e) = db.save_world_state(
                     self.state.character.Id,
@@ -99,7 +91,7 @@ impl Drop for Visit {
                     mp,
                 )
             {
-                eprintln!("Failed to persist character state: {e}");
+                tracing::error!("Failed to persist character state: {e}");
             }
             db.release(self.state.character.Id);
         }
@@ -179,7 +171,7 @@ impl Visit {
 
     fn publish(&self) -> io::Result<()> {
         let [x, y, z] = self.state.xyz;
-        let mut online = self.online.lock().unwrap();
+        let mut online = self.online.lock();
         let character = &self.state.character;
         let vitals =
             Vitals::from_saved(character.Class, character.Level, character.Hp, character.Mp);
@@ -261,29 +253,18 @@ impl Visit {
     }
 
     pub fn sync_online_visible_npcs(&self) {
-        if let Some(player) = self
-            .online
-            .lock()
-            .unwrap()
-            .players
-            .get_mut(&self.state.character.Id)
+        if let Some(player) = self.online.lock().players.get_mut(&self.state.character.Id)
             && player.visible_npcs != self.visible_npcs
         {
             for id in self.visible_npcs.difference(&player.visible_npcs) {
-                eprintln!("[NpcSpawn] Sent gid={id:#x} to character {}", player.id);
+                tracing::debug!(target: "npc", "Sent gid={id:#x} to character {}", player.id);
             }
             player.visible_npcs.clone_from(&self.visible_npcs);
         }
     }
 
     pub fn revoke_hidden_npcs(&self) {
-        if let Some(player) = self
-            .online
-            .lock()
-            .unwrap()
-            .players
-            .get_mut(&self.state.character.Id)
-        {
+        if let Some(player) = self.online.lock().players.get_mut(&self.state.character.Id) {
             player
                 .visible_npcs
                 .retain(|id| self.visible_npcs.contains(id));
@@ -317,13 +298,7 @@ impl Visit {
         self.state.character.Mp = progression.mp;
         self.state.exp = progression.exp;
         let vitals = self.vitals();
-        if let Some(player) = self
-            .online
-            .lock()
-            .unwrap()
-            .players
-            .get_mut(&self.character().Id)
-        {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.level = progression.level;
             player.hp = vitals.hp;
             player.mp = vitals.mp;
@@ -349,7 +324,7 @@ impl Visit {
             }
             .encode()?;
             frames.push(levelup.clone());
-            let online = self.online.lock().unwrap();
+            let online = self.online.lock();
             if let Some(player) = online.players.get(&self.character().Id) {
                 for peer in online
                     .players
@@ -367,7 +342,7 @@ impl Visit {
 
     pub fn set_companion(&mut self, companion: Option<S_SPAWN_NPC>) -> io::Result<Vec<Vec<u8>>> {
         let owner = self.character().Id;
-        let mut online = self.online.lock().unwrap();
+        let mut online = self.online.lock();
         let Some(player) = online.players.get_mut(&owner) else {
             return Ok(Vec::new());
         };
@@ -385,7 +360,7 @@ impl Visit {
     }
 
     pub fn move_companion(&mut self) -> io::Result<Vec<Vec<u8>>> {
-        let frame = companions::follow(&mut self.online.lock().unwrap(), self.character().Id)?;
+        let frame = companions::follow(&mut self.online.lock(), self.character().Id)?;
         self.companion_tick = frame.as_ref().map(|_| companions::next_tick());
         Ok(frame.into_iter().collect())
     }
@@ -395,7 +370,6 @@ impl Visit {
             && self
                 .online
                 .lock()
-                .unwrap()
                 .players
                 .get(&self.character().Id)
                 .is_some_and(|player| player.companion.is_some())
@@ -407,7 +381,6 @@ impl Visit {
     pub fn publish_equipment(&self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
         self.online
             .lock()
-            .unwrap()
             .equipment(self.character().Id, appearance)
     }
 
@@ -450,13 +423,7 @@ impl Visit {
 
     fn sync_combat_stats(&self) {
         let stats = self.incoming_stats();
-        if let Some(player) = self
-            .online
-            .lock()
-            .unwrap()
-            .players
-            .get_mut(&self.character().Id)
-        {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.incoming_stats = stats;
         }
     }
@@ -593,7 +560,7 @@ impl Visit {
     pub fn vitals(&self) -> Vitals {
         let c = self.character();
         if self.entered
-            && let Some(player) = self.online.lock().unwrap().players.get(&c.Id)
+            && let Some(player) = self.online.lock().players.get(&c.Id)
         {
             return Vitals {
                 hp: player.hp,
@@ -606,16 +573,12 @@ impl Visit {
     }
 
     pub fn world_space(&self) -> WorldSpace {
-        WorldSpace::for_player(
-            &self.online.lock().unwrap(),
-            self.state.zone,
-            self.character().Id,
-        )
+        WorldSpace::for_player(&self.online.lock(), self.state.zone, self.character().Id)
     }
 
     /// Whether the living player with `target` game ID shares this player's world space.
     pub fn sees_player(&self, target: u64) -> bool {
-        let online = self.online.lock().unwrap();
+        let online = self.online.lock();
         let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
         online.players.values().any(|player| {
             game_id(player.id) == target
@@ -625,20 +588,20 @@ impl Visit {
     }
 
     pub fn broadcast_space_except(&self, frame: &[u8]) {
-        let online = self.online.lock().unwrap();
+        let online = self.online.lock();
         let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
         broadcast_space_except(&online, space, self.character().Id, frame);
     }
 
     pub fn broadcast_npc_viewers(&self, npc_id: u64, frame: &[u8]) {
-        let online = self.online.lock().unwrap();
+        let online = self.online.lock();
         let owner = self.character().Id;
         let space = WorldSpace::for_player(&online, self.state.zone, owner);
         broadcast_npc_viewers(&online, space, npc_id, Some(owner), frame);
     }
 
     pub fn notify_work_peers(&self, event: impl Fn(&Player) -> Option<WorkEvent>) {
-        let online = self.online.lock().unwrap();
+        let online = self.online.lock();
         let Some(player) = online.players.get(&self.character().Id) else {
             return;
         };
@@ -654,7 +617,7 @@ impl Visit {
 
     /// Offers a quest to every other player in this space; returns how many received it.
     pub fn share_quest(&self, quest_id: i32) -> usize {
-        let mut online = self.online.lock().unwrap();
+        let mut online = self.online.lock();
         let Some(sharer) = online.players.get(&self.character().Id).cloned() else {
             return 0;
         };
@@ -676,7 +639,6 @@ impl Visit {
     pub fn take_quest_share(&self) -> Option<i32> {
         self.online
             .lock()
-            .unwrap()
             .players
             .get_mut(&self.character().Id)
             .and_then(|player| player.pending_quest_share.take())
@@ -685,13 +647,7 @@ impl Visit {
     pub fn set_action_position(&mut self, xyz: [f32; 3], heading: i16) {
         self.state.xyz = xyz;
         self.state.heading = heading;
-        if let Some(player) = self
-            .online
-            .lock()
-            .unwrap()
-            .players
-            .get_mut(&self.character().Id)
-        {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.x = xyz[0];
             player.y = xyz[1];
             player.z = xyz[2];
@@ -707,7 +663,7 @@ impl Visit {
     ) -> io::Result<Vec<Vec<u8>>> {
         self.combat.clear_skill_connection();
         if self.entered {
-            self.online.lock().unwrap().remove(self.character().Id);
+            self.online.lock().remove(self.character().Id);
         }
         self.entered = false;
         (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
@@ -765,13 +721,7 @@ impl Visit {
             return Ok(Vec::new());
         };
         let refreshed = self.abnormalities.insert(id, deadline).is_some();
-        if let Some(player) = self
-            .online
-            .lock()
-            .unwrap()
-            .players
-            .get_mut(&self.character().Id)
-        {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.abnormalities.insert(id, deadline);
         }
         let frame = if refreshed {
@@ -817,13 +767,7 @@ impl Visit {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        if let Some(player) = self
-            .online
-            .lock()
-            .unwrap()
-            .players
-            .get_mut(&self.character().Id)
-        {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             for id in &ids {
                 player.abnormalities.insert(*id, now);
             }
@@ -853,13 +797,7 @@ impl Visit {
 
     pub fn set_damage_guard(&mut self, guard: crate::online::DamageGuard) {
         self.damage_guard = guard;
-        if let Some(player) = self
-            .online
-            .lock()
-            .unwrap()
-            .players
-            .get_mut(&self.character().Id)
-        {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.damage_guard = guard;
         }
     }
@@ -868,7 +806,6 @@ impl Visit {
     pub fn online_roster(&self) -> Vec<(String, i32, i32)> {
         self.online
             .lock()
-            .unwrap()
             .players
             .values()
             .map(|player| (player.name.clone(), player.zone, player.level))
@@ -877,7 +814,7 @@ impl Visit {
 
     /// Queues `frame` for every online player except this one.
     pub fn broadcast_all_except(&self, frame: &[u8]) {
-        let online = self.online.lock().unwrap();
+        let online = self.online.lock();
         for player in online
             .players
             .values()
@@ -899,7 +836,7 @@ impl Visit {
                 .get(&id)
                 .is_some_and(|&until| now < until);
         }
-        let online = self.online.lock().unwrap();
+        let online = self.online.lock();
         let Some(player) = online.players.get(&self.character().Id) else {
             return false;
         };
@@ -932,12 +869,7 @@ impl Visit {
                 || effect.combat_speed_bonus != 0
         });
         if !expired.is_empty()
-            && let Some(player) = self
-                .online
-                .lock()
-                .unwrap()
-                .players
-                .get_mut(&self.character().Id)
+            && let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
         {
             player.abnormalities.retain(|_, until| now < *until);
         }
@@ -976,7 +908,7 @@ impl Visit {
         self.state.character.Mp = vitals.mp;
         let mut frames = Vec::new();
         {
-            let mut online = self.online.lock().unwrap();
+            let mut online = self.online.lock();
             if let Some(player) = online.players.get_mut(&id) {
                 player.hp = vitals.hp;
                 if previous.hp > 0 {
@@ -1007,7 +939,7 @@ impl Visit {
                 frames.push(frame);
             }
         }
-        self.parties.lock().unwrap().update_vitals(id, &vitals)?;
+        self.parties.lock().update_vitals(id, &vitals)?;
         frames.push(
             S_PLAYER_CHANGE_MP {
                 Current: vitals.mp,
@@ -1138,11 +1070,9 @@ impl Visit {
                         InShuttle: request.InShuttle != 0,
                         ..Default::default()
                     };
-                    self.online.lock().unwrap().movement(
-                        self.character().Id,
-                        motion,
-                        !self.has_moved,
-                    )?;
+                    self.online
+                        .lock()
+                        .movement(self.character().Id, motion, !self.has_moved)?;
                     self.has_moved = true;
                 }
                 Ok(vec![])
@@ -1186,12 +1116,9 @@ impl Visit {
             ]),
             opcode::C_SET_VISIBLE_RANGE if self.entered && packet.len() >= 8 => {
                 if let Ok(range) = i32::read(packet, &mut 4) {
-                    eprintln!("[World] C_SET_VISIBLE_RANGE range={range}");
+                    tracing::debug!(target: "world", "C_SET_VISIBLE_RANGE range={range}");
                 }
-                self.online
-                    .lock()
-                    .unwrap()
-                    .reconcile(self.character().Id, true)?;
+                self.online.lock().reconcile(self.character().Id, true)?;
                 Ok(Vec::new())
             }
             opcode::C_SOCIAL if self.entered => {
@@ -1202,7 +1129,7 @@ impl Visit {
                     ..Default::default()
                 }
                 .encode()?;
-                let online = self.online.lock().unwrap();
+                let online = self.online.lock();
                 for peer in online
                     .players
                     .values()

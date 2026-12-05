@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use parking_lot::Mutex;
 
 use serde::Serialize;
 use std::{
@@ -6,7 +7,7 @@ use std::{
     fs,
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 const MAX_ENTRIES: usize = 4096;
@@ -89,7 +90,7 @@ struct Report {
 
 impl Usage {
     pub fn record(&self, fallback: Fallback) {
-        let mut counts = self.0.lock().unwrap();
+        let mut counts = self.0.lock();
         if let Some(uses) = counts.entries.get_mut(&fallback) {
             *uses = uses.saturating_add(1);
         } else if counts.entries.len() < MAX_ENTRIES {
@@ -101,7 +102,7 @@ impl Usage {
 
     pub fn write(&self, path: &Path) -> io::Result<()> {
         let report = {
-            let counts = self.0.lock().unwrap();
+            let counts = self.0.lock();
             Report {
                 format_version: 1,
                 events_without_entry: counts.events_without_entry,
@@ -132,7 +133,7 @@ impl Usage {
 pub async fn save(path: PathBuf, usage: Arc<Usage>) {
     match tokio::task::spawn_blocking(move || usage.write(&path)).await {
         Ok(Ok(())) => {}
-        Ok(Err(error)) => eprintln!("Failed to write fallback usage report: {error}"),
-        Err(error) => eprintln!("Fallback report task failed: {error}"),
+        Ok(Err(error)) => tracing::error!("Failed to write fallback usage report: {error}"),
+        Err(error) => tracing::error!("Fallback report task failed: {error}"),
     }
 }

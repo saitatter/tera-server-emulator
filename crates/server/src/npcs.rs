@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use parking_lot::Mutex;
 
 use std::{
     cmp::Reverse,
@@ -6,7 +7,7 @@ use std::{
     f32::consts::PI,
     io,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -509,7 +510,7 @@ impl NpcRegistry {
     /// Out-of-combat recovery. HP follows `UserHpRecovery` (a fraction of maximum HP per
     /// interval). Mana follows the class profile on each user heartbeat.
     pub fn regenerate_vitals(&self, players: &Players, hp: bool, mp: bool) {
-        let mut online = players.lock().unwrap();
+        let mut online = players.lock();
         let aggroed_players: HashSet<i32> = self
             .npcs
             .values()
@@ -572,7 +573,7 @@ impl NpcRegistry {
         let _tick = tera_profile::scope!("npc.tick");
         let now = Instant::now();
         let lock = tera_profile::scope!("npc.tick.lock_players");
-        let mut online = players.lock().unwrap();
+        let mut online = players.lock();
         lock.stop();
 
         // 1. Expire old loot drops.
@@ -1064,7 +1065,7 @@ mod tests {
         let (mailbox, mut inbox) = mpsc::channel(16);
         let (work_mailbox, _work_inbox) = mpsc::channel(16);
         let players = Players::default();
-        players.lock().unwrap().players.insert(
+        players.lock().players.insert(
             1,
             Player {
                 id: 1,
@@ -1150,7 +1151,7 @@ mod tests {
         registry.dispatch_impacts(&players, None);
         registry.dispatch_impacts(&players, None);
         assert_eq!(registry.next_impact_deadline(), Some(future));
-        assert_eq!(players.lock().unwrap().players[&1].hp, 75);
+        assert_eq!(players.lock().players[&1].hp, 75);
         let hit = inbox.try_recv().unwrap();
         assert_eq!(S_EACH_SKILL_RESULT::decode(&hit).unwrap().Value, 10);
         let hp = inbox.try_recv().unwrap();

@@ -82,7 +82,7 @@ struct QuestSnapshot {
 
 impl Dialogs {
     pub fn refresh_world_locations(&mut self, npcs: &WorldNpcs, space: WorldSpace) {
-        let registry = npcs.lock().unwrap();
+        let registry = npcs.lock();
         for actor in &mut self.actors {
             if let ActorSource::WorldNpc { xyz, .. } = &mut actor.source
                 && let Some(location) = registry.npc_position(space, actor.game_id)
@@ -332,7 +332,7 @@ fn has_world_npcs(catalog: &RuntimeCatalog, npcs: &WorldNpcs, visit: &Visit) -> 
     !catalog.combat.spawns(zone).is_empty()
         || catalog.encounter_stages(zone).next().is_some()
         || !visit.visible_npcs.is_empty()
-        || npcs.lock().unwrap().has_work_npcs(visit.world_space())
+        || npcs.lock().has_work_npcs(visit.world_space())
 }
 
 /// [`sync_world_npcs`] against a journal the caller already read.
@@ -350,7 +350,6 @@ pub fn sync_world_npcs_with(
     let known: HashMap<i32, &SavedQuest> = rows.iter().map(|row| (row.id, row)).collect();
     let visibility =
         npcs.lock()
-            .unwrap()
             .spawn_near(space, catalog, origin, &mut visit.visible_npcs, &known);
     visit.encounter_deadline = visibility.next_encounter_spawn;
     visit.revoke_hidden_npcs();

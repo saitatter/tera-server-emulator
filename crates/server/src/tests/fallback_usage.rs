@@ -19,7 +19,6 @@ async fn encrypted_actions_report_defaults_and_count_a_blocked_teleport_once_per
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             tera_database::QuestStart {

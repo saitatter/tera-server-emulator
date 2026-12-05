@@ -16,6 +16,12 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
+## Logging, mutexes and local data cleanup (2026-12-05)
+
+- Server logging uses `tracing`. `TERA_LOG` takes a filter (default `info`); per-hit NPC combat (`combat`), spawn sends (`npc`) and view-range changes (`world`) are now `debug` and silent by default. Output goes to stderr without colours when not a terminal, so `data/rust_server.log` stays plain.
+- The server's shared state (`Database`, `Players`, `Parties`, `WorldNpcs`, reports) uses `parking_lot::Mutex`: a panic while holding a lock no longer poisons it and takes the server down; the 59 `lock().unwrap()` calls are gone. `tera-profile` keeps std locks.
+- Local `data/` cleanup with the owner's consent: 62 GB to 26 GB. Kept `client-dump`, `extracted-115`, `game_data`, `game_data.before-skill-connections`, `tera.db`, configs, logs, research folders and `world_content.local.json.before-tables`. Smoke directories cited in local notes are gone; their results remain in the notes. `skilldata-sheet` (SkillData as XML) can be regenerated with `extract --sheet SkillData`.
+
 ## Session loop and journal reads (2026-12-05)
 
 - Audit item 2. The session loop repeated "sync world NPCs, mirror visible NPCs" after five timers and "refresh markers, sync quest collections, sync NPCs" after work-object ticks. One `after_world_change` helper in `session/dispatch.rs` now does it for every timer and work event, with a `Change::Npcs` / `Change::Quests` choice.

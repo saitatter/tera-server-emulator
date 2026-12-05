@@ -101,8 +101,9 @@ pub(super) async fn send_work_frames(
         if let Some(topology) = topology
             && let Some((script_id, sent_at)) = departure.take()
         {
-            eprintln!(
-                "[WorkTravel] script_id={script_id} zone_id={} script_to_topology_us={}",
+            tracing::info!(
+                target: "work_travel",
+                "script_id={script_id} zone_id={} script_to_topology_us={}",
                 topology.Zone,
                 sent_at.elapsed().as_micros()
             );

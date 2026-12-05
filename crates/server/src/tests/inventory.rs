@@ -363,7 +363,6 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
     let database = temp.path().join("test.db");
     let db = test_store(&database);
     db.lock()
-        .unwrap()
         .accept_quest(
             1,
             tera_database::QuestStart {

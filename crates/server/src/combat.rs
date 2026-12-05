@@ -401,7 +401,7 @@ pub async fn tick(
             .last_combat_at
             .is_some_and(|t| now >= t + combat_timeout())
     {
-        if npcs.lock().unwrap().has_aggro_on(visit.character().Id) {
+        if npcs.lock().has_aggro_on(visit.character().Id) {
             visit.combat.last_combat_at = Some(now);
         } else {
             let speed_was_buffed = visit.combat_speed_bonus() != 0;
@@ -451,7 +451,7 @@ pub async fn dispatch(
         opcode::C_SET_TARGET_INFO => {
             let req = C_SET_TARGET_INFO::decode(packet)?;
             let space = visit.world_space();
-            let Some((hp, max_hp, enemy)) = npcs.lock().unwrap().npc_hp(space, req.Target) else {
+            let Some((hp, max_hp, enemy)) = npcs.lock().npc_hp(space, req.Target) else {
                 return Ok(Vec::new());
             };
             Ok(vec![
@@ -471,7 +471,7 @@ pub async fn dispatch(
                 return Ok(Vec::new());
             }
             let space = visit.world_space();
-            let npcs = npcs.lock().unwrap();
+            let npcs = npcs.lock();
             let (Some((hp, max_hp, _)), Some(key)) = (
                 npcs.npc_hp(space, req.GameId),
                 npcs.npc_key(space, req.GameId),
@@ -881,7 +881,6 @@ fn handle_lockon(npcs: WorldNpcs, visit: &mut Visit, packet: &[u8]) -> io::Resul
     let valid_npc = visit.visible_npcs.contains(&target)
         && npcs
             .lock()
-            .unwrap()
             .npc_hp(space, target)
             .is_some_and(|(hp, _, enemy)| hp > 0 && enemy);
     let valid_player = target == visit.game_id() || visit.sees_player(target);
@@ -1041,11 +1040,7 @@ async fn handle_loot(
     let space = visit.world_space();
     let (_, xyz) = visit.location();
     let owner = visit.character().Id;
-    let Some(drop) = npcs
-        .lock()
-        .unwrap()
-        .claim_drop(space, req.GameId, owner, xyz)
-    else {
+    let Some(drop) = npcs.lock().claim_drop(space, req.GameId, owner, xyz) else {
         return Ok(Vec::new());
     };
     let amount = u32::try_from(drop.amount).unwrap_or(0);
@@ -1666,7 +1661,7 @@ async fn resolve_skill_hits(
     let char_id = visit.character().Id;
     let template_id = visit.template_id();
     let level = i64::from(visit.character().Level.max(1));
-    let targets = npcs.lock().unwrap().find_targets(
+    let targets = npcs.lock().find_targets(
         space,
         &visit.visible_npcs,
         xyz,
@@ -1688,7 +1683,7 @@ async fn resolve_skill_hits(
         let hit_id = visit.combat.next_hit_id;
         let stats = visit.combat_stats();
         let defender = (spec.power > 0.0)
-            .then(|| npcs.lock().unwrap().defender(space, target_id, xyz))
+            .then(|| npcs.lock().defender(space, target_id, xyz))
             .flatten();
         let (damage, is_crit) = if let Some((defender, direction)) = defender {
             let attacker = crate::damage::Attacker::player(
@@ -1731,7 +1726,7 @@ async fn resolve_skill_hits(
             )
         };
         let (outcome, applied) = {
-            let mut registry = npcs.lock().unwrap();
+            let mut registry = npcs.lock();
             let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {
                 continue;
             };
@@ -1943,10 +1938,9 @@ async fn on_monster_killed(
     // 3. Spawn loot drops.
     let space = visit.world_space();
     let killer_name = visit.character().Name.clone();
-    let drop_frames =
-        npcs.lock()
-            .unwrap()
-            .spawn_loot(space, npc_id, xyz, owner, &killer_name, template)?;
+    let drop_frames = npcs
+        .lock()
+        .spawn_loot(space, npc_id, xyz, owner, &killer_name, template)?;
     for drop_frame in drop_frames {
         visit.broadcast_space_except(&drop_frame);
         frames.push(drop_frame);

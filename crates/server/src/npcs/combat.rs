@@ -140,7 +140,7 @@ impl NpcRegistry {
             return;
         };
         let now = Instant::now();
-        let mut online = players.lock().unwrap();
+        let mut online = players.lock();
         while let Some(&Reverse(deadline)) = queue.peek() {
             if deadline.at > now {
                 break;
@@ -617,8 +617,9 @@ fn resolve_attack_hit(
         let target_mailbox = target.mailbox.clone();
 
         if applied > 0 {
-            eprintln!(
-                "[Combat] NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
+            tracing::debug!(
+                target: "combat",
+                "NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
                 npc_hz_u16,
                 npc_template_id,
                 npc_gid,

@@ -232,8 +232,9 @@ impl NpcRegistry {
                     npc.engage_after = Some(Instant::now() + NPC_SPAWN_GRACE);
                 }
                 if !npc.template.is_villager {
-                    eprintln!(
-                        "[NpcSpawn] Spawning {}:{} (gid={:#x}, shape={}) at ({:.0},{:.0},{:.0}) dist={:.0}",
+                    tracing::debug!(
+                        target: "npc",
+                        "Spawning {}:{} (gid={:#x}, shape={}) at ({:.0},{:.0},{:.0}) dist={:.0}",
                         npc.template.key.hunting_zone_id,
                         npc.template.key.template_id,
                         npc.game_id,

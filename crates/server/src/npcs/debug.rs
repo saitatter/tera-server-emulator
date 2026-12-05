@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use parking_lot::Mutex;
 
-use std::{collections::HashSet, sync::Mutex};
+use std::collections::HashSet;
 use tera_datacenter::QuestNpc;
 
 /// NPC templates that never acquire a target by perception, so a desktop session can observe
@@ -27,14 +28,13 @@ fn parse_npc_key(entry: &str) -> Option<(u16, u32)> {
 pub(super) fn debug_passive(key: QuestNpc) -> bool {
     passive_set()
         .lock()
-        .unwrap()
         .contains(&(key.hunting_zone_id, key.template_id))
 }
 
 /// Toggles a `zone:template` entry; returns whether it is now passive.
 pub fn toggle_debug_passive(entry: &str) -> Option<bool> {
     let key = parse_npc_key(entry)?;
-    let mut set = passive_set().lock().unwrap();
+    let mut set = passive_set().lock();
     Some(if set.remove(&key) {
         false
     } else {

@@ -15,7 +15,7 @@ use crate::{
     npcs::{WorldNpcs, WorldSpace},
     persistence::{Database, with_database},
     progression::calculate_progression,
-    quests::journal,
+    quests::{self, journal},
     social::system_chat,
     territory, work_objects,
     world::Visit,
@@ -313,46 +313,45 @@ impl Dialogs {
     }
 }
 
-pub async fn spawn_initial(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &mut Visit,
-) -> io::Result<Vec<Vec<u8>>> {
-    let owner = visit.character().Id;
-    let rows = with_database(db, move |db| {
-        db.quest_journal(owner).map_err(io::Error::other)
-    })
-    .await?;
-    visit
-        .dialogs
-        .spawn_actors(&catalog, visit.location().0, &rows)
-}
-
 pub async fn sync_world_npcs(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let (zone, origin) = visit.location();
-    let space = visit.world_space();
-    if catalog.combat.spawns(zone).is_empty()
-        && catalog.encounter_stages(zone).next().is_none()
-        && visit.visible_npcs.is_empty()
-        && !npcs.lock().unwrap().has_work_npcs(space)
-    {
+    if !has_world_npcs(&catalog, &npcs, visit) {
         return Ok(Vec::new());
     }
-    let owner = visit.character().Id;
-    let rows = with_database(db, move |db| {
-        db.quest_journal(owner).map_err(io::Error::other)
-    })
-    .await?;
+    let rows = quests::load_journal(db, visit.character().Id).await?;
+    sync_world_npcs_with(&catalog, &npcs, visit, &rows)
+}
+
+/// Whether the player's zone can show world NPCs at all, so an empty zone skips the journal read.
+fn has_world_npcs(catalog: &RuntimeCatalog, npcs: &WorldNpcs, visit: &Visit) -> bool {
+    let zone = visit.location().0;
+    !catalog.combat.spawns(zone).is_empty()
+        || catalog.encounter_stages(zone).next().is_some()
+        || !visit.visible_npcs.is_empty()
+        || npcs.lock().unwrap().has_work_npcs(visit.world_space())
+}
+
+/// [`sync_world_npcs`] against a journal the caller already read.
+pub fn sync_world_npcs_with(
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    rows: &[SavedQuest],
+) -> io::Result<Vec<Vec<u8>>> {
+    if !has_world_npcs(catalog, npcs, visit) {
+        return Ok(Vec::new());
+    }
+    let (zone, origin) = visit.location();
+    let space = visit.world_space();
     let known: HashMap<i32, &SavedQuest> = rows.iter().map(|row| (row.id, row)).collect();
     let visibility =
         npcs.lock()
             .unwrap()
-            .spawn_near(space, &catalog, origin, &mut visit.visible_npcs, &known);
+            .spawn_near(space, catalog, origin, &mut visit.visible_npcs, &known);
     visit.encounter_deadline = visibility.next_encounter_spawn;
     visit.revoke_hidden_npcs();
     let (newly_visible, despawned) = (visibility.spawned, visibility.despawned);
@@ -396,7 +395,7 @@ pub async fn sync_world_npcs(
             });
         }
     }
-    let markers = compute_markers(&catalog, &visit.dialogs.actors, &rows);
+    let markers = compute_markers(catalog, &visit.dialogs.actors, rows);
     let mut villagers = Vec::new();
     for mut entry in newly_visible {
         let marker = markers.get(&entry.npc).copied().unwrap_or(0);
@@ -435,11 +434,7 @@ pub async fn refresh_markers(
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let owner = visit.character().Id;
-    let rows = with_database(db, move |db| {
-        db.quest_journal(owner).map_err(io::Error::other)
-    })
-    .await?;
+    let rows = quests::load_journal(db, visit.character().Id).await?;
     visit.dialogs.reconcile_markers(&catalog, &rows)
 }
 

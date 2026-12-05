@@ -44,6 +44,7 @@ Repository policy allows curated, compact gameplay tables taken from publicly av
 - **`Visit` is a god object** (28 fields in `world.rs`): vitals, abnormalities, combat, dialogs, gathering, merchant, work objects, companions and online-state mirroring. Split it into components owned by `Visit` (`Vitals`, `Abnormalities`, `CompanionState`) with their own methods, so `world.rs` keeps session identity and topology only.
 - **`combat.rs` (2,017 lines)** mixes skill resolution, cooldowns, connections, hit scheduling, loot and revive. Split into `combat/skills.rs` (cast and connections), `combat/hits.rs` (impacts and targets), `combat/cooldowns.rs`, `combat/loot.rs` and `combat/revive.rs`.
 - **`dialog.rs` (1,436 lines)** holds NPC dialogs, quest acceptance, completion, rewards and marker reconciliation. Move acceptance, completion and rewards to `quests/` next to `journal.rs` and `effects.rs`; keep `dialog.rs` for the dialog protocol.
+- **Done 2026-12-05:** the session loop helper (`after_world_change`) and the shared journal read (`quests::load_journal`, `quests::sync_world`) below.
 - **The session loop** (`session/dispatch.rs`) repeats "refresh markers, sync collections, sync world NPCs, mirror visible NPCs" after five different timers. A single `after_world_change(active)` helper removes the copies and the risk of one branch forgetting a step.
 - **Repeated journal reads**: 21 places load `quest_journal(owner)` through the blocking pool, often several times per request. A per-request snapshot passed down, or a journal cache on `Visit` invalidated by writes, would cut database round trips.
 - **Database access**: one `Mutex<Store>` behind `spawn_blocking` serializes all players. Fine for LAN; for more players move to a small connection pool (`r2d2_sqlite` or one connection per session) with WAL already enabled.
@@ -68,7 +69,7 @@ Repository policy allows curated, compact gameplay tables taken from publicly av
 
 ## 6. Documentation (medium value)
 
-- `docs/SESSION_HANDOFF.md` is 923 lines and grows with every session; older entries duplicate `STATUS.md` and `PROTOCOL.md`. Keep the last few sessions there and move older entries to `docs/history/` by month.
+- Done 2026-12-05: `docs/SESSION_HANDOFF.md` (was 932 lines) is capped at 200 lines; older sessions stay in git history and the gitignored `docs/SESSION_HISTORY.local.md`.
 - `ARCHITECTURE.md` and `STATUS.md` still describe the retired C# baseline in several paragraphs (20 references). Rewrite them as Rust-only and move the parity history to `docs/history/`.
 - `docs/OPCODE_REGISTRY.md` (2,446 lines) is generated and fine.
 

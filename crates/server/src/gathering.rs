@@ -11,7 +11,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tera_database::{QuestEffects, QuestTransition};
+use tera_database::{QuestEffects, QuestTransition, SavedQuest};
 use tera_datacenter::{
     GATHER_DELIVER, GatheringNode, QuestPosition, RuntimeCatalog, distance_squared,
 };
@@ -19,9 +19,9 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
 use crate::{
-    dialog, inventory,
+    inventory,
     persistence::{Database, with_database},
-    quests::journal,
+    quests::{self, journal},
     world::Visit,
 };
 
@@ -206,17 +206,13 @@ impl QuestNode {
     }
 }
 
-pub async fn sync_quest_collections(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
+/// Places the zone's quest collection nodes and marks the ones an active task of `rows` needs.
+pub fn sync_quest_collections(
+    catalog: &RuntimeCatalog,
     visit: &mut Visit,
+    rows: &[SavedQuest],
 ) -> io::Result<Vec<Vec<u8>>> {
-    let owner = visit.character().Id;
     let zone = visit.location().0;
-    let rows = with_database(db, move |db| {
-        db.quest_journal(owner).map_err(io::Error::other)
-    })
-    .await?;
     let mut desired_ids: HashSet<i32> = HashSet::new();
     for row in rows.iter().filter(|row| !row.completed && row.step > 0) {
         if let Some(task) = catalog.quest(row.id).and_then(|q| q.task(row.step))
@@ -496,8 +492,9 @@ pub async fn tick(
             .await?;
             if journal_changed {
                 frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
-                frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
-                frames.extend(sync_quest_collections(db.clone(), catalog.clone(), visit).await?);
+                let rows = quests::load_journal(db.clone(), visit.character().Id).await?;
+                frames.extend(visit.dialogs.reconcile_markers(&catalog, &rows)?);
+                frames.extend(sync_quest_collections(&catalog, visit, &rows)?);
             }
             if inventory_changed {
                 frames.extend(inventory::initial(db, catalog, visit).await?);

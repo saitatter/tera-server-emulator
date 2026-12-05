@@ -4,8 +4,8 @@ use super::{
     transport::{accept_keys, read_frame_into, send_frame, send_work_frames},
 };
 use crate::{
-    combat, consumables, dialog, gathering, gm, handlers, npcs, online, party, persistence, social,
-    work_objects, world,
+    combat, consumables, dialog, gathering, gm, handlers, npcs, online, party, persistence, quests,
+    social, work_objects, world,
 };
 use std::{io, sync::Arc, time::Duration};
 use tera_datacenter::RuntimeCatalog;
@@ -81,6 +81,45 @@ impl Drop for Session {
     }
 }
 
+/// What a timer or work event changed, and so which quest-dependent views to resend.
+#[derive(Clone, Copy)]
+enum Change {
+    /// NPC visibility may differ: resend nearby world NPCs.
+    Npcs,
+    /// Quest progress may differ: resend markers and quest collections as well.
+    Quests,
+}
+
+/// Brings an entered player's view back in line after a world change, then mirrors the
+/// visible NPCs to the simulation. Every timer branch goes through here so none skips a step.
+async fn after_world_change(
+    ctx: &ServerContext,
+    out: &mut Outbound,
+    active: &mut world::Visit,
+    change: Change,
+) -> io::Result<()> {
+    if !active.entered() {
+        return Ok(());
+    }
+    let frames = match change {
+        Change::Npcs => {
+            dialog::sync_world_npcs(
+                ctx.db.clone(),
+                ctx.catalog.clone(),
+                ctx.npcs.clone(),
+                active,
+            )
+            .await?
+        }
+        Change::Quests => {
+            quests::sync_world(ctx.db.clone(), &ctx.catalog, &ctx.npcs, active, true).await?
+        }
+    };
+    out.send_all(frames).await?;
+    active.sync_online_visible_npcs();
+    Ok(())
+}
+
 static NEXT_CONNECTION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
 pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Result<()> {
@@ -126,7 +165,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         Some(event) = active.work_inbox.recv(), if active.entered() => {
                             let frames = match event {
                                 online::WorkEvent::RefreshNpcs => {
-                                    dialog::sync_world_npcs(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active).await?
+                                    after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
+                                    Vec::new()
                                 }
                                 online::WorkEvent::Abnormality { origin, radius, id, duration_ms }
                                     if active.vitals().hp > 0
@@ -145,70 +185,38 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 }
                                 _ => Vec::new(),
                             };
-                            for reply in frames {
-                                session.out.send(reply).await?;
-                            }
+                            session.out.send_all(frames).await?;
                             active.sync_online_visible_npcs();
                         }
                         _ = wait_until(active.gathering.deadline()) => {
-                            for reply in gathering::tick(ctx.db.clone(), ctx.catalog.clone(), active).await? {
-                                session.out.send(reply).await?;
-                            }
-                            if active.entered() {
-                                for reply in dialog::sync_world_npcs(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active).await? {
-                                    session.out.send(reply).await?;
-                                }
-                                active.sync_online_visible_npcs();
-                            }
+                            let frames = gathering::tick(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                            session.out.send_all(frames).await?;
+                            after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                         }
                         _ = wait_until(active.pending_recipe.as_ref().map(|recipe| recipe.deadline())) => {
-                            for reply in consumables::finish_recipe(ctx.db.clone(), ctx.catalog.clone(), active).await? {
-                                session.out.send(reply).await?;
-                            }
-                            if active.entered() {
-                                for reply in dialog::sync_world_npcs(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active).await? {
-                                    session.out.send(reply).await?;
-                                }
-                                active.sync_online_visible_npcs();
-                            }
+                            let frames = consumables::finish_recipe(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                            session.out.send_all(frames).await?;
+                            after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                         }
                         _ = wait_until(active.work_objects.deadline()) => {
                             let replies = work_objects::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
                             send_work_frames(&mut session.out.writer, &mut session.out.cipher, &session.out.opcodes, session.out.connection, replies, ctx.trace_work_travel, active.game_id()).await?;
-                            if active.entered() {
-                                for reply in dialog::refresh_markers(ctx.db.clone(), ctx.catalog.clone(), active).await? {
-                                    session.out.send(reply).await?;
-                                }
-                                for reply in gathering::sync_quest_collections(ctx.db.clone(), ctx.catalog.clone(), active).await? {
-                                    session.out.send(reply).await?;
-                                }
-                                for reply in dialog::sync_world_npcs(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active).await? {
-                                    session.out.send(reply).await?;
-                                }
-                                active.sync_online_visible_npcs();
-                            }
+                            after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                         }
                         _ = wait_until(active.combat.deadline()) => {
                             let _combat = tera_profile::scope!("session.combat_tick");
-                            for reply in combat::tick(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active, ctx.timing.as_deref()).await? {
-                                session.out.send(reply).await?;
-                            }
-                            active.sync_online_visible_npcs();
-                        }
-                        _ = wait_until(active.encounter_deadline), if active.entered() => {
-                            let frames = dialog::sync_world_npcs(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active).await?;
+                            let frames = combat::tick(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active, ctx.timing.as_deref()).await?;
                             session.out.send_all(frames).await?;
                             active.sync_online_visible_npcs();
                         }
+                        _ = wait_until(active.encounter_deadline), if active.entered() => {
+                            after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
+                        }
                         _ = wait_until(abnormality_deadline) => {
-                            for reply in active.expire_abnormalities()? {
-                                session.out.send(reply).await?;
-                            }
+                            session.out.send_all(active.expire_abnormalities()?).await?;
                         }
                         _ = wait_until(active.companion_tick) => {
-                            for reply in active.move_companion()? {
-                                session.out.send(reply).await?;
-                            }
+                            session.out.send_all(active.move_companion()?).await?;
                         }
                     }
                 }

@@ -718,10 +718,7 @@ async fn journal_rows(
     ctx: &ServerContext,
     owner: i32,
 ) -> io::Result<Vec<tera_database::SavedQuest>> {
-    with_database(ctx.db.clone(), move |db| {
-        db.quest_journal(owner).map_err(io::Error::other)
-    })
-    .await
+    crate::quests::load_journal(ctx.db.clone(), owner).await
 }
 
 /// Journal, skill list and quest markers after a quest state change.

@@ -7,9 +7,11 @@
 
 use super::dispatch::{ServerContext, Session};
 use crate::{
-    combat, consumables, dialog, enchanting, gathering, gm, handlers::Handler, inventory, lobby,
-    merchant, party, persistence, quests::journal, services, social, territory, work_objects,
-    world,
+    combat, consumables, dialog, enchanting, gathering, gm,
+    handlers::Handler,
+    inventory, lobby, merchant, party, persistence,
+    quests::{self, journal},
+    services, social, territory, work_objects, world,
 };
 use std::{
     io,
@@ -76,16 +78,7 @@ async fn sync_quest_world(
         let frames = work_objects::sync(ctx.db.clone(), ctx.catalog.clone(), active).await?;
         session.out.send_all(frames).await?;
     }
-    let frames =
-        gathering::sync_quest_collections(ctx.db.clone(), ctx.catalog.clone(), active).await?;
-    session.out.send_all(frames).await?;
-    let frames = dialog::sync_world_npcs(
-        ctx.db.clone(),
-        ctx.catalog.clone(),
-        ctx.npcs.clone(),
-        active,
-    )
-    .await?;
+    let frames = quests::sync_world(ctx.db.clone(), &ctx.catalog, &ctx.npcs, active, false).await?;
     session.out.send_all(frames).await
 }
 
@@ -172,10 +165,10 @@ async fn world_visit(
             gathering::Gathering::load(db.clone(), catalog, v.character().Id, v.location().0)
                 .await?;
         replies.extend(v.gathering.spawn_ready(tokio::time::Instant::now())?);
-        replies.extend(gathering::sync_quest_collections(db.clone(), catalog.clone(), v).await?);
-        replies.extend(dialog::spawn_initial(db.clone(), catalog.clone(), v).await?);
-        replies
-            .extend(dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), v).await?);
+        let rows = quests::load_journal(db.clone(), v.character().Id).await?;
+        replies.extend(gathering::sync_quest_collections(catalog, v, &rows)?);
+        replies.extend(v.dialogs.spawn_actors(catalog, v.location().0, &rows)?);
+        replies.extend(dialog::sync_world_npcs_with(catalog, npcs, v, &rows)?);
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
     }
     if code == opcode::C_RETURN_TO_LOBBY {

@@ -22,7 +22,7 @@ use crate::{
     npcs::{WorldNpcs, dist_sq_2d},
     online::WorkEvent,
     persistence::{Database, with_database},
-    quests::journal,
+    quests::{self, journal},
     world::Visit,
 };
 
@@ -84,10 +84,7 @@ pub async fn sync(
     let mut teleported = false;
 
     // 1. Handle automatic Teleport (kind == 10) tasks first.
-    let mut rows = with_database(db.clone(), move |store| {
-        store.quest_journal(owner).map_err(io::Error::other)
-    })
-    .await?;
+    let rows = quests::load_journal(db.clone(), owner).await?;
 
     for row in rows.iter().filter(|r| !r.completed && r.step > 0) {
         let Some(quest) = catalog.quest(row.id) else {
@@ -164,11 +161,8 @@ pub async fn sync(
         return Ok(frames);
     }
 
-    // Re-read if needed, then sync visible WorkObjects (kind == 3) and Movie triggers (kind == 9).
-    rows = with_database(db, move |store| {
-        store.quest_journal(owner).map_err(io::Error::other)
-    })
-    .await?;
+    // No teleport advanced the journal, so `rows` is still current for visible WorkObjects
+    // (kind == 3) and Movie triggers (kind == 9).
 
     let (zone, _) = visit.location();
     // (template, position, interactive). Objects of an active work task are interactive.

@@ -163,6 +163,51 @@ async fn territory_quests_start_on_entry_and_credit_only_new_crossings() {
 }
 
 #[tokio::test]
+async fn single_entry_territory_task_advances_when_already_inside() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let area = r#"{
+        "ZoneId":5,"TerritoryId":59900659,"MinZ":-4450,"MaxZ":-4350,
+        "Fence":[{"X":16100,"Y":1100},{"X":16100,"Y":1400},{"X":16400,"Y":1400},{"X":16400,"Y":1100}]
+    }"#;
+    let quests = format!(
+        r#"[{{
+        "QuestId": 59912, "IsMission": true,
+        "Tasks": [
+            {{"Id":1,"NextId":2,"Kind":8,"Objectives":[{{"TerritoryId":59900659,"RequiredCount":1}}],"Area":{area}}},
+            {{"Id":2,"Kind":1,"Objectives":[{{"Targets":[{{"HuntingZoneId":599,"TemplateId":148}}],"RequiredCount":1}}]}}
+        ]
+    }}]"#
+    );
+    std::fs::write(temp.path().join("quests.json"), quests).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    // Character connects at (16250, 1250, -4400) before the territory task is active,
+    // then becomes active on step 1 while already inside territory 59900659.
+    let mut client = TestClient::connect(address, "first", 1).await;
+    {
+        let mut store = Store::open(&path).unwrap();
+        store
+            .accept_quest(
+                1,
+                tera_database::QuestStart {
+                    id: 59912,
+                    step: 1,
+                    target_count: 1,
+                },
+            )
+            .unwrap();
+    }
+    // Moving while already inside territory 59900659 advances step 1 -> 2 without leaving first.
+    move_to(&mut client, 16270.0).await;
+    let row = next_quest_snapshot(&mut client).await.Quests.remove(0);
+    assert_eq!((row.Id, row.Step), (59912, 2));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_ups() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");

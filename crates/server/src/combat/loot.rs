@@ -111,11 +111,14 @@ pub(super) async fn on_monster_killed(
 
     // 2. Credit active kill quests.
     let quest_npc = npc_quest_key(template);
-    frames.extend(credit_kill_objectives(db.clone(), catalog.clone(), visit, quest_npc).await?);
-    if catalog
-        .encounter_stages(visit.location().0)
-        .next()
-        .is_some()
+    let kill_frames = credit_kill_objectives(db.clone(), catalog.clone(), visit, quest_npc).await?;
+    let quest_changed = !kill_frames.is_empty();
+    frames.extend(kill_frames);
+    if quest_changed
+        || catalog
+            .encounter_stages(visit.location().0)
+            .next()
+            .is_some()
     {
         frames.extend(
             dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), visit).await?,

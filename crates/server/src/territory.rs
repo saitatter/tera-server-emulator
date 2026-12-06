@@ -29,7 +29,7 @@ pub async fn apply(
     }
     let candidates: Vec<_> = catalog
         .territory_quests(location.0)
-        .filter(|quest| quest.crosses_area(before, location))
+        .filter(|quest| quest.contains_area(location))
         .map(|quest| quest.quest_id)
         .collect();
     if candidates.is_empty() {
@@ -46,11 +46,11 @@ pub async fn apply(
         let mut changes = Changes::default();
         for id in candidates {
             let quest = catalog.quest(id).unwrap();
-            let step = if let Some(row) = rows.get(&id) {
+            let (step, require_crossing) = if let Some(row) = rows.get(&id) {
                 if row.completed || row.step <= 0 {
                     continue;
                 }
-                row.step
+                (row.step, row.progress > 0 || row.target_count > 1)
             } else {
                 if quest.requires_explicit_start
                     || !quest.has_supported_task()
@@ -84,15 +84,18 @@ pub async fn apply(
                     continue;
                 }
                 changes.journal = true;
-                step
+                (step, target_count > 1)
             };
             let Some(task) = quest.task(step) else {
                 continue;
             };
-            let Some(area) = task
-                .reach_area()
-                .filter(|area| area.entered(before, location))
-            else {
+            let Some(area) = task.reach_area().filter(|area| {
+                if require_crossing {
+                    area.entered(before, location)
+                } else {
+                    area.contains(location)
+                }
+            }) else {
                 continue;
             };
             let credits = task.territory_credits(area.territory_id);

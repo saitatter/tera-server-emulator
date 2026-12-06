@@ -27,7 +27,8 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - **#13 (Tiaran Sapling yellow arrow)**: Restored floating marker NPC `827:241` (`shapeId 730250`, `59905` task 2, `z = -3267.25` with `offsetZ = 50`) in `config/world_content.json` and `assets/world` without re-adding a `workVisuals` alias.
 - **#14 (Bertell missing in 59909)**: `sync_quest_world` in `session/routes.rs` now checks `if active.entered()` after `work_objects::sync`. Previously, a same-zone quest teleport (`59909` task 4) spawned destination NPCs (`599:161` Bertell) before `C_LOAD_TOPO_FIN`, causing the client to discard them during loading and the server to skip them on arrival.
 - **XP bar not updating on quest/monster XP**: `S_PLAYER_CHANGE_EXP` previously sent `LevelExp: 0` and per-level `TotalExp`, causing the client XP bar (which reads `LevelExp / NextLevelExp`) to stay at 0%. `S_PLAYER_CHANGE_EXP` and `S_LOGIN` now send `LevelExp` (current level progress), cumulative `TotalExp` (`tera_assets::cumulative_exp`), and `NextLevelExp`, and monster kills pass `MonsterGameId` for the floating XP popup.
-- Rebuilt local format-15 catalog (28/28 checksums verified); all 128 workspace tests and Clippy passed.
+- **Territory quest stuck when already inside (`59912` task 4)**: `quests::credit_objectives` now runs `territory::apply(..., None)` after advancing a quest (and `loot.rs` syncs phased NPCs whenever a kill quest changes), and `territory::apply` now credits single-entry (`progress == 0 && target_count <= 1`) active territory tasks whenever the player is inside the area (including after crossing via a skill or advancing the prior task inside the polygon), while preserving boundary-crossing checks for multi-count tasks and quest starts.
+- Rebuilt local format-15 catalog (28/28 checksums verified); all 129 workspace tests and Clippy passed.
 
 ## Combat and quest parity pass (2026-12-06)
 

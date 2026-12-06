@@ -85,6 +85,13 @@ impl JournalQuest {
             .any(|area| area.entered(before, now))
     }
 
+    pub fn contains_area(&self, now: (i32, [f32; 3])) -> bool {
+        self.start_area
+            .iter()
+            .chain(self.tasks.iter().filter_map(JournalTask::reach_area))
+            .any(|area| area.contains(now))
+    }
+
     pub fn has_supported_task(&self) -> bool {
         !self.unavailable && self.tasks.iter().any(|task| task.kind != 0)
     }

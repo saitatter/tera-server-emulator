@@ -155,9 +155,18 @@ pub async fn credit_objectives(
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     }
     if !changed.is_empty() {
-        frames.extend(
-            journal::refresh_with_updates(db.clone(), catalog.clone(), visit, changed).await?,
-        );
+        let territory_changes =
+            crate::territory::apply(db.clone(), catalog.clone(), visit, None).await?;
+        if territory_changes.journal {
+            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+        } else {
+            frames.extend(
+                journal::refresh_with_updates(db.clone(), catalog.clone(), visit, changed).await?,
+            );
+        }
+        if territory_changes.inventory {
+            frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+        }
         frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
         frames.extend(crate::work_objects::sync(db, catalog, visit).await?);
     }

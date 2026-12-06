@@ -329,7 +329,7 @@ impl Visit {
             Appearance: c.Appearance,
             Appearance2: c.Appearance2,
             Level: level as i16,
-            Exp: self.state.exp,
+            Exp: tera_assets::cumulative_exp(level, self.state.exp),
             LevelExp: self.state.exp,
             NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
             ServerTime: SystemTime::now()

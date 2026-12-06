@@ -157,6 +157,131 @@ fn snapshot(
     Ok(frames)
 }
 
+/// Sends incremental `S_QUEST_INFO` + `S_UPDATE_QUEST` for `updates` without clearing the client
+/// journal first, so the client sees the task transition from the previous step and marks old
+/// objective actors (such as quest collections) dirty. Falls back to a full snapshot if any
+/// updated quest completed.
+pub async fn update_quests(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    updates: Vec<i32>,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let (zone, origin) = visit.location();
+    let hidden = visit.hidden_tracked_quests.clone();
+    with_database(db, move |db| {
+        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+        if rows
+            .iter()
+            .any(|row| row.completed && updates.contains(&row.id))
+        {
+            return snapshot(db, &catalog, owner, zone, origin, &hidden, &updates);
+        }
+        let mut quests = Vec::new();
+        let mut update_frames = Vec::new();
+        for row in rows
+            .into_iter()
+            .filter(|row| !row.completed && updates.contains(&row.id))
+        {
+            let Some(quest) = catalog.quest(row.id) else {
+                continue;
+            };
+            let step = row.terminal_task.unwrap_or(row.step);
+            let Some(task) = quest.task(step) else {
+                continue;
+            };
+            let mut counts = vec![0; task.objectives()];
+            match counts.as_mut_slice() {
+                [] => {}
+                [only] => {
+                    *only = if task.delivers_work_sample() {
+                        1
+                    } else {
+                        row.progress
+                    }
+                }
+                multiple => db
+                    .quest_objectives(owner, row.id, task.id, multiple)
+                    .map_err(io::Error::other)?,
+            }
+            let mut dialogs = Vec::new();
+            let targets: Vec<_> = if row.step == 0 {
+                quest.turn_in_npc_at(step).into_iter().collect()
+            } else {
+                task.incomplete_target_npcs(&counts)
+                    .into_iter()
+                    .take(8)
+                    .collect()
+            };
+            for target in targets {
+                let marker = if row.step != 0 && task.kind() == 1 {
+                    task.position
+                        .map(|p| (p.zone_id, [p.x, p.y, p.z]))
+                        .or_else(|| find_npc_marker(&catalog, target, zone, origin))
+                } else {
+                    find_npc_marker(&catalog, target, zone, origin)
+                        .or_else(|| task.position.map(|p| (p.zone_id, [p.x, p.y, p.z])))
+                };
+                if let Some((marker_zone, [x, y, z])) = marker {
+                    dialogs.push(QuestDialogEntry {
+                        X: x,
+                        Y: y,
+                        Z: z,
+                        Zone: marker_zone,
+                        HuntingZoneId: i32::from(target.hunting_zone_id),
+                        TemplateId: target.template_id as i32,
+                    });
+                }
+            }
+            if row.step != 0
+                && matches!(task.kind(), 5 | 8)
+                && let Some(pos) = task.position
+            {
+                dialogs.push(QuestDialogEntry {
+                    X: pos.x,
+                    Y: pos.y,
+                    Z: pos.z,
+                    Zone: pos.zone_id,
+                    ..Default::default()
+                });
+            }
+            counts.truncate(task.tracked_objectives());
+            let entry = QuestInfoEntry {
+                Dialogs: dialogs,
+                Id: row.id,
+                DbId: row.id,
+                Step: task.id,
+                Goals: counts
+                    .into_iter()
+                    .map(|count| QuestGoalEntry { Count: count })
+                    .collect(),
+                ShowTracker: !hidden.contains(&row.id),
+                ..Default::default()
+            };
+            update_frames.push(
+                S_UPDATE_QUEST {
+                    Id: entry.Id,
+                    Step: entry.Step,
+                    Dialogs: entry.Dialogs.clone(),
+                    Goals: entry.Goals.clone(),
+                    CollectionCount: 0,
+                    StepCompleted: row.step == 0,
+                }
+                .encode()?,
+            );
+            quests.push(entry);
+        }
+        let mut frames = Vec::with_capacity(1 + update_frames.len());
+        if !quests.is_empty() {
+            frames.push(S_QUEST_INFO { Quests: quests }.encode()?);
+        }
+        frames.extend(update_frames);
+        Ok(frames)
+    })
+    .await
+}
+
 pub async fn refresh(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

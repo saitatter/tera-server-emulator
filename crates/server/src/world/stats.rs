@@ -33,6 +33,15 @@ impl Visit {
         progression: tera_database::CharacterProgression,
         gained_exp: i64,
     ) -> io::Result<Vec<Vec<u8>>> {
+        self.apply_progression_from(progression, gained_exp, 0)
+    }
+
+    pub fn apply_progression_from(
+        &mut self,
+        progression: tera_database::CharacterProgression,
+        gained_exp: i64,
+        monster_game_id: u64,
+    ) -> io::Result<Vec<Vec<u8>>> {
         let previous_level = self.state.character.Level;
         self.state.character.Level = progression.level;
         self.state.character.Hp = progression.hp;
@@ -51,9 +60,10 @@ impl Visit {
         let mut frames = vec![
             S_PLAYER_CHANGE_EXP {
                 GainedTotalExp: gained_exp,
-                TotalExp: progression.exp,
-                LevelExp: 0,
+                TotalExp: tera_assets::cumulative_exp(level, progression.exp),
+                LevelExp: progression.exp,
                 NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
+                MonsterGameId: monster_game_id & 0x7fff_ffff_ffff_ffff,
                 ..Default::default()
             }
             .encode()?,

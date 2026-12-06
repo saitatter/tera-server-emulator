@@ -492,13 +492,8 @@ pub async fn tick(
             .await?;
             if !changed_quests.is_empty() {
                 frames.extend(
-                    journal::refresh_with_updates(
-                        db.clone(),
-                        catalog.clone(),
-                        visit,
-                        changed_quests,
-                    )
-                    .await?,
+                    journal::update_quests(db.clone(), catalog.clone(), visit, changed_quests)
+                        .await?,
                 );
                 let rows = quests::load_journal(db.clone(), visit.character().Id).await?;
                 frames.extend(visit.dialogs.reconcile_markers(&catalog, &rows)?);

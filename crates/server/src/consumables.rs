@@ -72,6 +72,7 @@ pub async fn dispatch(
                 && tokio::time::Instant::now() < recipe.ready_at + MERGE_GRACE
             {
                 recipe.execute_requested = true;
+                return finish_recipe(db, catalog, visit).await.map(Some);
             }
             Ok(Some(Vec::new()))
         }

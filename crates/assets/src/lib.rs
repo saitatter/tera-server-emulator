@@ -128,6 +128,15 @@ pub fn exp_to_next(level: i32) -> Option<i64> {
         .copied()
 }
 
+/// Cumulative experience for a character at `level` with `level_exp` progress into that level.
+pub fn cumulative_exp(level: i32, level_exp: i64) -> i64 {
+    let clamped = level.clamp(1, max_level());
+    (1..clamped)
+        .filter_map(exp_to_next)
+        .fold(0_i64, i64::saturating_add)
+        .saturating_add(level_exp.max(0))
+}
+
 /// Highest level in `progression/levels.tsv`.
 pub fn max_level() -> i32 {
     static MAX: OnceLock<i32> = OnceLock::new();
@@ -547,6 +556,11 @@ mod tests {
             }
         }
         assert!(exp_to_next(1).is_some_and(|exp| exp > 0));
+        let l1 = exp_to_next(1).unwrap();
+        let l2 = exp_to_next(2).unwrap();
+        assert_eq!(cumulative_exp(1, 120), 120);
+        assert_eq!(cumulative_exp(2, 60), l1 + 60);
+        assert_eq!(cumulative_exp(3, 15), l1 + l2 + 15);
         assert_eq!(constant("type_attack_const"), 100_000.0);
         assert_eq!(npc_critical(0, 0).critical_resist, 180.0);
         assert!(level_adjust("critical", "weak").pve > 0.0);

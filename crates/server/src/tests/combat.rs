@@ -168,6 +168,10 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert_eq!((death.GameId, death.Type), (mob.GameId, 5));
     let exp = client.receive::<S_PLAYER_CHANGE_EXP>().await;
     assert_eq!(exp.GainedTotalExp, 120);
+    assert_eq!(exp.LevelExp, 120);
+    assert_eq!(exp.TotalExp, 120);
+    assert_eq!(exp.NextLevelExp, tera_assets::exp_to_next(1).unwrap());
+    assert_eq!(exp.MonsterGameId, mob.GameId);
 
     // Kill quest 3001 updated.
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;

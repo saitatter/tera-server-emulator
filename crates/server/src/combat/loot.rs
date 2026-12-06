@@ -104,7 +104,7 @@ pub(super) async fn on_monster_killed(
         Ok(next)
     })
     .await?;
-    frames.extend(visit.apply_progression(progression, gained_exp)?);
+    frames.extend(visit.apply_progression_from(progression, gained_exp, npc_id)?);
     if visit.character().Level > previous_level {
         frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
     }

@@ -418,6 +418,8 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     client.expect(opcode::S_QUEST_INFO).await;
     let depart = client.receive::<S_START_ACTION_SCRIPT>().await;
     assert_eq!(depart.ScriptId, 5990001);
+    let despawn = client.receive::<S_DESPAWN_WORKOBJECT>().await;
+    assert_eq!(despawn.GameId, work.GameId);
     let topo = client.receive::<S_LOAD_TOPO>().await;
     assert_eq!(topo.Zone, 9827);
 

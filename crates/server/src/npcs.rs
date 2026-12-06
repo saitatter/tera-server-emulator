@@ -128,6 +128,7 @@ pub struct SpawnedNpc {
     engage_after: Option<Instant>,
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
+    pub air_reaction_until: Option<Instant>,
     pub next_attack_at: Option<Instant>,
     combat_ai: combat_ai::CombatAiState,
     /// Number of attacks started; rotates through the skills in range.
@@ -191,6 +192,16 @@ pub struct CancelledNpcAttack {
     pub skill_id: u64,
     pub action_id: u32,
     pub heading: i16,
+}
+
+/// Air reaction (knockup / aerial chain) started on a living NPC.
+#[derive(Clone, Copy)]
+pub struct AppliedAirReaction {
+    pub reaction_skill_id: u64,
+    pub reaction_id: u32,
+    pub reaction_xyz: [f32; 3],
+    pub reaction_heading: i16,
+    pub chain: bool,
 }
 
 pub struct DamageResult {
@@ -488,6 +499,7 @@ impl NpcRegistry {
         if killed {
             npc.alive = false;
             npc.aggro_target = None;
+            npc.air_reaction_until = None;
             cancelled_attack = npc.active_attack.take().map(|attack| CancelledNpcAttack {
                 skill_id: attack.skill_id,
                 action_id: attack.action_id,
@@ -520,6 +532,52 @@ impl NpcRegistry {
             self.npcs.remove(&npc_id);
         }
         Some(result)
+    }
+
+    pub fn apply_air_reaction(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_xyz: [f32; 3],
+        rule: tera_assets::SkillAirReaction,
+    ) -> Option<AppliedAirReaction> {
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive || !npc.can_be_attacked() {
+            return None;
+        }
+        let reaction_id = tera_assets::npc_air_reaction_id(
+            npc.template.key.hunting_zone_id,
+            npc.template.key.template_id,
+        )?;
+        let now = Instant::now();
+        let was_airborne = npc.air_reaction_until.is_some_and(|until| until > now);
+        if !was_airborne && !rule.can_start {
+            return None;
+        }
+        let duration_ms = if was_airborne {
+            rule.duration_ms
+        } else {
+            rule.first_duration_ms
+        };
+        let hold_ms = if duration_ms > 0 { duration_ms } else { 150 };
+        npc.active_attack = None;
+        npc.air_reaction_until = Some(now + Duration::from_millis(u64::from(hold_ms)));
+        let dx = attacker_xyz[0] - npc.xyz[0];
+        let dy = attacker_xyz[1] - npc.xyz[1];
+        let reaction_heading = if dx * dx + dy * dy > 1.0 {
+            (dy.atan2(dx) * (32_768.0 / PI)).round() as i16
+        } else {
+            npc.heading
+        };
+        npc.heading = reaction_heading;
+        self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
+        Some(AppliedAirReaction {
+            reaction_skill_id: (1u64 << 32) | (2u64 << 28) | u64::from(reaction_id),
+            reaction_id: self.next_hit_id,
+            reaction_xyz: npc.xyz,
+            reaction_heading,
+            chain: was_airborne,
+        })
     }
 
     pub fn spawn_loot(
@@ -752,6 +810,7 @@ impl NpcRegistry {
                     npc.alert_target = None;
                     npc.aggro_target = None;
                     npc.active_attack = None;
+                    npc.air_reaction_until = None;
                     npc.next_attack_at = None;
                     npc.combat_ai.reset();
                     npc.respawn_at = None;
@@ -768,6 +827,23 @@ impl NpcRegistry {
                     }
                 }
                 continue;
+            }
+            if let Some(until) = npc.air_reaction_until {
+                if now >= until {
+                    npc.air_reaction_until = None;
+                    if let Ok(frame) = (S_AIR_REACTION_END {
+                        Target: npc.game_id,
+                        X: npc.xyz[0],
+                        Y: npc.xyz[1],
+                        Z: npc.xyz[2],
+                    })
+                    .encode()
+                    {
+                        npc.broadcast(&online, &frame);
+                    }
+                } else {
+                    continue;
+                }
             }
             if npc.returning && npc.aggro_target.is_none() && npc.active_attack.is_none() {
                 npc.step_home(&online);

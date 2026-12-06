@@ -28,11 +28,17 @@ pub(super) async fn resolve_skill_hits(
     let space = visit.world_space();
     let char_id = visit.character().Id;
     let template_id = visit.template_id();
+    let raw_skill_id = (skill_id & SKILL_TEMPLATE_MASK) as u32;
+    let air_rule =
+        tera_assets::skill_air_reaction(template_id, raw_skill_id, spec.targeting_index as usize);
     let effects = catalog
         .combat
-        .player_skill(template_id, (skill_id & SKILL_TEMPLATE_MASK) as u32)
+        .player_skill(template_id, raw_skill_id)
         .map_or(&[][..], |skill| skill.self_abnormalities.as_slice());
-    let multi_hit = effects.iter().any(|effect| effect.on_hit);
+    let multi_hit = effects.iter().any(|effect| effect.on_hit)
+        || air_rule.is_some()
+        || (spec.targeting_index > 0
+            && tera_assets::skill_air_reaction(template_id, raw_skill_id, 0).is_some());
     let mut landed = false;
     let level = i64::from(visit.character().Level.max(1));
     let targets = npcs.lock().find_targets(
@@ -58,6 +64,43 @@ pub(super) async fn resolve_skill_hits(
         }
         visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
         let hit_id = visit.combat.next_hit_id;
+        // Zero-power air-reaction-only targetings (e.g. Valkyrie Leaping Slash slam-down)
+        // emit the chained air reaction without dealing damage.
+        if spec.power <= 0.0 && let Some(rule) = air_rule {
+            let Some(air) = npcs
+                .lock()
+                .apply_air_reaction(space, target_id, xyz, rule)
+            else {
+                continue;
+            };
+            let hit_pkt = S_EACH_SKILL_RESULT {
+                Source: visit.game_id(),
+                Target: target_id,
+                TemplateId: template_id,
+                SkillId: skill_id,
+                OriginSkill: skill_id,
+                Targeting: spec.targeting_index,
+                Area: 0,
+                Id: hit_id,
+                Value: 0,
+                Type: 0,
+                ReactionEnable: true,
+                ReactionAir: true,
+                ReactionAirChain: air.chain,
+                ReactionX: air.reaction_xyz[0],
+                ReactionY: air.reaction_xyz[1],
+                ReactionZ: air.reaction_xyz[2],
+                ReactionHeading: air.reaction_heading,
+                ReactionSkillId: air.reaction_skill_id,
+                ReactionStage: 0,
+                ReactionId: air.reaction_id,
+                ..Default::default()
+            }
+            .encode()?;
+            visit.broadcast_npc_viewers(target_id, &hit_pkt);
+            frames.push(hit_pkt);
+            continue;
+        }
         let stats = visit.combat_stats();
         let defender = (spec.power > 0.0)
             .then(|| npcs.lock().defender(space, target_id, xyz))
@@ -102,12 +145,17 @@ pub(super) async fn resolve_skill_hits(
                 is_crit,
             )
         };
-        let (outcome, applied) = {
+        let (outcome, air_reaction, applied) = {
             let mut registry = npcs.lock();
             let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {
                 continue;
             };
-            (outcome, timing.map(|_| std::time::Instant::now()))
+            let air = if !outcome.killed {
+                air_rule.and_then(|rule| registry.apply_air_reaction(space, target_id, xyz, rule))
+            } else {
+                None
+            };
+            (outcome, air, timing.map(|_| std::time::Instant::now()))
         };
         landed |= outcome.applied_damage > 0;
         if let Some(((trace, due, dispatch), applied)) = timing.zip(applied) {
@@ -119,19 +167,33 @@ pub(super) async fn resolve_skill_hits(
                 applied,
             });
         }
-        let hit_pkt = S_EACH_SKILL_RESULT {
+        let mut hit_result = S_EACH_SKILL_RESULT {
             Source: visit.game_id(),
             Target: outcome.npc_id,
             TemplateId: template_id,
             SkillId: skill_id,
             OriginSkill: skill_id,
+            Targeting: spec.targeting_index,
+            Area: 0,
             Id: hit_id,
             Value: outcome.applied_damage,
             Type: 1,
             Crit: is_crit,
             ..Default::default()
+        };
+        if let Some(air) = air_reaction {
+            hit_result.ReactionEnable = true;
+            hit_result.ReactionAir = true;
+            hit_result.ReactionAirChain = air.chain;
+            hit_result.ReactionX = air.reaction_xyz[0];
+            hit_result.ReactionY = air.reaction_xyz[1];
+            hit_result.ReactionZ = air.reaction_xyz[2];
+            hit_result.ReactionHeading = air.reaction_heading;
+            hit_result.ReactionSkillId = air.reaction_skill_id;
+            hit_result.ReactionStage = 0;
+            hit_result.ReactionId = air.reaction_id;
         }
-        .encode()?;
+        let hit_pkt = hit_result.encode()?;
         let hp_pkt = S_CREATURE_CHANGE_HP {
             CurHp: outcome.hp,
             MaxHp: outcome.max_hp,

@@ -862,7 +862,7 @@ pub(super) async fn play_skill(
             reach: Reach,
             spec: HitSpec,
         }
-        let impact = |delay_ms: i32, multiplier, power, reach| CastImpact {
+        let impact = |delay_ms: i32, multiplier, power, reach, targeting_index: usize| CastImpact {
             delay_ms: scaled(delay_ms.max(0)),
             reach,
             spec: HitSpec::new(
@@ -870,13 +870,15 @@ pub(super) async fn play_skill(
                 power,
                 base_mult * multiplier,
                 delay_ms.max(0) as u32,
-            ),
+            )
+            .with_targeting(targeting_index),
         };
         let mut impacts: Vec<_> = match skill_info.as_ref() {
             Some(s) if !s.impacts.is_empty() => s
                 .impacts
                 .iter()
-                .map(|i| {
+                .enumerate()
+                .map(|(targeting_index, i)| {
                     let m = if i.damage_multiplier > 0.0 {
                         i.damage_multiplier
                     } else {
@@ -890,7 +892,7 @@ pub(super) async fn play_skill(
                         .map_or(Reach::area(range, angle, 0), |area| {
                             Reach::area(area.radius, area.angle, area.max_targets)
                         });
-                    impact(i.delay_ms, m, i.power, reach)
+                    impact(i.delay_ms, m, i.power, reach, targeting_index)
                 })
                 .collect(),
             Some(s) => vec![impact(
@@ -898,13 +900,23 @@ pub(super) async fn play_skill(
                 1.0,
                 0.0,
                 Reach::area(range, angle, 0),
+                0,
             )],
-            None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0))],
+            None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0), 0)],
         };
         // The reference server deals no damage from areas without power, such as the t=0
-        // lock-on entries. Without authored power, skip t=0 entries when delayed impacts exist.
+        // lock-on entries. Keep zero-power targetings only when they author an air reaction
+        // (e.g. Valkyrie Leaping Slash's aerial slam-down).
         if impacts.iter().any(|impact| impact.spec.power > 0.0) {
-            impacts.retain(|impact| impact.spec.power > 0.0);
+            impacts.retain(|impact| {
+                impact.spec.power > 0.0
+                    || tera_assets::skill_air_reaction(
+                        template_id,
+                        player_skill_id,
+                        impact.spec.targeting_index as usize,
+                    )
+                    .is_some()
+            });
         } else if impacts.iter().any(|impact| impact.delay_ms > 0) {
             impacts.retain(|impact| impact.delay_ms > 0);
         }

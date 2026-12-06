@@ -461,6 +461,56 @@ pub fn abnormality_stack_trigger(id: u32, target: u32) -> Option<(u32, bool)> {
         .copied()
 }
 
+/// Authored air-reaction (knockup / aerial chain) rule for a player skill targeting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkillAirReaction {
+    pub can_start: bool,
+    pub first_duration_ms: u32,
+    pub duration_ms: u32,
+    pub distance: i32,
+}
+
+/// Looks up the authored air-reaction rule for a player `(template_id, skill_id, targeting)`.
+pub fn skill_air_reaction(
+    template_id: u32,
+    skill_id: u32,
+    targeting: usize,
+) -> Option<SkillAirReaction> {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32, usize), SkillAirReaction>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/skill_air_reactions.tsv"))
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2)),
+                        SkillAirReaction {
+                            can_start: row.get::<u8>(3) != 0,
+                            first_duration_ms: row.get(4),
+                            duration_ms: row.get(5),
+                            distance: row.get(6),
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&(class_id, skill_id, targeting))
+        .copied()
+}
+
+/// Motion-1 air-reaction ID for a normal/minion NPC `(hunting_zone_id, template_id)`.
+pub fn npc_air_reaction_id(hunting_zone_id: u16, template_id: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/npc_air_reactions.tsv"))
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(hunting_zone_id, template_id))
+        .copied()
+}
+
 /// Level-gap adjustment (`combat/level_adjust.tsv`): per-level PvE rate and cap.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelAdjust {
@@ -618,6 +668,12 @@ mod tests {
         assert_eq!(constant("type_attack_const"), 100_000.0);
         assert_eq!(npc_critical(0, 0).critical_resist, 180.0);
         assert_eq!(npc_speeds(0, 0), (60, 110));
+        let leap = skill_air_reaction(10813, 60100, 0).expect("Valkyrie Leaping Slash knockup");
+        assert!(leap.can_start);
+        assert_eq!(leap.first_duration_ms, 822);
+        let slam = skill_air_reaction(10813, 60100, 1).expect("Valkyrie Leaping Slash slam");
+        assert!(!slam.can_start);
+        assert_eq!(npc_air_reaction_id(599, 5000), Some(3_002_201));
         assert_eq!(npc_speeds(599, 118), (60, 110));
         assert_eq!(npc_speeds(827, 5019), (45, 108));
         assert_eq!(npc_speeds(828, 5000), (0, 190));

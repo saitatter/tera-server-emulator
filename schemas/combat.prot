@@ -229,6 +229,13 @@ packet C_NOTIFY_LOCATION_IN_REACTION {
     float Z;
 }
 
+packet S_AIR_REACTION_END {
+    uint64 Target;
+    float X;
+    float Y;
+    float Z;
+}
+
 # GF 115.02 periodic reaction position adds a sequence and checksum before the behavior ID.
 packet C_UPDATE_REACTION_POS {
     uint32 Sequence;

@@ -50,6 +50,26 @@ struct ActivePrepare {
     origin: [f32; 3],
 }
 
+struct PendingWorkTeleport {
+    deadline: Instant,
+    zone_id: i32,
+    xyz: [f32; 3],
+    heading: i16,
+}
+
+fn departure_script_delay(script_id: u32) -> Duration {
+    if cfg!(test) {
+        return Duration::from_millis(100);
+    }
+    let ms = match script_id {
+        5990001 => 5000,
+        40000 => 4200,
+        5990009 | 9507006 => 3000,
+        _ => 3000,
+    };
+    Duration::from_millis(ms)
+}
+
 /// Movement tolerated during preparation before it counts as walking away (client jitter).
 const PREPARE_MOVE_TOLERANCE: f32 = 10.0;
 
@@ -57,18 +77,26 @@ const PREPARE_MOVE_TOLERANCE: f32 = 10.0;
 pub struct WorkObjects {
     visible: Vec<VisibleWork>,
     active: Option<ActivePrepare>,
+    pending_teleport: Option<PendingWorkTeleport>,
     playing_movies: HashSet<(i32, i32)>,
     blocked_teleports: HashSet<(i32, i32)>,
 }
 
 impl WorkObjects {
     pub fn deadline(&self) -> Option<Instant> {
-        self.active.as_ref().map(|a| a.deadline)
+        match (
+            self.active.as_ref().map(|a| a.deadline),
+            self.pending_teleport.as_ref().map(|p| p.deadline),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     pub fn clear(&mut self) {
         self.visible.clear();
         self.active = None;
+        self.pending_teleport = None;
         self.playing_movies.clear();
         self.blocked_teleports.clear();
     }
@@ -537,6 +565,24 @@ pub async fn tick(
     npcs: &WorldNpcs,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let now = Instant::now();
+    if visit
+        .work_objects
+        .pending_teleport
+        .as_ref()
+        .is_some_and(|pending| pending.deadline <= now)
+    {
+        let pending = visit.work_objects.pending_teleport.take().unwrap();
+        return visit.teleport_to(pending.zone_id, pending.xyz, pending.heading);
+    }
+    if visit
+        .work_objects
+        .active
+        .as_ref()
+        .is_none_or(|active| active.deadline > now)
+    {
+        return Ok(Vec::new());
+    }
     let Some(active) = visit.work_objects.active.take() else {
         return Ok(Vec::new());
     };
@@ -677,6 +723,17 @@ pub async fn tick(
                         }
                         .encode()?,
                     );
+                    // Sync work objects immediately so the interaction marker disappears while
+                    // the departure script plays its fade-out and red system message.
+                    frames.extend(sync(db, catalog, visit).await?);
+                    visit.work_objects.pending_teleport = Some(PendingWorkTeleport {
+                        deadline: Instant::now()
+                            + departure_script_delay(template.departure_script_id),
+                        zone_id: dest.zone_id,
+                        xyz: [dest.x, dest.y, dest.z],
+                        heading,
+                    });
+                    return Ok(frames);
                 }
                 frames.extend(visit.teleport_to(
                     dest.zone_id,

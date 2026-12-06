@@ -141,6 +141,8 @@ struct HitSpec {
     legacy_crit_bp: u32,
     /// Catalog delay before attack-speed and projectile travel adjustments.
     targeting_ms: u32,
+    /// Index of `<Targeting>` in `<TargetingList>` (used for client reaction/air-reaction lookup).
+    targeting_index: i32,
 }
 
 impl HitSpec {
@@ -158,7 +160,13 @@ impl HitSpec {
             legacy_multiplier,
             legacy_crit_bp: skill.map_or(2500, |s| s.critical_chance_basis_points),
             targeting_ms,
+            targeting_index: 0,
         }
+    }
+
+    fn with_targeting(mut self, index: usize) -> Self {
+        self.targeting_index = index as i32;
+        self
     }
 }
 

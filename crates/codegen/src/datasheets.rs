@@ -140,6 +140,8 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(npc_critical(directory)?);
     tables.push(npc_speeds(directory)?);
     tables.push(user_projectiles(directory)?);
+    tables.push(skill_air_reactions(directory)?);
+    tables.push(npc_air_reactions(directory)?);
     tables.push(hunt_credit(directory)?);
     tables.push(complete_buttons(directory)?);
     tables.push(achievement_any_condition(directory)?);
@@ -1390,6 +1392,237 @@ fn user_projectiles(directory: &Path) -> io::Result<Table> {
             ],
             rows,
         ),
+    })
+}
+
+/// Air-reaction (knockup / aerial chain) rules per `(class_id, skill_id, targeting_index)` from
+/// `UserSkillData_*.xml`.
+fn skill_air_reactions(directory: &Path) -> io::Result<Table> {
+    let mut paths: Vec<_> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|file| {
+            file.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.starts_with("UserSkillData_")
+                        && name.ends_with(".xml")
+                        && !name.contains("EventSeed")
+                })
+        })
+        .collect();
+    paths.sort();
+
+    // Key: (class_id, skill_id, targeting_index)
+    // Value: (can_start, first_duration_ms, duration_ms, distance)
+    let mut entries = BTreeMap::<(i32, u32, usize), (u8, i32, i32, i32)>::new();
+    for file in paths {
+        let text = fs::read_to_string(&file)?;
+        let text = text.trim_start_matches('\u{feff}');
+        let doc = parse(text)?;
+        for skill in doc
+            .root_element()
+            .descendants()
+            .filter(|node| node.has_tag_name("Skill"))
+        {
+            let Some(template_id) = skill
+                .attribute("templateId")
+                .and_then(|v| v.trim().parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let class_id = (template_id % 100) as i32 - 1;
+            if !(0..13).contains(&class_id) {
+                continue;
+            }
+            let Some(skill_id) = skill
+                .attribute("id")
+                .and_then(|v| v.trim().parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Some(targeting_list) = child(skill, "TargetingList") else {
+                continue;
+            };
+            for (targeting_idx, targeting) in targeting_list
+                .children()
+                .filter(|node| node.has_tag_name("Targeting"))
+                .enumerate()
+            {
+                let Some(area_list) = child(targeting, "AreaList") else {
+                    continue;
+                };
+                for area in area_list.children().filter(|node| node.has_tag_name("Area")) {
+                    let Some(reaction) = child(area, "Reaction") else {
+                        continue;
+                    };
+                    let first_rate = reaction
+                        .attribute("firstAirRate")
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                    let second_rate = reaction
+                        .attribute("secondAirRate")
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                    if first_rate <= 0.0 && second_rate <= 0.0 {
+                        continue;
+                    }
+                    let Some(air) = child(reaction, "AirReaction") else {
+                        continue;
+                    };
+                    let can_start = air
+                        .attribute("canStart")
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+                    let duration_ms = air
+                        .attribute("duration")
+                        .and_then(|v| v.trim().parse::<i32>().ok())
+                        .unwrap_or(0)
+                        .max(0);
+                    let first_duration_ms = air
+                        .attribute("firstDuration")
+                        .and_then(|v| v.trim().parse::<i32>().ok())
+                        .unwrap_or(duration_ms)
+                        .max(0);
+                    let distance = air
+                        .attribute("firstDistance")
+                        .or_else(|| air.attribute("distance"))
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0)
+                        .round() as i32;
+                    entries.entry((class_id, skill_id, targeting_idx)).or_insert((
+                        u8::from(can_start),
+                        first_duration_ms,
+                        duration_ms,
+                        distance,
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+
+    let rows = entries.into_iter().map(
+        |((class_id, skill_id, targeting), (can_start, first_dur, dur, dist))| {
+            vec![
+                class_id.to_string(),
+                skill_id.to_string(),
+                targeting.to_string(),
+                can_start.to_string(),
+                first_dur.to_string(),
+                dur.to_string(),
+                dist.to_string(),
+            ]
+        },
+    );
+    Ok(Table {
+        path: "combat/skill_air_reactions.tsv",
+        content: tsv(
+            &[
+                "class_id",
+                "skill_id",
+                "targeting",
+                "can_start",
+                "first_duration_ms",
+                "duration_ms",
+                "distance",
+            ],
+            rows,
+        ),
+    })
+}
+
+/// NPC air-reaction motion-1 IDs per `(hunting_zone_id, template_id)` for normal/minion NPCs
+/// (`size` = small or medium, non-villager, non-boss), joined from `NpcData_*.xml` and
+/// `NpcBasicAction.xml`.
+fn npc_air_reactions(directory: &Path) -> io::Result<Table> {
+    let basic_text = read(directory, "NpcBasicAction.xml")?;
+    let basic_doc = parse(&basic_text)?;
+    let mut motion_one: HashMap<u32, u32> = HashMap::new();
+    for ba in basic_doc
+        .root_element()
+        .children()
+        .filter(|node| node.has_tag_name("BasicActions"))
+    {
+        let Some(id) = ba
+            .attribute("id")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Some(list) = child(ba, "ReactionMotionList") else {
+            continue;
+        };
+        if let Some(reaction_id) = list
+            .children()
+            .filter(|node| node.has_tag_name("ReactionMotion"))
+            .find(|node| node.attribute("id").map(str::trim) == Some("1"))
+            .and_then(|node| node.attribute("reaction"))
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|&id| id > 0)
+        {
+            motion_one.insert(id, reaction_id);
+        }
+    }
+
+    let mut paths: Vec<_> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|file| {
+            file.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("NpcData_") && name.ends_with(".xml"))
+        })
+        .collect();
+    paths.sort();
+
+    let mut entries = BTreeMap::<(u16, u32), u32>::new();
+    for file in paths {
+        let text = fs::read_to_string(&file)?;
+        let text = text.trim_start_matches('\u{feff}');
+        let doc = parse(text)?;
+        let root = doc.root_element();
+        let Some(hz) = root
+            .attribute("huntingZoneId")
+            .and_then(|v| v.trim().parse::<u16>().ok())
+        else {
+            continue;
+        };
+        for tpl in root.children().filter(|node| node.has_tag_name("Template")) {
+            if tpl
+                .attribute("villager")
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+                || tpl
+                    .attribute("isBoss")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+            {
+                continue;
+            }
+            let size = tpl.attribute("size").map(str::trim).unwrap_or("");
+            if !size.eq_ignore_ascii_case("small") && !size.eq_ignore_ascii_case("medium") {
+                continue;
+            }
+            let Some(tid) = tpl
+                .attribute("id")
+                .and_then(|v| v.trim().parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Some(basic_id) = tpl
+                .attribute("basicActionId")
+                .and_then(|v| v.trim().parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if let Some(&reaction_id) = motion_one.get(&basic_id) {
+                entries.insert((hz, tid), reaction_id);
+            }
+        }
+    }
+
+    let rows = entries
+        .into_iter()
+        .map(|((hz, tid), reaction_id)| vec![hz.to_string(), tid.to_string(), reaction_id.to_string()]);
+    Ok(Table {
+        path: "combat/npc_air_reactions.tsv",
+        content: tsv(&["hunting_zone_id", "template_id", "reaction_id"], rows),
     })
 }
 

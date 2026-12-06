@@ -809,3 +809,90 @@ async fn skill_without_destination_starts_where_the_client_stands() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn manual_skills_require_learning_and_deduct_cost() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    std::fs::write(
+        temp.path().join("class_skills.json"),
+        r#"{
+            "0": [
+                {"RequiredLevel": 1, "SkillId": 10100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 0},
+                {"RequiredLevel": 2, "SkillId": 20100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": false, "Cost": 35, "PrevSkillId": 0}
+            ]
+        }"#,
+    )
+    .unwrap();
+    {
+        let mut store = db.lock();
+        let mut prog = store.progression(1).unwrap().unwrap();
+        prog.level = 2;
+        prog.money = 20;
+        store.save_progression(1, prog).unwrap();
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // Level 2 manual skill 20100 is not auto-granted on login, only starter skill 10100.
+    client
+        .write(frame(opcode::C_SKILL_LEARN_LIST, &[]).unwrap())
+        .await;
+    let list = client.receive::<S_SKILL_LEARN_LIST>().await;
+    assert_eq!(list.Skills.len(), 1);
+    assert_eq!(
+        (
+            list.Skills[0].Id,
+            list.Skills[0].Cost,
+            list.Skills[0].Available
+        ),
+        (20100, 35, true)
+    );
+
+    // Unaffordable learn request is rejected and leaves balance and learned skills unchanged.
+    client
+        .send(C_SKILL_LEARN_REQUEST {
+            Id: 20100,
+            Active: true,
+            ..Default::default()
+        })
+        .await;
+    assert!(!client.receive::<S_SKILL_LEARN_RESULT>().await.Success);
+    assert_eq!(Store::open(&path).unwrap().money(1).unwrap(), 20);
+    assert!(
+        Store::open(&path)
+            .unwrap()
+            .learned_skills(1)
+            .unwrap()
+            .is_empty()
+    );
+
+    // Once affordable, learning succeeds and deducts the exact authored cost once.
+    {
+        let mut store = db.lock();
+        let mut prog = store.progression(1).unwrap().unwrap();
+        prog.money = 100;
+        store.save_progression(1, prog).unwrap();
+    }
+    client
+        .send(C_SKILL_LEARN_REQUEST {
+            Id: 20100,
+            Active: true,
+            ..Default::default()
+        })
+        .await;
+    let result = client.receive::<S_SKILL_LEARN_RESULT>().await;
+    assert_eq!((result.Success, result.NewSkill), (true, 20100));
+    let skill_list = client.receive::<S_SKILL_LIST>().await;
+    assert!(skill_list.Skills.iter().any(|s| s.Id == 20100));
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    assert_eq!(client.receive::<S_ITEMLIST>().await.Money, 65);
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    assert_eq!(Store::open(&path).unwrap().money(1).unwrap(), 65);
+
+    drop(client);
+    server.await.unwrap();
+}

@@ -16,6 +16,18 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
+## Issue triage and reference parity fixes (2026-12-06)
+
+- **#7 (Sticky Grass markers)**: Quest gathering completion now calls `journal::refresh_with_updates` so `S_UPDATE_QUEST` is sent when gathering objectives progress or finish, keeping remaining nodes in the world while clearing stale objective markers.
+- **#8 (Needle and Thread progress bar)**: Removed the `TERA_NATIVE_ITEM_MIX_TEST` env gate in `consumables.rs`. Using `MIX_DISPOSAL` items from inventory (`C_USE_ITEM`) now opens the native merge contract (type 33, `S_REQUEST_CONTRACT` + `S_SOCIAL`) instead of `S_START_PRODUCE`, matching the historical server.
+- **#9 (Shadetree Entrance ground arrows)**: `world_content_import` now skips peace-state `RandomMove` profiles for `isObjectNpc="true"` templates. Regenerating `assets/world` removed 330 object NPCs (including guide arrows `827:243`, `827:244`, `827:245`) from `npcRandomMoves.tsv` so they stay stationary along the trail.
+- **#10 (Skill auto-grant and cost)**: Catalog format 15 extracts `AutoLearn` (`DefaultSkillSet` and `learnType="level"`), `Cost` and `PrevSkillId` from `SkillGetConList`. Level-up no longer auto-grants `learnType="npc"` skills; `C_SKILL_LEARN_LIST` reports authored prices and availability; `C_SKILL_LEARN_REQUEST` validates level/prerequisites, deducts cost atomically in SQLite, and rejects unaffordable unlocks.
+- **#11 (Duplicate equip sound)**: Checked against the historical server: it sends the same `S_ITEMLIST` + `S_USER_EXTERNAL_CHANGE` + `S_EQUIP_ITEM` set on equip; desktop confirmation remains open.
+- **#12 (Grayed-out unequipped items)**: `S_ITEMLIST` now sets `BoundToPlayer` to the character's DB ID when `SoulboundStatus != 0` (previously left at `0`, causing the client to dim unequipped soulbound items as bound to another character).
+- **#13 (Tiaran Sapling yellow arrow)**: Restored floating marker NPC `827:241` (`shapeId 730250`, `59905` task 2, `z = -3267.25` with `offsetZ = 50`) in `config/world_content.json` and `assets/world` without re-adding a `workVisuals` alias.
+- **#14 (Bertell missing in 59909)**: `sync_quest_world` in `session/routes.rs` now checks `if active.entered()` after `work_objects::sync`. Previously, a same-zone quest teleport (`59909` task 4) spawned destination NPCs (`599:161` Bertell) before `C_LOAD_TOPO_FIN`, causing the client to discard them during loading and the server to skip them on arrival.
+- Rebuilt local format-15 catalog (28/28 checksums verified); all 128 workspace tests and Clippy passed.
+
 ## Combat and quest parity pass (2026-12-06)
 
 - GF omits the damage-immunity window from player skill actions. The catalog matches historical skill windows and exception categories by template, skill and primary category. Warrior Evasive Roll authors a 0–1,000 ms hit window and a distinct 0–850 ms movement window. Incoming NPC hits now check the former at their impact time.

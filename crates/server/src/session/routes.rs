@@ -78,8 +78,12 @@ async fn sync_quest_world(
         let frames = work_objects::sync(ctx.db.clone(), ctx.catalog.clone(), active).await?;
         session.out.send_all(frames).await?;
     }
-    let frames = quests::sync_world(ctx.db.clone(), &ctx.catalog, &ctx.npcs, active, false).await?;
-    session.out.send_all(frames).await
+    if active.entered() {
+        let frames =
+            quests::sync_world(ctx.db.clone(), &ctx.catalog, &ctx.npcs, active, false).await?;
+        session.out.send_all(frames).await?;
+    }
+    Ok(())
 }
 
 async fn select_user(

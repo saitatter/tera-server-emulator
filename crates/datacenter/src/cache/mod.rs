@@ -117,6 +117,8 @@ pub struct LearnableSkill {
     pub skill_id: u64,
     pub is_active: bool,
     pub required_level: i32,
+    pub cost: u32,
+    pub prev_skill_id: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -529,6 +531,10 @@ pub const CONDITION_LEARN_SKILL: u8 = 15;
 /// the player or by chance.
 pub const BRANCH: u8 = 16;
 
+fn default_auto_learn() -> bool {
+    true
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct SkillGrant {
@@ -537,13 +543,19 @@ pub(crate) struct SkillGrant {
     pub(crate) is_active: bool,
     pub(crate) race: i32,
     pub(crate) gender: i32,
+    #[serde(default = "default_auto_learn")]
+    pub(crate) auto_learn: bool,
+    #[serde(default)]
+    pub(crate) cost: u32,
+    #[serde(default)]
+    pub(crate) prev_skill_id: u64,
 }
 
 /// Keeps the highest rank of each active skill. An active skill ID is
 /// `group * 10000 + rank * 100 + variant`; a higher rank replaces the lower ones, and the client
 /// lists one entry per skill, so sending every rank only multiplies the skill window's work.
 /// Passive IDs follow other numbering and stay as they are.
-fn current_ranks(skills: Vec<(u64, bool)>) -> Vec<(u64, bool)> {
+pub fn current_ranks(skills: Vec<(u64, bool)>) -> Vec<(u64, bool)> {
     let key = |id: u64| (id / 10_000, id % 100);
     let mut best = HashMap::<(u64, u64), u64>::new();
     for &(id, active) in &skills {

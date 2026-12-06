@@ -145,4 +145,31 @@ impl Store {
         )?;
         Ok(inserted > 0)
     }
+
+    pub fn learn_skill_with_cost(&mut self, owner: i32, skill_id: u64, cost: i64) -> Result<bool> {
+        let tx = self.connection.transaction()?;
+        let already: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM character_learned_skills WHERE character_id=?1 AND skill_id=?2",
+            params![owner, skill_id as i64],
+            |row| row.get(0),
+        )?;
+        if already > 0 {
+            return Ok(false);
+        }
+        if cost > 0 {
+            let deducted = tx.execute(
+                "UPDATE characters SET money = money - ?1 WHERE id = ?2 AND money >= ?1",
+                params![cost, owner],
+            )?;
+            if deducted == 0 {
+                return Ok(false);
+            }
+        }
+        tx.execute(
+            "INSERT INTO character_learned_skills (character_id, skill_id) VALUES (?1, ?2)",
+            params![owner, skill_id as i64],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
 }

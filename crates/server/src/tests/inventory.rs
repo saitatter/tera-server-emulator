@@ -198,7 +198,16 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
         .await;
     assert_eq!(alice.receive::<S_UNEQUIP_ITEM>().await.ItemDbId, 100);
     alice.expect(opcode::S_INVEN_USERDATA).await;
-    assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Slot, 0);
+    let unequipped = alice.receive::<S_ITEMLIST>().await;
+    assert_eq!(unequipped.Items[0].Slot, 0);
+    assert_eq!(
+        unequipped.Items[0].BoundToPlayer,
+        if unequipped.Items[0].SoulboundStatus != 0 {
+            1
+        } else {
+            0
+        }
+    );
     assert!(alice.receive::<S_ITEMLIST>().await.Items.is_empty());
     assert_eq!(
         alice.receive::<S_USER_ITEMLEVEL_INFO>().await.ItemLevel,

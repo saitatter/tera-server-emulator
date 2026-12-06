@@ -164,8 +164,7 @@ async fn use_configured_item(
         item,
         id,
         None,
-        catalog.items.mix_timing(item).is_some()
-            && std::env::var("TERA_NATIVE_ITEM_MIX_TEST").is_ok_and(|value| value == "1"),
+        catalog.items.mix_timing(item).is_some(),
     )
     .await?
     {

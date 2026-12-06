@@ -186,14 +186,39 @@ fn selector(row: &Attributes) -> Option<(i32, i32, i32)> {
 }
 
 pub(crate) fn skills(doc: &Document) -> io::Result<HashMap<i32, Vec<SkillGrant>>> {
-    let mut grants = BTreeMap::<_, i32>::new();
-    let mut record = |(class, race, gender), id, active, level: i32| {
+    // Value: (required_level, auto_learn, cost, prev_skill_id)
+    let mut grants = BTreeMap::<_, (i32, bool, u32, u64)>::new();
+    let mut record = |(class, race, gender),
+                      id,
+                      active,
+                      level: i32,
+                      auto_learn: bool,
+                      cost: u32,
+                      prev_skill_id: u64| {
         if id != 0 {
             let level = level.max(1);
             grants
                 .entry((class, id, active, race, gender))
-                .and_modify(|saved| *saved = (*saved).min(level))
-                .or_insert(level);
+                .and_modify(|saved| {
+                    saved.0 = saved.0.min(level);
+                    if auto_learn {
+                        saved.1 = true;
+                        saved.2 = 0;
+                    } else if !saved.1 {
+                        if cost > 0 && saved.2 == 0 {
+                            saved.2 = cost;
+                        }
+                        if prev_skill_id != 0 && saved.3 == 0 {
+                            saved.3 = prev_skill_id;
+                        }
+                    }
+                })
+                .or_insert((
+                    level,
+                    auto_learn,
+                    if auto_learn { 0 } else { cost },
+                    prev_skill_id,
+                ));
         }
     };
     rows(doc, "DefaultSkillSet", |row| {
@@ -204,7 +229,7 @@ pub(crate) fn skills(doc: &Document) -> io::Result<HashMap<i32, Vec<SkillGrant>>
                     .split(';')
                     .filter_map(|id| id.trim().parse::<u64>().ok())
                 {
-                    record(selection, id, active, 1);
+                    record(selection, id, active, 1, true, 0, 0);
                 }
             }
         }
@@ -213,22 +238,33 @@ pub(crate) fn skills(doc: &Document) -> io::Result<HashMap<i32, Vec<SkillGrant>>
         if let Some((class, race, gender)) = selector(&row)
             && (class >= 0 || race >= 0)
         {
+            let auto_learn = row.text("learnType").trim().eq_ignore_ascii_case("level");
             record(
                 (class, race, gender),
                 u64::from(row.number("skillId")),
                 row.flag("isActive"),
                 row.number("level") as i32,
+                auto_learn,
+                row.number("cost"),
+                u64::from(row.number("prevSkillId")),
             );
         }
     })?;
     let mut skills = HashMap::<_, Vec<_>>::new();
-    for ((class, skill_id, is_active, race, gender), required_level) in grants {
+    for (
+        (class, skill_id, is_active, race, gender),
+        (required_level, auto_learn, cost, prev_skill_id),
+    ) in grants
+    {
         skills.entry(class).or_default().push(SkillGrant {
             skill_id,
             is_active,
             race,
             gender,
             required_level,
+            auto_learn,
+            cost,
+            prev_skill_id,
         });
     }
     for class_skills in skills.values_mut() {

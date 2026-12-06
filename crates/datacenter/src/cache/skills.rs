@@ -89,21 +89,19 @@ impl RuntimeCatalog {
         (cooldown, mp_delta)
     }
 
-    /// Class skills above `level` for the race and gender, in catalog order.
-    pub fn upcoming_skills(
-        &self,
-        class: i32,
-        level: i32,
-        race: i32,
-        gender: i32,
-    ) -> Vec<LearnableSkill> {
+    pub fn has_class_skills(&self) -> bool {
+        !self.class_skills.is_empty()
+    }
+
+    /// Manually learnable class skills for the race and gender, in catalog order.
+    pub fn learnable_skills(&self, class: i32, race: i32, gender: i32) -> Vec<LearnableSkill> {
         let mut seen = std::collections::HashSet::new();
         [class, -1]
             .into_iter()
             .filter_map(|class| self.class_skills.get(&class))
             .flatten()
             .filter(|skill| {
-                skill.required_level > level
+                !skill.auto_learn
                     && (skill.race < 0 || skill.race == race)
                     && (skill.gender < 0 || skill.gender == gender)
                     && seen.insert((skill.skill_id, skill.is_active))
@@ -112,8 +110,51 @@ impl RuntimeCatalog {
                 skill_id: skill.skill_id,
                 is_active: skill.is_active,
                 required_level: skill.required_level,
+                cost: skill.cost,
+                prev_skill_id: skill.prev_skill_id,
             })
             .collect()
+    }
+
+    /// Looks up a single manually learnable skill for the character's class, race and gender.
+    pub fn skill_learn_entry(
+        &self,
+        class: i32,
+        race: i32,
+        gender: i32,
+        skill_id: u64,
+    ) -> Option<LearnableSkill> {
+        [class, -1]
+            .into_iter()
+            .filter_map(|class| self.class_skills.get(&class))
+            .flatten()
+            .find(|skill| {
+                !skill.auto_learn
+                    && skill.skill_id == skill_id
+                    && (skill.race < 0 || skill.race == race)
+                    && (skill.gender < 0 || skill.gender == gender)
+            })
+            .map(|skill| LearnableSkill {
+                skill_id: skill.skill_id,
+                is_active: skill.is_active,
+                required_level: skill.required_level,
+                cost: skill.cost,
+                prev_skill_id: skill.prev_skill_id,
+            })
+    }
+
+    /// Whether a skill ID is active or passive according to the class skill table.
+    pub fn skill_is_active(&self, class: i32, race: i32, gender: i32, skill_id: u64) -> bool {
+        [class, -1]
+            .into_iter()
+            .filter_map(|class| self.class_skills.get(&class))
+            .flatten()
+            .find(|skill| {
+                skill.skill_id == skill_id
+                    && (skill.race < 0 || skill.race == race)
+                    && (skill.gender < 0 || skill.gender == gender)
+            })
+            .is_none_or(|skill| skill.is_active)
     }
 
     pub fn granted_skills(
@@ -130,7 +171,8 @@ impl RuntimeCatalog {
             .filter_map(|class| self.class_skills.get(&class))
             .flatten()
             .filter(|skill| {
-                skill.required_level <= level
+                skill.auto_learn
+                    && skill.required_level <= level
                     && (skill.race < 0 || skill.race == race)
                     && (skill.gender < 0 || skill.gender == gender)
             })

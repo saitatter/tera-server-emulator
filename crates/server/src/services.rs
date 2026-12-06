@@ -224,27 +224,44 @@ pub async fn dispatch(
         }
         opcode::C_SKILL_LEARN_LIST => {
             let character = visit.character();
-            let (class, level, race, gender) = (
+            let (class, level, race, gender, template) = (
                 character.Class,
                 character.Level,
                 character.Race,
                 character.Gender,
+                visit.template_id(),
             );
             let learned = with_database(db, move |store| {
                 store.learned_skills(owner).map_err(io::Error::other)
             })
             .await?;
-            let skills = catalog
-                .upcoming_skills(class, level, race, gender)
+            let mut owned: std::collections::HashSet<u64> = catalog
+                .granted_skills(class, level, template, race, gender)
                 .into_iter()
-                .filter(|skill| !learned.contains(&skill.skill_id))
-                .map(|skill| SkillLearnEntry {
-                    Id: skill.skill_id as u32,
-                    Active: skill.is_active,
-                    // The client shows this price; the server charges nothing for learning.
-                    Cost: skill.required_level.max(0) as u32 * 100,
-                    RequiredLevel: skill.required_level.max(0) as u32,
-                    ..Default::default()
+                .map(|(id, _)| id)
+                .collect();
+            owned.extend(learned.iter().copied());
+            let skills = catalog
+                .learnable_skills(class, race, gender)
+                .into_iter()
+                .filter(|skill| !owned.contains(&skill.skill_id))
+                .map(|skill| {
+                    let has_prev = skill.prev_skill_id == 0 || owned.contains(&skill.prev_skill_id);
+                    SkillLearnEntry {
+                        RequiredSkills: (skill.prev_skill_id != 0)
+                            .then_some(SkillLearnRequirement {
+                                Id: skill.prev_skill_id as u32,
+                                Active: skill.is_active,
+                            })
+                            .into_iter()
+                            .collect(),
+                        Id: skill.skill_id as u32,
+                        Active: skill.is_active,
+                        Cost: skill.cost,
+                        RequiredLevel: skill.required_level.max(0) as u32,
+                        Available: skill.required_level <= level && has_prev,
+                        ..Default::default()
+                    }
                 })
                 .collect();
             Ok(vec![S_SKILL_LEARN_LIST { Skills: skills }.encode()?])

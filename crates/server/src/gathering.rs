@@ -440,9 +440,9 @@ pub async fn tick(
                 .encode()?,
             );
             let cat = catalog.clone();
-            let (journal_changed, inventory_changed) = with_database(db.clone(), move |db| {
+            let (changed_quests, inventory_changed) = with_database(db.clone(), move |db| {
                 let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-                let mut journal_changed = false;
+                let mut changed_quests = Vec::new();
                 let mut inventory_changed = false;
                 for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
                     let Some(quest) = cat.quest(row.id) else {
@@ -481,17 +481,25 @@ pub async fn tick(
                         .record_objectives(owner, row.id, task.id, &credits, &transition)
                         .map_err(io::Error::other)?
                     {
-                        journal_changed = true;
+                        changed_quests.push(row.id);
                         if updated.step != row.step && !transition.effects.items.is_empty() {
                             inventory_changed = true;
                         }
                     }
                 }
-                Ok((journal_changed, inventory_changed))
+                Ok((changed_quests, inventory_changed))
             })
             .await?;
-            if journal_changed {
-                frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+            if !changed_quests.is_empty() {
+                frames.extend(
+                    journal::refresh_with_updates(
+                        db.clone(),
+                        catalog.clone(),
+                        visit,
+                        changed_quests,
+                    )
+                    .await?,
+                );
                 let rows = quests::load_journal(db.clone(), visit.character().Id).await?;
                 frames.extend(visit.dialogs.reconcile_markers(&catalog, &rows)?);
                 frames.extend(sync_quest_collections(&catalog, visit, &rows)?);

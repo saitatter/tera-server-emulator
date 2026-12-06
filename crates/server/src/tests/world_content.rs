@@ -219,18 +219,14 @@ async fn verify_needle_and_thread(native_contract: bool) {
         .await;
     client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
 
-    // Use Needle and Thread (81252) -> advances 59902 to step 8, grants Patched Zo-Zo (81253),
-    // despawns AnyaCrying (122), and spawns AnyaAfterDoll (116) with active quest marker!
-    let contract = if native_contract {
+    // Both C_MERGE_ITEM and C_USE_ITEM on a mix item open the native merge contract (type 33).
+    if native_contract {
         client
             .send(C_MERGE_ITEM {
                 FirstItem: 103,
                 SecondItem: 101,
             })
             .await;
-        let contract = client.receive::<S_REQUEST_CONTRACT>().await;
-        assert_eq!(contract.Type, 33);
-        Some(contract.Id)
     } else {
         client
             .send(C_USE_ITEM {
@@ -239,9 +235,10 @@ async fn verify_needle_and_thread(native_contract: bool) {
                 ..Default::default()
             })
             .await;
-        assert_eq!(client.receive::<S_START_PRODUCE>().await.DurationMs, 250);
-        None
-    };
+    }
+    let contract = client.receive::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.Type, 33);
+    let id = contract.Id;
     assert_eq!(client.receive::<S_SOCIAL>().await.Animation, 37);
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
@@ -251,22 +248,18 @@ async fn verify_needle_and_thread(native_contract: bool) {
         Store::open(&path).unwrap().quest_journal(1).unwrap()[0].step,
         7
     );
-    if let Some(id) = contract {
-        client
-            .send(C_MERGE_ITEM_EXECUTE { ContractId: id + 1 })
-            .await;
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        client
-            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-            .await;
-        client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
-        client.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
-        let result = client.receive::<S_MERGE_ITEM_EXECUTE_RESULT>().await;
-        assert_eq!((result.ContractId, result.Success), (id, true));
-        assert_eq!(client.receive::<S_CANCEL_CONTRACT>().await.Id, id);
-    } else {
-        assert!(client.receive::<S_END_PRODUCE>().await.Success);
-    }
+    client
+        .send(C_MERGE_ITEM_EXECUTE { ContractId: id + 1 })
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    client.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
+    let result = client.receive::<S_MERGE_ITEM_EXECUTE_RESULT>().await;
+    assert_eq!((result.ContractId, result.Success), (id, true));
+    assert_eq!(client.receive::<S_CANCEL_CONTRACT>().await.Id, id);
     client.expect(opcode::S_SOCIAL_CANCEL).await;
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client

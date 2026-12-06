@@ -240,24 +240,28 @@ pub async fn skills(
 ) -> io::Result<Vec<Vec<u8>>> {
     let character = visit.character();
     let owner = character.Id;
+    let (class, race, gender) = (character.Class, character.Race, character.Gender);
     let skills = catalog.granted_skills(
-        character.Class,
+        class,
         character.Level,
         visit.template_id(),
-        character.Race,
-        character.Gender,
+        race,
+        gender,
     );
     with_database(db, move |db| {
         let mut present: HashSet<_> = skills.iter().map(|&(id, _)| id).collect();
         let learned = db.learned_skills(owner).map_err(io::Error::other)?;
-        let skills = skills
+        let combined: Vec<_> = skills
             .into_iter()
             .chain(
                 learned
                     .into_iter()
                     .filter(|&id| present.insert(id))
-                    .map(|id| (id, true)),
+                    .map(|id| (id, catalog.skill_is_active(class, race, gender, id))),
             )
+            .collect();
+        let skills = tera_datacenter::current_ranks(combined)
+            .into_iter()
             .map(|(id, active)| SkillListEntry {
                 Id: id,
                 Active: active,
@@ -316,10 +320,66 @@ pub async fn dispatch(
             return Ok(Vec::new());
         }
         let skill_id = u64::from(request.Id);
-        with_database(db.clone(), move |db| {
-            db.learn_skill(owner, skill_id).map_err(io::Error::other)
+        let character = visit.character();
+        let (class, level, race, gender, template) = (
+            character.Class,
+            character.Level,
+            character.Race,
+            character.Gender,
+            visit.template_id(),
+        );
+        let (cost, prev_skill_id) = if catalog.has_class_skills() {
+            let Some(entry) = catalog.skill_learn_entry(class, race, gender, skill_id) else {
+                return Ok(vec![
+                    S_SKILL_LEARN_RESULT {
+                        Success: false,
+                        ..Default::default()
+                    }
+                    .encode()?,
+                ]);
+            };
+            if entry.required_level > level {
+                return Ok(vec![
+                    S_SKILL_LEARN_RESULT {
+                        Success: false,
+                        ..Default::default()
+                    }
+                    .encode()?,
+                ]);
+            }
+            (i64::from(entry.cost), entry.prev_skill_id)
+        } else {
+            (0, 0)
+        };
+        let granted: HashSet<u64> = if prev_skill_id != 0 {
+            catalog
+                .granted_skills(class, level, template, race, gender)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let unlocked = with_database(db.clone(), move |db| {
+            if prev_skill_id != 0 && !granted.contains(&prev_skill_id) {
+                let learned = db.learned_skills(owner).map_err(io::Error::other)?;
+                if !learned.contains(&prev_skill_id) {
+                    return Ok(false);
+                }
+            }
+            db.learn_skill_with_cost(owner, skill_id, cost)
+                .map_err(io::Error::other)
         })
         .await?;
+        if !unlocked {
+            return Ok(vec![
+                S_SKILL_LEARN_RESULT {
+                    Success: false,
+                    ..Default::default()
+                }
+                .encode()?,
+            ]);
+        }
         let mut frames = vec![
             S_SKILL_LEARN_RESULT {
                 Success: true,
@@ -329,6 +389,9 @@ pub async fn dispatch(
             .encode()?,
         ];
         frames.extend(skills(db.clone(), catalog.clone(), visit).await?);
+        if cost > 0 {
+            frames.extend(crate::inventory::initial(db.clone(), catalog.clone(), visit).await?);
+        }
         // Condition tasks waiting for this skill complete when it is learned.
         let learned = request.Id & 0x0FFF_FFFF;
         frames.extend(

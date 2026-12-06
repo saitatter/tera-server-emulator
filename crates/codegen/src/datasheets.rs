@@ -139,6 +139,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     ];
     tables.push(npc_critical(directory)?);
     tables.push(npc_speeds(directory)?);
+    tables.push(user_projectiles(directory)?);
     tables.push(hunt_credit(directory)?);
     tables.push(complete_buttons(directory)?);
     tables.push(achievement_any_condition(directory)?);
@@ -1222,6 +1223,171 @@ fn npc_speeds(directory: &Path) -> io::Result<Table> {
         path: "combat/npc_speeds.tsv",
         content: tsv(
             &["hunting_zone_id", "template_id", "walk_speed", "run_speed"],
+            rows,
+        ),
+    })
+}
+
+/// Flying `ProjectileSkill` launches (`UserSkillData_*.xml`) that spawn server-driven `userslug`
+/// projectiles (`S_START_USER_PROJECTILE`), such as Sorcerer Arcane Pulse (`40110..40113` ->
+/// `40120..40123`). Keyed by `(class_id, skill_id)`.
+fn user_projectiles(directory: &Path) -> io::Result<Table> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("UserSkillData_") && name.ends_with(".xml"))
+        })
+        .collect();
+    paths.sort();
+    let mut entries = BTreeMap::new();
+    for path in paths {
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(class_name) = stem.split('_').nth(1) else {
+            continue;
+        };
+        let Some(class_id) = CLASSES
+            .iter()
+            .position(|&name| name.eq_ignore_ascii_case(class_name))
+        else {
+            continue;
+        };
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let mut slug_piercing = HashMap::new();
+        for skill in root.descendants().filter(|node| node.has_tag_name("Skill")) {
+            if skill.attribute("type") != Some("userslug") {
+                continue;
+            }
+            let Some(id) = skill
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let piercing = child(skill, "Projectile")
+                .and_then(|node| node.attribute("destroyWhenHit"))
+                .is_some_and(|flag| flag.eq_ignore_ascii_case("false"));
+            slug_piercing.insert(id, piercing);
+        }
+        for skill in root.descendants().filter(|node| node.has_tag_name("Skill")) {
+            let Some(skill_id) = skill
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let rate = skill
+                .attribute("timeRate")
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|&v| v > 0.0)
+                .unwrap_or(1.0);
+            let Some(targeting_list) = child(skill, "TargetingList") else {
+                continue;
+            };
+            for targeting in targeting_list
+                .children()
+                .filter(|node| node.has_tag_name("Targeting"))
+            {
+                let delay_ms = targeting
+                    .attribute("time")
+                    .and_then(|v| v.trim().parse::<f64>().ok())
+                    .map_or(0, |t| (t / rate).round().max(0.0) as i32);
+                let Some(proj_list) = child(targeting, "ProjectileSkillList") else {
+                    continue;
+                };
+                for proj in proj_list
+                    .children()
+                    .filter(|node| node.has_tag_name("ProjectileSkill"))
+                {
+                    if !proj
+                        .attribute("flying")
+                        .is_some_and(|flag| flag.eq_ignore_ascii_case("true"))
+                    {
+                        continue;
+                    }
+                    let slug_id = proj
+                        .attribute("id")
+                        .and_then(|v| v.trim().parse::<u32>().ok())
+                        .unwrap_or(0);
+                    let speed = proj
+                        .attribute("flyingSpeed")
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                    let range = proj
+                        .attribute("flyingDistance")
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                    let radius = proj
+                        .attribute("areaRadius")
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(45.0)
+                        .max(10.0);
+                    let detach_distance = proj
+                        .attribute("detachDistance")
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                    let detach_height = proj
+                        .attribute("detachHeight")
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                    if slug_id == 0 || speed <= 0.0 || range <= 0.0 {
+                        continue;
+                    }
+                    let piercing = slug_piercing.get(&slug_id).copied().unwrap_or(false);
+                    entries.entry((class_id, skill_id)).or_insert((
+                        slug_id,
+                        delay_ms,
+                        speed.round() as i32,
+                        range.round() as i32,
+                        radius.round() as i32,
+                        detach_distance.round() as i32,
+                        detach_height.round() as i32,
+                        u8::from(piercing),
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+    let rows = entries.into_iter().map(
+        |(
+            (class_id, skill_id),
+            (slug_id, delay_ms, speed, range, radius, detach_dist, detach_h, piercing),
+        )| {
+            vec![
+                class_id.to_string(),
+                skill_id.to_string(),
+                slug_id.to_string(),
+                delay_ms.to_string(),
+                speed.to_string(),
+                range.to_string(),
+                radius.to_string(),
+                detach_dist.to_string(),
+                detach_h.to_string(),
+                piercing.to_string(),
+            ]
+        },
+    );
+    Ok(Table {
+        path: "combat/user_projectiles.tsv",
+        content: tsv(
+            &[
+                "class_id",
+                "skill_id",
+                "slug_skill_id",
+                "launch_delay_ms",
+                "speed",
+                "range",
+                "radius",
+                "detach_distance",
+                "detach_height",
+                "piercing",
+            ],
             rows,
         ),
     })

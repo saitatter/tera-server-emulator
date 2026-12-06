@@ -400,7 +400,26 @@ impl NpcRegistry {
         length: f32,
         radius: f32,
     ) -> Option<(u64, f32)> {
-        self.npcs
+        self.projectile_targets(space, visible, origin, dir, length, radius, 1)
+            .into_iter()
+            .next()
+    }
+
+    /// Attackable visible NPCs hit by a projectile travelling from `origin` along unit horizontal
+    /// direction `dir` over `length` units, ordered nearest first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn projectile_targets(
+        &self,
+        space: WorldSpace,
+        visible: &HashSet<u64>,
+        origin: [f32; 3],
+        dir: [f32; 2],
+        length: f32,
+        radius: f32,
+        max_targets: usize,
+    ) -> Vec<(u64, f32)> {
+        let mut hits: Vec<(u64, f32)> = self
+            .npcs
             .values()
             .filter(|npc| {
                 npc.space == space
@@ -417,7 +436,10 @@ impl NpcRegistry {
                 (along >= -radius && along <= length + radius && side.abs() <= radius)
                     .then_some((npc.game_id, along.max(0.0)))
             })
-            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .collect();
+        hits.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+        hits.truncate(max_targets);
+        hits
     }
 
     /// Combat stats of an attackable NPC and the side the attacker stands on. `None` when the

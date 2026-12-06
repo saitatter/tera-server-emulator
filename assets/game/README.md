@@ -13,6 +13,7 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
 | `combat/npc_critical.tsv` | NPC critical stats; the `0 0` row is the default for unlisted templates |
 | `combat/npc_speeds.tsv` | NPC authored walk and run speeds (`Stat@walkSpeed`/`runSpeed`), which GF strips; the `0 0` row is the default (`60`/`110`) |
+| `combat/user_projectiles.tsv` | Flying `ProjectileSkill` launches (`slug_skill_id`, launch delay, speed, range, radius, detach offset, piercing) for server-spawned `userslug` projectiles |
 | `combat/stamina.tsv` | Class resource maximum, tick and recovery rates, with level-dependent maximums |
 | `combat/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |
 | `combat/target_count_adjust.tsv` | Damage share by number of targets hit |

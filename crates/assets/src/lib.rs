@@ -211,6 +211,44 @@ pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
         .unwrap_or_else(|| panic!("combat/npc_speeds.tsv lacks the default row"))
 }
 
+/// Authored flying `userslug` projectile launched by a player skill (`combat/user_projectiles.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UserProjectile {
+    pub slug_skill_id: u32,
+    pub launch_delay_ms: i32,
+    pub speed: f32,
+    pub range: f32,
+    pub radius: f32,
+    pub detach_distance: f32,
+    pub detach_height: f32,
+    pub piercing: bool,
+}
+
+/// Server-spawned flying projectile launched by `skill_id` for `class`, when authored.
+pub fn user_projectile(class: i32, skill_id: u32) -> Option<UserProjectile> {
+    static TABLE: OnceLock<HashMap<(i32, u32), UserProjectile>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(table!("combat/user_projectiles.tsv"))
+            .map(|row| {
+                (
+                    (row.get(0), row.get(1)),
+                    UserProjectile {
+                        slug_skill_id: row.get(2),
+                        launch_delay_ms: row.get(3),
+                        speed: row.get(4),
+                        range: row.get(5),
+                        radius: row.get(6),
+                        detach_distance: row.get(7),
+                        detach_height: row.get(8),
+                        piercing: row.get::<u8>(9) != 0,
+                    },
+                )
+            })
+            .collect()
+    });
+    table.get(&(class, skill_id)).copied()
+}
+
 /// Chance in percent that a kill of the NPC grants the item of a hunt-and-deliver objective
 /// (`quest/hunt_credit.tsv`); every kill counts when the table has no row.
 pub fn hunt_credit_percent(
@@ -583,6 +621,11 @@ mod tests {
         assert_eq!(npc_speeds(599, 118), (60, 110));
         assert_eq!(npc_speeds(827, 5019), (45, 108));
         assert_eq!(npc_speeds(828, 5000), (0, 190));
+        let pulse = user_projectile(4, 40110).unwrap();
+        assert_eq!(
+            (pulse.slug_skill_id, pulse.speed as i32, pulse.range as i32, pulse.piercing),
+            (40120, 700, 525, true)
+        );
         assert!(level_adjust("critical", "weak").pve > 0.0);
     }
 

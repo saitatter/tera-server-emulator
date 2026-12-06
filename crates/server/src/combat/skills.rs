@@ -848,9 +848,124 @@ pub(super) async fn play_skill(
             cast.targets.clone()
         };
         let mut origin = None;
-        // A projectile skill's area is its flight range around the caster, not an explosion
-        // there: it hits the first NPC on its path, when it gets there.
-        if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
+        let now_tokio = tokio::time::Instant::now();
+        // Server-spawned flying `userslug` projectiles (e.g. Sorcerer Arcane Pulse 40110..40113 ->
+        // 40120..40123): emit `S_START_USER_PROJECTILE` / `S_END_USER_PROJECTILE` and schedule
+        // hits along the projectile's flight path using the slug skill's authored `TotalAtk`.
+        if let Some(slug) = tera_assets::user_projectile(visit.character().Class, player_skill_id) {
+            let (dx, dy) = (dest[0] - xyz[0], dest[1] - xyz[1]);
+            let aimed = (dx * dx + dy * dy).sqrt();
+            let dir = if aimed > 1.0 {
+                [dx / aimed, dy / aimed]
+            } else {
+                let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
+                [rad.cos(), rad.sin()]
+            };
+            let start = [
+                xyz[0] + dir[0] * slug.detach_distance,
+                xyz[1] + dir[1] * slug.detach_distance,
+                xyz[2] + slug.detach_height,
+            ];
+            let end = [
+                start[0] + dir[0] * slug.range,
+                start[1] + dir[1] * slug.range,
+                start[2],
+            ];
+            let launch_delay_ms = scaled(slug.launch_delay_ms.max(0)).max(0);
+            let launch_at = now_tokio + Duration::from_millis(launch_delay_ms as u64);
+            visit.combat.next_projectile_id = visit.combat.next_projectile_id.wrapping_add(1).max(1);
+            let proj_id = 0x0002_0000_0000_0000 | visit.combat.next_projectile_id;
+            let start_frame = S_START_USER_PROJECTILE {
+                GameId: visit.game_id(),
+                TemplateId: template_id as i32,
+                Unk1: 0,
+                Id: proj_id,
+                SkillId: u64::from(slug.slug_skill_id),
+                X: start[0],
+                Y: start[1],
+                Z: start[2],
+                DestX: end[0],
+                DestY: end[1],
+                DestZ: end[2],
+                Speed: slug.speed,
+                Distance: slug.range,
+                Curve: false,
+                ProjectileSpeed: 1.0,
+            }
+            .encode()?;
+            if launch_delay_ms == 0 {
+                visit.broadcast_space_except(&start_frame);
+                frames.push(start_frame);
+            } else {
+                visit.combat.pending_projectiles.push(PendingProjectileEvent {
+                    due_at: launch_at,
+                    action_id: Some(action_id),
+                    frame: start_frame,
+                });
+            }
+            let slug_info = catalog
+                .combat
+                .player_skill(template_id, slug.slug_skill_id)
+                .cloned();
+            let slug_power = slug_info
+                .as_ref()
+                .map_or(0.0, |s| s.total_atk.max(0.0));
+            let hit_spec = HitSpec::new(
+                slug_info.as_ref().or(skill_info.as_ref()),
+                slug_power,
+                base_mult,
+                launch_delay_ms as u32,
+            );
+            let max_targets = if slug.piercing { 20 } else { 1 };
+            let targets = npcs.lock().projectile_targets(
+                visit.world_space(),
+                &visit.visible_npcs,
+                start,
+                dir,
+                slug.range,
+                slug.radius + PROJECTILE_BODY_ALLOWANCE,
+                max_targets,
+            );
+            let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
+            let mut end_target = 0;
+            for (target, flight) in targets {
+                let travel_ms = (flight / slug.speed.max(1.0) * 1000.0) as u64;
+                if !slug.piercing {
+                    end_delay_ms = travel_ms;
+                    end_target = target;
+                }
+                visit.combat.pending_hits.push(PendingHit {
+                    due_at: launch_at + Duration::from_millis(travel_ms),
+                    action_id,
+                    skill_id: encode_action_skill_id(slug.slug_skill_id),
+                    reach: Reach {
+                        range: flight + slug.radius + PROJECTILE_BODY_ALLOWANCE,
+                        angle: 360.0,
+                        max_targets: 1,
+                        explicit_only: true,
+                    },
+                    spec: hit_spec,
+                    target,
+                    origin: Some(start),
+                });
+            }
+            let end_frame = S_END_USER_PROJECTILE {
+                Id: proj_id,
+                Unk1: false,
+                Unk2: true,
+                Target: end_target,
+                ..Default::default()
+            }
+            .encode()?;
+            visit.combat.pending_projectiles.push(PendingProjectileEvent {
+                due_at: launch_at + Duration::from_millis(end_delay_ms),
+                action_id: None,
+                frame: end_frame,
+            });
+            impacts.clear();
+        } else if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
+            // A bullet projectile skill's area is its flight range around the caster, not an
+            // explosion there: it hits the first NPC on its path, when it gets there.
             let first_delay = impacts
                 .iter()
                 .map(|impact| impact.delay_ms)
@@ -875,7 +990,6 @@ pub(super) async fn play_skill(
                 None => impacts.clear(),
             }
         }
-        let now_tokio = tokio::time::Instant::now();
         let impact_hits: Vec<_> = impacts
             .into_iter()
             .flat_map(|impact| hit_targets.iter().map(move |&target| (impact, target)))

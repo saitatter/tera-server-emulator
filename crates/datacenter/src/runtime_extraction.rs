@@ -238,15 +238,24 @@ pub(crate) fn skills(doc: &Document) -> io::Result<HashMap<i32, Vec<SkillGrant>>
         if let Some((class, race, gender)) = selector(&row)
             && (class >= 0 || race >= 0)
         {
-            let auto_learn = row.text("learnType").trim().eq_ignore_ascii_case("level");
+            let is_active = row.flag("isActive");
+            let level = row.number("level") as i32;
+            let cost = row.number("cost");
+            let prev_skill_id = u64::from(row.number("prevSkillId"));
+            let starting_level = if class == 8 { 50 } else { 1 };
+            // The GF client DataCenter strips DefaultSkillSet.passiveSkillIdList, so
+            // starting racial/class passives only appear in SkillGetConList with
+            // cost=0 and learnType="npc".
+            let auto_learn = row.text("learnType").trim().eq_ignore_ascii_case("level")
+                || (!is_active && cost == 0 && prev_skill_id == 0 && level <= starting_level);
             record(
                 (class, race, gender),
                 u64::from(row.number("skillId")),
-                row.flag("isActive"),
-                row.number("level") as i32,
+                is_active,
+                level,
                 auto_learn,
-                row.number("cost"),
-                u64::from(row.number("prevSkillId")),
+                cost,
+                prev_skill_id,
             );
         }
     })?;

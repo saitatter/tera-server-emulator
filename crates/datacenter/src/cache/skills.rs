@@ -98,15 +98,21 @@ impl RuntimeCatalog {
         let mut seen = std::collections::HashSet::new();
         [class, -1]
             .into_iter()
-            .filter_map(|class| self.class_skills.get(&class))
-            .flatten()
-            .filter(|skill| {
-                !skill.auto_learn
+            .filter_map(|entry_class| {
+                self.class_skills
+                    .get(&entry_class)
+                    .map(|skills| (entry_class, skills))
+            })
+            .flat_map(|(entry_class, skills)| {
+                skills.iter().map(move |skill| (entry_class, skill))
+            })
+            .filter(|&(entry_class, skill)| {
+                !is_auto_granted(entry_class, skill)
                     && (skill.race < 0 || skill.race == race)
                     && (skill.gender < 0 || skill.gender == gender)
                     && seen.insert((skill.skill_id, skill.is_active))
             })
-            .map(|skill| LearnableSkill {
+            .map(|(_, skill)| LearnableSkill {
                 skill_id: skill.skill_id,
                 is_active: skill.is_active,
                 required_level: skill.required_level,
@@ -126,15 +132,21 @@ impl RuntimeCatalog {
     ) -> Option<LearnableSkill> {
         [class, -1]
             .into_iter()
-            .filter_map(|class| self.class_skills.get(&class))
-            .flatten()
-            .find(|skill| {
-                !skill.auto_learn
+            .filter_map(|entry_class| {
+                self.class_skills
+                    .get(&entry_class)
+                    .map(|skills| (entry_class, skills))
+            })
+            .flat_map(|(entry_class, skills)| {
+                skills.iter().map(move |skill| (entry_class, skill))
+            })
+            .find(|&(entry_class, skill)| {
+                !is_auto_granted(entry_class, skill)
                     && skill.skill_id == skill_id
                     && (skill.race < 0 || skill.race == race)
                     && (skill.gender < 0 || skill.gender == gender)
             })
-            .map(|skill| LearnableSkill {
+            .map(|(_, skill)| LearnableSkill {
                 skill_id: skill.skill_id,
                 is_active: skill.is_active,
                 required_level: skill.required_level,
@@ -166,19 +178,35 @@ impl RuntimeCatalog {
         gender: i32,
     ) -> Vec<(u64, bool)> {
         let mut seen = std::collections::HashSet::new();
-        let skills: Vec<_> = [class, -1]
+        let mut skills: Vec<_> = [class, -1]
             .into_iter()
-            .filter_map(|class| self.class_skills.get(&class))
-            .flatten()
-            .filter(|skill| {
-                skill.auto_learn
+            .filter_map(|entry_class| {
+                self.class_skills
+                    .get(&entry_class)
+                    .map(|skills| (entry_class, skills))
+            })
+            .flat_map(|(entry_class, skills)| {
+                skills.iter().map(move |skill| (entry_class, skill))
+            })
+            .filter(|&(entry_class, skill)| {
+                is_auto_granted(entry_class, skill)
                     && skill.required_level <= level
                     && (skill.race < 0 || skill.race == race)
                     && (skill.gender < 0 || skill.gender == gender)
             })
-            .map(|skill| (skill.skill_id, skill.is_active))
+            .map(|(_, skill)| (skill.skill_id, skill.is_active))
             .filter(|&skill| seen.insert(skill))
             .collect();
+        // The client DataCenter strips DefaultSkillSet.passiveSkillIdList, and five classes
+        // omit their base movement-speed passive from SkillGetConList as well.
+        if self.class_skills.contains_key(&class)
+            && level >= starting_level(class)
+            && let Some(speed_passive) = starting_speed_passive(class)
+            && self.passivities.contains_key(&(speed_passive as i32))
+            && seen.insert((speed_passive, false))
+        {
+            skills.push((speed_passive, false));
+        }
         let skills = current_ranks(skills);
         if skills.is_empty() {
             self.template_skills
@@ -190,5 +218,157 @@ impl RuntimeCatalog {
         } else {
             skills
         }
+    }
+}
+
+fn starting_level(class: i32) -> i32 {
+    if class == 8 { 50 } else { 1 }
+}
+
+fn is_auto_granted(class: i32, skill: &SkillGrant) -> bool {
+    skill.auto_learn
+        || (!skill.is_active
+            && skill.cost == 0
+            && skill.prev_skill_id == 0
+            && skill.required_level <= starting_level(class))
+}
+
+fn starting_speed_passive(class: i32) -> Option<u64> {
+    match class {
+        1 => Some(10000),       // Lancer (+65 run speed)
+        8 => Some(10001),       // Reaper (+50 run speed)
+        10..=12 => Some(10002), // Brawler, Ninja, Valkyrie (+60 run speed)
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_grants_starting_passives_even_when_client_datacenter_omits_default_passive_list() {
+        let mut catalog = RuntimeCatalog::default();
+        catalog.class_skills.insert(
+            -1,
+            vec![
+                SkillGrant {
+                    skill_id: 19100,
+                    is_active: false,
+                    race: 0,
+                    gender: -1,
+                    required_level: 1,
+                    auto_learn: false,
+                    cost: 0,
+                    prev_skill_id: 0,
+                },
+                SkillGrant {
+                    skill_id: 19200,
+                    is_active: false,
+                    race: 1,
+                    gender: -1,
+                    required_level: 1,
+                    auto_learn: false,
+                    cost: 0,
+                    prev_skill_id: 0,
+                },
+            ],
+        );
+        catalog.class_skills.insert(
+            4,
+            vec![
+                SkillGrant {
+                    skill_id: 10100,
+                    is_active: true,
+                    race: -1,
+                    gender: -1,
+                    required_level: 1,
+                    auto_learn: true,
+                    cost: 0,
+                    prev_skill_id: 0,
+                },
+                SkillGrant {
+                    skill_id: 10002,
+                    is_active: false,
+                    race: -1,
+                    gender: -1,
+                    required_level: 1,
+                    auto_learn: false,
+                    cost: 0,
+                    prev_skill_id: 0,
+                },
+                SkillGrant {
+                    skill_id: 15020,
+                    is_active: false,
+                    race: -1,
+                    gender: -1,
+                    required_level: 20,
+                    auto_learn: false,
+                    cost: 1641,
+                    prev_skill_id: 0,
+                },
+                SkillGrant {
+                    skill_id: 15050,
+                    is_active: false,
+                    race: -1,
+                    gender: -1,
+                    required_level: 65,
+                    auto_learn: false,
+                    cost: 0,
+                    prev_skill_id: 0,
+                },
+            ],
+        );
+        catalog.class_skills.insert(
+            1,
+            vec![SkillGrant {
+                skill_id: 10100,
+                is_active: true,
+                race: -1,
+                gender: -1,
+                required_level: 1,
+                auto_learn: true,
+                cost: 0,
+                prev_skill_id: 0,
+            }],
+        );
+        catalog.passivities.insert(
+            10000,
+            Passivity {
+                id: 10000,
+                r#type: 18,
+                method: 2,
+                value: 65.0,
+                condition: 0,
+                skill_category: None,
+            },
+        );
+
+        let sorcerer_lvl1 = catalog.granted_skills(4, 1, 10105, 0, 0);
+        assert!(sorcerer_lvl1.contains(&(10100, true)));
+        assert!(sorcerer_lvl1.contains(&(10002, false)));
+        assert!(sorcerer_lvl1.contains(&(19100, false)));
+        assert!(!sorcerer_lvl1.contains(&(19200, false)));
+        assert!(!sorcerer_lvl1.contains(&(15020, false)));
+        assert!(!sorcerer_lvl1.contains(&(15050, false)));
+
+        let sorcerer_lvl65 = catalog.granted_skills(4, 65, 10105, 0, 0);
+        assert!(!sorcerer_lvl65.contains(&(15020, false)));
+        assert!(!sorcerer_lvl65.contains(&(15050, false)));
+
+        let learnable_ids: Vec<_> = catalog
+            .learnable_skills(4, 0, 0)
+            .into_iter()
+            .map(|skill| skill.skill_id)
+            .collect();
+        assert!(!learnable_ids.contains(&10002));
+        assert!(!learnable_ids.contains(&19100));
+        assert!(learnable_ids.contains(&15020));
+        assert!(catalog.skill_learn_entry(4, 0, 0, 10002).is_none());
+        assert!(catalog.skill_learn_entry(4, 0, 0, 19100).is_none());
+
+        let lancer_lvl1 = catalog.granted_skills(1, 1, 10102, 0, 0);
+        assert!(lancer_lvl1.contains(&(10000, false)));
+        assert!(lancer_lvl1.contains(&(19100, false)));
     }
 }

@@ -176,6 +176,10 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 
 ## Phase 6 — Gameplay Fidelity
 
+- [x] Apply authored skill HP costs, action hit-immunity windows and stack-triggered attack-speed effects.
+- [x] Preserve nearby quest guide placements and start movies reached through quest territories.
+- [ ] Check the guide facing and telegraph edges on the GF desktop. Expand collision to match vertical boundaries and action-specific hit cylinders.
+
 The [gameplay fidelity audit](docs/STATUS.md#gameplay-fidelity-audit) describes the behavior behind these milestones.
 
 - [x] Implement reusable territory triggers, acknowledged movies, atomic quest travel, and private encounter phases with delayed spawn and cleanup. Exercise isolation and travel resumption through encrypted loopback.

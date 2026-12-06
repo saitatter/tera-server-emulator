@@ -165,6 +165,35 @@ pub async fn sync(
     // (kind == 3) and Movie triggers (kind == 9).
 
     let (zone, _) = visit.location();
+    let recover_items: Vec<_> = rows
+        .iter()
+        .filter(|row| !row.completed && row.step > 0)
+        .filter_map(|row| {
+            let quest = catalog.quest(row.id)?;
+            Some((quest, quest.task(row.step)?))
+        })
+        .flat_map(|(quest, task)| {
+            quest
+                .starting_items
+                .iter()
+                .filter(move |item| !task.use_item_credits(item.item_id).is_empty())
+        })
+        .map(|item| tera_database::QuestItemChange {
+            item: item.item_id,
+            amount: item.amount,
+            restore_missing: true,
+        })
+        .collect();
+    if !recover_items.is_empty()
+        && with_database(db.clone(), move |store| {
+            store
+                .restore_quest_items(owner, &recover_items)
+                .map_err(io::Error::other)
+        })
+        .await?
+    {
+        frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    }
     // (template, position, interactive). Objects of an active work task are interactive.
     let mut desired: Vec<(QuestWorkObject, QuestPosition, bool)> = Vec::new();
     for row in rows.iter().filter(|r| !r.completed && r.step > 0) {

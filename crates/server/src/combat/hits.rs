@@ -2,6 +2,7 @@
 //! Hit resolution against NPC targets and the boss gauge.
 
 use super::*;
+use std::collections::BTreeSet;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve_skill_hits(
@@ -27,6 +28,12 @@ pub(super) async fn resolve_skill_hits(
     let space = visit.world_space();
     let char_id = visit.character().Id;
     let template_id = visit.template_id();
+    let effects = catalog
+        .combat
+        .player_skill(template_id, (skill_id & SKILL_TEMPLATE_MASK) as u32)
+        .map_or(&[][..], |skill| skill.self_abnormalities.as_slice());
+    let multi_hit = effects.iter().any(|effect| effect.on_hit);
+    let mut landed = false;
     let level = i64::from(visit.character().Level.max(1));
     let targets = npcs.lock().find_targets(
         space,
@@ -41,7 +48,8 @@ pub(super) async fn resolve_skill_hits(
         reach.explicit_only,
     );
     for target_id in targets {
-        if let Some(aid) = action_id
+        if !multi_hit
+            && let Some(aid) = action_id
             && let Some(active) = visit.combat.active_skill.as_mut()
             && active.action_id == aid
             && !active.hit_targets.insert(target_id)
@@ -101,6 +109,7 @@ pub(super) async fn resolve_skill_hits(
             };
             (outcome, timing.map(|_| std::time::Instant::now()))
         };
+        landed |= outcome.applied_damage > 0;
         if let Some(((trace, due, dispatch), applied)) = timing.zip(applied) {
             trace.record(crate::timing::Sample {
                 event: "player_hit",
@@ -209,6 +218,18 @@ pub(super) async fn resolve_skill_hits(
             visit.broadcast_npc_viewers(outcome.npc_id, &despawn);
             frames.push(despawn);
             kills.push(outcome);
+        }
+    }
+    if landed {
+        let on_hit: BTreeSet<_> = effects
+            .iter()
+            .filter(|effect| effect.on_hit && effect.delay_ms == spec.targeting_ms)
+            .map(|effect| effect.abnormality_id)
+            .collect();
+        for id in on_hit {
+            if let Some(duration) = catalog.abnormality_duration(id) {
+                frames.extend(visit.apply_abnormality(id, duration)?);
+            }
         }
     }
     for kill in kills {

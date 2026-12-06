@@ -138,6 +138,31 @@ pub struct SpawnedNpc {
 }
 
 impl SpawnedNpc {
+    fn hit_bodies(&self) -> impl Iterator<Item = ([f32; 3], f32, f32)> + '_ {
+        let heading = f32::from(self.heading) * (PI / 32_768.0);
+        self.template
+            .hit_cylinders
+            .iter()
+            .map(move |body| {
+                let (y, x) = (heading + body.angle.to_radians()).sin_cos();
+                (
+                    [
+                        self.xyz[0] + x * body.distance,
+                        self.xyz[1] + y * body.distance,
+                        self.xyz[2] + body.z,
+                    ],
+                    body.radius,
+                    body.height,
+                )
+            })
+            .chain(
+                self.template
+                    .hit_cylinders
+                    .is_empty()
+                    .then_some((self.xyz, 0.0, 0.0)),
+            )
+    }
+
     fn broadcast(&self, online: &Online, frame: &[u8]) {
         broadcast_npc_viewers(online, self.space, self.game_id, None, frame);
     }
@@ -291,7 +316,12 @@ impl NpcRegistry {
             // The allowance for the target's body and movement grows with the area, so a
             // contact-sized area does not reach a target the skill's main hit would.
             && (explicit_locked
-                || dist_sq_3d(npc.xyz, origin) <= (range + range.min(80.0)).powi(2))
+                || npc.hit_bodies().any(|(center, radius, height)| {
+                    let horizontal = dist_sq_2d(center, origin).sqrt();
+                    let vertical = origin[2] - origin[2].clamp(center[2], center[2] + height);
+                    (horizontal - radius).max(0.0).powi(2) + vertical.powi(2)
+                        <= (range + range.min(80.0)).powi(2)
+                }))
         {
             return vec![explicit_target];
         }
@@ -315,20 +345,31 @@ impl NpcRegistry {
                     && visible.contains(&npc.game_id)
             })
             .filter_map(|npc| {
-                let dx = npc.xyz[0] - origin[0];
-                let dy = npc.xyz[1] - origin[1];
-                let dz = npc.xyz[2] - origin[2];
-                let d2 = dx * dx + dy * dy + dz * dz;
-                if d2 > range_sq {
-                    return None;
-                }
-                if let Some(min_cos) = half_cos {
-                    let horiz = (dx * dx + dy * dy).sqrt();
-                    if horiz > 1.0 && (dx * fx + dy * fy) / horiz < min_cos {
-                        return None;
-                    }
-                }
-                Some((d2, npc.game_id))
+                npc.hit_bodies()
+                    .filter_map(|(center, body_radius, height)| {
+                        let dx = center[0] - origin[0];
+                        let dy = center[1] - origin[1];
+                        let vertical = origin[2] - origin[2].clamp(center[2], center[2] + height);
+                        let horizontal = dx.hypot(dy);
+                        let d2 = (horizontal - body_radius).max(0.0).powi(2) + vertical.powi(2);
+                        if d2 > range_sq {
+                            return None;
+                        }
+                        if let Some(min_cos) = half_cos
+                            && horizontal > body_radius.max(1.0)
+                        {
+                            let spread = (body_radius / horizontal).asin();
+                            let half_angle = min_cos.acos() + spread;
+                            if half_angle < PI
+                                && (dx * fx + dy * fy) / horizontal < half_angle.cos()
+                            {
+                                return None;
+                            }
+                        }
+                        Some(d2)
+                    })
+                    .min_by(f32::total_cmp)
+                    .map(|d2| (d2, npc.game_id))
             })
             .collect();
         hits.sort_by(|(a, _), (b, _)| a.total_cmp(b));
@@ -1146,10 +1187,12 @@ mod tests {
                 pending_quest_share: None,
                 visible_npcs: registry.npcs.keys().copied().collect(),
                 damage_guard: Default::default(),
+                skill_hit_invincibility: None,
             },
         );
         let now = Instant::now();
         let first = now - Duration::from_millis(100);
+        let protected = first - Duration::from_millis(100);
         let future = now + Duration::from_secs(30);
         let queue = registry.impact_deadlines.as_mut().unwrap();
         for npc in registry.npcs.values_mut() {
@@ -1167,8 +1210,15 @@ mod tests {
                     power: 0.0,
                     areas: Vec::new(),
                 });
+                impacts.push(NpcImpact {
+                    at: protected,
+                    damage: 50,
+                    power: 0.0,
+                    areas: Vec::new(),
+                });
             }
             npc.active_attack = Some(ActiveNpcAttack {
+                categories: Vec::new(),
                 target_id: 1,
                 skill_id: 1101,
                 action_id: if cancelled { 2 } else { 1 },
@@ -1186,7 +1236,7 @@ mod tests {
             let scheduled = Reverse(ImpactDeadline {
                 npc_id: npc.game_id,
                 action_id: 1,
-                at: first,
+                at: protected,
             });
             queue.push(scheduled);
             queue.push(scheduled);
@@ -1198,7 +1248,16 @@ mod tests {
                 }));
             }
         }
-        assert_eq!(registry.next_impact_deadline(), Some(first));
+        players
+            .lock()
+            .players
+            .get_mut(&1)
+            .unwrap()
+            .skill_hit_invincibility = Some(crate::online::SkillHitWindow {
+            time: protected..first,
+            exception_categories: vec![9999],
+        });
+        assert_eq!(registry.next_impact_deadline(), Some(protected));
         registry.dispatch_impacts(&players, None);
         registry.dispatch_impacts(&players, None);
         assert_eq!(registry.next_impact_deadline(), Some(future));

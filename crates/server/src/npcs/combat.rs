@@ -18,6 +18,7 @@ use tera_protocol::{packets::*, wire::Packet};
 pub struct ActiveNpcAttack {
     pub target_id: i32,
     pub skill_id: u64,
+    pub categories: Vec<i32>,
     pub action_id: u32,
     pub hit_range: f32,
     /// NPC `Stat@atk` and level.
@@ -58,9 +59,6 @@ fn wire_anim_seq(seqs: &[tera_datacenter::SkillAnimSeq]) -> Vec<ActionStageAnimS
         .collect()
 }
 
-/// Unit radius added to authored areas for the target's body.
-const TARGET_BODY_RADIUS: f32 = 40.0;
-
 impl ActiveNpcAttack {
     /// NPC position at `at`: the travelled distance grows linearly within each stage
     /// (`motion` holds the stage boundaries and the distance covered by then).
@@ -93,22 +91,27 @@ impl ActiveNpcAttack {
         if impact.areas.is_empty() {
             return dist_sq_3d(origin, target) <= self.hit_range * self.hit_range;
         }
-        let rad = f32::from(self.heading) * (PI / 32_768.0);
-        let (fx, fy) = (rad.cos(), rad.sin());
-        impact.areas.iter().any(|area| {
-            let center = [origin[0] + fx * area.offset, origin[1] + fy * area.offset];
-            let (dx, dy) = (target[0] - center[0], target[1] - center[1]);
-            let distance = (dx * dx + dy * dy).sqrt();
-            if distance > area.radius + TARGET_BODY_RADIUS {
-                return false;
-            }
-            if area.angle >= 359.0 || distance <= TARGET_BODY_RADIUS {
-                return true;
-            }
-            let cos = (dx * fx + dy * fy) / distance;
-            cos >= (area.angle.to_radians() * 0.5).cos()
-        })
+        let facing = f32::from(self.heading) * (PI / 32_768.0);
+        impact
+            .areas
+            .iter()
+            .any(|area| reaches_area(area, facing, origin, target))
     }
+}
+
+fn reaches_area(area: &SkillArea, facing: f32, origin: [f32; 3], target: [f32; 3]) -> bool {
+    let (offset_y, offset_x) = (facing + area.offset_angle.to_radians()).sin_cos();
+    let dx = target[0] - (origin[0] + offset_x * area.offset);
+    let dy = target[1] - (origin[1] + offset_y * area.offset);
+    let distance = dx.hypot(dy);
+    if distance < area.min_radius || distance > area.radius {
+        return false;
+    }
+    if area.angle >= 359.0 || distance <= f32::EPSILON {
+        return true;
+    }
+    let (fy, fx) = (facing + area.rotate_angle.to_radians()).sin_cos();
+    (dx * fx + dy * fy) / distance >= (area.angle.to_radians() * 0.5).cos()
 }
 
 impl NpcRegistry {
@@ -468,6 +471,7 @@ impl SpawnedNpc {
         let cooldown =
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
         impacts.reverse();
+        let categories = chosen_skill.map_or_else(Vec::new, |skill| skill.categories.clone());
         self.next_attack_at = Some(now + cooldown);
         self.attacks_started = self.attacks_started.wrapping_add(1);
         *next_action_id = next_action_id.wrapping_add(1).max(1);
@@ -476,6 +480,7 @@ impl SpawnedNpc {
             self.active_attack = Some(ActiveNpcAttack {
                 target_id,
                 skill_id,
+                categories,
                 action_id,
                 hit_range,
                 attacker,
@@ -561,6 +566,10 @@ fn resolve_attack_hit(
         && space.contains_player(target.id, target.zone)
         && target.hp > 0
         && target.visible_npcs.contains(&npc_gid)
+        && !target
+            .skill_hit_invincibility
+            .as_ref()
+            .is_some_and(|window| window.blocks(impact.at, &attack.categories))
         && attack.reaches(impact, [target.x, target.y, target.z])
     {
         *next_hit_id = next_hit_id.wrapping_add(1).max(1);
@@ -690,4 +699,29 @@ fn resolve_attack_hit(
         return died;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authored_telegraph_respects_rotated_sector_and_both_radii() {
+        let area = SkillArea {
+            radius: 80.0,
+            min_radius: 30.0,
+            angle: 40.0,
+            offset: 100.0,
+            offset_angle: 90.0,
+            rotate_angle: 180.0,
+            max_targets: 1,
+            atk: 1.0,
+        };
+        let hits = |x, y| reaches_area(&area, 0.0, [0.0; 3], [x, y, 0.0]);
+        assert!(hits(-50.0, 100.0));
+        assert!(!hits(-20.0, 100.0)); // Inner radius.
+        assert!(!hits(-90.0, 100.0)); // Just outside the outer radius.
+        assert!(!hits(-50.0, 122.0)); // Just beyond the sector edge.
+        assert!(!hits(50.0, 100.0)); // Opposite side.
+    }
 }

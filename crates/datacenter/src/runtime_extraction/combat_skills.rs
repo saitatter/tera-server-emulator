@@ -311,16 +311,33 @@ fn self_abnormalities(
         out.push(SelfAbnormality {
             delay_ms: round_ms(invoke as f32 / rate).clamp(0, 30_000) as u32,
             abnormality_id: on_shot as u32,
+            on_hit: false,
         });
     }
     let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
         return Ok(out);
     };
+    let mut primary_times = HashMap::new();
+    for targeting in doc.children(targetings)? {
+        let timing = fields(doc, Some(targeting))?;
+        if timing.text("type") != "second_hit" {
+            primary_times.insert(timing.number("id"), timing.integer("time", 0));
+        }
+    }
     for targeting in doc.children(targetings)? {
         if doc.name(targeting)? != "Targeting" {
             continue;
         }
-        let time = fields(doc, Some(targeting))?.integer("time", 0);
+        let timing = fields(doc, Some(targeting))?;
+        let on_hit = timing.text("type") == "second_hit";
+        let time = if on_hit {
+            let Some(&primary_time) = primary_times.get(&timing.number("id")) else {
+                continue;
+            };
+            primary_time
+        } else {
+            timing.integer("time", 0)
+        };
         let delay = round_ms(time as f32 / rate).clamp(0, 30_000) as u32;
         let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
             continue;
@@ -342,6 +359,7 @@ fn self_abnormalities(
                     out.push(SelfAbnormality {
                         delay_ms: delay,
                         abnormality_id: id as u32,
+                        on_hit,
                     });
                 }
             }
@@ -382,12 +400,15 @@ fn read_impacts(
             let effect = fields(doc, first_child(doc, Some(area), "Effect")?)?;
             let area = SkillArea {
                 radius,
+                min_radius: finite(attrs.float("minRadius", 0.0), 0.0).clamp(0.0, radius),
                 angle: if angle > 0.0 && angle <= 360.0 {
                     angle
                 } else {
                     360.0
                 },
                 offset: finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0),
+                offset_angle: finite(attrs.float("offsetAngle", 0.0), 0.0),
+                rotate_angle: finite(attrs.float("rotateAngle", 0.0), 0.0),
                 max_targets: attrs.integer("maxCount", 0).clamp(0, 64),
                 atk: finite(effect.float("atk", 0.0), 0.0).max(0.0),
             };
@@ -426,6 +447,36 @@ fn player(
     let cost = fields(doc, first_child(doc, precondition, "Cost")?)?;
     let action = first_child(doc, Some(skill), "Action")?;
     let invincible = fields(doc, first_child(doc, action, "MoveInvincible")?)?;
+    let category = attrs
+        .text("category")
+        .split(',')
+        .next()
+        .and_then(|id| id.trim().parse().ok())
+        .unwrap_or_default();
+    let hit_invincibility = if let Some(window) = first_child(doc, action, "HitInvincible")? {
+        let data = fields(doc, Some(window))?;
+        Some((
+            data.number("startTime"),
+            data.number("endTime"),
+            data.text("exceptionalSkillCategory")
+                .split(',')
+                .filter_map(|s| s.parse().ok())
+                .filter(|&id| id > 0)
+                .collect(),
+        ))
+    } else {
+        tera_assets::skill_hit_window(template_id, skill_id, category)
+            .map(|w| (w.start_ms, w.end_ms, w.exception_categories.clone()))
+    }
+    .and_then(|(start, end, exception_categories)| {
+        let scale = |ms| round_ms(ms as f32 / rate).clamp(0, 30_000) as u32;
+        let (start_ms, end_ms) = (scale(start), scale(end));
+        (start_ms < end_ms).then_some(crate::combat::HitInvincibility {
+            start_ms,
+            end_ms,
+            exception_categories,
+        })
+    });
     let cancel = fields(doc, first_child(doc, action, "Cancel")?)?;
     let connect = first_child(doc, Some(skill), "ConnectSkill")?;
     let connect_next_skill_id = attrs.number("connectNextSkill");
@@ -457,6 +508,7 @@ fn player(
             .collect(),
         redirect_skill_id,
         mp_cost: cost.integer("mp", 0).max(0),
+        hp_cost: cost.integer("hp", 0).max(0),
         stamina_cost: Some(cost.integer("st", 0).max(0)).filter(|&cost| cost != 0),
         cooldown_ms: condition.integer("coolTime", 0).max(0),
         show_cooldown_ms: condition.integer("showCoolTime", 0).max(0),
@@ -468,6 +520,7 @@ fn player(
         } else {
             0
         },
+        hit_invincibility,
         hit_delay_ms: impacts.first().map_or(0, |impact| impact.delay_ms),
         attack_range: largest_area.map_or_else(
             || finite(attrs.float_or_text("attackRange"), 0.0),
@@ -503,6 +556,7 @@ fn player(
         .filter(|_| attrs.number("abnormalityOnShot") == 0)
         .map(|(abnormality_id, delay)| SelfAbnormality {
             abnormality_id,
+            on_hit: false,
             delay_ms: round_ms(delay as f32 / rate).max(0) as u32,
         }),
         projectile: projectile(doc, skill, attrs, skill_id, rate)?,
@@ -673,6 +727,11 @@ fn npc(
         .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
     Ok(Some(NpcAttackSkill {
         skill_id,
+        categories: attrs
+            .text("category")
+            .split(',')
+            .filter_map(|s| s.trim().parse().ok())
+            .collect(),
         duration_ms: duration as u64,
         hit_delay_ms: hit_delay_ms as u64,
         attack_range: range.clamp(1.0, 10_000.0),

@@ -127,6 +127,8 @@ struct HitSpec {
     /// Estimate used without authored power.
     legacy_multiplier: f32,
     legacy_crit_bp: u32,
+    /// Catalog delay before attack-speed and projectile travel adjustments.
+    targeting_ms: u32,
 }
 
 impl HitSpec {
@@ -134,6 +136,7 @@ impl HitSpec {
         skill: Option<&tera_datacenter::PlayerSkill>,
         power: f64,
         legacy_multiplier: f32,
+        targeting_ms: u32,
     ) -> Self {
         Self {
             power,
@@ -142,6 +145,7 @@ impl HitSpec {
             damage_type: skill.map_or_else(Default::default, |s| s.damage_type),
             legacy_multiplier,
             legacy_crit_bp: skill.map_or(2500, |s| s.critical_chance_basis_points),
+            targeting_ms,
         }
     }
 }
@@ -158,6 +162,7 @@ struct ActiveSkill {
     next_stage_at: tokio::time::Instant,
     stage_durations_ms: Vec<i32>,
     invincible_ms: i32,
+    speed: f32,
     moving: bool,
     moves_caster: bool,
     root_motion_distance: f32,
@@ -377,6 +382,7 @@ pub async fn tick(
             let moving = active.moving;
             let dest = active.dest;
             let target = active.target;
+            let speed = active.speed;
             let (_, [x, y, z]) = visit.location();
             let stage_pkt = S_ACTION_STAGE {
                 AnimSeq: anim_seq,
@@ -388,7 +394,7 @@ pub async fn tick(
                 TemplateId: visit.template_id(),
                 SkillId: skill_id,
                 Stage: stage,
-                Speed: 1.0,
+                Speed: speed,
                 ProjectileSpeed: 1.0,
                 ActionId: action_id,
                 EffectScale: 1.0,

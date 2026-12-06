@@ -28,6 +28,15 @@ pub(crate) async fn accept_quest(
     }
     let task_id = task.id;
     let prerequisites: Vec<_> = quest.prerequisites().collect();
+    let starting_items = quest
+        .starting_items
+        .iter()
+        .map(|item| tera_database::QuestItemChange {
+            item: item.item_id,
+            amount: item.amount,
+            restore_missing: true,
+        })
+        .collect::<Vec<_>>();
     let owner = visit.character().Id;
     with_database(db, move |db| {
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
@@ -40,13 +49,14 @@ pub(crate) async fn accept_quest(
         if !available {
             return Ok(false);
         }
-        db.accept_quest(
+        db.accept_quest_with_items(
             owner,
             QuestStart {
                 id: quest_id,
                 step: task_id,
                 target_count,
             },
+            &starting_items,
         )
         .map_err(io::Error::other)
     })

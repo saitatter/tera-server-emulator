@@ -9,7 +9,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Document, Element, QuestPosition, Value};
+use crate::{Document, Element, QuestPosition, Value, combat::HitCylinder};
 
 use super::{fields, first_child, read_position, rows, sheets};
 
@@ -33,6 +33,7 @@ struct Template {
     wide_broadcaster: bool,
     walk_speed: f64,
     run_speed: f64,
+    hit_cylinders: Vec<HitCylinder>,
 }
 
 impl Template {
@@ -134,7 +135,7 @@ impl WorldNpcs {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -151,6 +152,7 @@ impl WorldNpcs {
                 u8::from(npc.wide_broadcaster),
                 npc.walk_speed,
                 npc.run_speed,
+                serde_json::to_string(&npc.hit_cylinders)?,
             )?;
         }
         npcs.flush()?;
@@ -190,7 +192,43 @@ impl WorldNpcs {
     }
 }
 
+fn read_hit_cylinders(doc: &Document) -> io::Result<HashMap<i32, Vec<HitCylinder>>> {
+    let mut bodies = HashMap::new();
+    for sheet in sheets(doc, "BasicActionData")? {
+        for action in doc.children(sheet)? {
+            if doc.name(action)? != "BasicActions" {
+                continue;
+            }
+            let id = fields(doc, Some(action))?.integer("id", 0);
+            let idle = first_child(doc, Some(action), "Wait")?;
+            let Some(hit) = first_child(doc, idle, "HitCylinder")? else {
+                continue;
+            };
+            let mut cylinders = Vec::new();
+            for cylinder in doc.children(hit)? {
+                let f = fields(doc, Some(cylinder))?;
+                let radius = f.float("radius", 0.0);
+                let height = f.float("height", 0.0);
+                if radius > 0.0 && height > 0.0 {
+                    cylinders.push(HitCylinder {
+                        radius,
+                        height,
+                        angle: f.float("locAngle", 0.0),
+                        distance: f.float("locDistance", 0.0),
+                        z: f.float("locZ", 0.0),
+                    });
+                }
+            }
+            if !cylinders.is_empty() {
+                bodies.entry(id).or_insert(cylinders);
+            }
+        }
+    }
+    Ok(bodies)
+}
+
 fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
+    let hit_cylinders = read_hit_cylinders(doc)?;
     let mut shape_speeds = HashMap::new();
     rows(doc, "NpcShape", |row| {
         let id = row.integer("id", 0);
@@ -233,6 +271,7 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
             let key = (zone, id);
             let stat = fields(doc, first_child(doc, Some(row), "Stat")?)?;
             let shape_id = attrs.integer("shapeId", 0);
+            let scale = attrs.float("scale", 1.0);
             let (walk, run) = shape_speeds.get(&shape_id).copied().unwrap_or_default();
             let name = names
                 .get(&key)
@@ -242,7 +281,20 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                 key,
                 Template {
                     shape_id,
-                    scale: attrs.float("scale", 1.0),
+                    hit_cylinders: hit_cylinders
+                        .get(&attrs.integer("basicActionId", 0))
+                        .filter(|_| scale.is_finite() && scale > 0.0)
+                        .into_iter()
+                        .flatten()
+                        .map(|c| HitCylinder {
+                            radius: c.radius * scale,
+                            distance: c.distance * scale,
+                            z: c.z * scale,
+                            height: c.height * scale,
+                            ..*c
+                        })
+                        .collect(),
+                    scale,
                     villager: matches!(attrs.value("villager"), Some(Value::Bool(true))),
                     level: stat.integer("level", 1).max(1),
                     // Some templates author fractional HP (weak critters have 0.83), which

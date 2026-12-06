@@ -143,10 +143,11 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(achievement_any_condition(directory)?);
     tables.push(boss_gauge_layers(directory)?);
     tables.extend(skill_links(directory)?);
+    tables.push(abnormality_stack_triggers(directory)?);
     Ok(tables)
 }
 
-fn skill_links(directory: &Path) -> io::Result<[Table; 2]> {
+fn skill_links(directory: &Path) -> io::Result<[Table; 3]> {
     let abnormality = read(directory, "Abnormality.xml")?;
     let effects = parse(&abnormality)?;
     let linked: HashMap<u32, Vec<u32>> = effects
@@ -178,6 +179,7 @@ fn skill_links(directory: &Path) -> io::Result<[Table; 2]> {
     paths.sort();
     let mut links = BTreeMap::new();
     let mut markers = BTreeMap::new();
+    let mut invincibility = BTreeMap::new();
     for path in paths {
         let xml = fs::read_to_string(path)?;
         let document = parse(xml.trim_start_matches('\u{feff}'))?;
@@ -203,6 +205,38 @@ fn skill_links(directory: &Path) -> io::Result<[Table; 2]> {
             let Some(id) = skill.attribute("id").and_then(|id| id.parse::<u32>().ok()) else {
                 continue;
             };
+            if let Some(window) =
+                child(skill, "Action").and_then(|action| child(action, "HitInvincible"))
+                && let (Some(start), Some(end), Some(category)) = (
+                    window
+                        .attribute("startTime")
+                        .and_then(|value| value.parse::<u32>().ok()),
+                    window
+                        .attribute("endTime")
+                        .and_then(|value| value.parse::<u32>().ok()),
+                    skill
+                        .attribute("category")
+                        .and_then(|value| value.split(',').next())
+                        .and_then(|value| value.parse::<i32>().ok()),
+                )
+                && start < end
+            {
+                let exceptions = window
+                    .attribute("exceptionalSkillCategory")
+                    .unwrap_or("")
+                    .split(',')
+                    .filter_map(|value| value.parse::<i32>().ok())
+                    .filter(|&value| value > 0)
+                    .map(|value| value.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let exceptions = if exceptions.is_empty() {
+                    "0".into()
+                } else {
+                    exceptions
+                };
+                invincibility.insert((template, id, category), (start, end, exceptions));
+            }
             if let Some(connect) = child(skill, "ConnectSkill") {
                 for (ordinal, condition) in connect
                     .children()
@@ -306,7 +340,72 @@ fn skill_links(directory: &Path) -> io::Result<[Table; 2]> {
                     }),
             ),
         },
+        Table {
+            path: "combat/skill_hit_invincibility.tsv",
+            content: tsv(
+                &[
+                    "template_id",
+                    "skill_id",
+                    "category",
+                    "start_ms",
+                    "end_ms",
+                    "exception_categories",
+                ],
+                invincibility.into_iter().map(
+                    |((template, skill, category), (start, end, exceptions))| {
+                        vec![
+                            template.to_string(),
+                            skill.to_string(),
+                            category.to_string(),
+                            start.to_string(),
+                            end.to_string(),
+                            exceptions,
+                        ]
+                    },
+                ),
+            ),
+        },
     ])
+}
+
+fn abnormality_stack_triggers(directory: &Path) -> io::Result<Table> {
+    let text = read(directory, "Abnormality.xml")?;
+    let document = parse(&text)?;
+    let definitions: BTreeMap<u32, _> = document
+        .root_element()
+        .children()
+        .filter(|node| node.has_tag_name("Abnormal"))
+        .filter_map(|node| Some((node.attribute("id")?.parse().ok()?, node)))
+        .collect();
+    let rules = definitions.iter().flat_map(|(&id, node)| {
+        node.children()
+            .filter_map(|effect| {
+                if !effect.has_tag_name("AbnormalityEffect")
+                    || effect.attribute("type") != Some("248")
+                {
+                    return None;
+                }
+                let target: u32 = effect.attribute("value")?.parse().ok()?;
+                let count: u32 = effect.attribute("variation")?.parse().ok()?;
+                let rule = definitions.get(&target)?;
+                let no_refresh = rule
+                    .attribute("noRefresh")
+                    .is_some_and(|s| s.eq_ignore_ascii_case("true"));
+                (count > 0).then(|| {
+                    [id, target, count, u32::from(no_refresh)]
+                        .map(|v| v.to_string())
+                        .into()
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    Ok(Table {
+        path: "combat/abnormality_stack_triggers.tsv",
+        content: tsv(
+            &["stack_id", "trigger_id", "threshold", "trigger_no_refresh"],
+            rules,
+        ),
+    })
 }
 
 /// HP bar count of each boss gauge (`BossGage.xml`). GF keeps the boss list but drops `layer`;

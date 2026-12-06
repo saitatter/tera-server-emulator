@@ -201,6 +201,8 @@ pub struct JournalQuest {
     pub title: String,
     #[serde(default)]
     pub start_npc: Option<QuestNpc>,
+    #[serde(default)]
+    pub starting_items: Vec<QuestItemAmount>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub offer_text_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -336,6 +338,18 @@ pub struct AbnormalityStats {
     pub endurance_bonus: i32,
     pub speed_bonus: i32,
     pub combat_speed_bonus: i32,
+    pub attack_speed_bonus: i32,
+    pub stack_trigger: Option<AbnormalityStackTrigger>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AbnormalityStackTrigger {
+    pub abnormality_id: u32,
+    pub threshold: u32,
+    pub no_refresh: bool,
+    #[serde(default)]
+    pub remaining_stacks: u32,
 }
 
 #[derive(Deserialize)]

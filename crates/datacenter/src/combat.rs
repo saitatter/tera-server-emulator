@@ -9,7 +9,7 @@ use crate::{
     cache::{null_to_default, read_json},
 };
 
-pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed";
+pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders";
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -30,10 +30,16 @@ pub struct SkillImpact {
 #[serde(rename_all = "PascalCase")]
 pub struct SkillArea {
     pub radius: f32,
+    #[serde(default)]
+    pub min_radius: f32,
     #[serde(default = "default_full_angle")]
     pub angle: f32,
     #[serde(default)]
     pub offset: f32,
+    #[serde(default)]
+    pub offset_angle: f32,
+    #[serde(default)]
+    pub rotate_angle: f32,
     #[serde(default)]
     pub max_targets: i32,
     /// Authored `Effect@atk`: the share of the skill's `totalAtk` dealt by this area.
@@ -81,6 +87,8 @@ pub struct PlayerSkill {
     pub redirect_skill_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub mp_cost: i32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hp_cost: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamina_cost: Option<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -97,6 +105,8 @@ pub struct PlayerSkill {
     pub shared_cooldown_ms: i32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub invincible_ms: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hit_invincibility: Option<HitInvincibility>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub hit_delay_ms: i32,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -157,6 +167,15 @@ pub struct PlayerSkill {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
+pub struct HitInvincibility {
+    pub start_ms: u32,
+    pub end_ms: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exception_categories: Vec<i32>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct SkillConnection {
     pub skill_id: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -172,6 +191,8 @@ pub struct SkillConnection {
 pub struct SelfAbnormality {
     pub delay_ms: u32,
     pub abnormality_id: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_hit: bool,
 }
 
 /// `skillDamageType` of a skill.
@@ -335,7 +356,7 @@ fn default_respawn_ms() -> u64 {
     15_000
 }
 
-fn is_zero(value: &i32) -> bool {
+pub(crate) fn is_zero(value: &i32) -> bool {
     *value == 0
 }
 
@@ -444,6 +465,16 @@ pub struct NpcTemplate {
     pub wide_broadcaster: bool,
     pub walk_speed: i16,
     pub run_speed: i16,
+    pub hit_cylinders: Vec<HitCylinder>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct HitCylinder {
+    pub radius: f32,
+    pub angle: f32,
+    pub distance: f32,
+    pub z: f32,
+    pub height: f32,
 }
 
 #[derive(Clone)]
@@ -460,6 +491,8 @@ pub struct NpcSpawn {
 #[serde(rename_all = "PascalCase")]
 pub struct NpcAttackSkill {
     pub skill_id: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<i32>,
     #[serde(
         default = "default_npc_duration_ms",
         deserialize_with = "null_to_default"
@@ -618,6 +651,7 @@ impl CombatCatalog {
                 wide_broadcaster: false,
                 walk_speed: 0,
                 run_speed: 0,
+                hit_cylinders: Vec::new(),
             });
             if !rule.name.is_empty() {
                 entry.name = rule.name;
@@ -781,6 +815,12 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 wide_broadcaster: parts.get(17).is_some_and(|&s| s == "1"),
                 walk_speed: float(18).round() as i16,
                 run_speed: float(19).round() as i16,
+                hit_cylinders: parts
+                    .get(20)
+                    .filter(|text| !text.is_empty())
+                    .map(|text| serde_json::from_str(text))
+                    .transpose()?
+                    .unwrap_or_default(),
             },
         );
     }
@@ -981,7 +1021,7 @@ struct WorldNpcPlacement {
     y: f32,
     z: f32,
     #[serde(default)]
-    heading: i16,
+    heading: Option<i16>,
 }
 
 impl CombatCatalog {
@@ -1028,20 +1068,31 @@ impl CombatCatalog {
                 .spawns_by_zone
                 .entry(placement.continent_id)
                 .or_default();
-            let duplicate = list.iter().any(|existing| {
+            // Authored route points have headings and can be very close together. A position
+            // without a heading can also describe an approximate match to an existing actor.
+            let tolerance = if placement.heading.is_some() {
+                1.0
+            } else {
+                200.0
+            };
+            let existing = list.iter_mut().find(|existing| {
                 existing.npc == key && {
                     let dx = existing.xyz[0] - placement.x;
                     let dy = existing.xyz[1] - placement.y;
                     let dz = existing.xyz[2] - placement.z;
-                    dx * dx + dy * dy + dz * dz <= 200.0 * 200.0
+                    dx * dx + dy * dy + dz * dz <= tolerance * tolerance
                 }
             });
-            if !duplicate {
+            if let Some(existing) = existing {
+                if let Some(heading) = placement.heading {
+                    existing.heading = heading;
+                }
+            } else {
                 list.push(NpcSpawn {
                     zone_id: placement.continent_id,
                     npc: key,
                     xyz: [placement.x, placement.y, placement.z],
-                    heading: placement.heading,
+                    heading: placement.heading.unwrap_or_default(),
                     passive: false,
                     patrol_points: Vec::new(),
                 });

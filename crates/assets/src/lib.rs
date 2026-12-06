@@ -344,6 +344,60 @@ pub fn skill_connection_effect(template: u32, skill: u32, next: u32) -> Option<(
         .copied()
 }
 
+pub struct SkillHitWindow {
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub exception_categories: Vec<i32>,
+}
+
+pub fn skill_hit_window(
+    template: u32,
+    skill: u32,
+    category: i32,
+) -> Option<&'static SkillHitWindow> {
+    type Key = (u32, u32, i32);
+    static TABLE: OnceLock<HashMap<Key, SkillHitWindow>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/skill_hit_invincibility.tsv"))
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2)),
+                        SkillHitWindow {
+                            start_ms: row.get(3),
+                            end_ms: row.get(4),
+                            exception_categories: row
+                                .text(5)
+                                .split(',')
+                                .filter_map(|s| s.parse().ok())
+                                .filter(|&id| id > 0)
+                                .collect(),
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&(template, skill, category))
+}
+
+/// Effect 248 requires this many stacks before its linked abnormality is invoked.
+pub fn abnormality_stack_trigger(id: u32, target: u32) -> Option<(u32, bool)> {
+    static TABLE: OnceLock<HashMap<(u32, u32), (u32, bool)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/abnormality_stack_triggers.tsv"))
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1)),
+                        (row.get(2), row.get::<u8>(3) != 0),
+                    )
+                })
+                .collect()
+        })
+        .get(&(id, target))
+        .copied()
+}
+
 /// Level-gap adjustment (`combat/level_adjust.tsv`): per-level PvE rate and cap.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelAdjust {

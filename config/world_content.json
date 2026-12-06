@@ -46,6 +46,11 @@
   ],
   "instanceQuests": [
     {
+      "questId": 59912,
+      "startingItems": [{"ItemId": 81258, "Amount": 1}],
+      "stages": [{"taskId": 11, "consumedItems": [{"ItemId": 81258, "Amount": 1}]}]
+    },
+    {
       "questId": 59906,
       "requiredQuestId": 59905,
       "entrance": {"zoneId": 9828, "x": 19551, "y": 8799, "z": -3265},

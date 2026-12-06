@@ -1,6 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+
+#[test]
+fn adjacent_world_guides_keep_their_own_headings() {
+    let mut catalog = RuntimeCatalog::default();
+    catalog
+        .apply_world_content(
+            r#"{"npcPlacements":[
+        {"continentId":5,"huntingZoneId":599,"templateId":212,"x":100,"y":0,"z":0,"heading":1000},
+        {"continentId":5,"huntingZoneId":599,"templateId":212,"x":150,"y":0,"z":0,"heading":2000}
+    ]}"#,
+        )
+        .unwrap();
+    let placements = catalog.combat.spawns(5);
+    assert_eq!(
+        placements
+            .iter()
+            .map(|spawn| spawn.heading)
+            .collect::<Vec<_>>(),
+        [1000, 2000]
+    );
+}
 use tera_database::QuestStart;
 
 #[tokio::test]

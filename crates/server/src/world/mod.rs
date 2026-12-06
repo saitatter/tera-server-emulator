@@ -68,6 +68,7 @@ pub struct Visit {
     pub(crate) encounter_deadline: Option<tokio::time::Instant>,
     pub mount_id: u32,
     abnormalities: HashMap<u32, tokio::time::Instant>,
+    abnormality_stacks: HashMap<u32, (u32, tokio::time::Instant)>,
     pub companion_tick: Option<tokio::time::Instant>,
     /// GM protection against incoming damage, kept across zone changes.
     damage_guard: crate::online::DamageGuard,
@@ -173,6 +174,7 @@ impl Visit {
                 encounter_deadline: None,
                 mount_id: 0,
                 abnormalities: HashMap::new(),
+                abnormality_stacks: HashMap::new(),
                 companion_tick: None,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
@@ -261,6 +263,7 @@ impl Visit {
                 pending_quest_share: None,
                 visible_npcs: Default::default(),
                 damage_guard: self.damage_guard,
+                skill_hit_invincibility: None,
             },
         );
         online.reconcile(character.Id, false)

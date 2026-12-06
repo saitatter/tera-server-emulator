@@ -389,6 +389,10 @@ struct Abnormality {
     is_buff: bool,
     speed_bonus: i32,
     combat_speed_bonus: i32,
+    #[serde(skip_serializing_if = "crate::combat::is_zero")]
+    attack_speed_bonus: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stack_trigger: Option<crate::AbnormalityStackTrigger>,
     power_bonus: i32,
     endurance_bonus: i32,
     periodic_hp_delta: i32,
@@ -432,6 +436,23 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                             value,
                             attrs.integer("tickInterval", 0),
                         );
+                        if kind == 248
+                            && let Ok(target) = attrs.text("value").parse::<u32>()
+                            && target != id as u32
+                            && let Some((threshold, no_refresh)) =
+                                tera_assets::abnormality_stack_trigger(id as u32, target)
+                        {
+                            abnormality.stack_trigger = Some(crate::AbnormalityStackTrigger {
+                                abnormality_id: target,
+                                threshold,
+                                no_refresh,
+                                remaining_stacks: match attrs.integer("method", 0) {
+                                    1 => threshold.saturating_sub(1),
+                                    2 => 1.min(threshold.saturating_sub(1)),
+                                    _ => 0,
+                                },
+                            });
+                        }
                     }
                     let tooltip_value = attrs.decimal("value").or_else(|| {
                         let (first, _) = attrs.text("value").split_once(',')?;
@@ -452,6 +473,7 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 || [
                     abnormality.speed_bonus,
                     abnormality.combat_speed_bonus,
+                    abnormality.attack_speed_bonus,
                     abnormality.power_bonus,
                     abnormality.endurance_bonus,
                     abnormality.periodic_hp_delta,
@@ -489,6 +511,9 @@ impl Abnormality {
             5 | 27 => self.speed_bonus = self.speed_bonus.wrapping_add(bonus(150.0)),
             25 if method == 2 => {
                 self.combat_speed_bonus = self.combat_speed_bonus.saturating_add(bonus(150.0));
+            }
+            235 if method == 3 => {
+                self.attack_speed_bonus = self.attack_speed_bonus.saturating_add(bonus(100.0));
             }
             3 => self.power_bonus = self.power_bonus.wrapping_add(bonus(50.0)),
             4 => self.endurance_bonus = self.endurance_bonus.wrapping_add(bonus(50.0)),

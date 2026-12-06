@@ -43,6 +43,8 @@ impl RuntimeCatalog {
         struct WorldInstanceQuest {
             quest_id: i32,
             #[serde(default)]
+            starting_items: Vec<QuestItemAmount>,
+            #[serde(default)]
             required_quest_id: i32,
             #[serde(default)]
             start_area: Option<WorldArea>,
@@ -53,6 +55,8 @@ impl RuntimeCatalog {
         #[serde(rename_all = "camelCase")]
         struct WorldInstanceStage {
             task_id: i32,
+            #[serde(default)]
+            consumed_items: Vec<QuestItemAmount>,
             #[serde(default)]
             area: Option<WorldArea>,
             #[serde(default)]
@@ -236,6 +240,9 @@ impl RuntimeCatalog {
             if instance.required_quest_id > 0 {
                 quest.required_quest_id = instance.required_quest_id;
             }
+            if !instance.starting_items.is_empty() {
+                quest.starting_items = instance.starting_items;
+            }
             if let Some(area) = instance.start_area {
                 quest.requires_explicit_start = false;
                 quest.start_area = Some(QuestArea::new(
@@ -251,6 +258,9 @@ impl RuntimeCatalog {
                 let Some(task) = quest.tasks.iter_mut().find(|t| t.id == stage.task_id) else {
                     continue;
                 };
+                if !stage.consumed_items.is_empty() {
+                    task.consumed_items = stage.consumed_items;
+                }
                 for spawn in stage.encounter_spawns {
                     let npc = QuestNpc {
                         hunting_zone_id: spawn.npc.hunting_zone_id,

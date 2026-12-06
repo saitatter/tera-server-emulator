@@ -1,5 +1,11 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Quest guide placement and combat follow-up (2026-12-06)
+
+- The historical NPC spawn writer serializes a 16-bit heading immediately after XYZ. Historical quest-guide territory rows carry separate positions and headings even when the same template repeats within 200 units. The server keeps those authored placements and sends their headings in `S_SPAWN_NPC`. The client mesh orientation has not been checked on the desktop.
+- Attack-speed effects update `S_PLAYER_STAT_UPDATE.AttackSpeedBonus`. A cast snapshots its effective speed and sends it in `S_ACTION_STAGE.Speed`. Server stage and impact deadlines use that speed. The client-side presentation still needs a desktop check.
+- A reach objective can immediately activate a movie task. The movement handler sends `S_PLAY_MOVIE` on entry, and `C_END_MOVIE` advances the saved task. For Valorous Service uses movie 3003.
+
 ## Quest branches and combat follow-up
 
 A manual branch uses the NPC dialog and its current dialog ID and button index. The server verifies the active quest step and the authored destination before crediting contact. Automatic branches select from the same destination list by weight. An encrypted fixture selected a separate ending, then verified the saved terminal task, the displayed reward and the awarded item.

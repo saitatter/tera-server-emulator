@@ -256,6 +256,7 @@ fn world(
             wide_broadcaster,
             walk_speed,
             run_speed,
+            hit_cylinders,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
@@ -280,6 +281,16 @@ fn world(
                 if !speed.is_finite() || !(0.0..=f32::from(i16::MAX)).contains(&speed) {
                     return Err(invalid("invalid NPC movement speed"));
                 }
+            }
+            let cylinders: Vec<crate::combat::HitCylinder> = serde_json::from_str(hit_cylinders)?;
+            if cylinders.iter().any(|body| {
+                body.radius <= 0.0
+                    || body.height <= 0.0
+                    || ![body.radius, body.height, body.angle, body.distance, body.z]
+                        .iter()
+                        .all(|value| value.is_finite())
+            }) {
+                return Err(invalid("invalid NPC hit cylinder"));
             }
             for value in [appear, appear_task, hide, hide_task] {
                 number::<i32>("quest phase", value)?;

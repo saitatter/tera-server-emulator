@@ -604,7 +604,11 @@ pub async fn dispatch(
                                 journal::refresh(db.clone(), catalog.clone(), visit).await?,
                             );
                         }
-                        if changes.inventory {
+                        if changes.inventory
+                            || catalog
+                                .quest(quest_id)
+                                .is_some_and(|quest| !quest.starting_items.is_empty())
+                        {
                             frames.extend(
                                 inventory::initial(db.clone(), catalog.clone(), visit).await?,
                             );

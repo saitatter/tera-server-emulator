@@ -247,6 +247,7 @@ mod tests {
             pending_quest_share: None,
             visible_npcs: Default::default(),
             damage_guard: Default::default(),
+            skill_hit_invincibility: None,
         }
     }
 

@@ -143,9 +143,16 @@ async fn world_visit(
             if changes.inventory {
                 replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
             }
-            replies.extend(
-                dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), v).await?,
-            );
+            if changes.journal {
+                replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
+                if v.entered() {
+                    replies.extend(quests::sync_world(db.clone(), catalog, npcs, v, false).await?);
+                }
+            } else {
+                replies.extend(
+                    dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), v).await?,
+                );
+            }
         }
     }
     if code == opcode::C_LOAD_TOPO_FIN

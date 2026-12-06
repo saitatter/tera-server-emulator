@@ -21,6 +21,7 @@ pub(super) async fn handle_release_press_skill(
         return Ok(Vec::new());
     }
     let finished = visit.combat.active_skill.take().unwrap();
+    visit.set_skill_hit_invincibility(None);
     let (_, current_xyz) = visit.location();
     let req_xyz = [req.X, req.Y, req.Z];
     if is_valid_coord(req_xyz) && dist_sq(req_xyz, current_xyz) <= 1500.0 * 1500.0 {
@@ -118,6 +119,7 @@ pub(super) async fn handle_release_press_skill(
                         .map(|impact| impact.power)
                         .fold(0.0, f64::max),
                     mult,
+                    info.hit_delay_ms.max(0) as u32,
                 ),
                 0,
                 None,
@@ -191,6 +193,7 @@ pub(super) fn handle_cancel_skill(visit: &mut Visit, packet: &[u8]) -> io::Resul
         return Ok(Vec::new());
     }
     let active = visit.combat.active_skill.take().unwrap();
+    visit.set_skill_hit_invincibility(None);
     visit
         .combat
         .pending_hits
@@ -416,13 +419,17 @@ pub(super) async fn play_skill(
             .saturating_add(visit.crest_skill_modifiers(&s.categories).1)
             .max(0)
     });
+    let hp_cost = skill_info.as_ref().map_or(0, |s| i64::from(s.hp_cost));
     let stamina_cost = skill_info
         .as_ref()
         .and_then(|skill| skill.stamina_cost)
         .unwrap_or(0)
         .max(0);
     let (stamina, stamina_max) = visit.stamina();
-    if mp_cost > vitals.mp || (stamina_cost > 0 && (stamina_max == 0 || stamina_cost > stamina)) {
+    if hp_cost >= vitals.hp
+        || mp_cost > vitals.mp
+        || (stamina_cost > 0 && (stamina_max == 0 || stamina_cost > stamina))
+    {
         return Ok(vec![
             S_CANNOT_START_SKILL {
                 SkillId: encode_action_skill_id(player_skill_id),
@@ -500,8 +507,9 @@ pub(super) async fn play_skill(
         }
     }
 
-    if mp_cost > 0 {
+    if hp_cost > 0 || mp_cost > 0 {
         let updated = Vitals {
+            hp: vitals.hp - hp_cost,
             mp: (vitals.mp - mp_cost).max(0),
             ..vitals
         };
@@ -557,7 +565,8 @@ pub(super) async fn play_skill(
 
     // Skills without attack power that only affect their caster (self buffs) keep the stance.
     let self_buff_only = skill_info.as_ref().is_some_and(|s| {
-        !s.self_abnormalities.is_empty() && (s.is_non_damaging || s.total_atk <= 0.0)
+        s.self_abnormalities.iter().any(|effect| !effect.on_hit)
+            && (s.is_non_damaging || s.total_atk <= 0.0)
     });
     if !self_buff_only && !evasive {
         visit.combat.last_combat_at = Some(tokio::time::Instant::now());
@@ -591,13 +600,17 @@ pub(super) async fn play_skill(
         }
         _ => {}
     }
-    let invincible_ms = skill_info.as_ref().map_or(0, |s| s.invincible_ms.max(0));
+    let speed = visit.attack_speed_multiplier();
+    let scaled = |ms: i32| (ms as f32 / speed).round() as i32;
+    let invincible_ms = skill_info
+        .as_ref()
+        .map_or(0, |s| scaled(s.invincible_ms.max(0)));
     let stage_durations = skill_info
         .as_ref()
         .filter(|s| !s.stage_durations_ms.is_empty())
         .map_or_else(
             || vec![invincible_ms.max(700)],
-            |s| s.stage_durations_ms.clone(),
+            |s| s.stage_durations_ms.iter().map(|&ms| scaled(ms)).collect(),
         );
     let mut stage_anim_seqs = skill_info
         .as_ref()
@@ -653,7 +666,7 @@ pub(super) async fn play_skill(
         TemplateId: template_id,
         SkillId: cast.skill_id,
         Stage: 0,
-        Speed: 1.0,
+        Speed: speed,
         ProjectileSpeed: 1.0,
         ActionId: action_id,
         EffectScale: 1.0,
@@ -665,6 +678,19 @@ pub(super) async fn play_skill(
     }
     .encode()?;
     let now_stage = tokio::time::Instant::now();
+    visit.set_skill_hit_invincibility(
+        skill_info
+            .as_ref()
+            .and_then(|skill| skill.hit_invincibility.as_ref())
+            .map(|window| {
+                let now = now_stage.into_std();
+                crate::online::SkillHitWindow {
+                    time: (now + Duration::from_millis(scaled(window.start_ms as i32) as u64))
+                        ..(now + Duration::from_millis(scaled(window.end_ms as i32) as u64)),
+                    exception_categories: window.exception_categories.clone(),
+                }
+            }),
+    );
     let connection_effect = skill_info
         .as_ref()
         .and_then(|skill| skill.connection_effect)
@@ -681,7 +707,7 @@ pub(super) async fn play_skill(
         button_id,
         skill_id: player_skill_id,
         ready_at: now_stage
-            + Duration::from_millis(u64::from(skill.rear_cancel_ms.saturating_sub(30))),
+            + Duration::from_millis(scaled(skill.rear_cancel_ms.saturating_sub(30) as i32) as u64),
         // Category connections need the previous skill to still be playing: once its action
         // ends, the button starts the chain from its first hit again. Abnormality connections
         // check the abnormality itself, so the connection effect does not extend this window.
@@ -697,6 +723,7 @@ pub(super) async fn play_skill(
         next_stage_at: now_stage + Duration::from_millis(first_delay),
         stage_durations_ms: stage_durations,
         invincible_ms,
+        speed,
         moving: cast.moving,
         moves_caster,
         root_motion_distance,
@@ -709,11 +736,13 @@ pub(super) async fn play_skill(
     for buff in skill_info
         .as_ref()
         .map_or(&[][..], |s| s.self_abnormalities.as_slice())
+        .iter()
+        .filter(|buff| !buff.on_hit)
     {
         visit.combat.pending_self_buffs.push((
             action_id,
             buff.abnormality_id,
-            now_stage + Duration::from_millis(u64::from(buff.delay_ms)),
+            now_stage + Duration::from_millis(scaled(buff.delay_ms as i32) as u64),
         ));
     }
     visit.broadcast_space_except(&stage);
@@ -725,7 +754,7 @@ pub(super) async fn play_skill(
             visit.combat.pending_self_buffs.push((
                 action_id,
                 effect.abnormality_id,
-                now_stage + Duration::from_millis(u64::from(effect.delay_ms)),
+                now_stage + Duration::from_millis(scaled(effect.delay_ms as i32) as u64),
             ));
         }
     }
@@ -761,7 +790,23 @@ pub(super) async fn play_skill(
         // Each impact hits its own area. The widest area of an impact sets its reach, so a
         // t=0 contact area (radius 1 on every Brawler punch) only touches targets in contact
         // instead of everything in the skill's range at the start of the animation.
-        let mut impacts: Vec<(i32, f32, f64, Reach)> = match skill_info.as_ref() {
+        #[derive(Clone, Copy)]
+        struct CastImpact {
+            delay_ms: i32,
+            reach: Reach,
+            spec: HitSpec,
+        }
+        let impact = |delay_ms: i32, multiplier, power, reach| CastImpact {
+            delay_ms: scaled(delay_ms.max(0)),
+            reach,
+            spec: HitSpec::new(
+                skill_info.as_ref(),
+                power,
+                base_mult * multiplier,
+                delay_ms.max(0) as u32,
+            ),
+        };
+        let mut impacts: Vec<_> = match skill_info.as_ref() {
             Some(s) if !s.impacts.is_empty() => s
                 .impacts
                 .iter()
@@ -779,23 +824,23 @@ pub(super) async fn play_skill(
                         .map_or(Reach::area(range, angle, 0), |area| {
                             Reach::area(area.radius, area.angle, area.max_targets)
                         });
-                    (i.delay_ms.max(0), m, i.power, reach)
+                    impact(i.delay_ms, m, i.power, reach)
                 })
                 .collect(),
-            Some(s) => vec![(
-                s.hit_delay_ms.max(0),
+            Some(s) => vec![impact(
+                s.hit_delay_ms,
                 1.0,
                 0.0,
                 Reach::area(range, angle, 0),
             )],
-            None => vec![(0, 1.0, 0.0, Reach::area(range, angle, 0))],
+            None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0))],
         };
         // The reference server deals no damage from areas without power, such as the t=0
         // lock-on entries. Without authored power, skip t=0 entries when delayed impacts exist.
-        if impacts.iter().any(|&(_, _, power, _)| power > 0.0) {
-            impacts.retain(|&(_, _, power, _)| power > 0.0);
-        } else if impacts.iter().any(|&(d, _, _, _)| d > 0) {
-            impacts.retain(|&(d, _, _, _)| d > 0);
+        if impacts.iter().any(|impact| impact.spec.power > 0.0) {
+            impacts.retain(|impact| impact.spec.power > 0.0);
+        } else if impacts.iter().any(|impact| impact.delay_ms > 0) {
+            impacts.retain(|impact| impact.delay_ms > 0);
         }
         let mut hit_targets = if cast.targets.is_empty() {
             vec![cast.target]
@@ -806,14 +851,18 @@ pub(super) async fn play_skill(
         // A projectile skill's area is its flight range around the caster, not an explosion
         // there: it hits the first NPC on its path, when it gets there.
         if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
-            let first_delay = impacts.iter().map(|&(d, ..)| d).min().unwrap_or(0);
+            let first_delay = impacts
+                .iter()
+                .map(|impact| impact.delay_ms)
+                .min()
+                .unwrap_or(0);
             match aim_projectile(&npcs, visit, projectile, xyz, heading, dest, cast.target) {
                 Some((target, flight)) => {
                     let arrival = projectile.launch_delay_ms.max(0)
                         + (flight / projectile.speed.max(1.0) * 1000.0) as i32;
-                    for (delay, _, _, reach) in &mut impacts {
-                        *delay = arrival + (*delay - first_delay);
-                        *reach = Reach {
+                    for impact in &mut impacts {
+                        impact.delay_ms = arrival + (impact.delay_ms - first_delay);
+                        impact.reach = Reach {
                             range: flight + projectile.radius + PROJECTILE_BODY_ALLOWANCE,
                             angle: 360.0,
                             max_targets: 1,
@@ -831,8 +880,15 @@ pub(super) async fn play_skill(
             .into_iter()
             .flat_map(|impact| hit_targets.iter().map(move |&target| (impact, target)))
             .collect();
-        for ((delay_ms, impact_mult, power, reach), target) in impact_hits {
-            let spec = HitSpec::new(skill_info.as_ref(), power, base_mult * impact_mult);
+        for (
+            CastImpact {
+                delay_ms,
+                reach,
+                spec,
+            },
+            target,
+        ) in impact_hits
+        {
             if delay_ms > 0 {
                 visit.combat.pending_hits.push(PendingHit {
                     due_at: now_tokio + Duration::from_millis(delay_ms as u64),

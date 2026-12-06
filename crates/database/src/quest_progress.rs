@@ -152,12 +152,36 @@ pub(crate) fn apply_effects(
 
 impl Store {
     pub fn accept_quest(&mut self, owner: i32, start: QuestStart) -> Result<bool> {
+        self.accept_quest_with_items(owner, start, &[])
+    }
+
+    pub fn accept_quest_with_items(
+        &mut self,
+        owner: i32,
+        start: QuestStart,
+        items: &[QuestItemChange],
+    ) -> Result<bool> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let accepted = insert_quest(&tx, owner, start)?;
+        if !insert_quest(&tx, owner, start)? || !apply_quest_items(&tx, owner, items)? {
+            return Ok(false);
+        }
         tx.commit()?;
-        Ok(accepted)
+        Ok(true)
+    }
+
+    pub fn restore_quest_items(&mut self, owner: i32, items: &[QuestItemChange]) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let before = tx.total_changes();
+        if !apply_quest_items(&tx, owner, items)? {
+            return Ok(false);
+        }
+        let changed = tx.total_changes() != before;
+        tx.commit()?;
+        Ok(changed)
     }
 
     /// Credit authoritative objective events, advancing and applying effects only at the goal.

@@ -1,6 +1,85 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+
+#[tokio::test]
+async fn hp_cost_and_stacked_on_hit_effects_follow_the_catalog() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+        {"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90,
+         "SelfAbnormalities":[{"AbnormalityId":61000,"DelayMs":0,"OnHit":true}]},
+        {"TemplateId":10101,"SkillId":180100,"AttackRange":150,"AttackAngle":90,"HpCost":74}
+    ]"#,
+    )
+    .unwrap();
+    std::fs::write(temp.path().join("abnormalities.json"), r#"[
+        {"Id":61000,"DurationMs":10000,"StackTrigger":{"AbnormalityId":61001,"Threshold":14,"NoRefresh":true}},
+        {"Id":61001,"DurationMs":10000,"AttackSpeedBonus":20}
+    ]"#).unwrap();
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        concat!(
+            "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    // At 180 units the NPC's centre is out of the attack's 150-unit range.
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "header\n5\t9\t92\t16440\t1253\t-4410\n",
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let target = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let cast = |id, heading| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        Heading: heading,
+        ..Default::default()
+    };
+
+    client.send(cast(180100, i16::MIN)).await;
+    let hp = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!(hp.Diff, -74, "a cast spends HP even if the attack misses");
+    client.receive_next::<S_ACTION_STAGE>().await;
+    client.send(cast(10100, i16::MIN)).await;
+    assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.0);
+    for _ in 1..=13 {
+        client.send(cast(10100, 0)).await;
+        assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.0);
+        assert_eq!(
+            client.receive_next::<S_EACH_SKILL_RESULT>().await.Target,
+            target
+        );
+    }
+    client.send(cast(10100, 0)).await;
+    assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.0);
+    assert_eq!(
+        client.receive_next::<S_EACH_SKILL_RESULT>().await.Target,
+        target
+    );
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 61001);
+    assert_eq!(
+        client
+            .receive_next::<S_PLAYER_STAT_UPDATE>()
+            .await
+            .AttackSpeedBonus,
+        20
+    );
+    client.send(cast(10100, 0)).await;
+    assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.2);
+    drop(client);
+    server.await.unwrap();
+}
 use tera_database::QuestStart;
 
 #[tokio::test]

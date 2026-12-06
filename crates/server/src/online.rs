@@ -41,6 +41,22 @@ pub struct Player {
     pub pending_quest_share: Option<i32>,
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
+    pub skill_hit_invincibility: Option<SkillHitWindow>,
+}
+
+#[derive(Clone)]
+pub struct SkillHitWindow {
+    pub time: std::ops::Range<std::time::Instant>,
+    pub exception_categories: Vec<i32>,
+}
+
+impl SkillHitWindow {
+    pub fn blocks(&self, impact: std::time::Instant, categories: &[i32]) -> bool {
+        self.time.contains(&impact)
+            && !categories
+                .iter()
+                .any(|id| self.exception_categories.contains(id))
+    }
 }
 
 /// GM protection against incoming damage.

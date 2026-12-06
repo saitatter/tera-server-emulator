@@ -8,6 +8,37 @@ impl Visit {
         if id == 0 || duration_ms == 0 {
             return Ok(Vec::new());
         }
+        let (id, duration_ms) = if let Some(trigger) =
+            self.catalog.abnormality_stats(id).stack_trigger
+        {
+            let now = tokio::time::Instant::now();
+            let Some(until) = now.checked_add(Duration::from_millis(duration_ms)) else {
+                return Ok(Vec::new());
+            };
+            let (count, expiry) = self.abnormality_stacks.entry(id).or_insert((0, until));
+            if *expiry <= now {
+                *count = 0;
+            }
+            *count = count.saturating_add(1);
+            *expiry = until;
+            if *count < trigger.threshold {
+                return Ok(Vec::new());
+            }
+            *count = trigger
+                .remaining_stacks
+                .min(trigger.threshold.saturating_sub(1));
+            if trigger.no_refresh
+                && self.can_inspect_abnormality(self.game_id(), trigger.abnormality_id)
+            {
+                return Ok(Vec::new());
+            }
+            let Some(duration) = self.catalog.abnormality_duration(trigger.abnormality_id) else {
+                return Ok(Vec::new());
+            };
+            (trigger.abnormality_id, duration)
+        } else {
+            (id, duration_ms)
+        };
         let Some(deadline) =
             tokio::time::Instant::now().checked_add(Duration::from_millis(duration_ms))
         else {
@@ -39,7 +70,8 @@ impl Visit {
         };
         self.broadcast_space_except(&frame);
         let effect = self.catalog.abnormality_stats(id);
-        if effect.power_bonus != 0
+        if effect.attack_speed_bonus != 0
+            || effect.power_bonus != 0
             || effect.endurance_bonus != 0
             || effect.speed_bonus != 0
             || effect.combat_speed_bonus != 0
@@ -53,6 +85,7 @@ impl Visit {
     /// Ends the active abnormalities `which` selects, as if they expired now.
     pub fn end_abnormalities(&mut self, which: impl Fn(u32) -> bool) -> io::Result<Vec<Vec<u8>>> {
         let now = tokio::time::Instant::now();
+        self.abnormality_stacks.retain(|&id, _| !which(id));
         let ids: Vec<u32> = self
             .abnormalities
             .keys()
@@ -98,7 +131,15 @@ impl Visit {
     }
 
     pub fn abnormality_deadline(&self) -> Option<tokio::time::Instant> {
-        self.abnormalities.values().copied().min()
+        self.abnormalities
+            .values()
+            .copied()
+            .chain(
+                self.abnormality_stacks
+                    .values()
+                    .map(|&(_, deadline)| deadline),
+            )
+            .min()
     }
 
     pub fn can_inspect_abnormality(&self, target: u64, id: u32) -> bool {
@@ -127,6 +168,8 @@ impl Visit {
 
     pub fn expire_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let now = tokio::time::Instant::now();
+        self.abnormality_stacks
+            .retain(|_, (_, deadline)| *deadline > now);
         let expired: Vec<u32> = self
             .abnormalities
             .iter()
@@ -136,7 +179,8 @@ impl Visit {
         let mut frames = Vec::with_capacity(expired.len());
         let refresh = expired.iter().any(|&id| {
             let effect = self.catalog.abnormality_stats(id);
-            effect.power_bonus != 0
+            effect.attack_speed_bonus != 0
+                || effect.power_bonus != 0
                 || effect.endurance_bonus != 0
                 || effect.speed_bonus != 0
                 || effect.combat_speed_bonus != 0

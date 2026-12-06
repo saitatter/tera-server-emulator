@@ -1,5 +1,11 @@
 # Research & Implementation Status
 
+## Combat and quest parity pass (2026-12-06)
+
+- Catalog format 14 projects HP costs, hit cylinders and the geometry of authored attack areas. Historical data supplies the action hit-immunity windows and effect 248 thresholds stripped from GF. The runtime applies these rules and resolves second-hit self effects from successful impacts.
+- Territory transitions now synchronize scripted follow-up tasks. For Valorous Service (`59912`) restores its authored starting item and can resume the movie and item-use steps from saved progress.
+- GF desktop verification remains open for ground guide facing, the Predator's telegraph edge, Evasive Roll, Combo Attack timing and the remaining `59912` interactions.
+
 ## Quest branches and revive cancellation
 
 The regenerated GF `387463` catalog contains 84 branch tasks across 79 quests. NPC contact resolves weighted branches or displays the authored choices. SQLite remembers the terminal task, and turn-in uses that task's NPC and reward. The extractor withholds branches with missing or unsupported paths and gather-and-deliver quests without collection placements. The catalog passed checksum validation for all 28 tables, and the release server answered a headless status request.

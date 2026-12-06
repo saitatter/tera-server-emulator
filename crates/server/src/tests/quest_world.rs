@@ -4,6 +4,59 @@ use super::*;
 use tera_database::Container;
 
 #[tokio::test]
+async fn reaching_movie_task_plays_it_and_recovers_the_quest_starting_item() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 59912,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(temp.path().join("quests.json"), r#"[{
+        "QuestId":59912,"IsMission":true,"StartingItems":[{"ItemId":81258,"Amount":1}],
+        "Tasks":[{"Id":1,"NextId":2,"Kind":8,"Objectives":[{"TerritoryId":8,"RequiredCount":1}],
+          "Area":{"ZoneId":5,"TerritoryId":8,"MinZ":-4500,"MaxZ":-4300,
+          "Fence":[{"X":16400,"Y":1200},{"X":16600,"Y":1200},{"X":16600,"Y":1300},{"X":16400,"Y":1300}]}},
+         {"Id":2,"NextId":3,"Kind":9,"MovieId":3003},
+         {"Id":3,"Kind":6,"Objectives":[{"ItemId":81258,"RequiredCount":1}]}]
+    }]"#).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    move_to(&mut client, 16500.0).await;
+    assert_eq!(client.receive_next::<S_PLAY_MOVIE>().await.Movie, 3003);
+    client
+        .send(C_END_MOVIE {
+            Movie: 3003,
+            ..Default::default()
+        })
+        .await;
+    let recovered = client.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(
+        (recovered.Items[0].Id, recovered.Items[0].Amount),
+        (81258, 1)
+    );
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    client
+        .send(C_END_MOVIE {
+            Movie: 3003,
+            ..Default::default()
+        })
+        .await;
+    ping(&mut client).await;
+    let bag = db.lock().items(1, Container::Inventory).unwrap();
+    assert_eq!((bag[0].template, bag[0].amount), (81258, 1));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn territory_quests_start_on_entry_and_credit_only_new_crossings() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");

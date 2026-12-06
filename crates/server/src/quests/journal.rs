@@ -157,10 +157,10 @@ fn snapshot(
     Ok(frames)
 }
 
-/// Sends incremental `S_QUEST_INFO` + `S_UPDATE_QUEST` for `updates` without clearing the client
-/// journal first, so the client sees the task transition from the previous step and marks old
-/// objective actors (such as quest collections) dirty. Falls back to a full snapshot if any
-/// updated quest completed.
+/// Sends incremental `S_UPDATE_QUEST` for `updates` without clearing or overwriting the client
+/// journal with `S_QUEST_INFO` first, so the client sees the task transition from the previous
+/// step and marks old objective actors (such as quest collections) dirty. Falls back to a full
+/// snapshot if any updated quest completed.
 pub async fn update_quests(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -178,7 +178,6 @@ pub async fn update_quests(
         {
             return snapshot(db, &catalog, owner, zone, origin, &hidden, &updates);
         }
-        let mut quests = Vec::new();
         let mut update_frames = Vec::new();
         for row in rows
             .into_iter()
@@ -247,37 +246,22 @@ pub async fn update_quests(
                 });
             }
             counts.truncate(task.tracked_objectives());
-            let entry = QuestInfoEntry {
-                Dialogs: dialogs,
-                Id: row.id,
-                DbId: row.id,
-                Step: task.id,
-                Goals: counts
-                    .into_iter()
-                    .map(|count| QuestGoalEntry { Count: count })
-                    .collect(),
-                ShowTracker: !hidden.contains(&row.id),
-                ..Default::default()
-            };
             update_frames.push(
                 S_UPDATE_QUEST {
-                    Id: entry.Id,
-                    Step: entry.Step,
-                    Dialogs: entry.Dialogs.clone(),
-                    Goals: entry.Goals.clone(),
+                    Id: row.id,
+                    Step: task.id,
+                    Dialogs: dialogs,
+                    Goals: counts
+                        .into_iter()
+                        .map(|count| QuestGoalEntry { Count: count })
+                        .collect(),
                     CollectionCount: 0,
                     StepCompleted: row.step == 0,
                 }
                 .encode()?,
             );
-            quests.push(entry);
         }
-        let mut frames = Vec::with_capacity(1 + update_frames.len());
-        if !quests.is_empty() {
-            frames.push(S_QUEST_INFO { Quests: quests }.encode()?);
-        }
-        frames.extend(update_frames);
-        Ok(frames)
+        Ok(update_frames)
     })
     .await
 }
@@ -366,13 +350,7 @@ pub async fn skills(
     let character = visit.character();
     let owner = character.Id;
     let (class, race, gender) = (character.Class, character.Race, character.Gender);
-    let skills = catalog.granted_skills(
-        class,
-        character.Level,
-        visit.template_id(),
-        race,
-        gender,
-    );
+    let skills = catalog.granted_skills(class, character.Level, visit.template_id(), race, gender);
     with_database(db, move |db| {
         let mut present: HashSet<_> = skills.iter().map(|&(id, _)| id).collect();
         let learned = db.learned_skills(owner).map_err(io::Error::other)?;

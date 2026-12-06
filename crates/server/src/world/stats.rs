@@ -57,17 +57,10 @@ impl Visit {
             std::sync::Arc::make_mut(&mut player.avatar).Level = progression.level;
         }
         let level = progression.level.clamp(1, tera_assets::max_level());
-        let mut frames = vec![
-            S_PLAYER_CHANGE_EXP {
-                GainedTotalExp: gained_exp,
-                TotalExp: tera_assets::cumulative_exp(level, progression.exp),
-                LevelExp: progression.exp,
-                NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
-                MonsterGameId: monster_game_id & 0x7fff_ffff_ffff_ffff,
-                ..Default::default()
-            }
-            .encode()?,
-        ];
+        let mut frames = Vec::with_capacity(3);
+        // Send `S_USER_LEVELUP` before `S_PLAYER_CHANGE_EXP` (matching the historical server):
+        // the client resets the XP bar on level-up, so sending the new level's XP afterwards
+        // preserves the overflow progress.
         if progression.level > previous_level {
             let levelup = S_USER_LEVELUP {
                 GameId: self.game_id(),
@@ -88,6 +81,17 @@ impl Visit {
             drop(online);
             frames.push(self.build_stat_update().encode()?);
         }
+        frames.push(
+            S_PLAYER_CHANGE_EXP {
+                GainedTotalExp: gained_exp,
+                TotalExp: tera_assets::cumulative_exp(level, progression.exp),
+                LevelExp: progression.exp,
+                NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
+                MonsterGameId: monster_game_id & 0x7fff_ffff_ffff_ffff,
+                ..Default::default()
+            }
+            .encode()?,
+        );
         Ok(frames)
     }
 

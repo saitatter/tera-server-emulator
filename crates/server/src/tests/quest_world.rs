@@ -472,6 +472,9 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             ..Default::default()
         })
         .await;
+    let levelup = client.receive::<S_USER_LEVELUP>().await;
+    assert_eq!(levelup.Level, 2);
+    client.expect(opcode::S_PLAYER_STAT_UPDATE).await;
     let exp = client.receive::<S_PLAYER_CHANGE_EXP>().await;
     let level1_next = tera_assets::exp_to_next(1).unwrap();
     let expected_level2_exp = 900 - level1_next;
@@ -480,9 +483,6 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(exp.TotalExp, 900);
     assert_eq!(exp.NextLevelExp, tera_assets::exp_to_next(2).unwrap());
     assert_eq!(exp.MonsterGameId, 0);
-    let levelup = client.receive::<S_USER_LEVELUP>().await;
-    assert_eq!(levelup.Level, 2);
-    client.expect(opcode::S_PLAYER_STAT_UPDATE).await;
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!(
@@ -750,7 +750,6 @@ async fn counted_gather_requires_two_collections_before_delivery() {
             client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
             node.GameId
         );
-        assert_eq!(client.receive::<S_QUEST_INFO>().await.Quests[0].Id, 4013);
         assert_eq!(client.receive::<S_UPDATE_QUEST>().await.Id, 4013);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.quest_journal(1).unwrap()[0].progress, progress);
@@ -1049,7 +1048,6 @@ async fn quest_collections_stay_in_the_world_and_only_the_gathered_node_leaves()
         client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
         first.GameId
     );
-    assert_eq!(client.receive::<S_QUEST_INFO>().await.Quests.len(), 1);
     assert_eq!(client.receive::<S_UPDATE_QUEST>().await.Id, 4014);
     // The task advanced, yet the other node stays in the world.
     assert!(

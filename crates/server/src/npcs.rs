@@ -185,6 +185,14 @@ impl SpawnedNpc {
     }
 }
 
+/// Active NPC attack interrupted by death so the client cancels its animation and telegraph.
+#[derive(Clone, Copy)]
+pub struct CancelledNpcAttack {
+    pub skill_id: u64,
+    pub action_id: u32,
+    pub heading: i16,
+}
+
 pub struct DamageResult {
     pub npc_id: u64,
     pub template: NpcTemplate,
@@ -195,6 +203,7 @@ pub struct DamageResult {
     pub killed: bool,
     pub newly_aggroed: bool,
     pub aggro_target_game_id: u64,
+    pub cancelled_attack: Option<CancelledNpcAttack>,
 }
 
 #[derive(Clone)]
@@ -453,10 +462,15 @@ impl NpcRegistry {
         // `isAggressiveMonster`, they fight back once attacked.
         let engages = !debug_passive(npc.template.key);
         let newly_aggroed = !killed && engages && npc.aggro_target != Some(attacker_char_id);
+        let mut cancelled_attack = None;
         if killed {
             npc.alive = false;
             npc.aggro_target = None;
-            npc.active_attack = None;
+            cancelled_attack = npc.active_attack.take().map(|attack| CancelledNpcAttack {
+                skill_id: attack.skill_id,
+                action_id: attack.action_id,
+                heading: attack.heading,
+            });
             npc.next_attack_at = None;
             npc.combat_ai.reset();
             if npc.encounter.is_none() {
@@ -478,6 +492,7 @@ impl NpcRegistry {
             killed,
             newly_aggroed,
             aggro_target_game_id,
+            cancelled_attack,
         };
         if killed && npc.work_origin.is_some() {
             self.npcs.remove(&npc_id);

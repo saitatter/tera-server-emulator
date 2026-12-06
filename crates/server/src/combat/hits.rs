@@ -206,6 +206,22 @@ pub(super) async fn resolve_skill_hits(
             );
         }
         if outcome.killed {
+            if let Some(attack) = outcome.cancelled_attack {
+                let cancel_action = S_ACTION_END {
+                    GameId: outcome.npc_id,
+                    X: outcome.xyz[0],
+                    Y: outcome.xyz[1],
+                    Z: outcome.xyz[2],
+                    Heading: attack.heading,
+                    TemplateId: outcome.template.key.template_id,
+                    SkillId: attack.skill_id,
+                    Type: 23,
+                    ActionId: attack.action_id,
+                }
+                .encode()?;
+                visit.broadcast_npc_viewers(outcome.npc_id, &cancel_action);
+                frames.push(cancel_action);
+            }
             let despawn = S_DESPAWN_NPC {
                 GameId: outcome.npc_id,
                 X: outcome.xyz[0],

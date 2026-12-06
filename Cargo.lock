@@ -1237,9 +1237,9 @@ dependencies = [
 
 [[package]]
 name = "emu-launcher-core"
-version = "0.3.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df4f20ff1bfe9d98362d0ee810630ca7c280c26b4d3d22be121264964aa79cb3"
+checksum = "b1523f8c202080d9d76232207659e839e6c9d677468a650dbd8022434bf86ebf"
 dependencies = [
  "semver",
  "serde",
@@ -1251,12 +1251,13 @@ dependencies = [
 
 [[package]]
 name = "emu-launcher-ui"
-version = "0.3.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73a2c4e0323f5b335515ef957f904a5d4b9f01794649b6364a8f3275039f7e55"
+checksum = "643ce4dc528fabe8aa104f2253b02868cf9dedd581f639c29c0325954b7eb769"
 dependencies = [
  "emu-launcher-core",
  "gpui",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4833,7 +4834,6 @@ dependencies = [
  "serde_json",
  "tera-assets",
  "windows-sys 0.61.2",
- "zed-reqwest",
 ]
 
 [[package]]
@@ -6212,7 +6212,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "encoding_rs",
- "futures-channel",
  "futures-core",
  "futures-util",
  "h2",

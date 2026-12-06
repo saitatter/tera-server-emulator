@@ -11,6 +11,5 @@ windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging","Wi
 serde = {version = "1", features = ["derive"]}
 serde_json = "1"
 tera-assets = { path = "../assets" }
-emu-launcher-core = "0.3"
-emu-launcher-ui = "0.3"
-reqwest = { package = "zed-reqwest", version = "=0.12.15-zed", default-features = false, features = ["blocking", "json"] }
+emu-launcher-core = "0.4.1"
+emu-launcher-ui = "0.4.1"

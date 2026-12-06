@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::settings::Settings;
-use emu_launcher_core::process::ManagedProcess;
-use serde::Deserialize;
+pub use emu_launcher_core::gm_bridge::{OnlinePlayer, ServerStatus as Status};
+use emu_launcher_core::{gm_bridge::GmBridgeClient, process::ManagedProcess};
 use std::{env, io, path::PathBuf, process::Command, time::Duration};
 
 pub const SERVER_LOG: &str = "data/rust_server.log";
@@ -30,53 +30,19 @@ pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
     ManagedProcess::spawn(command, &settings.root.join(SERVER_LOG))
 }
 
-#[derive(Clone, Deserialize)]
-pub struct OnlinePlayer {
-    pub name: String,
-    pub level: i32,
-}
-
-#[derive(Deserialize)]
-pub struct Status {
-    pub server: String,
-    #[serde(default)]
-    pub players: Vec<OnlinePlayer>,
-}
-
-#[derive(Deserialize)]
-struct GmReply {
-    message: String,
-}
-
-fn http(timeout: Duration) -> reqwest::Result<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout)
-        .build()
-}
-
 pub fn status(port: u16) -> io::Result<Status> {
-    http(Duration::from_secs(2))
-        .and_then(|client| {
-            client
-                .get(format!("http://127.0.0.1:{port}/api/status"))
-                .send()?
-                .error_for_status()?
-                .json()
-        })
-        .map_err(io::Error::other)
+    GmBridgeClient::localhost(port)
+        .timeout(Duration::from_secs(2))
+        .status()
 }
 
 pub fn send_gm_command(port: u16, player: &str, command: &str) -> io::Result<String> {
-    let reply: GmReply = http(Duration::from_secs(3))
-        .and_then(|client| {
-            client
-                .post(format!("http://127.0.0.1:{port}/api/gm/command"))
-                .json(&serde_json::json!({ "player": player, "command": command }))
-                .send()?
-                .json()
-        })
-        .map_err(io::Error::other)?;
-    Ok(reply.message)
+    let reply = GmBridgeClient::localhost(port)
+        .timeout(Duration::from_secs(3))
+        .send_command(player, command)?;
+    if reply.ok {
+        Ok(reply.message)
+    } else {
+        Err(io::Error::other(reply.message))
+    }
 }

@@ -813,8 +813,11 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 defence: float(15),
                 size,
                 wide_broadcaster: parts.get(17).is_some_and(|&s| s == "1"),
-                walk_speed: float(18).round() as i16,
-                run_speed: float(19).round() as i16,
+                // GF DataCenter strips `Stat@walkSpeed`/`runSpeed` (leaving only `NpcShape`
+                // animation reference speeds in older catalogs), so resolve authored gameplay
+                // speeds from `assets/game/combat/npc_speeds.tsv`.
+                walk_speed: tera_assets::npc_speeds(hunting_zone_id, template_id).0,
+                run_speed: tera_assets::npc_speeds(hunting_zone_id, template_id).1,
                 hit_cylinders: parts
                     .get(20)
                     .filter(|text| !text.is_empty())

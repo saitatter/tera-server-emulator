@@ -13,7 +13,6 @@ const NPC_RUN_SPEED: i16 = 160;
 const NPC_MOVE_WALK: i32 = 0;
 const NPC_MOVE_STOP: i32 = 7;
 const NPC_PATROL_SPEED: i16 = 60;
-const NPC_PATROL_PAUSE: Duration = Duration::from_secs(5);
 
 fn distance_per_tick(speed: i16) -> f32 {
     f32::from(speed) * (crate::NPC_TICK_MS as f32 / 1_000.0)
@@ -118,7 +117,7 @@ impl SpawnedNpc {
         if self.template.behavior.random_move.is_some() {
             self.wander(online, now);
         } else {
-            self.patrol(online, now);
+            self.patrol(online);
         }
     }
 
@@ -193,14 +192,10 @@ impl SpawnedNpc {
         }
     }
 
-    fn patrol(&mut self, online: &Online, now: Instant) {
+    fn patrol(&mut self, online: &Online) {
         let Some(&target) = self.patrol_points.get(self.patrol_index) else {
             return;
         };
-        let allowed_at = *self.next_patrol_at.get_or_insert(now + NPC_PATROL_PAUSE);
-        if now < allowed_at {
-            return;
-        }
         if !self.has_viewer(online) {
             return;
         }
@@ -210,7 +205,6 @@ impl SpawnedNpc {
         let step = distance_per_tick(speed);
         if distance <= step {
             self.patrol_index = (self.patrol_index + 1) % self.patrol_points.len();
-            self.next_patrol_at = Some(now + NPC_PATROL_PAUSE);
         }
         if distance <= 0.01 {
             return;

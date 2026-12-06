@@ -138,6 +138,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
         mana(&user)?,
     ];
     tables.push(npc_critical(directory)?);
+    tables.push(npc_speeds(directory)?);
     tables.push(hunt_credit(directory)?);
     tables.push(complete_buttons(directory)?);
     tables.push(achievement_any_condition(directory)?);
@@ -1139,6 +1140,88 @@ fn npc_critical(directory: &Path) -> io::Result<Table> {
                 "side",
                 "back",
             ],
+            rows,
+        ),
+    })
+}
+
+/// NPC movement speeds (`Stat@walkSpeed` and `Stat@runSpeed`), which the GF client DataCenter
+/// strips (leaving only `NpcShape` animation reference speeds). The first row (zone 0, template 0)
+/// is the most common pair; other rows list only templates that differ from it.
+fn npc_speeds(directory: &Path) -> io::Result<Table> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("NpcData_") && name.ends_with(".xml"))
+        })
+        .collect();
+    paths.sort();
+    let mut speeds = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(zone) = root
+            .attribute("huntingZoneId")
+            .and_then(|z| z.trim().parse::<i32>().ok())
+        else {
+            continue;
+        };
+        for template in root.children().filter(|node| node.has_tag_name("Template")) {
+            let Some(id) = template
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            let Some(stat) = child(template, "Stat") else {
+                continue;
+            };
+            let speed = |name: &str| {
+                stat.attribute(name)
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                    .and_then(|text| text.parse::<f64>().ok())
+                    .unwrap_or_default()
+                    .round()
+                    .clamp(0.0, f64::from(i16::MAX)) as i16
+            };
+            let walk = speed("walkSpeed");
+            let run = speed("runSpeed");
+            speeds.insert((zone, id), (walk, run));
+        }
+    }
+    let mut counts: BTreeMap<(i16, i16), usize> = BTreeMap::new();
+    for &pair in speeds.values() {
+        *counts.entry(pair).or_default() += 1;
+    }
+    let default = counts
+        .iter()
+        .max_by_key(|(pair, count)| (**count, std::cmp::Reverse(*pair)))
+        .map(|(pair, _)| *pair)
+        .ok_or_else(|| invalid("no NPC speeds"))?;
+    let mut rows = vec![vec![
+        "0".to_owned(),
+        "0".to_owned(),
+        default.0.to_string(),
+        default.1.to_string(),
+    ]];
+    for ((zone, id), (walk, run)) in speeds {
+        if (walk, run) != default {
+            rows.push(vec![
+                zone.to_string(),
+                id.to_string(),
+                walk.to_string(),
+                run.to_string(),
+            ]);
+        }
+    }
+    Ok(Table {
+        path: "combat/npc_speeds.tsv",
+        content: tsv(
+            &["hunting_zone_id", "template_id", "walk_speed", "run_speed"],
             rows,
         ),
     })

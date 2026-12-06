@@ -195,6 +195,22 @@ pub fn npc_critical(hunting_zone_id: u16, template_id: u32) -> NpcCritical {
         .unwrap_or_else(|| panic!("combat/npc_critical.tsv lacks the default row"))
 }
 
+/// Authored `(walk_speed, run_speed)` for an NPC template (`combat/npc_speeds.tsv`), or the
+/// common default when the template shares it or is absent.
+pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
+    static TABLE: OnceLock<HashMap<(u16, u32), (i16, i16)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(table!("combat/npc_speeds.tsv"))
+            .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
+            .collect()
+    });
+    table
+        .get(&(hunting_zone_id, template_id))
+        .or_else(|| table.get(&(0, 0)))
+        .copied()
+        .unwrap_or_else(|| panic!("combat/npc_speeds.tsv lacks the default row"))
+}
+
 /// Chance in percent that a kill of the NPC grants the item of a hunt-and-deliver objective
 /// (`quest/hunt_credit.tsv`); every kill counts when the table has no row.
 pub fn hunt_credit_percent(
@@ -563,6 +579,10 @@ mod tests {
         assert_eq!(cumulative_exp(3, 15), l1 + l2 + 15);
         assert_eq!(constant("type_attack_const"), 100_000.0);
         assert_eq!(npc_critical(0, 0).critical_resist, 180.0);
+        assert_eq!(npc_speeds(0, 0), (60, 110));
+        assert_eq!(npc_speeds(599, 118), (60, 110));
+        assert_eq!(npc_speeds(827, 5019), (45, 108));
+        assert_eq!(npc_speeds(828, 5000), (0, 190));
         assert!(level_adjust("critical", "weak").pve > 0.0);
     }
 

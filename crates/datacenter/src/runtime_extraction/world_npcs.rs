@@ -229,16 +229,6 @@ fn read_hit_cylinders(doc: &Document) -> io::Result<HashMap<i32, Vec<HitCylinder
 
 fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
     let hit_cylinders = read_hit_cylinders(doc)?;
-    let mut shape_speeds = HashMap::new();
-    rows(doc, "NpcShape", |row| {
-        let id = row.integer("id", 0);
-        if id > 0 {
-            shape_speeds.entry(id).or_insert((
-                row.decimal("baseWalkSpeed").unwrap_or_default(),
-                row.decimal("baseRunSpeed").unwrap_or_default(),
-            ));
-        }
-    })?;
     let mut names = HashMap::new();
     for sheet in sheets(doc, "StrSheet_Npc")? {
         for zone in doc.children(sheet)? {
@@ -272,7 +262,7 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
             let stat = fields(doc, first_child(doc, Some(row), "Stat")?)?;
             let shape_id = attrs.integer("shapeId", 0);
             let scale = attrs.float("scale", 1.0);
-            let (walk, run) = shape_speeds.get(&shape_id).copied().unwrap_or_default();
+            let (walk, run) = tera_assets::npc_speeds(zone as u16, id as u32);
             let name = names
                 .get(&key)
                 .cloned()
@@ -311,8 +301,8 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                         .decimal("def")
                         .unwrap_or_default()
                         .clamp(0.0, f64::from(f32::MAX)) as f32,
-                    walk_speed: stat.decimal("walkSpeed").unwrap_or(walk).max(0.0),
-                    run_speed: stat.decimal("runSpeed").unwrap_or(run).max(0.0),
+                    walk_speed: stat.decimal("walkSpeed").unwrap_or(f64::from(walk)).max(0.0),
+                    run_speed: stat.decimal("runSpeed").unwrap_or(f64::from(run)).max(0.0),
                     size: crate::combat::NpcSize::parse(attrs.text("size")).code(),
                     wide_broadcaster: matches!(
                         attrs.value("isWideBroadcaster"),

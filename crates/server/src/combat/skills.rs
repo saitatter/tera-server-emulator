@@ -261,11 +261,36 @@ pub(super) fn handle_action_location(visit: &mut Visit, packet: &[u8]) -> io::Re
     Ok(Vec::new())
 }
 
+fn emits_abnormality(skill: &tera_datacenter::PlayerSkill, abnormality_id: u32) -> bool {
+    skill
+        .connection_effect
+        .is_some_and(|effect| effect.abnormality_id == abnormality_id)
+        || skill
+            .self_abnormalities
+            .iter()
+            .any(|effect| effect.abnormality_id == abnormality_id)
+}
+
+fn is_chain_marker_abnormality(
+    catalog: &RuntimeCatalog,
+    template: u32,
+    button_skill: &tera_datacenter::PlayerSkill,
+    abnormality_id: u32,
+) -> bool {
+    emits_abnormality(button_skill, abnormality_id)
+        || button_skill.connections.iter().any(|rule| {
+            catalog
+                .combat
+                .player_skill(template, rule.skill_id)
+                .is_some_and(|target| emits_abnormality(target, abnormality_id))
+        })
+}
+
 pub(super) fn connected_cast(
     catalog: &RuntimeCatalog,
     visit: &Visit,
     requested: u32,
-) -> Option<(u32, u32)> {
+) -> Option<(u32, u32, Option<u32>)> {
     let template = visit.template_id();
     let now = tokio::time::Instant::now();
     let previous = visit
@@ -275,12 +300,12 @@ pub(super) fn connected_cast(
         .filter(|cast| cast.expires_at > now);
     let previous_skill =
         previous.and_then(|cast| catalog.combat.player_skill(template, cast.skill_id));
-    let button = catalog
+    let mut button = catalog
         .combat
         .change_skill_button(template, requested)
         .unwrap_or(requested);
-    let Some(button_skill) = catalog.combat.player_skill(template, button) else {
-        return Some((requested, button));
+    let Some(mut button_skill) = catalog.combat.player_skill(template, button) else {
+        return Some((requested, button, None));
     };
     let matches = |rule: &tera_datacenter::SkillConnection| {
         let excluded = previous_skill.is_some_and(|prior| {
@@ -305,32 +330,65 @@ pub(super) fn connected_cast(
             .connections
             .iter()
             .filter(|rule| matches(rule))
-            .filter_map(|rule| catalog.combat.player_skill(template, rule.skill_id))
+            .filter_map(|rule| {
+                catalog
+                    .combat
+                    .player_skill(template, rule.skill_id)
+                    .map(|target| (target, rule.required_abnormality))
+            })
             .collect::<Vec<_>>()
     };
+
+    // Unwrap pure redirect / ChangeSkill wrappers (e.g. Valkyrie Slash 10199 -> 10100 or
+    // 15100 during Ragnarok) before resolving the target skill's own combo connections.
+    let mut redirected = false;
+    if !button_skill.is_connect && button_skill.stage_durations_ms.is_empty() {
+        let wrapper_target = candidates(button_skill)
+            .first()
+            .map(|&(target, _)| target)
+            .or_else(|| {
+                (button_skill.redirect_skill_id != 0)
+                    .then(|| {
+                        catalog
+                            .combat
+                            .player_skill(template, button_skill.redirect_skill_id)
+                    })
+                    .flatten()
+            });
+        if let Some(target) = wrapper_target {
+            button = target.skill_id;
+            button_skill = target;
+            redirected = true;
+        }
+    }
+
     let mut matched = None;
-    for skill in candidates(button_skill) {
+    for (skill, required_abnormality) in candidates(button_skill) {
         if skill.is_connect
             && skill
                 .connections
                 .iter()
                 .any(|rule| !rule.required_categories.is_empty())
         {
-            if let Some(action) = candidates(skill).first().copied() {
-                matched = Some(action);
+            if let Some((action, nested_abn)) = candidates(skill).first().copied() {
+                let consumed = nested_abn
+                    .filter(|&abn| is_chain_marker_abnormality(catalog, template, skill, abn));
+                matched = Some((action, consumed));
                 break;
             }
         } else if matched.is_none() {
-            matched = Some(skill);
+            let consumed = required_abnormality
+                .filter(|&abn| is_chain_marker_abnormality(catalog, template, button_skill, abn));
+            matched = Some((skill, consumed));
         }
     }
-    if let Some(action) = matched {
+    if let Some((action, consumed)) = matched {
         if button_skill.is_connect
             && previous.is_some_and(|cast| cast.button_id == button && cast.ready_at > now)
         {
             return None;
         }
-        return Some((action.skill_id, button));
+        return Some((action.skill_id, button, consumed));
     }
     if let Some(prior) = previous
         && let Some(previous_skill) = previous_skill
@@ -344,8 +402,13 @@ pub(super) fn connected_cast(
             && (button == prior.button_id || requested == next)
             && catalog.combat.player_skill(template, next).is_some()
         {
-            return (prior.ready_at <= now).then_some((next, prior.button_id));
+            return (prior.ready_at <= now).then_some((next, prior.button_id, None));
         }
+    }
+    if button_skill.is_connect
+        && previous.is_some_and(|cast| cast.button_id == button && cast.ready_at > now)
+    {
+        return None;
     }
     if button_skill.redirect_skill_id != 0
         && button_skill.stage_durations_ms.is_empty()
@@ -354,9 +417,9 @@ pub(super) fn connected_cast(
             .player_skill(template, button_skill.redirect_skill_id)
             .is_some()
     {
-        return Some((button_skill.redirect_skill_id, button));
+        return Some((button_skill.redirect_skill_id, button, None));
     }
-    Some((requested, button))
+    Some((if redirected { button } else { requested }, button, None))
 }
 
 pub(super) async fn play_skill(
@@ -377,7 +440,7 @@ pub(super) async fn play_skill(
     let template_id = visit.template_id();
     let requested_skill_id = cast.skill_id;
     let requested_template_skill = (cast.skill_id & SKILL_TEMPLATE_MASK) as u32;
-    let Some((player_skill_id, button_id)) =
+    let Some((player_skill_id, button_id, consumed_abnormality)) =
         connected_cast(&catalog, visit, requested_template_skill)
     else {
         return Ok(vec![
@@ -747,6 +810,9 @@ pub(super) async fn play_skill(
     }
     visit.broadcast_space_except(&stage);
     frames.push(stage);
+    if let Some(consumed) = consumed_abnormality {
+        frames.extend(visit.end_abnormalities(|active| active == consumed)?);
+    }
     if let Some((effect, duration)) = connection_effect {
         if effect.delay_ms == 0 {
             frames.extend(visit.apply_abnormality(effect.abnormality_id, duration)?);

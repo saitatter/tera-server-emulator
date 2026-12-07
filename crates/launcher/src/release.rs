@@ -16,7 +16,7 @@ use emu_launcher_core::{
     update::{UpdateSource, Version},
 };
 
-use crate::settings::Settings;
+use crate::{catalog::RUNTIME_CATALOG_ENV, settings::Settings};
 
 /// Folders an update never writes.
 pub const PROTECTED: &[&str] = &["data"];
@@ -32,6 +32,15 @@ pub fn update_source() -> UpdateSource {
 
 pub fn version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("package version is semver")
+}
+
+pub fn uses_default_catalog(settings: &Settings) -> bool {
+    settings
+        .server_options
+        .get(RUNTIME_CATALOG_ENV)
+        .map(|path| path.trim())
+        .filter(|path| !path.is_empty())
+        .is_none_or(|path| settings.root.join(path) == settings.root.join(CATALOG))
 }
 
 /// The client's DataCenter for the selected language: `<client>/S1Game/S1Data/...` next to
@@ -96,4 +105,33 @@ pub fn build_catalog(root: &Path, datacenter: &Path) -> io::Result<()> {
         std::fs::rename(&target, &previous)?;
     }
     std::fs::rename(&fresh, &target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_default_catalog_is_managed_by_the_launcher() {
+        let mut settings = Settings {
+            root: std::env::temp_dir().join("tera-launcher-catalog-test"),
+            ..Settings::default()
+        };
+        assert!(uses_default_catalog(&settings));
+
+        let default_path = settings.root.join(CATALOG);
+        let custom_path = settings.root.join("data/custom");
+        for (path, expected) in [
+            ("   ", true),
+            (" data/game_data ", true),
+            (default_path.to_str().unwrap(), true),
+            ("data/custom", false),
+            (custom_path.to_str().unwrap(), false),
+        ] {
+            settings
+                .server_options
+                .insert(RUNTIME_CATALOG_ENV.into(), path.into());
+            assert_eq!(uses_default_catalog(&settings), expected, "{path:?}");
+        }
+    }
 }

@@ -217,7 +217,7 @@ The GF server loads [`config/world_content.json`](../config/world_content.json) 
 | :--- | :--- |
 | `TERA_PORT`, `TERA_STATUS_PORT` | Game port (default 7801) and status/GM bridge port (default 7802). The portal also reads `TERA_PORT` unless `TERA_GAME_PORT` is set. |
 | `TERA_LOG` | Log filter, default `info` (for example `info,combat=debug,npc=debug`). Managed server output goes to `data/rust_server.log`. |
-| `TERA_GAME_DATA_PATH` | Runtime catalog directory, default `data/game_data`. The server refuses a catalog in an outdated format. |
+| `TERA_GAME_DATA_PATH` | Runtime catalog directory, default `data/game_data`. The launcher only generates its default catalog. Point the Runtime catalog option at an existing catalog in the current format to use a custom path. |
 | `TERA_DB_PATH` | SQLite database, default `data/tera.db`. |
 | `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
 | `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings and teleport destinations; replaces the tables and corrections. |

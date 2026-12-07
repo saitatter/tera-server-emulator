@@ -4,7 +4,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 
 ## Current setup
 
-- Rust workspace only (Rust 1.93+, edition 2024, AGPL-3.0); the C# solution is retired. Build with `cargo build --workspace --locked`, verify with `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`.
+- Rust workspace only (Rust 1.100+, edition 2024, AGPL-3.0). Build with `cargo build --workspace --locked`, verify with `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 - Target client: GF EU `115.02` x64 `TERA.exe`, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`, set through `--client` / `TERA_CLIENT_EXE` and `TERA_DATACENTER_PATH`.
 - `tera-server` listens on `127.0.0.1:7801` with the status port `7802`; `tera-portal` serves the HTTP portal. Gameplay tables are compiled in from `assets/game` and `assets/world`; `config/world_content.json` holds hand-checked overrides.
 - Machine-specific paths, binary anchors and local findings live in the gitignored `docs/LOCAL_NOTES.md` and `*.local.md` files.
@@ -15,6 +15,11 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - No docs-only commits; handoff and session docs stay at or under 200 lines (same rule in the DarkBlood repo).
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
+
+## Launcher catalog selection (2026-12-07)
+
+- The launcher's Runtime catalog setting now controls whether it prepares game data on startup. A custom directory is passed to the server for normal catalog validation. The default directory retains automatic generation and format upgrades.
+- The regression fixture covers blank settings and explicit default or custom paths in relative and absolute form. The selection test passed in isolation with Rust 1.100. Local workspace checks stopped in dependency build scripts before reaching the launcher tests.
 
 ## Issue triage and reference parity fixes (2026-12-06)
 

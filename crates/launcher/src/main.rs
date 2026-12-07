@@ -294,6 +294,10 @@ impl Launcher {
         if self.preparing || self.updating {
             return;
         }
+        if !release::uses_default_catalog(&self.settings) {
+            self.start_server(cx);
+            return;
+        }
         // The server needs a catalog built from this client's DataCenter; make it first.
         let root = self.settings.root.clone();
         let datacenter = release::datacenter(&self.settings);

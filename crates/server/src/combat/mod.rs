@@ -26,7 +26,7 @@ use crate::{
 };
 
 mod hits;
-mod loot;
+pub(crate) mod loot;
 mod revive;
 mod skills;
 

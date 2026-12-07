@@ -3,6 +3,20 @@
 
 use super::*;
 
+/// Builds the native TERA item-acquisition popup (`S_SYSTEM_MESSAGE_LOOT_ITEM`, `@379`).
+pub(crate) fn loot_item_popup(player_name: &str, item_id: u32, amount: i32) -> io::Result<Vec<u8>> {
+    S_SYSTEM_MESSAGE_LOOT_ITEM {
+        SysMessage: format!(
+            "@379\x0bUserName\x0b{player_name}\x0bItemAmount\x0b{amount}\x0bItemName\x0b@item:{item_id}"
+        ),
+        Item: item_id as i32,
+        Amount: amount,
+        Show: true,
+        ..Default::default()
+    }
+    .encode()
+}
+
 pub(super) async fn handle_loot(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -59,10 +73,11 @@ pub(super) async fn handle_loot(
             drop.amount
         ))?);
     } else {
-        frames.extend(system_chat(&format!(
-            "Looted item #{item_id} x{}.",
-            drop.amount
-        ))?);
+        frames.push(loot_item_popup(
+            &visit.character().Name,
+            item_id,
+            drop.amount,
+        )?);
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     let event = if item_id == GOLD_ITEM_ID {

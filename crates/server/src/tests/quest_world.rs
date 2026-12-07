@@ -483,6 +483,8 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(exp.TotalExp, 900);
     assert_eq!(exp.NextLevelExp, tera_assets::exp_to_next(2).unwrap());
     assert_eq!(exp.MonsterGameId, 0);
+    let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount), (500, 1));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!(
@@ -750,7 +752,10 @@ async fn counted_gather_requires_two_collections_before_delivery() {
             client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
             node.GameId
         );
-        assert_eq!(client.receive::<S_UPDATE_QUEST>().await.Id, 4013);
+        let info = client.receive::<S_QUEST_INFO>().await;
+        assert_eq!(info.Quests[0].Id, 4013);
+        let update = client.receive::<S_UPDATE_QUEST>().await;
+        assert_eq!((update.Id, update.DbId), (4013, 4013));
         let store = Store::open(&path).unwrap();
         assert_eq!(store.quest_journal(1).unwrap()[0].progress, progress);
         if progress == 1 {
@@ -882,6 +887,8 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
         })
         .await;
     client.expect(opcode::S_PLAYER_CHANGE_EXP).await;
+    let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount), (501, 2));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!((bag.Items[0].Id, bag.Items[0].Amount), (501, 2));
@@ -1048,7 +1055,10 @@ async fn quest_collections_stay_in_the_world_and_only_the_gathered_node_leaves()
         client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
         first.GameId
     );
-    assert_eq!(client.receive::<S_UPDATE_QUEST>().await.Id, 4014);
+    let info = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!((info.Quests[0].Id, info.Quests[0].Step), (4014, 2));
+    let update = client.receive::<S_UPDATE_QUEST>().await;
+    assert_eq!((update.Id, update.DbId), (4014, 4014));
     // The task advanced, yet the other node stays in the world.
     assert!(
         tokio::time::timeout(

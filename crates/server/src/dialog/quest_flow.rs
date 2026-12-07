@@ -179,6 +179,15 @@ pub(super) async fn complete_quest(
         return Ok(Vec::new());
     }
     let mut frames = visit.apply_progression(progression, gained_exp)?;
+    for change in reward_item_changes(&reward, class) {
+        if change.amount > 0 {
+            frames.push(crate::combat::loot::loot_item_popup(
+                &visit.character().Name,
+                change.item,
+                change.amount,
+            )?);
+        }
+    }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     if visit.character().Level > previous_level {
         frames.extend(journal::initial(db.clone(), catalog.clone(), visit).await?);

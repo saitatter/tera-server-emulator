@@ -570,6 +570,44 @@ pub(super) async fn play_skill(
         }
     }
 
+    // Apply passive skill cooldown resets (passivity type 76, e.g. Valkyrie Slash 4th hit
+    // resetting Leaping Slash category 13006).
+    if let Some(skill) = skill_info.as_ref() {
+        let reset_categories =
+            catalog.passive_cooldown_reset_categories(&visit.granted_passives(), &skill.categories);
+        if !reset_categories.is_empty() {
+            let mut cleared = Vec::new();
+            visit.combat.skill_cooldowns.retain(|&cd_skill_id, queue| {
+                let matches = catalog
+                    .combat
+                    .player_skill(template_id, cd_skill_id)
+                    .is_some_and(|cd_skill| {
+                        cd_skill
+                            .categories
+                            .iter()
+                            .any(|cat| reset_categories.contains(cat))
+                    });
+                if matches && !queue.is_empty() {
+                    cleared.push(cd_skill_id);
+                    false
+                } else {
+                    true
+                }
+            });
+            for cd_skill_id in cleared {
+                frames.push(
+                    S_START_COOLTIME_SKILL {
+                        SkillId: encode_action_skill_id(cd_skill_id),
+                        Milliseconds: 0,
+                        UsedStacks: 0,
+                        NextStackMilliseconds: 0,
+                    }
+                    .encode()?,
+                );
+            }
+        }
+    }
+
     if hp_cost > 0 || mp_cost > 0 {
         let updated = Vitals {
             hp: vitals.hp - hp_cost,

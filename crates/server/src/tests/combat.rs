@@ -182,7 +182,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     let quest_info = client.receive::<S_QUEST_INFO>().await;
     assert_eq!(quest_info.Quests[0].Id, 3001);
     let update = client.receive::<S_UPDATE_QUEST>().await;
-    assert_eq!((update.Id, update.Step), (3001, 1));
+    assert_eq!((update.Id, update.DbId), (3001, 3001));
     assert!(update.StepCompleted && update.Dialogs.is_empty());
 
     // Loot drop spawned.
@@ -232,7 +232,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert_eq!((looted.DropId, looted.Success), (drop_pkt.GameId, true));
     let drop_gone = client.receive::<S_DESPAWN_DROPITEM>().await;
     assert_eq!(drop_gone.GameId, drop_pkt.GameId);
-    assert!(client.receive::<S_CHAT>().await.Message.contains("777"));
+    let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount, popup.Show), (777, 3, true));
+    assert!(popup.SysMessage.contains("@item:777"));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!(

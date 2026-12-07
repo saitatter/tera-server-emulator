@@ -46,6 +46,63 @@ impl RuntimeCatalog {
             .map_or(0, |effect| effect.value.round_ties_even() as i32)
     }
 
+    /// Crit-rate multiplier from granted passive skills (`type == 155`, `method == 3`), e.g.
+    /// Valkyrie Slash 4th hit (`94009`, category `755`, `value = 4.0` -> `5.0x` normal crit chance).
+    pub fn passive_crit_rate_multiplier(
+        &self,
+        granted_passives: &[u64],
+        categories: &[i32],
+    ) -> f64 {
+        let mut multiplier = 1.0;
+        for &skill_id in granted_passives {
+            let Ok(id) = i32::try_from(skill_id) else {
+                continue;
+            };
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if effect.r#type == 155
+                && effect.method == 3
+                && effect.value > 0.0
+                && effect
+                    .skill_category
+                    .is_some_and(|category| categories.contains(&category))
+            {
+                multiplier *= 1.0 + f64::from(effect.value);
+            }
+        }
+        multiplier
+    }
+
+    /// Skill categories whose cooldown should be reset when casting a skill with `categories`
+    /// (`type == 76`, e.g. Valkyrie `94002`: Slash 4th hit category `754` resets category `13006`).
+    pub fn passive_cooldown_reset_categories(
+        &self,
+        granted_passives: &[u64],
+        categories: &[i32],
+    ) -> Vec<i32> {
+        let mut reset = Vec::new();
+        for &skill_id in granted_passives {
+            let Ok(id) = i32::try_from(skill_id) else {
+                continue;
+            };
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if effect.r#type == 76
+                && effect
+                    .skill_category
+                    .is_some_and(|category| categories.contains(&category))
+            {
+                let target_category = effect.value.round_ties_even() as i32;
+                if target_category > 0 && !reset.contains(&target_category) {
+                    reset.push(target_category);
+                }
+            }
+        }
+        reset
+    }
+
     pub fn crest_skill_modifiers(
         &self,
         ids: &[i32],
@@ -229,9 +286,10 @@ fn is_auto_granted(class: i32, skill: &SkillGrant) -> bool {
 
 fn starting_speed_passive(class: i32) -> Option<u64> {
     match class {
-        1 => Some(10000),       // Lancer (+65 run speed)
-        8 => Some(10001),       // Reaper (+50 run speed)
-        10..=12 => Some(10002), // Brawler, Ninja, Valkyrie (+60 run speed)
+        0 | 8 => Some(10001),               // Warrior, Reaper (+50 run speed)
+        1 | 3 => Some(10000),               // Lancer, Berserker (+65 run speed)
+        2 | 4..=7 | 10..=12 => Some(10002), // Slayer, Sorc, Archer, Priest, Mystic, Brawler, Ninja, Valkyrie (+60)
+        9 => Some(10003),                   // Gunner (+75 run speed)
         _ => None,
     }
 }
@@ -364,5 +422,50 @@ mod tests {
         let lancer_lvl1 = catalog.granted_skills(1, 1, 10102, 0, 0);
         assert!(lancer_lvl1.contains(&(10000, false)));
         assert!(lancer_lvl1.contains(&(19100, false)));
+    }
+
+    #[test]
+    fn resolves_passive_crit_multiplier_and_cooldown_reset_categories() {
+        let mut catalog = RuntimeCatalog::default();
+        catalog.passivities.insert(
+            94002,
+            Passivity {
+                id: 94002,
+                r#type: 76,
+                method: 0,
+                value: 13006.0,
+                condition: 0,
+                skill_category: Some(754),
+            },
+        );
+        catalog.passivities.insert(
+            94009,
+            Passivity {
+                id: 94009,
+                r#type: 155,
+                method: 3,
+                value: 4.0,
+                condition: 25,
+                skill_category: Some(755),
+            },
+        );
+        let passives = [94002, 94009];
+        assert_eq!(
+            catalog.passive_crit_rate_multiplier(&passives, &[13001, 754, 755]),
+            5.0
+        );
+        assert_eq!(
+            catalog.passive_crit_rate_multiplier(&passives, &[13001]),
+            1.0
+        );
+        assert_eq!(
+            catalog.passive_cooldown_reset_categories(&passives, &[13001, 754, 755]),
+            vec![13006]
+        );
+        assert!(
+            catalog
+                .passive_cooldown_reset_categories(&passives, &[13001])
+                .is_empty()
+        );
     }
 }

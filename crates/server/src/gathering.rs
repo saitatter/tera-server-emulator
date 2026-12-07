@@ -418,6 +418,11 @@ pub async fn tick(
                     }
                     .encode()?,
                 );
+                frames.push(crate::combat::loot::loot_item_popup(
+                    &visit.character().Name,
+                    item,
+                    amount as i32,
+                )?);
                 frames.extend(inventory::initial(db, catalog, visit).await?);
             }
         }
@@ -440,56 +445,70 @@ pub async fn tick(
                 .encode()?,
             );
             let cat = catalog.clone();
-            let (changed_quests, inventory_changed) = with_database(db.clone(), move |db| {
-                let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-                let mut changed_quests = Vec::new();
-                let mut inventory_changed = false;
-                for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
-                    let Some(quest) = cat.quest(row.id) else {
-                        continue;
-                    };
-                    let Some(task) = quest.task(row.step) else {
-                        continue;
-                    };
-                    let credits = task.gather_credits(template_id);
-                    if credits.is_empty() {
-                        continue;
-                    }
-                    let (next_step, next_target_count) = if let Some(next_id) = task.next_id {
-                        let Some(goal) = quest
-                            .task(next_id)
-                            .and_then(|next| next.target_count())
-                            .filter(|_| next_id > task.id)
-                        else {
+            let (changed_quests, granted_items, inventory_changed) =
+                with_database(db.clone(), move |db| {
+                    let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+                    let mut changed_quests = Vec::new();
+                    let mut granted_items = Vec::new();
+                    let mut inventory_changed = false;
+                    for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
+                        let Some(quest) = cat.quest(row.id) else {
                             continue;
                         };
-                        (next_id, goal)
-                    } else {
-                        (0, 0)
-                    };
-                    let items = task_item_changes(task);
-                    let transition = QuestTransition {
-                        next_step,
-                        next_target_count,
-                        complete: next_step == 0 && quest.auto_complete,
-                        effects: QuestEffects {
-                            items,
-                            ..Default::default()
-                        },
-                    };
-                    if let Some(updated) = db
-                        .record_objectives(owner, row.id, task.id, &credits, &transition)
-                        .map_err(io::Error::other)?
-                    {
-                        changed_quests.push(row.id);
-                        if updated.step != row.step && !transition.effects.items.is_empty() {
-                            inventory_changed = true;
+                        let Some(task) = quest.task(row.step) else {
+                            continue;
+                        };
+                        let credits = task.gather_credits(template_id);
+                        if credits.is_empty() {
+                            continue;
+                        }
+                        let (next_step, next_target_count) = if let Some(next_id) = task.next_id {
+                            let Some(goal) = quest
+                                .task(next_id)
+                                .and_then(|next| next.target_count())
+                                .filter(|_| next_id > task.id)
+                            else {
+                                continue;
+                            };
+                            (next_id, goal)
+                        } else {
+                            (0, 0)
+                        };
+                        let items = task_item_changes(task);
+                        let transition = QuestTransition {
+                            next_step,
+                            next_target_count,
+                            complete: next_step == 0 && quest.auto_complete,
+                            effects: QuestEffects {
+                                items,
+                                ..Default::default()
+                            },
+                        };
+                        if let Some(updated) = db
+                            .record_objectives(owner, row.id, task.id, &credits, &transition)
+                            .map_err(io::Error::other)?
+                        {
+                            changed_quests.push(row.id);
+                            if updated.step != row.step && !transition.effects.items.is_empty() {
+                                inventory_changed = true;
+                                for change in &transition.effects.items {
+                                    if change.amount > 0 {
+                                        granted_items.push((change.item, change.amount));
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                Ok((changed_quests, inventory_changed))
-            })
-            .await?;
+                    Ok((changed_quests, granted_items, inventory_changed))
+                })
+                .await?;
+            for (item_id, delta) in granted_items {
+                frames.push(crate::combat::loot::loot_item_popup(
+                    &visit.character().Name,
+                    item_id,
+                    delta,
+                )?);
+            }
             if !changed_quests.is_empty() {
                 frames.extend(
                     journal::update_quests(db.clone(), catalog.clone(), visit, changed_quests)

@@ -112,13 +112,19 @@ pub(super) async fn resolve_skill_hits(
                 stats.gear.max_atk,
                 stats.power_bonus,
             );
+            let skill_categories = catalog
+                .combat
+                .player_skill(template_id, raw_skill_id)
+                .map_or(&[][..], |skill| skill.categories.as_slice());
+            let critical_rate =
+                catalog.passive_crit_rate_multiplier(&visit.granted_passives(), skill_categories);
             let hit = crate::damage::Hit {
                 power: spec.power,
                 physical_factor: f64::from(spec.physical_factor),
                 magical_factor: f64::from(spec.magical_factor),
                 damage_type: spec.damage_type,
                 ignore_defence_rate: 0.0,
-                critical_rate: 1.0,
+                critical_rate,
                 direction,
             };
             let seed = (u64::from(hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id;

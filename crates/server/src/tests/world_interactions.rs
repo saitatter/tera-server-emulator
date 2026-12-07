@@ -134,6 +134,8 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     let despawn = alice.receive::<S_DESPAWN_COLLECTION>().await;
     assert_eq!(despawn.GameId, owned.GameId);
     assert!(despawn.Collected);
+    let popup = alice.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount), (500, 2));
     alice.expect(opcode::S_INVEN_USERDATA).await;
     let item = alice.receive::<S_ITEMLIST>().await.Items.remove(0);
     assert_eq!((item.Id, item.Amount), (500, 2));

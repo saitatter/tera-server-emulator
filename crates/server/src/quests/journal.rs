@@ -133,7 +133,7 @@ fn snapshot(
             update_frames.push(
                 S_UPDATE_QUEST {
                     Id: entry.Id,
-                    Step: entry.Step,
+                    DbId: entry.DbId,
                     Dialogs: entry.Dialogs.clone(),
                     Goals: entry.Goals.clone(),
                     CollectionCount: 0,
@@ -157,10 +157,11 @@ fn snapshot(
     Ok(frames)
 }
 
-/// Sends incremental `S_UPDATE_QUEST` for `updates` without clearing or overwriting the client
-/// journal with `S_QUEST_INFO` first, so the client sees the task transition from the previous
-/// step and marks old objective actors (such as quest collections) dirty. Falls back to a full
-/// snapshot if any updated quest completed.
+/// Sends incremental `S_QUEST_INFO` (without `S_CLEAR_QUEST_INFO`) followed by `S_UPDATE_QUEST`
+/// for `updates`. Because `S_UPDATE_QUEST` carries only `Id`/`DbId` (no `Step`), `S_QUEST_INFO`
+/// communicates the step transition so the client diffs the previous step against the new one
+/// (updating the tracker and clearing old collection markers), while `S_UPDATE_QUEST` refreshes
+/// objective counts in place. Falls back to a full snapshot if any updated quest completed.
 pub async fn update_quests(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -178,6 +179,7 @@ pub async fn update_quests(
         {
             return snapshot(db, &catalog, owner, zone, origin, &hidden, &updates);
         }
+        let mut quest_entries = Vec::new();
         let mut update_frames = Vec::new();
         for row in rows
             .into_iter()
@@ -246,22 +248,42 @@ pub async fn update_quests(
                 });
             }
             counts.truncate(task.tracked_objectives());
+            let entry = QuestInfoEntry {
+                Dialogs: dialogs,
+                Id: row.id,
+                DbId: row.id,
+                Step: task.id,
+                Goals: counts
+                    .into_iter()
+                    .map(|count| QuestGoalEntry { Count: count })
+                    .collect(),
+                ShowTracker: !hidden.contains(&row.id),
+                ..Default::default()
+            };
             update_frames.push(
                 S_UPDATE_QUEST {
-                    Id: row.id,
-                    Step: task.id,
-                    Dialogs: dialogs,
-                    Goals: counts
-                        .into_iter()
-                        .map(|count| QuestGoalEntry { Count: count })
-                        .collect(),
+                    Id: entry.Id,
+                    DbId: entry.DbId,
+                    Dialogs: entry.Dialogs.clone(),
+                    Goals: entry.Goals.clone(),
                     CollectionCount: 0,
                     StepCompleted: row.step == 0,
                 }
                 .encode()?,
             );
+            quest_entries.push(entry);
         }
-        Ok(update_frames)
+        let mut frames = Vec::with_capacity(update_frames.len() + 1);
+        if !quest_entries.is_empty() {
+            frames.push(
+                S_QUEST_INFO {
+                    Quests: quest_entries,
+                }
+                .encode()?,
+            );
+        }
+        frames.extend(update_frames);
+        Ok(frames)
     })
     .await
 }

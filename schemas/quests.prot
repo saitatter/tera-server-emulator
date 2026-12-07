@@ -166,7 +166,7 @@ packet S_UPDATE_QUEST {
     array<QuestDialogEntry> Dialogs;
     array<QuestGoalEntry> Goals;
     int32 Id;
-    int32 Step;
+    int32 DbId;
     uint16 CollectionCount;
     bool StepCompleted;
 }

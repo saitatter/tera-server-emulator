@@ -13,6 +13,7 @@ const NPC_RUN_SPEED: i16 = 160;
 const NPC_MOVE_WALK: i32 = 0;
 const NPC_MOVE_STOP: i32 = 7;
 const NPC_PATROL_SPEED: i16 = 60;
+const NPC_PATROL_DWELL: Duration = Duration::from_secs(3);
 
 fn distance_per_tick(speed: i16) -> f32 {
     f32::from(speed) * (crate::NPC_TICK_MS as f32 / 1_000.0)
@@ -117,7 +118,7 @@ impl SpawnedNpc {
         if self.template.behavior.random_move.is_some() {
             self.wander(online, now);
         } else {
-            self.patrol(online);
+            self.patrol(online, now);
         }
     }
 
@@ -192,31 +193,48 @@ impl SpawnedNpc {
         }
     }
 
-    fn patrol(&mut self, online: &Online) {
+    fn patrol(&mut self, online: &Online, now: Instant) {
         let Some(&target) = self.patrol_points.get(self.patrol_index) else {
             return;
         };
         if !self.has_viewer(online) {
             return;
         }
+        if let Some(due) = self.next_patrol_at
+            && now < due
+        {
+            return;
+        }
         let from = self.xyz;
         let distance = dist_sq_3d(from, target).sqrt();
         let speed = self.walk_speed();
         let step = distance_per_tick(speed);
-        if distance <= step {
+        let arrived = distance <= step;
+        if arrived {
             self.patrol_index = (self.patrol_index + 1) % self.patrol_points.len();
+            self.next_patrol_at = Some(now + NPC_PATROL_DWELL);
         }
         if distance <= 0.01 {
             return;
         }
-        self.xyz = if distance <= step {
+        self.xyz = if arrived {
             target
         } else {
             let fraction = step / distance;
             std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
         };
         self.heading = heading_toward(from, target);
-        self.send_move(online, from, target, speed, NPC_MOVE_WALK);
+        self.send_move(
+            online,
+            from,
+            target,
+            speed,
+            if arrived {
+                NPC_MOVE_STOP
+            } else {
+                NPC_MOVE_WALK
+            },
+        );
     }
 
     pub(super) fn chase(&mut self, online: &Online, target_xyz: [f32; 3], attack_range: f32) {

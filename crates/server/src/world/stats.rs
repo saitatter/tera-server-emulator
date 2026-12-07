@@ -203,6 +203,8 @@ impl Visit {
         let speed = speed
             .saturating_add(self.combat_speed_bonus())
             .saturating_add(if self.mount_id != 0 { 130 } else { 0 });
+        let (base_walk_speed, base_run_speed, base_attack_speed) =
+            class_base_speeds(character.Class);
         S_PLAYER_STAT_UPDATE {
             Hp: vitals.hp,
             Mp: vitals.mp,
@@ -210,6 +212,9 @@ impl Visit {
             MaxMp: vitals.max_mp,
             Power: power,
             Endurance: endurance,
+            AttackSpeed: base_attack_speed,
+            RunSpeed: base_run_speed,
+            WalkSpeed: base_walk_speed,
             PowerBonus: stats.power_bonus,
             EnduranceBonus: stats.endurance_bonus,
             ImpactFactor: 50_i32.saturating_add(stats.gear.impact),
@@ -340,6 +345,23 @@ impl Visit {
         Ok(frames)
     }
 
+    /// Passive skills granted to the character at its current level.
+    pub(crate) fn granted_passives(&self) -> Vec<u64> {
+        let character = self.character();
+        let level = character.Level.max(1);
+        self.catalog
+            .granted_skills(
+                character.Class,
+                level,
+                self.template_id(),
+                character.Race,
+                character.Gender,
+            )
+            .into_iter()
+            .filter_map(|(id, active)| (!active).then_some(id))
+            .collect()
+    }
+
     /// Class resource pool at the current level (`combat/stamina.tsv`).
     pub fn class_resource(&self) -> Option<tera_assets::ClassResource> {
         let c = self.character();
@@ -349,6 +371,27 @@ impl Visit {
     /// Current and maximum class resource.
     pub fn stamina(&self) -> (i32, i32) {
         self.combat.stamina(self.class_resource())
+    }
+}
+
+/// Authored base `(walk_speed, run_speed, attack_speed)` per class from `UserData`, before
+/// starting speed passives (`RunSpeedBonus`).
+fn class_base_speeds(class: i32) -> (i16, i16, i16) {
+    match class {
+        0 => (54, 120, 120),  // Warrior (+50 passive = 170)
+        1 => (54, 105, 100),  // Lancer (+65 passive = 170)
+        2 => (54, 110, 110),  // Slayer (+60 passive = 170)
+        3 => (54, 105, 90),   // Berserker (+65 passive = 170)
+        4 => (54, 110, 110),  // Sorcerer (+60 passive = 170)
+        5 => (54, 110, 120),  // Archer (+60 passive = 170)
+        6 => (54, 110, 105),  // Priest (+60 passive = 170)
+        7 => (54, 110, 105),  // Mystic (+60 passive = 170)
+        8 => (50, 110, 105),  // Reaper (+50 passive = 160)
+        9 => (56, 95, 90),    // Gunner (+75 passive = 170)
+        10 => (52, 110, 90),  // Brawler (+60 passive = 170)
+        11 => (50, 130, 100), // Ninja (+60 passive = 190)
+        12 => (56, 110, 100), // Valkyrie (+60 passive = 170)
+        _ => (54, 110, 100),
     }
 }
 

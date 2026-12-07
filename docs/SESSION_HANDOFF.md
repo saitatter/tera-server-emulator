@@ -16,10 +16,11 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
-## Launcher catalog selection (2026-12-07)
+## Launcher catalog startup (2026-12-07)
 
 - The launcher's Runtime catalog setting now controls whether it prepares game data on startup. A custom directory is passed to the server for normal catalog validation. The default directory retains automatic generation and format upgrades.
-- The regression fixture covers blank settings and explicit default or custom paths in relative and absolute form. The selection test passed in isolation with Rust 1.100. Local workspace checks stopped in dependency build scripts before reaching the launcher tests.
+- Automatic generation takes an exclusive lock in `data/` and checks readiness again after acquiring it. If replacing the active catalog fails, the launcher attempts to restore it and surfaces the setup error before server startup.
+- Workspace build and tests passed under Rust 1.100 (134 passed, one benchmark ignored). Launcher fixtures cover catalog path selection, successful replacement, and rollback. A separate local fixture with a test DataCenter command confirmed that simultaneous requests generated one catalog.
 
 ## Issue triage and reference parity fixes (2026-12-06)
 

@@ -1,8 +1,9 @@
 # Research & Implementation Status
 
-## Launcher catalog selection (2026-12-07)
+## Launcher catalog startup (2026-12-07)
 
 - A custom Runtime catalog path starts the server with the selected directory. Automatic catalog preparation runs only for `data/game_data`.
+- Launchers sharing one install serialize catalog generation. A failed replacement restores the prior catalog when possible, and a setup failure is displayed before starting the game server.
 
 ## Issue triage and reference parity fixes (2026-12-06)
 

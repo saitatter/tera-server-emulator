@@ -21,7 +21,7 @@ use emu_launcher_ui::{
 };
 use gpui::{prelude::*, *};
 use settings::Settings;
-use std::time::Duration;
+use std::{io::ErrorKind, time::Duration};
 
 const CHANGELOG_LIMIT: usize = 300;
 const COMMITS_PER_PAGE: usize = 15;
@@ -301,6 +301,7 @@ impl Launcher {
         // The server needs a catalog built from this client's DataCenter; make it first.
         let root = self.settings.root.clone();
         let datacenter = release::datacenter(&self.settings);
+        let development = self.settings.development;
         let executor = cx.background_executor().clone();
         self.preparing = true;
         cx.spawn(async move |view, cx| {
@@ -336,7 +337,8 @@ impl Launcher {
                         .await
                         .map(|()| true)
                 }
-                // Without the tool (a partial checkout) the server reports any problem itself.
+                // A source checkout may have a catalog without a sibling DataCenter tool.
+                Err(error) if development && error.kind() == ErrorKind::NotFound => Ok(false),
                 Err(error) => Err(error),
             };
             let _ = view.update(cx, |view, cx| {
@@ -344,7 +346,12 @@ impl Launcher {
                 match built {
                     Ok(true) => view.log_event("[Setup] Game data ready."),
                     Ok(false) => {}
-                    Err(error) => view.log_event(format!("[Setup] Catalog check failed: {error}")),
+                    Err(error) => {
+                        view.message = format!("Could not prepare game data: {error}");
+                        view.log_event(format!("[Setup] {}", view.message));
+                        cx.notify();
+                        return;
+                    }
                 }
                 view.start_server(cx);
             });

@@ -13,3 +13,6 @@ serde_json = "1"
 tera-assets = { path = "../assets" }
 emu-launcher-core = "0.4.1"
 emu-launcher-ui = "0.4.1"
+
+[dev-dependencies]
+tempfile = "3"

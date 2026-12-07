@@ -6,7 +6,7 @@
 //! whenever an update changes the catalog format, with the bundled `tera-datacenter`.
 
 use std::{
-    io,
+    fs, io,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -78,12 +78,23 @@ pub fn catalog_ready(root: &Path) -> io::Result<bool> {
 /// Builds the catalog from the client DataCenter into a new folder, then swaps it in. The
 /// previous catalog is kept as `data/game_data.previous` until the next build.
 pub fn build_catalog(root: &Path, datacenter: &Path) -> io::Result<()> {
+    let data = root.join("data");
+    fs::create_dir_all(&data)?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(data.join("game_data.lock"))?;
+    lock.lock()?;
+    if catalog_ready(root)? {
+        return Ok(());
+    }
+
     let target = root.join(CATALOG);
-    let fresh = root.join("data/game_data.new");
-    let previous = root.join("data/game_data.previous");
-    std::fs::create_dir_all(root.join("data"))?;
+    let fresh = data.join("game_data.new");
+    let previous = data.join("game_data.previous");
     if fresh.exists() {
-        std::fs::remove_dir_all(&fresh)?;
+        fs::remove_dir_all(&fresh)?;
     }
     let output = tool()?
         .arg("build-catalog")
@@ -98,13 +109,27 @@ pub fn build_catalog(root: &Path, datacenter: &Path) -> io::Result<()> {
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
-    if target.exists() {
-        if previous.exists() {
-            std::fs::remove_dir_all(&previous)?;
-        }
-        std::fs::rename(&target, &previous)?;
+    install_catalog(&fresh, &target, &previous)
+}
+
+fn install_catalog(fresh: &Path, target: &Path, previous: &Path) -> io::Result<()> {
+    if !target.exists() {
+        return fs::rename(fresh, target);
     }
-    std::fs::rename(&fresh, &target)
+    if previous.exists() {
+        fs::remove_dir_all(previous)?;
+    }
+    fs::rename(target, previous)?;
+    if let Err(install_error) = fs::rename(fresh, target) {
+        fs::rename(previous, target).map_err(|restore_error| {
+            io::Error::other(format!(
+                "Could not install catalog: {install_error}. Could not restore {}: {restore_error}",
+                previous.display()
+            ))
+        })?;
+        return Err(install_error);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -133,5 +158,39 @@ mod tests {
                 .insert(RUNTIME_CATALOG_ENV.into(), path.into());
             assert_eq!(uses_default_catalog(&settings), expected, "{path:?}");
         }
+    }
+
+    #[test]
+    fn installing_a_catalog_keeps_the_previous_version() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let target = directory.path().join("game_data");
+        let fresh = directory.path().join("game_data.new");
+        let previous = directory.path().join("game_data.previous");
+        fs::create_dir(&target)?;
+        fs::create_dir(&fresh)?;
+        fs::write(target.join("manifest"), "current")?;
+        fs::write(fresh.join("manifest"), "new")?;
+
+        install_catalog(&fresh, &target, &previous)?;
+
+        assert_eq!(fs::read_to_string(target.join("manifest"))?, "new");
+        assert_eq!(fs::read_to_string(previous.join("manifest"))?, "current");
+        Ok(())
+    }
+
+    #[test]
+    fn failed_catalog_install_restores_the_active_catalog() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let target = directory.path().join("game_data");
+        let missing = directory.path().join("game_data.new");
+        let previous = directory.path().join("game_data.previous");
+        fs::create_dir(&target)?;
+        fs::write(target.join("manifest"), "current")?;
+
+        assert!(install_catalog(&missing, &target, &previous).is_err());
+
+        assert_eq!(fs::read_to_string(target.join("manifest"))?, "current");
+        assert!(!previous.exists());
+        Ok(())
     }
 }

@@ -4832,6 +4832,7 @@ dependencies = [
  "gpui",
  "serde",
  "serde_json",
+ "tempfile",
  "tera-assets",
  "windows-sys 0.61.2",
 ]

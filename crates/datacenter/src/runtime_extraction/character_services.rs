@@ -436,7 +436,7 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                             value,
                             attrs.integer("tickInterval", 0),
                         );
-                        if kind == 248
+                        if kind == tera_assets::effects::AbnormalityEffectType::StackTrigger.id()
                             && let Ok(target) = attrs.text("value").parse::<u32>()
                             && target != id as u32
                             && let Some((threshold, no_refresh)) =
@@ -507,17 +507,27 @@ impl Abnormality {
             };
             value.round_ties_even() as i32
         };
-        match kind {
-            5 | 27 => self.speed_bonus = self.speed_bonus.wrapping_add(bonus(150.0)),
-            25 if method == 2 => {
+        match tera_assets::effects::AbnormalityEffectType::from_id(kind) {
+            Some(
+                tera_assets::effects::AbnormalityEffectType::MoveSpeed
+                | tera_assets::effects::AbnormalityEffectType::MoveSpeedPercent,
+            ) => self.speed_bonus = self.speed_bonus.wrapping_add(bonus(150.0)),
+            Some(tera_assets::effects::AbnormalityEffectType::CombatMoveSpeed) if method == 2 => {
                 self.combat_speed_bonus = self.combat_speed_bonus.saturating_add(bonus(150.0));
             }
-            235 if method == 3 => {
+            Some(tera_assets::effects::AbnormalityEffectType::AttackSpeed) if method == 3 => {
                 self.attack_speed_bonus = self.attack_speed_bonus.saturating_add(bonus(100.0));
             }
-            3 => self.power_bonus = self.power_bonus.wrapping_add(bonus(50.0)),
-            4 => self.endurance_bonus = self.endurance_bonus.wrapping_add(bonus(50.0)),
-            51 | 52 if interval > 0 => {
+            Some(tera_assets::effects::AbnormalityEffectType::Power) => {
+                self.power_bonus = self.power_bonus.wrapping_add(bonus(50.0));
+            }
+            Some(tera_assets::effects::AbnormalityEffectType::Endurance) => {
+                self.endurance_bonus = self.endurance_bonus.wrapping_add(bonus(50.0));
+            }
+            Some(
+                tera_assets::effects::AbnormalityEffectType::PeriodicHpHeal
+                | tera_assets::effects::AbnormalityEffectType::PeriodicHpDamage,
+            ) if interval > 0 => {
                 self.tick_interval_ms = (interval.wrapping_mul(1000)).max(1000);
                 self.periodic_hp_delta = self
                     .periodic_hp_delta

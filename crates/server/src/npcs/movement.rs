@@ -3,7 +3,7 @@
 use super::{NpcStatus, Online, SpawnedNpc, dist_sq_2d, dist_sq_3d, heading_toward};
 use std::time::{Duration, Instant};
 use tera_protocol::{
-    packets::{S_NPC_LOCATION, S_SOCIAL},
+    packets::{S_NPC_LOCATION, S_QUEST_BALLOON, S_SOCIAL},
     wire::Packet,
 };
 
@@ -112,13 +112,42 @@ impl SpawnedNpc {
         }
     }
 
-    /// Peace-state behaviour: the historical `RandomMove` when the AI defines one, otherwise
-    /// the authored patrol route.
+    /// Peace-state behaviour: periodic ambient speech balloons, plus the historical `RandomMove`
+    /// when the AI defines one, otherwise the authored patrol route.
     pub(super) fn idle(&mut self, online: &Online, now: Instant) {
+        self.maybe_balloon(online, now);
         if self.template.behavior.random_move.is_some() {
             self.wander(online, now);
         } else {
             self.patrol(online, now);
+        }
+    }
+
+    fn maybe_balloon(&mut self, online: &Online, now: Instant) {
+        use crate::damage::Roll;
+        let Some(rule) = self.template.behavior.balloon.as_ref() else {
+            return;
+        };
+        if rule.messages.is_empty() || !self.has_viewer(online) {
+            return;
+        }
+        let interval = Duration::from_millis(rule.interval_ms.max(1_000));
+        let due = *self.next_balloon_at.get_or_insert(now + interval);
+        if now < due {
+            return;
+        }
+        self.next_balloon_at = Some(now + interval);
+        if self.wander_rng.unit() < f64::from(rule.probability) {
+            let idx = self.wander_rng.between(0, rule.messages.len() as i32 - 1) as usize;
+            let msg_id = rule.messages[idx];
+            if let Ok(frame) = (S_QUEST_BALLOON {
+                Source: self.game_id,
+                Message: format!("@npc:{msg_id}"),
+            })
+            .encode()
+            {
+                self.broadcast(online, &frame);
+            }
         }
     }
 

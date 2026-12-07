@@ -40,14 +40,15 @@ impl RuntimeCatalog {
             .filter(|effect| {
                 effect.condition == 0
                     && effect.skill_category.is_none()
-                    && effect.r#type == 18
+                    && tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                        == Some(tera_assets::effects::PassivityEffectType::RunSpeed)
                     && effect.method == 2
             })
             .map_or(0, |effect| effect.value.round_ties_even() as i32)
     }
 
-    /// Crit-rate multiplier from granted passive skills (`type == 155`, `method == 3`), e.g.
-    /// Valkyrie Slash 4th hit (`94009`, category `755`, `value = 4.0` -> `5.0x` normal crit chance).
+    /// Crit-rate multiplier from granted passive skills (`SkillCritRateMultiplier`, `method == 3`),
+    /// e.g. Valkyrie Slash 4th hit (`94009`, category `755`, `value = 4.0` -> `5.0x` crit chance).
     pub fn passive_crit_rate_multiplier(
         &self,
         granted_passives: &[u64],
@@ -61,7 +62,8 @@ impl RuntimeCatalog {
             let Some(effect) = self.passivities.get(&id) else {
                 continue;
             };
-            if effect.r#type == 155
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::SkillCritRateMultiplier)
                 && effect.method == 3
                 && effect.value > 0.0
                 && effect
@@ -75,7 +77,7 @@ impl RuntimeCatalog {
     }
 
     /// Skill categories whose cooldown should be reset when casting a skill with `categories`
-    /// (`type == 76`, e.g. Valkyrie `94002`: Slash 4th hit category `754` resets category `13006`).
+    /// (`SkillCooldownReset`, e.g. Valkyrie `94002`: Slash 4th hit resets Leaping Slash `13006`).
     pub fn passive_cooldown_reset_categories(
         &self,
         granted_passives: &[u64],
@@ -89,7 +91,8 @@ impl RuntimeCatalog {
             let Some(effect) = self.passivities.get(&id) else {
                 continue;
             };
-            if effect.r#type == 76
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::SkillCooldownReset)
                 && effect
                     .skill_category
                     .is_some_and(|category| categories.contains(&category))
@@ -133,11 +136,16 @@ impl RuntimeCatalog {
             }) else {
                 continue;
             };
-            match (effect.r#type, effect.method) {
-                (71, 3) if effect.value > 0.0 && effect.value <= 1.0 => {
+            match (
+                tera_assets::effects::PassivityEffectType::from_id(effect.r#type),
+                effect.method,
+            ) {
+                (Some(tera_assets::effects::PassivityEffectType::SkillCooldownScale), 3)
+                    if effect.value > 0.0 && effect.value <= 1.0 =>
+                {
                     cooldown *= f64::from(effect.value)
                 }
-                (72, 2) => {
+                (Some(tera_assets::effects::PassivityEffectType::SkillMpCostDelta), 2) => {
                     mp_delta = mp_delta.saturating_add(effect.value.round_ties_even() as i32)
                 }
                 _ => {}

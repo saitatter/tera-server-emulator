@@ -76,7 +76,7 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     import_placements(directory, &catalog, &phases, &mut placements)?;
     report.added_npc_placements = placements.len() - before;
 
-    let (random_moves, combat_ai) = import_npc_ai(directory, &catalog)?;
+    let (random_moves, balloons, combat_ai) = import_npc_ai(directory, &catalog)?;
     report.added_npc_random_moves = random_moves.len();
     report.added_npc_combat_profiles = combat_ai.len();
     let headings = import_work_headings(directory, &catalog)?;
@@ -97,6 +97,7 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     defaults["npcPhases"] = Value::Array(phases.into_values().collect());
     defaults["npcPlacements"] = Value::Array(placements.into_values().collect());
     defaults["npcRandomMoves"] = Value::Array(random_moves);
+    defaults["npcBalloons"] = Value::Array(balloons);
     defaults["npcCombatAi"] = Value::Array(combat_ai);
     defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
     defaults["workHeadings"] = Value::Array(headings);
@@ -652,8 +653,9 @@ fn import_phases(
 fn import_npc_ai(
     directory: &Path,
     catalog: &RuntimeCatalog,
-) -> io::Result<(Vec<Value>, Vec<Value>)> {
+) -> io::Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
     let mut moves = Vec::new();
+    let mut balloons = Vec::new();
     let mut fights = Vec::new();
     for (zone, path) in files(directory, "NpcData_")? {
         let ai_path = directory.join(format!("AIData_{zone}.xml"));
@@ -663,15 +665,14 @@ fn import_npc_ai(
         let ai_text = xml_text(&ai_path)?;
         let ai_doc = xml(&ai_text, &ai_path)?;
         let mut peace = HashMap::new();
+        let mut peace_balloons = HashMap::new();
         let mut combat = HashMap::new();
         for ai in children(ai_doc.root_element(), "Ai") {
+            let ai_id = integer(ai, "id");
             if let Some(profile) = combat_ai::read(ai) {
-                combat.insert(integer(ai, "id"), profile);
+                combat.insert(ai_id, profile);
             }
             let Some(state) = children(ai, "PeaceState").next() else {
-                continue;
-            };
-            let Some(random) = children(state, "RandomMove").next() else {
                 continue;
             };
             let value = |row: Node, field| {
@@ -679,6 +680,31 @@ fn import_npc_ai(
                     .and_then(|text| text.trim().parse::<f64>().ok())
                     .filter(|value| value.is_finite())
                     .unwrap_or(0.0)
+            };
+            let msg_prob = value(state, "msgProb");
+            let msg_interval = value(state, "msgInterval");
+            if msg_prob > 0.0
+                && msg_interval > 0.0
+                && let Some(raw) = state.attribute("popupMsg")
+            {
+                let messages: Vec<i32> = raw
+                    .split(',')
+                    .filter_map(|part| part.trim().parse::<i32>().ok())
+                    .filter(|&id| id > 0)
+                    .collect();
+                if !messages.is_empty() {
+                    peace_balloons.insert(
+                        ai_id,
+                        json!({
+                            "intervalMs": msg_interval as u64,
+                            "probability": msg_prob,
+                            "messages": messages,
+                        }),
+                    );
+                }
+            }
+            let Some(random) = children(state, "RandomMove").next() else {
+                continue;
             };
             let (move_probability, social_probability) =
                 (value(random, "probMove"), value(random, "probSocial"));
@@ -691,7 +717,7 @@ fn import_npc_ai(
                 .filter(|&id| id > 0)
                 .collect();
             peace.insert(
-                integer(ai, "id"),
+                ai_id,
                 json!({
                     "checkIntervalMs": interval as u64,
                     "moveProbability": move_probability,
@@ -745,6 +771,11 @@ fn import_npc_ai(
                 }
                 moves.push(entry);
             }
+            if !is_object_npc && let Some(spec) = ai.and_then(|id| peace_balloons.get(&id)) {
+                let mut entry = spec.clone();
+                entry["npc"] = npc_json(key);
+                balloons.push(entry);
+            }
             if let Some(profile) = ai.and_then(|id| combat.get(&id))
                 && let Some(profile) =
                     combat_ai::compatible(profile, catalog.combat.npc_attack_skills(template.key))
@@ -755,7 +786,7 @@ fn import_npc_ai(
             }
         }
     }
-    Ok((moves, fights))
+    Ok((moves, balloons, fights))
 }
 
 /// Places quest-phased NPCs (such as the floating objective markers) whose spawn the client

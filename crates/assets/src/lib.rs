@@ -7,6 +7,7 @@
 
 use std::{collections::HashMap, sync::OnceLock};
 
+pub mod effects;
 pub mod gm;
 
 macro_rules! table {

@@ -37,6 +37,7 @@ OutputBaseFilename={#OutputName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\assets\ui\tera.ico
 UninstallDisplayIcon={app}\tera-launcher.exe
 
 [Tasks]

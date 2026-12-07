@@ -117,6 +117,7 @@ pub struct SpawnedNpc {
     patrol_points: Vec<[f32; 3]>,
     patrol_index: usize,
     next_patrol_at: Option<Instant>,
+    next_balloon_at: Option<Instant>,
     /// Destination of the current peace-state random move.
     wander_target: Option<[f32; 3]>,
     wander_rng: crate::damage::SplitMix,

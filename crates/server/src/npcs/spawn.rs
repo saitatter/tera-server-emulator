@@ -103,6 +103,7 @@ impl NpcRegistry {
                 patrol_points: spawn.patrol_points.clone(),
                 patrol_index: 0,
                 next_patrol_at: None,
+                next_balloon_at: None,
                 wander_target: None,
                 wander_rng: crate::damage::SplitMix(id),
                 alert_target: None,

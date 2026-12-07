@@ -310,8 +310,21 @@ pub struct NpcBehaviorRule {
     /// Historical peace-state `RandomMove` from the NPC's AI.
     #[serde(skip)]
     pub random_move: Option<NpcRandomMove>,
+    /// Historical peace-state ambient speech balloons (`popupMsg`/`msgProb`/`msgInterval`).
+    #[serde(skip)]
+    pub balloon: Option<NpcBalloonRule>,
     #[serde(skip)]
     pub combat_ai: Option<crate::NpcCombatAi>,
+}
+
+/// Peace-state ambient speech balloon emitted periodically via `S_QUEST_BALLOON` (`@npc:<id>`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcBalloonRule {
+    pub interval_ms: u64,
+    pub probability: f32,
+    #[serde(default)]
+    pub messages: Vec<i32>,
 }
 
 /// Peace-state wandering: every `check_interval_ms` the NPC walks a random
@@ -385,6 +398,7 @@ impl Default for NpcBehaviorRule {
             attack_priority: Vec::new(),
             attack_phases: Vec::new(),
             random_move: None,
+            balloon: None,
             combat_ai: None,
         }
     }
@@ -928,7 +942,17 @@ struct WorldContentFile {
     #[serde(default)]
     npc_random_moves: Vec<WorldNpcRandomMove>,
     #[serde(default)]
+    npc_balloons: Vec<WorldNpcBalloon>,
+    #[serde(default)]
     npc_combat_ai: Vec<WorldNpcCombatAi>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcBalloon {
+    npc: WorldNpcKey,
+    #[serde(flatten)]
+    balloon: NpcBalloonRule,
 }
 
 #[derive(Deserialize)]
@@ -1153,6 +1177,19 @@ impl CombatCatalog {
             };
             if let Some(npc) = self.npcs.get_mut(&key) {
                 npc.behavior.random_move = Some(entry.random_move);
+            }
+        }
+        for entry in content.npc_balloons {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            if let Some(npc) = self.npcs.get_mut(&key)
+                && !entry.balloon.messages.is_empty()
+                && entry.balloon.interval_ms > 0
+                && entry.balloon.probability > 0.0
+            {
+                npc.behavior.balloon = Some(entry.balloon);
             }
         }
         Ok(())

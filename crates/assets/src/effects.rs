@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Typed identifiers for TERA abnormality and passivity effects.
+//!
+//! Replaces raw numeric effect IDs in the catalog extractor and runtime with named enum variants,
+//! and exposes the canonical catalog for `tera-codegen progress` (`docs/COMBAT_REGISTRY.md`).
+
+/// Total distinct `AbnormalityEffect@type` IDs authored in the historical `Abnormality.xml` sheet.
+pub const ABNORMALITY_EFFECT_TYPES_TOTAL: usize = 213;
+
+/// Total distinct `Passive@type` IDs authored across the historical `Passivity_*.xml` sheets.
+pub const PASSIVITY_EFFECT_TYPES_TOTAL: usize = 154;
+
+/// Known `AbnormalityEffect@type` values used by the emulator or tracked for implementation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum AbnormalityEffectType {
+    MaxHp = 1,
+    MaxMp = 2,
+    Power = 3,
+    Endurance = 4,
+    MoveSpeed = 5,
+    CritFactor = 6,
+    CritResist = 7,
+    ImpactFactor = 8,
+    BalanceFactor = 9,
+    AttackPower = 19,
+    Defense = 20,
+    DamageTaken = 24,
+    CombatMoveSpeed = 25,
+    MoveSpeedPercent = 27,
+    Stun = 28,
+    Sleep = 29,
+    Root = 30,
+    Silence = 31,
+    PeriodicHpHeal = 51,
+    PeriodicHpDamage = 52,
+    PeriodicMpChange = 53,
+    Shield = 162,
+    SkillCategoryDamage = 208,
+    SkillCategoryCooldown = 210,
+    SkillCategoryCastSpeed = 211,
+    Invincible = 221,
+    Block = 223,
+    CritPower = 227,
+    AttackSpeed = 235,
+    GlyphOrVisualFlag = 241,
+    SkillRedirect = 245,
+    StackTrigger = 248,
+    ClassResourceModify = 264,
+    AwakeningStat = 335,
+}
+
+impl AbnormalityEffectType {
+    /// Every catalogued abnormality effect variant, in numeric ID order.
+    pub const ALL: &'static [Self] = &[
+        Self::MaxHp,
+        Self::MaxMp,
+        Self::Power,
+        Self::Endurance,
+        Self::MoveSpeed,
+        Self::CritFactor,
+        Self::CritResist,
+        Self::ImpactFactor,
+        Self::BalanceFactor,
+        Self::AttackPower,
+        Self::Defense,
+        Self::DamageTaken,
+        Self::CombatMoveSpeed,
+        Self::MoveSpeedPercent,
+        Self::Stun,
+        Self::Sleep,
+        Self::Root,
+        Self::Silence,
+        Self::PeriodicHpHeal,
+        Self::PeriodicHpDamage,
+        Self::PeriodicMpChange,
+        Self::Shield,
+        Self::SkillCategoryDamage,
+        Self::SkillCategoryCooldown,
+        Self::SkillCategoryCastSpeed,
+        Self::Invincible,
+        Self::Block,
+        Self::CritPower,
+        Self::AttackSpeed,
+        Self::GlyphOrVisualFlag,
+        Self::SkillRedirect,
+        Self::StackTrigger,
+        Self::ClassResourceModify,
+        Self::AwakeningStat,
+    ];
+
+    pub const fn from_id(id: i32) -> Option<Self> {
+        match id {
+            1 => Some(Self::MaxHp),
+            2 => Some(Self::MaxMp),
+            3 => Some(Self::Power),
+            4 => Some(Self::Endurance),
+            5 => Some(Self::MoveSpeed),
+            6 => Some(Self::CritFactor),
+            7 => Some(Self::CritResist),
+            8 => Some(Self::ImpactFactor),
+            9 => Some(Self::BalanceFactor),
+            19 => Some(Self::AttackPower),
+            20 => Some(Self::Defense),
+            24 => Some(Self::DamageTaken),
+            25 => Some(Self::CombatMoveSpeed),
+            27 => Some(Self::MoveSpeedPercent),
+            28 => Some(Self::Stun),
+            29 => Some(Self::Sleep),
+            30 => Some(Self::Root),
+            31 => Some(Self::Silence),
+            51 => Some(Self::PeriodicHpHeal),
+            52 => Some(Self::PeriodicHpDamage),
+            53 => Some(Self::PeriodicMpChange),
+            162 => Some(Self::Shield),
+            208 => Some(Self::SkillCategoryDamage),
+            210 => Some(Self::SkillCategoryCooldown),
+            211 => Some(Self::SkillCategoryCastSpeed),
+            221 => Some(Self::Invincible),
+            223 => Some(Self::Block),
+            227 => Some(Self::CritPower),
+            235 => Some(Self::AttackSpeed),
+            241 => Some(Self::GlyphOrVisualFlag),
+            245 => Some(Self::SkillRedirect),
+            248 => Some(Self::StackTrigger),
+            264 => Some(Self::ClassResourceModify),
+            335 => Some(Self::AwakeningStat),
+            _ => None,
+        }
+    }
+
+    pub const fn id(self) -> i32 {
+        self as i32
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::MaxHp => "MaxHp",
+            Self::MaxMp => "MaxMp",
+            Self::Power => "Power",
+            Self::Endurance => "Endurance",
+            Self::MoveSpeed => "MoveSpeed",
+            Self::CritFactor => "CritFactor",
+            Self::CritResist => "CritResist",
+            Self::ImpactFactor => "ImpactFactor",
+            Self::BalanceFactor => "BalanceFactor",
+            Self::AttackPower => "AttackPower",
+            Self::Defense => "Defense",
+            Self::DamageTaken => "DamageTaken",
+            Self::CombatMoveSpeed => "CombatMoveSpeed",
+            Self::MoveSpeedPercent => "MoveSpeedPercent",
+            Self::Stun => "Stun",
+            Self::Sleep => "Sleep",
+            Self::Root => "Root",
+            Self::Silence => "Silence",
+            Self::PeriodicHpHeal => "PeriodicHpHeal",
+            Self::PeriodicHpDamage => "PeriodicHpDamage",
+            Self::PeriodicMpChange => "PeriodicMpChange",
+            Self::Shield => "Shield",
+            Self::SkillCategoryDamage => "SkillCategoryDamage",
+            Self::SkillCategoryCooldown => "SkillCategoryCooldown",
+            Self::SkillCategoryCastSpeed => "SkillCategoryCastSpeed",
+            Self::Invincible => "Invincible",
+            Self::Block => "Block",
+            Self::CritPower => "CritPower",
+            Self::AttackSpeed => "AttackSpeed",
+            Self::GlyphOrVisualFlag => "GlyphOrVisualFlag",
+            Self::SkillRedirect => "SkillRedirect",
+            Self::StackTrigger => "StackTrigger",
+            Self::ClassResourceModify => "ClassResourceModify",
+            Self::AwakeningStat => "AwakeningStat",
+        }
+    }
+
+    /// Whether the runtime currently evaluates this abnormality effect.
+    pub const fn implemented(self) -> bool {
+        matches!(
+            self,
+            Self::Power
+                | Self::Endurance
+                | Self::MoveSpeed
+                | Self::CombatMoveSpeed
+                | Self::MoveSpeedPercent
+                | Self::PeriodicHpHeal
+                | Self::PeriodicHpDamage
+                | Self::AttackSpeed
+                | Self::StackTrigger
+        )
+    }
+}
+
+/// Known `Passive@type` values used by class passives, crests, and equipment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum PassivityEffectType {
+    MaxHp = 1,
+    MaxMp = 2,
+    Power = 3,
+    Endurance = 4,
+    CritFactor = 6,
+    RunSpeed = 18,
+    SkillCooldownScale = 71,
+    SkillMpCostDelta = 72,
+    SkillCooldownReset = 76,
+    DamageBoost = 102,
+    DamageReduction = 109,
+    SkillDamageScale = 113,
+    SkillCastSpeed = 152,
+    SkillCritRateMultiplier = 155,
+    SkillPowerScale = 156,
+    ApplyAbnormalityOnHit = 157,
+    SkillDamageByTarget = 161,
+    CritPowerBonus = 168,
+    AirTargetCritMultiplier = 179,
+    StaminaRecoveryOnHit = 183,
+    RunemarkOrEdgeStack = 193,
+    CritPowerScale = 194,
+    SkillAbnormalityTrigger = 209,
+    ComboHotkeyTrigger = 247,
+}
+
+impl PassivityEffectType {
+    /// Every catalogued passivity effect variant, in numeric ID order.
+    pub const ALL: &'static [Self] = &[
+        Self::MaxHp,
+        Self::MaxMp,
+        Self::Power,
+        Self::Endurance,
+        Self::CritFactor,
+        Self::RunSpeed,
+        Self::SkillCooldownScale,
+        Self::SkillMpCostDelta,
+        Self::SkillCooldownReset,
+        Self::DamageBoost,
+        Self::DamageReduction,
+        Self::SkillDamageScale,
+        Self::SkillCastSpeed,
+        Self::SkillCritRateMultiplier,
+        Self::SkillPowerScale,
+        Self::ApplyAbnormalityOnHit,
+        Self::SkillDamageByTarget,
+        Self::CritPowerBonus,
+        Self::AirTargetCritMultiplier,
+        Self::StaminaRecoveryOnHit,
+        Self::RunemarkOrEdgeStack,
+        Self::CritPowerScale,
+        Self::SkillAbnormalityTrigger,
+        Self::ComboHotkeyTrigger,
+    ];
+
+    pub const fn from_id(id: i32) -> Option<Self> {
+        match id {
+            1 => Some(Self::MaxHp),
+            2 => Some(Self::MaxMp),
+            3 => Some(Self::Power),
+            4 => Some(Self::Endurance),
+            6 => Some(Self::CritFactor),
+            18 => Some(Self::RunSpeed),
+            71 => Some(Self::SkillCooldownScale),
+            72 => Some(Self::SkillMpCostDelta),
+            76 => Some(Self::SkillCooldownReset),
+            102 => Some(Self::DamageBoost),
+            109 => Some(Self::DamageReduction),
+            113 => Some(Self::SkillDamageScale),
+            152 => Some(Self::SkillCastSpeed),
+            155 => Some(Self::SkillCritRateMultiplier),
+            156 => Some(Self::SkillPowerScale),
+            157 => Some(Self::ApplyAbnormalityOnHit),
+            161 => Some(Self::SkillDamageByTarget),
+            168 => Some(Self::CritPowerBonus),
+            179 => Some(Self::AirTargetCritMultiplier),
+            183 => Some(Self::StaminaRecoveryOnHit),
+            193 => Some(Self::RunemarkOrEdgeStack),
+            194 => Some(Self::CritPowerScale),
+            209 => Some(Self::SkillAbnormalityTrigger),
+            247 => Some(Self::ComboHotkeyTrigger),
+            _ => None,
+        }
+    }
+
+    pub const fn id(self) -> i32 {
+        self as i32
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::MaxHp => "MaxHp",
+            Self::MaxMp => "MaxMp",
+            Self::Power => "Power",
+            Self::Endurance => "Endurance",
+            Self::CritFactor => "CritFactor",
+            Self::RunSpeed => "RunSpeed",
+            Self::SkillCooldownScale => "SkillCooldownScale",
+            Self::SkillMpCostDelta => "SkillMpCostDelta",
+            Self::SkillCooldownReset => "SkillCooldownReset",
+            Self::DamageBoost => "DamageBoost",
+            Self::DamageReduction => "DamageReduction",
+            Self::SkillDamageScale => "SkillDamageScale",
+            Self::SkillCastSpeed => "SkillCastSpeed",
+            Self::SkillCritRateMultiplier => "SkillCritRateMultiplier",
+            Self::SkillPowerScale => "SkillPowerScale",
+            Self::ApplyAbnormalityOnHit => "ApplyAbnormalityOnHit",
+            Self::SkillDamageByTarget => "SkillDamageByTarget",
+            Self::CritPowerBonus => "CritPowerBonus",
+            Self::AirTargetCritMultiplier => "AirTargetCritMultiplier",
+            Self::StaminaRecoveryOnHit => "StaminaRecoveryOnHit",
+            Self::RunemarkOrEdgeStack => "RunemarkOrEdgeStack",
+            Self::CritPowerScale => "CritPowerScale",
+            Self::SkillAbnormalityTrigger => "SkillAbnormalityTrigger",
+            Self::ComboHotkeyTrigger => "ComboHotkeyTrigger",
+        }
+    }
+
+    /// Whether the runtime currently evaluates this passivity effect.
+    pub const fn implemented(self) -> bool {
+        matches!(
+            self,
+            Self::RunSpeed
+                | Self::SkillCooldownScale
+                | Self::SkillMpCostDelta
+                | Self::SkillCooldownReset
+                | Self::SkillCritRateMultiplier
+        )
+    }
+}

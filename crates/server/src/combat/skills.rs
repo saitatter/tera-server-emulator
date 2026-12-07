@@ -951,7 +951,8 @@ pub(super) async fn play_skill(
             ];
             let launch_delay_ms = scaled(slug.launch_delay_ms.max(0)).max(0);
             let launch_at = now_tokio + Duration::from_millis(launch_delay_ms as u64);
-            visit.combat.next_projectile_id = visit.combat.next_projectile_id.wrapping_add(1).max(1);
+            visit.combat.next_projectile_id =
+                visit.combat.next_projectile_id.wrapping_add(1).max(1);
             let proj_id = 0x0002_0000_0000_0000 | visit.combat.next_projectile_id;
             let start_frame = S_START_USER_PROJECTILE {
                 GameId: visit.game_id(),
@@ -975,19 +976,20 @@ pub(super) async fn play_skill(
                 visit.broadcast_space_except(&start_frame);
                 frames.push(start_frame);
             } else {
-                visit.combat.pending_projectiles.push(PendingProjectileEvent {
-                    due_at: launch_at,
-                    action_id: Some(action_id),
-                    frame: start_frame,
-                });
+                visit
+                    .combat
+                    .pending_projectiles
+                    .push(PendingProjectileEvent {
+                        due_at: launch_at,
+                        action_id: Some(action_id),
+                        frame: start_frame,
+                    });
             }
             let slug_info = catalog
                 .combat
                 .player_skill(template_id, slug.slug_skill_id)
                 .cloned();
-            let slug_power = slug_info
-                .as_ref()
-                .map_or(0.0, |s| s.total_atk.max(0.0));
+            let slug_power = slug_info.as_ref().map_or(0.0, |s| s.total_atk.max(0.0));
             let hit_spec = HitSpec::new(
                 slug_info.as_ref().or(skill_info.as_ref()),
                 slug_power,
@@ -1035,11 +1037,14 @@ pub(super) async fn play_skill(
                 ..Default::default()
             }
             .encode()?;
-            visit.combat.pending_projectiles.push(PendingProjectileEvent {
-                due_at: launch_at + Duration::from_millis(end_delay_ms),
-                action_id: None,
-                frame: end_frame,
-            });
+            visit
+                .combat
+                .pending_projectiles
+                .push(PendingProjectileEvent {
+                    due_at: launch_at + Duration::from_millis(end_delay_ms),
+                    action_id: None,
+                    frame: end_frame,
+                });
             impacts.clear();
         } else if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
             // A bullet projectile skill's area is its flight range around the caster, not an

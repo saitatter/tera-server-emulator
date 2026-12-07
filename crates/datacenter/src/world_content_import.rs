@@ -737,9 +737,7 @@ fn import_npc_ai(
             let is_object_npc = row
                 .attribute("isObjectNpc")
                 .is_some_and(|value| value.eq_ignore_ascii_case("true"));
-            if !is_object_npc
-                && let Some(spec) = ai.and_then(|id| peace.get(&id))
-            {
+            if !is_object_npc && let Some(spec) = ai.and_then(|id| peace.get(&id)) {
                 let mut entry = spec.clone();
                 entry["npc"] = npc_json(key);
                 if pinned {

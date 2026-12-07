@@ -301,7 +301,10 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                         .decimal("def")
                         .unwrap_or_default()
                         .clamp(0.0, f64::from(f32::MAX)) as f32,
-                    walk_speed: stat.decimal("walkSpeed").unwrap_or(f64::from(walk)).max(0.0),
+                    walk_speed: stat
+                        .decimal("walkSpeed")
+                        .unwrap_or(f64::from(walk))
+                        .max(0.0),
                     run_speed: stat.decimal("runSpeed").unwrap_or(f64::from(run)).max(0.0),
                     size: crate::combat::NpcSize::parse(attrs.text("size")).code(),
                     wide_broadcaster: matches!(

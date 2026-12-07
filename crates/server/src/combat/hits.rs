@@ -66,11 +66,10 @@ pub(super) async fn resolve_skill_hits(
         let hit_id = visit.combat.next_hit_id;
         // Zero-power air-reaction-only targetings (e.g. Valkyrie Leaping Slash slam-down)
         // emit the chained air reaction without dealing damage.
-        if spec.power <= 0.0 && let Some(rule) = air_rule {
-            let Some(air) = npcs
-                .lock()
-                .apply_air_reaction(space, target_id, xyz, rule)
-            else {
+        if spec.power <= 0.0
+            && let Some(rule) = air_rule
+        {
+            let Some(air) = npcs.lock().apply_air_reaction(space, target_id, xyz, rule) else {
                 continue;
             };
             let hit_pkt = S_EACH_SKILL_RESULT {

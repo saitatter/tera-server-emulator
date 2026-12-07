@@ -679,7 +679,12 @@ mod tests {
         assert_eq!(npc_speeds(828, 5000), (0, 190));
         let pulse = user_projectile(4, 40110).unwrap();
         assert_eq!(
-            (pulse.slug_skill_id, pulse.speed as i32, pulse.range as i32, pulse.piercing),
+            (
+                pulse.slug_skill_id,
+                pulse.speed as i32,
+                pulse.range as i32,
+                pulse.piercing
+            ),
             (40120, 700, 525, true)
         );
         assert!(level_adjust("critical", "weak").pve > 0.0);

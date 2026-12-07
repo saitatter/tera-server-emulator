@@ -1451,7 +1451,10 @@ fn skill_air_reactions(directory: &Path) -> io::Result<Table> {
                 let Some(area_list) = child(targeting, "AreaList") else {
                     continue;
                 };
-                for area in area_list.children().filter(|node| node.has_tag_name("Area")) {
+                for area in area_list
+                    .children()
+                    .filter(|node| node.has_tag_name("Area"))
+                {
                     let Some(reaction) = child(area, "Reaction") else {
                         continue;
                     };
@@ -1488,12 +1491,14 @@ fn skill_air_reactions(directory: &Path) -> io::Result<Table> {
                         .and_then(|v| v.trim().parse::<f64>().ok())
                         .unwrap_or(0.0)
                         .round() as i32;
-                    entries.entry((class_id, skill_id, targeting_idx)).or_insert((
-                        u8::from(can_start),
-                        first_duration_ms,
-                        duration_ms,
-                        distance,
-                    ));
+                    entries
+                        .entry((class_id, skill_id, targeting_idx))
+                        .or_insert((
+                            u8::from(can_start),
+                            first_duration_ms,
+                            duration_ms,
+                            distance,
+                        ));
                     break;
                 }
             }
@@ -1617,9 +1622,9 @@ fn npc_air_reactions(directory: &Path) -> io::Result<Table> {
         }
     }
 
-    let rows = entries
-        .into_iter()
-        .map(|((hz, tid), reaction_id)| vec![hz.to_string(), tid.to_string(), reaction_id.to_string()]);
+    let rows = entries.into_iter().map(|((hz, tid), reaction_id)| {
+        vec![hz.to_string(), tid.to_string(), reaction_id.to_string()]
+    });
     Ok(Table {
         path: "combat/npc_air_reactions.tsv",
         content: tsv(&["hunting_zone_id", "template_id", "reaction_id"], rows),

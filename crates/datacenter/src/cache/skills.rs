@@ -103,9 +103,7 @@ impl RuntimeCatalog {
                     .get(&entry_class)
                     .map(|skills| (entry_class, skills))
             })
-            .flat_map(|(entry_class, skills)| {
-                skills.iter().map(move |skill| (entry_class, skill))
-            })
+            .flat_map(|(entry_class, skills)| skills.iter().map(move |skill| (entry_class, skill)))
             .filter(|&(entry_class, skill)| {
                 !is_auto_granted(entry_class, skill)
                     && (skill.race < 0 || skill.race == race)
@@ -137,9 +135,7 @@ impl RuntimeCatalog {
                     .get(&entry_class)
                     .map(|skills| (entry_class, skills))
             })
-            .flat_map(|(entry_class, skills)| {
-                skills.iter().map(move |skill| (entry_class, skill))
-            })
+            .flat_map(|(entry_class, skills)| skills.iter().map(move |skill| (entry_class, skill)))
             .find(|&(entry_class, skill)| {
                 !is_auto_granted(entry_class, skill)
                     && skill.skill_id == skill_id
@@ -185,9 +181,7 @@ impl RuntimeCatalog {
                     .get(&entry_class)
                     .map(|skills| (entry_class, skills))
             })
-            .flat_map(|(entry_class, skills)| {
-                skills.iter().map(move |skill| (entry_class, skill))
-            })
+            .flat_map(|(entry_class, skills)| skills.iter().map(move |skill| (entry_class, skill)))
             .filter(|&(entry_class, skill)| {
                 is_auto_granted(entry_class, skill)
                     && skill.required_level <= level

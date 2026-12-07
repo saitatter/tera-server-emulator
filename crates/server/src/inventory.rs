@@ -52,11 +52,7 @@ impl Inventory<'_> {
                     Amount: item.amount as i32,
                     Enchant: item.enchant as i32,
                     SoulboundStatus: i32::from(item.soulbound),
-                    BoundToPlayer: if item.soulbound {
-                        self.owner as u64
-                    } else {
-                        0
-                    },
+                    BoundToPlayer: if item.soulbound { self.owner as u64 } else { 0 },
                     ..Default::default()
                 })
                 .collect(),

@@ -7,6 +7,8 @@ use emu_launcher_core::{
 };
 use tera_assets::gm::ParamKind;
 
+pub const RUNTIME_CATALOG_ENV: &str = "TERA_GAME_DATA_PATH";
+
 fn category(id: &str, title: &str) -> OptionCategory {
     OptionCategory {
         id: id.into(),
@@ -105,10 +107,10 @@ pub fn server_options() -> Vec<OptionSpec> {
             "data/tera.db",
         ),
         OptionSpec::text(
-            "TERA_GAME_DATA_PATH",
+            RUNTIME_CATALOG_ENV,
             "data",
             "Runtime catalog",
-            "Catalog built from the client DataCenter. The default is data/game_data.",
+            "Use an existing catalog or leave blank to let the launcher manage data/game_data.",
             "data/game_data",
         ),
         OptionSpec::text(

@@ -93,6 +93,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Native Avalonia UI desktop launcher (`Tera.Launcher`) using `WM_COPYDATA` IPC (`LAUNCHER_CLASS`), Protobuf `ServerList`, release changelog, GM Console, and 1–4 client multiboxing
 - [x] Unmodified `TERA.exe` (GF `115.02`) displays `TeraEmu-115.02` in Server Select and completes TCP + 4×128-byte key exchange
 - [x] Live `C_CHECK_VERSION` → `S_CHECK_VERSION` and `C_LOGIN_ARBITER` → `S_LOGIN_ARBITER` verified
+- [x] Honor custom runtime catalog paths in managed server startup and serialize default catalog builds with rollback on failed replacement.
+- [ ] Verify custom catalog startup and setup error feedback in the Windows desktop launcher.
 
 ## Phase 2 — Character Lobby & Persistence *(Complete)*
 - [x] Full `S_GET_USER_LIST` serialization for GF `115.02`

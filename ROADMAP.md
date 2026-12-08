@@ -23,7 +23,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Drive level experience display, combat stance timeout, loot ownership and range, HP regeneration, revival HP and the default NPC return distance from `constants.tsv`.
 - [ ] Reconstruct the class `ManaPoint` rules (MP gain, decay and regeneration) and add a curated NPC walk and run speed table. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 - [x] Index online players by world space for NPC perception and profile `NpcRegistry::tick` with the reusable [profiler](docs/PROFILING.md). [Storage benchmark](docs/SIMULATION_RESEARCH.md#npc-storage-layout-and-the-ecs-question)
-- [ ] Send the share prompt to party members for `C_REQUEST_SHARE_QUEST`; like the former C# handler, Rust only records the pending share.
+- [x] Deliver quest share offers to party members in the same world space and handle acceptance and decline through chat.
+- [ ] Verify the GF `115.02` native quest share prompt and cancel layouts, then wire the desktop dialog.
 - [x] Read the encrypted GF DataCenter, enumerate its sheets, and serve the standalone portal API.
 - [x] Create and list a character against SQLite through the encrypted Rust server.
 - [x] Port the basic world session through character selection, topology acknowledgement, spawn, movement persistence, and return to lobby.

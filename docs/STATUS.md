@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Party quest sharing (2026-12-08)
+
+The Share action sends a chat offer to online members of the same party in the same world space. An offer is valid for 30 seconds. The acceptance flow checks the sender's active quest and the recipient's prerequisites, starts the quest at its first task, and refreshes the journal, starting items and quest markers. Three encrypted clients verified acceptance, refusal, replay rejection, party departure, and isolation from a nearby non-member. The native prompt and cancel packet layouts still need GF client evidence.
+
 ## Launcher catalog startup (2026-12-07)
 
 - A custom Runtime catalog path starts the server with the selected directory. Automatic catalog preparation runs only for `data/game_data`.

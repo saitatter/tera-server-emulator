@@ -260,7 +260,6 @@ impl Visit {
                 companion: None,
                 displayed_companions: Default::default(),
                 pending_despawns: Vec::new(),
-                pending_quest_share: None,
                 visible_npcs: Default::default(),
                 damage_guard: self.damage_guard,
                 skill_hit_invincibility: None,

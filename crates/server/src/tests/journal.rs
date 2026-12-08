@@ -3,6 +3,197 @@
 use super::*;
 
 #[tokio::test]
+async fn party_quest_offer_requires_a_matching_reply_from_a_current_member() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    db.lock()
+        .create(
+            "third",
+            &C_CREATE_USER {
+                Name: "Chandra".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    const QUEST: i32 = 825201;
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: QUEST,
+                step: 1,
+                target_count: 2,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{
+            "QuestId":825201,"IsMission":false,"Title":"Shared patrol",
+            "Tasks":[{"Id":1,"Kind":2,"Objectives":[{}]}],
+            "StartingItems":[{"ItemId":81258,"Amount":1}]
+        }]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mut chandra = TestClient::connect(address, "third", 3).await;
+
+    alice.send(C_REQUEST_SHARE_QUEST { QuestId: QUEST }).await;
+    assert!(
+        alice
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("No party member")
+    );
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let invite = boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    boris
+        .send(C_ACCEPT_CONTRACT {
+            Type: 4,
+            Id: invite.Id,
+        })
+        .await;
+    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+
+    async fn offer(alice: &mut TestClient, boris: &mut TestClient) -> u64 {
+        alice.send(C_REQUEST_SHARE_QUEST { QuestId: QUEST }).await;
+        assert!(
+            alice
+                .receive_next::<S_CHAT>()
+                .await
+                .Message
+                .contains("offer sent to 1")
+        );
+        let prompt = boris.receive_next::<S_CHAT>().await.Message;
+        assert!(prompt.contains("Alice wants to share Shared patrol"));
+        prompt
+            .split_once("!questaccept ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    async fn reply(client: &mut TestClient, verb: &str, id: u64) {
+        client
+            .send(C_CHAT {
+                Message: format!("<FONT>!quest{verb} {id}</FONT>"),
+                ..Default::default()
+            })
+            .await;
+    }
+
+    let declined = offer(&mut alice, &mut boris).await;
+    reply(&mut chandra, "accept", declined).await;
+    assert!(
+        chandra
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("no longer available")
+    );
+    reply(&mut boris, "decline", declined).await;
+    assert!(
+        boris
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("declined")
+    );
+    assert!(db.lock().quest_journal(2).unwrap().is_empty());
+
+    let revoked = offer(&mut alice, &mut boris).await;
+    alice.send(C_LEAVE_PARTY::default()).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    reply(&mut boris, "accept", revoked).await;
+    assert!(
+        boris
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("no longer available")
+    );
+
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let invite = boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    boris
+        .send(C_ACCEPT_CONTRACT {
+            Type: 4,
+            Id: invite.Id,
+        })
+        .await;
+    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+
+    let accepted = offer(&mut alice, &mut boris).await;
+    reply(&mut boris, "accept", revoked).await;
+    assert!(
+        boris
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("no longer available")
+    );
+    boris.send(C_ANS_QUEST_SHARE { Accept: true }).await;
+    boris
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    boris.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
+    assert!(db.lock().quest_journal(2).unwrap().is_empty());
+
+    reply(&mut boris, "accept", accepted).await;
+    let journal = boris.receive_next::<S_QUEST_INFO>().await;
+    assert_eq!((journal.Quests[0].Id, journal.Quests[0].Step), (QUEST, 1));
+    let inventory = boris.receive_next::<S_ITEMLIST>().await;
+    assert!(inventory.Items.iter().any(|item| item.Id == 81258));
+    assert!(
+        boris
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("accepted")
+    );
+    reply(&mut boris, "accept", accepted).await;
+    assert!(
+        boris
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("no longer available")
+    );
+    assert_eq!(db.lock().quest_journal(2).unwrap()[0].id, QUEST);
+    assert!(db.lock().quest_journal(3).unwrap().is_empty());
+
+    for client in [&mut chandra, &mut boris, &mut alice] {
+        client.write(frame(opcode::C_EXIT, &[]).unwrap()).await;
+        client.receive_next::<S_EXIT>().await;
+        client.stream.shutdown().await.unwrap();
+    }
+    drop((alice, boris, chandra));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_quests() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("test.db");

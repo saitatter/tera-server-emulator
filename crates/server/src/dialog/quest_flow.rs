@@ -3,18 +3,49 @@
 
 use super::*;
 
-/// Accepts a quest from its start NPC, or from a share when `contact` is `None`.
-pub(crate) async fn accept_quest(
+pub(crate) enum QuestOrigin {
+    Npc(QuestNpc),
+    PartyMember(i32),
+}
+
+/// Accepts and refreshes the quest after an NPC offer or party invitation.
+pub(crate) async fn start_quest(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    quest_id: i32,
+    origin: QuestOrigin,
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if !accept_quest(db.clone(), &catalog, visit, quest_id, origin).await? {
+        return Ok(None);
+    }
+    let mut frames = journal::refresh(db.clone(), catalog.clone(), visit).await?;
+    let changes = territory::apply(db.clone(), catalog.clone(), visit, None).await?;
+    if changes.journal {
+        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+    }
+    if changes.inventory
+        || catalog
+            .quest(quest_id)
+            .is_some_and(|quest| !quest.starting_items.is_empty())
+    {
+        frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    }
+    frames.extend(refresh_markers(db, catalog, visit).await?);
+    Ok(Some(frames))
+}
+
+async fn accept_quest(
     db: Database,
     catalog: &RuntimeCatalog,
     visit: &Visit,
     quest_id: i32,
-    contact: Option<QuestNpc>,
+    origin: QuestOrigin,
 ) -> io::Result<bool> {
-    let Some(quest) = catalog
-        .quest(quest_id)
-        .filter(|quest| contact.is_none_or(|contact| quest.start_npc == Some(contact)))
-    else {
+    let Some(quest) = catalog.quest(quest_id).filter(|quest| match origin {
+        QuestOrigin::Npc(npc) => quest.start_npc == Some(npc),
+        QuestOrigin::PartyMember(_) => true,
+    }) else {
         return Ok(false);
     };
     let Some(task) = quest.first_task() else {
@@ -39,6 +70,15 @@ pub(crate) async fn accept_quest(
         .collect::<Vec<_>>();
     let owner = visit.character().Id;
     with_database(db, move |db| {
+        if let QuestOrigin::PartyMember(sender) = origin
+            && !db
+                .quest_journal(sender)
+                .map_err(io::Error::other)?
+                .iter()
+                .any(|row| row.id == quest_id && !row.completed)
+        {
+            return Ok(false);
+        }
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let existing: std::collections::HashMap<_, _> =
             rows.iter().map(|row| (row.id, row)).collect();

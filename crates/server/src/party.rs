@@ -15,9 +15,9 @@ use tera_protocol::{
 };
 
 use crate::{
-    online::{Player, Players, find_player},
+    online::{Online, Player, Players, find_player},
     persistence::{Database, with_database},
-    social::system_chat,
+    social::{system_chat, system_chat_frame},
 };
 
 const INVITE_TYPE: i32 = 4;
@@ -29,6 +29,8 @@ pub struct Directory {
     groups: HashMap<u64, Vec<Player>>,
     invites: HashMap<u32, Invitation>,
     next_id: u32,
+    quest_shares: HashMap<i32, QuestShare>,
+    next_quest_share: u64,
 }
 
 pub type Parties = Arc<Mutex<Directory>>;
@@ -36,6 +38,14 @@ pub type Parties = Arc<Mutex<Directory>>;
 struct Invitation {
     sender: Player,
     recipient: Player,
+    expires: Instant,
+}
+
+struct QuestShare {
+    id: u64,
+    group: u64,
+    sender: i32,
+    quest: i32,
     expires: Instant,
 }
 
@@ -51,6 +61,81 @@ impl Directory {
 
     pub fn members(&self, player: i32) -> &[Player] {
         self.group(player).map_or(&[], |id| &self.groups[&id])
+    }
+
+    pub fn offer_quest(
+        &mut self,
+        online: &Online,
+        sender: i32,
+        quest: i32,
+        title: &str,
+    ) -> io::Result<usize> {
+        let (Some(group), Some(sharer)) = (self.group(sender), online.players.get(&sender)) else {
+            return Ok(0);
+        };
+        let now = Instant::now();
+        self.quest_shares.retain(|_, share| share.expires > now);
+        self.next_quest_share += 1;
+        let id = self.next_quest_share;
+        let escape = |text: &str| {
+            text.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        };
+        let name = escape(&sharer.name);
+        let quest_name = if title.is_empty() {
+            format!("Quest #{quest}")
+        } else {
+            escape(title)
+        };
+        let frame = system_chat_frame(&format!(
+            "{name} wants to share {quest_name}. Type !questaccept {id} or !questdecline {id}."
+        ))?;
+        let mut delivered = 0;
+        for member in &self.groups[&group] {
+            if member.id != sender
+                && let std::collections::hash_map::Entry::Vacant(slot) =
+                    self.quest_shares.entry(member.id)
+                && let Some(peer) = online.players.get(&member.id)
+                && online.same_space(sharer, peer)
+                && let Ok(permit) = peer.mailbox.try_reserve()
+            {
+                slot.insert(QuestShare {
+                    id,
+                    group,
+                    sender,
+                    quest,
+                    expires: now + INVITE_DURATION,
+                });
+                permit.send(frame.clone());
+                delivered += 1;
+            }
+        }
+        Ok(delivered)
+    }
+
+    pub fn take_quest_share(
+        &mut self,
+        online: &Online,
+        recipient: i32,
+        id: u64,
+    ) -> Option<(i32, i32)> {
+        if self.quest_shares.get(&recipient)?.id != id {
+            return None;
+        }
+        let share = self.quest_shares.remove(&recipient)?;
+        let sender = online.players.get(&share.sender)?;
+        let peer = online.players.get(&recipient)?;
+        (Instant::now() < share.expires
+            && self.group(recipient) == Some(share.group)
+            && self.group(share.sender) == Some(share.group)
+            && online.same_space(sender, peer))
+        .then_some((share.quest, share.sender))
+    }
+
+    fn remove_quest_shares(&mut self, player: i32) {
+        self.quest_shares
+            .retain(|&recipient, share| recipient != player && share.sender != player);
     }
 
     fn can_add(&self, leader: i32, recipient: i32) -> bool {
@@ -208,6 +293,7 @@ impl Directory {
         let Some(id) = self.group(player) else {
             return Ok(());
         };
+        self.remove_quest_shares(player);
         let members = self.groups.get_mut(&id).unwrap();
         let position = members
             .iter()
@@ -238,6 +324,7 @@ impl Directory {
         }
         match code {
             opcode::C_DISMISS_PARTY => {
+                self.quest_shares.retain(|_, share| share.group != id);
                 for member in self.groups.remove(&id).unwrap() {
                     publish_leave(&member)?;
                 }

@@ -2,6 +2,11 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Stepstone desktop retest (2026-12-08)
+
+- GF `115.02` reproduced #7 after gathering advanced quest `59902` from task 6 to task 7. After the server began refreshing visible actors whose template was no longer needed, the remaining plants stayed in place and their red icons cleared as the tracker advanced. The harvested actor keeps its respawn delay.
+- The GF client displayed the native Combining items bar and awarded Patched Zo-Zo (#8). The yellow marker appeared after the Glennock dialog, and watering the sapling led into `59906` (#13). GM commands set the prerequisites and starting checkpoints. The client performed the actions.
+
 ## Current setup
 
 - Rust workspace only (Rust 1.100+, edition 2024, AGPL-3.0). Build with `cargo build --workspace --locked`, verify with `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`.
@@ -25,7 +30,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 
 ## Issue triage and reference parity fixes (2026-12-06)
 
-- **#7 (Sticky Grass markers)**: Quest gathering completion now sends incremental `S_QUEST_INFO` + `S_UPDATE_QUEST` (`journal::update_quests`) without `S_CLEAR_QUEST_INFO`, matching the historical server so the client sees the task transition from the previous step and clears collection nameplate markers on remaining nodes.
+- **#7 (Sticky Grass markers)**: The earlier change added an incremental journal update after gathering. The GF retest confirmed that the tracker advanced while markers remained on already visible plants.
 - **#8 (Needle and Thread progress bar)**: Removed the `TERA_NATIVE_ITEM_MIX_TEST` env gate in `consumables.rs` so `C_USE_ITEM` on mix items opens the native merge contract (type 33, `S_REQUEST_CONTRACT` + `S_SOCIAL`), and `C_MERGE_ITEM_EXECUTE` now completes the merge immediately when received instead of stalling at 100% until `ready_at`.
 - **#9 (Shadetree Entrance ground arrows)**: `world_content_import` now skips peace-state `RandomMove` profiles for `isObjectNpc="true"` templates. Regenerating `assets/world` removed 330 object NPCs (including guide arrows `827:243`, `827:244`, `827:245`) from `npcRandomMoves.tsv` so they stay stationary along the trail.
 - **#10 (Skill auto-grant and cost)**: Catalog format 15 extracts `AutoLearn` (`DefaultSkillSet` and `learnType="level"`), `Cost` and `PrevSkillId` from `SkillGetConList`. Level-up no longer auto-grants `learnType="npc"` skills; `C_SKILL_LEARN_LIST` reports authored prices and availability; `C_SKILL_LEARN_REQUEST` validates level/prerequisites, deducts cost atomically in SQLite, and rejects unaffordable unlocks.

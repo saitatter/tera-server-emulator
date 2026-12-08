@@ -159,8 +159,7 @@ fn snapshot(
 
 /// Sends incremental `S_QUEST_INFO` (without `S_CLEAR_QUEST_INFO`) followed by `S_UPDATE_QUEST`
 /// for `updates`. Because `S_UPDATE_QUEST` carries only `Id`/`DbId` (no `Step`), `S_QUEST_INFO`
-/// communicates the step transition so the client diffs the previous step against the new one
-/// (updating the tracker and clearing old collection markers), while `S_UPDATE_QUEST` refreshes
+/// communicates the step transition to the tracker, while `S_UPDATE_QUEST` refreshes
 /// objective counts in place. Falls back to a full snapshot if any updated quest completed.
 pub async fn update_quests(
     db: Database,

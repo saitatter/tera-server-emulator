@@ -1,5 +1,10 @@
 # Research & Implementation Status
 
+## Stepstone desktop retest (2026-12-08)
+
+- Sticky Grass markers persisted on visible plants after advancing to the repair objective (#7). With the server refreshing the remaining actors after the journal update, the GF client cleared their red icons while keeping the plants visible. Encrypted loopback checks the actor replacement and rejects gathering from the refreshed node.
+- Needle and Thread opened the native Combining items bar, awarded Patched Zo-Zo and advanced the quest (#8). The Tiaran Sapling arrow appeared after speaking to Glennock, and the watering interaction advanced to the next quest (#13). Both flows were observed in GF `115.02` from GM-prepared checkpoints.
+
 ## Launcher catalog startup (2026-12-07)
 
 - A custom Runtime catalog path starts the server with the selected directory. Automatic catalog preparation runs only for `data/game_data`.
@@ -9,7 +14,7 @@
 
 - Catalog format 15 extracts skill `AutoLearn`, `Cost` and `PrevSkillId` metadata from `DefaultSkillSet` and `SkillGetConList`. Manual skills are no longer auto-granted on level-up, and `C_SKILL_LEARN_REQUEST` validates level/prerequisites and deducts authored copper costs atomically.
 - `C_USE_ITEM` on mix items opens the native merge contract (type 33) directly without an env flag; quest gathering sends `S_UPDATE_QUEST`; `S_ITEMLIST` populates `BoundToPlayer` for soulbound items; `sync_quest_world` defers NPC spawning until `C_LOAD_TOPO_FIN` after quest teleports; `isObjectNpc` templates are excluded from `npcRandomMoves`; and marker `827:241` is restored for `59905` task 2.
-- Desktop verification remains open for issues #7–#14 (including confirming #11's equip sound against reference behavior).
+- Desktop verification of the remaining issues includes confirming #11's equip sound against reference behavior.
 
 ## Combat and quest parity pass (2026-12-06)
 

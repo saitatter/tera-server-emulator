@@ -125,6 +125,8 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Send per-objective counters, use DataCenter titles in dialog buttons, and enforce the single prerequisite in the opening quest chain
 - [x] Complete the bark delivery and accept the follow-up in the GF `115.02` desktop client
 - [x] Complete Sticky Grass collection, the Zo-Zo recipe, item delivery, and the move to zone 9827 in GF `115.02`
+- [x] Verify the native Needle and Thread progress bar and Tiaran Sapling arrow from GF desktop checkpoints
+- [x] Confirm remaining Sticky Grass markers clear in the GF desktop client after the server refreshes the collection actors
 - [x] Send localized NPC and quest dialogue keys, and persist the original client's bag drag and pocket sort
 - [x] Resolve the solo kills and village territory objectives in the next two Stepstone Isle missions
 - [x] Enforce all authored quest completion prerequisites and verify direct use of an owned quest document against the native GF catalog

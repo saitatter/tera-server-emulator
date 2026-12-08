@@ -989,7 +989,7 @@ async fn moving_cancels_work_object_preparation() {
 }
 
 #[tokio::test]
-async fn quest_collections_stay_in_the_world_and_only_the_gathered_node_leaves() {
+async fn quest_collections_refresh_remaining_nodes_after_gathering() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -1042,8 +1042,8 @@ async fn quest_collections_stay_in_the_world_and_only_the_gathered_node_leaves()
         .unwrap();
     let mut client = TestClient::connect(address, "first", 1).await;
     let first = client.receive::<S_SPAWN_COLLECTION>().await;
-    let second_id = client.receive::<S_SPAWN_COLLECTION>().await.GameId;
-    assert_ne!(second_id, second.GameId);
+    let remaining = client.receive::<S_SPAWN_COLLECTION>().await;
+    assert_ne!(remaining.GameId, second.GameId);
     client
         .send(C_COLLECTION_PICKSTART {
             GameId: first.GameId,
@@ -1051,19 +1051,34 @@ async fn quest_collections_stay_in_the_world_and_only_the_gathered_node_leaves()
         .await;
     client.expect(opcode::S_COLLECTION_PICKSTART).await;
     assert_eq!(client.receive::<S_COLLECTION_PICKEND>().await.Type, 3);
-    assert_eq!(
-        client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
-        first.GameId
-    );
+    let harvested = client.receive::<S_DESPAWN_COLLECTION>().await;
+    assert_eq!(harvested.GameId, first.GameId);
+    assert!(harvested.Collected);
     let info = client.receive::<S_QUEST_INFO>().await;
     assert_eq!((info.Quests[0].Id, info.Quests[0].Step), (4014, 2));
     let update = client.receive::<S_UPDATE_QUEST>().await;
     assert_eq!((update.Id, update.DbId), (4014, 4014));
-    // The task advanced, yet the other node stays in the world.
+    // Rebuild the remaining node only after the client receives the new quest step.
+    let removed = client.receive::<S_DESPAWN_COLLECTION>().await;
+    assert_eq!(removed.GameId, remaining.GameId);
+    assert!(!removed.Collected);
+    let refreshed = client.receive::<S_SPAWN_COLLECTION>().await;
+    assert_ne!(refreshed.GameId, remaining.GameId);
+    assert_eq!(refreshed.TemplateId, remaining.TemplateId);
+    assert_eq!(
+        [refreshed.X, refreshed.Y, refreshed.Z],
+        [remaining.X, remaining.Y, remaining.Z]
+    );
+
+    client
+        .send(C_COLLECTION_PICKSTART {
+            GameId: refreshed.GameId,
+        })
+        .await;
     assert!(
         tokio::time::timeout(
-            Duration::from_millis(500),
-            client.receive_next::<S_DESPAWN_COLLECTION>()
+            Duration::from_millis(300),
+            client.receive_next::<S_COLLECTION_PICKSTART>()
         )
         .await
         .is_err()

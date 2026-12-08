@@ -134,19 +134,7 @@ impl Gathering {
             .iter_mut()
             .filter(|node| node.visible_id.is_none() && node.respawn <= now)
         {
-            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            frames.push(
-                S_SPAWN_COLLECTION {
-                    GameId: id,
-                    TemplateId: node.template_id,
-                    X: node.position.x,
-                    Y: node.position.y,
-                    Z: node.position.z,
-                    ..Default::default()
-                }
-                .encode()?,
-            );
-            node.visible_id = Some(id);
+            frames.push(node.spawn()?);
         }
         Ok(frames)
     }
@@ -199,6 +187,21 @@ impl Gathering {
 }
 
 impl QuestNode {
+    fn spawn(&mut self) -> io::Result<Vec<u8>> {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let frame = S_SPAWN_COLLECTION {
+            GameId: id,
+            TemplateId: self.template_id,
+            X: self.position.x,
+            Y: self.position.y,
+            Z: self.position.z,
+            ..Default::default()
+        }
+        .encode()?;
+        self.visible_id = Some(id);
+        Ok(frame)
+    }
+
     fn in_range(&self, (zone, xyz): (i32, [f32; 3])) -> bool {
         self.position.zone_id == zone
             && distance_squared([self.position.x, self.position.y, self.position.z], xyz)
@@ -222,13 +225,26 @@ pub fn sync_quest_collections(
         }
     }
     let mut frames = Vec::new();
-    // The historical server places quest collections in the world for everyone; only an active
-    // task lets a player gather them. A gathered node despawns alone and respawns later, so the
-    // other nodes stay when the task advances.
+    // Let the client rebuild nameplates for visible nodes that stopped being objectives.
+    // A node already on cooldown keeps its original respawn deadline.
     let mut kept = Vec::with_capacity(visit.gathering.quest_nodes.len());
     for mut node in visit.gathering.quest_nodes.drain(..) {
         if node.position.zone_id == zone {
-            node.needed = desired_ids.contains(&node.template_id);
+            let needed = desired_ids.contains(&node.template_id);
+            if node.needed
+                && !needed
+                && let Some(id) = node.visible_id
+            {
+                frames.push(
+                    S_DESPAWN_COLLECTION {
+                        GameId: id,
+                        Collected: false,
+                    }
+                    .encode()?,
+                );
+                frames.push(node.spawn()?);
+            }
+            node.needed = needed;
             kept.push(node);
         } else if let Some(id) = node.visible_id {
             frames.push(
@@ -258,25 +274,15 @@ pub fn sync_quest_collections(
             {
                 continue;
             }
-            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            frames.push(
-                S_SPAWN_COLLECTION {
-                    GameId: id,
-                    TemplateId: template_id,
-                    X: position.x,
-                    Y: position.y,
-                    Z: position.z,
-                    ..Default::default()
-                }
-                .encode()?,
-            );
-            visit.gathering.quest_nodes.push(QuestNode {
+            let mut node = QuestNode {
                 template_id,
                 position,
-                visible_id: Some(id),
+                visible_id: None,
                 respawn: now,
                 needed: desired_ids.contains(&template_id),
-            });
+            };
+            frames.push(node.spawn()?);
+            visit.gathering.quest_nodes.push(node);
         }
     }
     Ok(frames)

@@ -37,8 +37,6 @@ pub struct Player {
     /// other peer frame, so a departed avatar or companion never lingers on screen.
     pub pending_despawns: Vec<Vec<u8>>,
     pub visible_npcs: HashSet<u64>,
-    /// Quest another player in the same space offered to share.
-    pub pending_quest_share: Option<i32>,
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
     pub skill_hit_invincibility: Option<SkillHitWindow>,

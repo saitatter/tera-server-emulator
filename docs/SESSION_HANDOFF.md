@@ -21,6 +21,12 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Documentation in English. No binary addresses or decompiled names in tracked files.
 - Owner `saitatter` pushes verified commits directly to `main`.
 
+## Party quest sharing (2026-12-08)
+
+- Quest journal sharing delivers an offer ID in system chat to other members of the same party and world space. Respond with `!questaccept <id>` or `!questdecline <id>` within 30 seconds. Acceptance uses the normal quest start transaction and starts at the first task.
+- A three-client encrypted regression checks the chat prompt, SQLite quest and item effects, and rejected replies from a non-member or with a stale offer ID.
+- The checked-in opcode map names the native prompt and cancel packets. Their GF `115.02` payloads remain unverified. A static search of the packed executable's defined strings found no matching quest share names. Desktop confirmation of the chat flow and issues #7, #8 and #13 remains open.
+
 ## Launcher catalog startup (2026-12-07)
 
 - The launcher's Runtime catalog setting now controls whether it prepares game data on startup. A custom directory is passed to the server for normal catalog validation. The default directory retains automatic generation and format upgrades.

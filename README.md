@@ -24,6 +24,7 @@ Working, with headless tests and desktop checks:
 
 - Encrypted login, lobby, character creation and world entry; several clients on one PC or a LAN.
 - Movement, chat, parties and other players; GM commands in chat (`!command`) and in the launcher.
+- The quest journal's Share action offers a quest to party members in the same world space. Recipients use the offer ID in the system chat message with `!questaccept <id>` or `!questdecline <id>`.
 - Class skills with chains, projectiles and cooldowns; NPC AI, loot, death and revive.
 - Quests with NPC menus, conversations, offers, turn-ins, branches, gathering, work objects, movies and teleports.
 - Inventory, equipment, potions, merchants, bank, parcels, crests, enchanting, achievements and titles.

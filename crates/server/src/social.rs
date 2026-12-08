@@ -185,15 +185,17 @@ async fn whisper(
 }
 
 pub fn system_chat(message: &str) -> io::Result<Vec<Vec<u8>>> {
-    Ok(vec![
-        S_CHAT {
-            AuthorName: "System".into(),
-            Message: format!("<FONT>{message}</FONT>"),
-            IsGm: true,
-            ..Default::default()
-        }
-        .encode()?,
-    ])
+    Ok(vec![system_chat_frame(message)?])
+}
+
+pub(crate) fn system_chat_frame(message: &str) -> io::Result<Vec<u8>> {
+    S_CHAT {
+        AuthorName: "System".into(),
+        Message: format!("<FONT>{message}</FONT>"),
+        IsGm: true,
+        ..Default::default()
+    }
+    .encode()
 }
 
 pub fn plain_chat(message: &str) -> &str {

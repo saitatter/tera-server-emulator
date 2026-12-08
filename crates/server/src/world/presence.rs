@@ -66,33 +66,16 @@ impl Visit {
         }
     }
 
-    /// Offers a quest to every other player in this space; returns how many received it.
-    pub fn share_quest(&self, quest_id: i32) -> usize {
-        let mut online = self.online.lock();
-        let Some(sharer) = online.players.get(&self.character().Id).cloned() else {
-            return 0;
-        };
-        let peers: Vec<i32> = online
-            .players
-            .values()
-            .filter(|peer| peer.id != sharer.id && online.same_space(peer, &sharer))
-            .map(|peer| peer.id)
-            .collect();
-        for id in &peers {
-            if let Some(peer) = online.players.get_mut(id) {
-                peer.pending_quest_share = Some(quest_id);
-            }
-        }
-        peers.len()
+    pub fn share_quest(&self, quest_id: i32, title: &str) -> io::Result<usize> {
+        self.parties
+            .lock()
+            .offer_quest(&self.online.lock(), self.character().Id, quest_id, title)
     }
 
-    /// Removes and returns the quest shared with this player.
-    pub fn take_quest_share(&self) -> Option<i32> {
-        self.online
+    pub fn take_quest_share(&self, id: u64) -> Option<(i32, i32)> {
+        self.parties
             .lock()
-            .players
-            .get_mut(&self.character().Id)
-            .and_then(|player| player.pending_quest_share.take())
+            .take_quest_share(&self.online.lock(), self.character().Id, id)
     }
 
     /// Names, zones and levels of every online player.

@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Party quest sharing (2026-12-08)
+
+The journal Share action sends `C_REQUEST_SHARE_QUEST` with the quest ID. The server delivers an offer ID through `S_CHAT` to other party members in the same world space. A recipient's `C_CHAT` reply must match its outstanding offer ID and the original party. Wrong IDs leave the pending offer intact. A matching reply consumes it once. The existing `C_ANS_QUEST_SHARE` schema carries a single boolean and the chat flow ignores it. The payloads for `S_ASK_QUEST_SHARE` and `S_CANCEL_QUEST_SHARE` remain unverified for GF `115.02`.
+
 ## Quest guide placement and combat follow-up (2026-12-06)
 
 - The historical NPC spawn writer serializes a 16-bit heading immediately after XYZ. Historical quest-guide territory rows carry separate positions and headings even when the same template repeats within 200 units. The server keeps those authored placements and sends their headings in `S_SPAWN_NPC`. The client mesh orientation has not been checked on the desktop.

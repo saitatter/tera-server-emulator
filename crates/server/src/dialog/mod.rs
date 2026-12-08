@@ -594,26 +594,16 @@ pub async fn dispatch(
                     }
                 }
                 Choice::Accept(quest_id) => {
-                    if accept_quest(db.clone(), &catalog, visit, quest_id, Some(dialog.npc)).await?
+                    if let Some(started) = start_quest(
+                        db.clone(),
+                        catalog.clone(),
+                        visit,
+                        quest_id,
+                        QuestOrigin::Npc(dialog.npc),
+                    )
+                    .await?
                     {
-                        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
-                        let changes =
-                            territory::apply(db.clone(), catalog.clone(), visit, None).await?;
-                        if changes.journal {
-                            frames.extend(
-                                journal::refresh(db.clone(), catalog.clone(), visit).await?,
-                            );
-                        }
-                        if changes.inventory
-                            || catalog
-                                .quest(quest_id)
-                                .is_some_and(|quest| !quest.starting_items.is_empty())
-                        {
-                            frames.extend(
-                                inventory::initial(db.clone(), catalog.clone(), visit).await?,
-                            );
-                        }
-                        frames.extend(refresh_markers(db.clone(), catalog.clone(), visit).await?);
+                        frames.extend(started);
                     }
                 }
                 Choice::TurnIn(quest_id) => {

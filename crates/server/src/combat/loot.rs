@@ -70,13 +70,23 @@ pub(super) async fn handle_loot(
         return Ok(frames);
     }
     let granted = with_database(db.clone(), move |store| {
-        store
+        let bag = |store: &tera_database::Store| {
+            store
+                .items(owner, tera_database::Container::Inventory)
+                .map_err(io::Error::other)
+        };
+        let before = bag(store)?;
+        let Some(_) = store
             .grant_loot(owner, item_id, amount, GOLD_ITEM_ID)
-            .map_err(io::Error::other)
+            .map_err(io::Error::other)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(inventory::changed_slots(&before, &bag(store)?)))
     })
     .await;
-    match granted {
-        Ok(Some(_)) => {}
+    let changed = match granted {
+        Ok(Some(changed)) => changed,
         Ok(None) => {
             npcs.lock().restore_drop(drop);
             return system_message("SMT_INVEN_FULL", &[]);
@@ -113,6 +123,7 @@ pub(super) async fn handle_loot(
         )?);
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    frames.extend(inventory::changed_slot_frame(changed)?);
     let event = if item_id == GOLD_ITEM_ID {
         crate::achievements::Event::MoneyEarned(i64::from(amount))
     } else {

@@ -353,6 +353,16 @@ packet C_REQUEST_ENCHANT {
 }
 
 # Loot / item-acquisition system popup (historical server layout)
+# One linked array entry per slot, the same wire shape as tera-data's `array<int32>`.
+struct ChangedSlot {
+    int32 Slot;
+}
+
+packet S_INVEN_CHANGEDSLOT {
+    int32 Pocket;
+    array<ChangedSlot> Slots;
+}
+
 packet S_SYSTEM_MESSAGE_LOOT_ITEM {
     string SysMessage;
     int32 Item;

@@ -1,5 +1,10 @@
 # Player HUD stats & vitals (GF 115.02 / S_PLAYER_STAT_UPDATE.17, majorPatchVersion >= 108)
 
+packet S_ABNORMALITY_DAMAGE_ABSORB {
+    uint64 Target;
+    uint32 Damage;
+}
+
 packet S_PLAYER_STAT_UPDATE {
     int64 Hp = 5000;
     int32 Mp = 2000;

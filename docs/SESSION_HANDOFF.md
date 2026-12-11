@@ -2,6 +2,11 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Party buffs, shields and changed slots (2026-12-11)
+
+- `Directory::update_buffs` runs from `Visit::apply_abnormality` and on expiry. Shield pools live in `online::Player::shields` (filled on begin, cleared on expiry) and `Player::absorb` drains them in the NPC hit path. Catalog format 17 adds `Shield`; type 162 is `DamageDealtMultiplier`, 227 is `Shield`.
+- `inventory::changed_slots` diffs two bag snapshots; only loot pickups use it so far. Next: use it for quest rewards and gathering, then model blocking (`S_DEFEND_SUCCESS`) and runemarks (`S_WEAK_POINT`).
+
 ## Native system messages (2026-12-11)
 
 - `tera_protocol::sysmsg::format("SMT_…", &[(param, value)])` and `social::system_message` build `S_SYSTEM_MESSAGE`. Prefer them over `system_chat` whenever `StrSheet_SystemMessage` has a matching `SMT_*` text. The ID table came from the unpacked GF client (local notes record how); regenerate it only from that client.

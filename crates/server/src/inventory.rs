@@ -527,6 +527,39 @@ fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
     }
 }
 
+/// Bag slots whose item or amount differs between two snapshots of the inventory.
+pub(crate) fn changed_slots(before: &[Item], after: &[Item]) -> Vec<i32> {
+    let key = |item: &Item| (item.template, item.amount);
+    let previous: std::collections::HashMap<u32, (u32, u32)> = before
+        .iter()
+        .map(|item| (item.position.slot, key(item)))
+        .collect();
+    let mut slots: Vec<i32> = after
+        .iter()
+        .filter(|item| previous.get(&item.position.slot) != Some(&key(item)))
+        .filter_map(|item| i32::try_from(item.position.slot).ok())
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    slots
+}
+
+/// Highlights the bag slots a pickup or reward changed (`S_INVEN_CHANGEDSLOT`, main pocket).
+pub(crate) fn changed_slot_frame(slots: Vec<i32>) -> io::Result<Option<Vec<u8>>> {
+    if slots.is_empty() {
+        return Ok(None);
+    }
+    S_INVEN_CHANGEDSLOT {
+        Pocket: 0,
+        Slots: slots
+            .into_iter()
+            .map(|slot| ChangedSlot { Slot: slot })
+            .collect(),
+    }
+    .encode()
+    .map(Some)
+}
+
 pub async fn initial(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

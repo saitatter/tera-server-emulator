@@ -342,6 +342,8 @@ pub struct AbnormalityStats {
     pub combat_speed_bonus: i32,
     pub attack_speed_bonus: i32,
     pub stack_trigger: Option<AbnormalityStackTrigger>,
+    /// Damage the abnormality absorbs before HP drops (`AbnormalityEffect` type 227).
+    pub shield: i64,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]

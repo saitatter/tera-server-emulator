@@ -243,6 +243,17 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     );
     client.expect(opcode::S_ITEMLIST).await;
     client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    // The new stack's slot is highlighted in the bag.
+    let changed = client.receive::<S_INVEN_CHANGEDSLOT>().await;
+    assert_eq!(changed.Pocket, 0);
+    assert_eq!(
+        changed
+            .Slots
+            .iter()
+            .map(|slot| slot.Slot)
+            .collect::<Vec<_>>(),
+        [bag.Items[0].Slot as i32]
+    );
 
     // Wait for mob respawn (350ms).
     let respawned = client.receive::<S_SPAWN_NPC>().await;

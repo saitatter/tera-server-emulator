@@ -1,5 +1,12 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Party buffs, shields and changed bag slots (2026-12-11)
+
+- `S_PARTY_MEMBER_BUFF_UPDATE` (server ID, player ID, linked abnormality entries with ID, remaining milliseconds, unknown 0 and stacks 1, and an empty condition array) goes to the other party members whenever a player's abnormality begins, refreshes or ends. A member who joins later sees the list after the next change.
+- `AbnormalityEffect` type 227 is the shield: a flat absorb pool (method 0 or 2; 244 GF abnormalities). Type 162, previously catalogued as the shield, multiplies dealt damage. NPC hits drain the pools before HP and send `S_ABNORMALITY_DAMAGE_ABSORB` (target, absorbed damage) to the target; a fully absorbed hit still sends `S_EACH_SKILL_RESULT` with value 0. A depleted pool stops absorbing while its icon runs to its normal end.
+- After a loot pickup, `S_INVEN_CHANGEDSLOT` (pocket 0 and linked slot entries, using the `S_ITEMLIST` slot numbers) follows the refreshed item list and lists the slots whose item or amount changed. Quest rewards and gathering do not send it yet.
+- [Party buff definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_PARTY_MEMBER_BUFF_UPDATE.2.def) · [Absorb definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_ABNORMALITY_DAMAGE_ABSORB.1.def) · [Changed slot definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_INVEN_CHANGEDSLOT.1.def)
+
 ## Native system messages and the cooldown reset banner (2026-12-11)
 
 - `S_SYSTEM_MESSAGE` carries one string: `@<id>` followed by `<name><value>` parameter pairs. The GF client maps the ID through its `SMT_*` enum; `assets/protocol/sysmsg.115.02.tsv` records that order (4,903 names) as recovered from the running GF `115.02` client. `SMT_LOOTED_ITEM` is `379`, the ID the loot popup already uses in the GF desktop. The DataCenter `StrSheet_SystemMessage` sheet is sorted by name and supplies only text, style and sound.

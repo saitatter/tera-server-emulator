@@ -39,13 +39,15 @@ pub enum AbnormalityEffectType {
     PeriodicMpChange = 52,
     /// Stamina (class resource) change per tick.
     PeriodicStaminaChange = 53,
-    Shield = 162,
+    /// Multiplies the damage the holder deals (`method` 3), e.g. potions of power and glyphs.
+    DamageDealtMultiplier = 162,
     SkillCategoryDamage = 208,
     SkillCategoryCooldown = 210,
     SkillCategoryCastSpeed = 211,
     Invincible = 221,
     Block = 223,
-    CritPower = 227,
+    /// Absorbs incoming damage up to a flat pool before HP drops.
+    Shield = 227,
     AttackSpeed = 235,
     GlyphOrVisualFlag = 241,
     SkillRedirect = 245,
@@ -78,13 +80,13 @@ impl AbnormalityEffectType {
         Self::PeriodicHpChange,
         Self::PeriodicMpChange,
         Self::PeriodicStaminaChange,
-        Self::Shield,
+        Self::DamageDealtMultiplier,
         Self::SkillCategoryDamage,
         Self::SkillCategoryCooldown,
         Self::SkillCategoryCastSpeed,
         Self::Invincible,
         Self::Block,
-        Self::CritPower,
+        Self::Shield,
         Self::AttackSpeed,
         Self::GlyphOrVisualFlag,
         Self::SkillRedirect,
@@ -116,13 +118,13 @@ impl AbnormalityEffectType {
             51 => Some(Self::PeriodicHpChange),
             52 => Some(Self::PeriodicMpChange),
             53 => Some(Self::PeriodicStaminaChange),
-            162 => Some(Self::Shield),
+            162 => Some(Self::DamageDealtMultiplier),
             208 => Some(Self::SkillCategoryDamage),
             210 => Some(Self::SkillCategoryCooldown),
             211 => Some(Self::SkillCategoryCastSpeed),
             221 => Some(Self::Invincible),
             223 => Some(Self::Block),
-            227 => Some(Self::CritPower),
+            227 => Some(Self::Shield),
             235 => Some(Self::AttackSpeed),
             241 => Some(Self::GlyphOrVisualFlag),
             245 => Some(Self::SkillRedirect),
@@ -160,13 +162,13 @@ impl AbnormalityEffectType {
             Self::PeriodicHpChange => "PeriodicHpChange",
             Self::PeriodicMpChange => "PeriodicMpChange",
             Self::PeriodicStaminaChange => "PeriodicStaminaChange",
-            Self::Shield => "Shield",
+            Self::DamageDealtMultiplier => "DamageDealtMultiplier",
             Self::SkillCategoryDamage => "SkillCategoryDamage",
             Self::SkillCategoryCooldown => "SkillCategoryCooldown",
             Self::SkillCategoryCastSpeed => "SkillCategoryCastSpeed",
             Self::Invincible => "Invincible",
             Self::Block => "Block",
-            Self::CritPower => "CritPower",
+            Self::Shield => "Shield",
             Self::AttackSpeed => "AttackSpeed",
             Self::GlyphOrVisualFlag => "GlyphOrVisualFlag",
             Self::SkillRedirect => "SkillRedirect",
@@ -187,6 +189,7 @@ impl AbnormalityEffectType {
                 | Self::MoveSpeedPercent
                 | Self::PeriodicHpChange
                 | Self::PeriodicMpChange
+                | Self::Shield
                 | Self::AttackSpeed
                 | Self::StackTrigger
         )

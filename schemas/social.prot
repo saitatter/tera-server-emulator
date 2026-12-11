@@ -76,6 +76,26 @@ packet S_PARTY_INFO {
 packet S_LEAVE_PARTY {
 }
 
+struct PartyMemberAbnormality {
+    uint32 Id;
+    int32 Duration;
+    int32 Unk1 = 0;
+    int32 Stacks = 1;
+}
+
+struct PartyMemberCondition {
+    uint32 Id;
+    int32 Duration;
+    byte Status;
+}
+
+packet S_PARTY_MEMBER_BUFF_UPDATE {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    array<PartyMemberAbnormality> Abnormalities;
+    array<PartyMemberCondition> Conditions;
+}
+
 packet S_PARTY_MEMBER_STAT_UPDATE {
     uint32 ServerId = 2800;
     uint32 PlayerId;

@@ -46,8 +46,13 @@ impl Visit {
         let refreshed = self.abnormalities.insert(id, deadline).is_some();
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
+        let shield = self.catalog.abnormality_stats(id).shield;
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.abnormalities.insert(id, deadline);
+            // A new or refreshed shield starts with its full pool.
+            if shield > 0 {
+                player.shields.insert(id, shield);
+            }
         }
         let frame = if refreshed {
             S_ABNORMALITY_REFRESH {
@@ -68,6 +73,7 @@ impl Visit {
             .encode()?
         };
         self.broadcast_space_except(&frame);
+        self.publish_party_buffs()?;
         let mut frames = vec![frame];
         frames.extend(self.schedule_abnormality_ticks(id, begin, refreshed)?);
         let effect = self.catalog.abnormality_stats(id);
@@ -188,6 +194,14 @@ impl Visit {
         self.expire_abnormalities()
     }
 
+    /// Sends the active abnormalities to the other party members.
+    fn publish_party_buffs(&self) -> io::Result<()> {
+        let active = self.active_abnormalities();
+        self.parties
+            .lock()
+            .update_buffs(self.character().Id, &active)
+    }
+
     /// Active abnormalities with their remaining milliseconds.
     pub fn active_abnormalities(&self) -> Vec<(u32, u64)> {
         let now = tokio::time::Instant::now();
@@ -273,7 +287,10 @@ impl Visit {
             && let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
         {
             player.abnormalities.retain(|_, until| now < *until);
+            let active = &player.abnormalities;
+            player.shields.retain(|id, _| active.contains_key(id));
         }
+        let ended = !expired.is_empty();
         for id in expired {
             self.abnormalities.remove(&id);
             self.abnormality_ticks
@@ -285,6 +302,9 @@ impl Visit {
             .encode()?;
             self.broadcast_space_except(&frame);
             frames.push(frame);
+        }
+        if ended {
+            self.publish_party_buffs()?;
         }
         if refresh {
             self.sync_combat_stats();

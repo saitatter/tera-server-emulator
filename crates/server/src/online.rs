@@ -26,6 +26,8 @@ pub struct Player {
     pub mana: crate::vitals::ManaState,
     pub incoming_stats: crate::stats::IncomingStats,
     pub abnormalities: HashMap<u32, tokio::time::Instant>,
+    /// Remaining absorb pool of each active shield abnormality.
+    pub shields: std::collections::BTreeMap<u32, i64>,
     pub mailbox: mpsc::Sender<Vec<u8>>,
     pub work_mailbox: mpsc::Sender<WorkEvent>,
     pub avatar: Arc<S_SPAWN_USER>,
@@ -101,6 +103,22 @@ pub enum WorkEvent {
 }
 
 impl Player {
+    /// Takes `damage` from the shield pools first, oldest abnormality ID first; returns the
+    /// absorbed amount. A depleted pool stops absorbing; its abnormality ends on its timer.
+    pub fn absorb(&mut self, damage: i64) -> i64 {
+        let mut left = damage.max(0);
+        for pool in self.shields.values_mut() {
+            let taken = left.min(*pool);
+            *pool -= taken;
+            left -= taken;
+            if left == 0 {
+                break;
+            }
+        }
+        self.shields.retain(|_, pool| *pool > 0);
+        damage.max(0) - left
+    }
+
     pub fn game_id(&self) -> u64 {
         game_id(self.id)
     }

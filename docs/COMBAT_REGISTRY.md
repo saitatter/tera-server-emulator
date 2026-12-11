@@ -8,13 +8,13 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 9/213 | 5203/15151 effect rows | `██████░░░░░░░░░░░░░░` 34% |
+| Abnormality effects | 10/213 | 5395/15151 effect rows | `███████░░░░░░░░░░░░░` 35% |
 | Passivity effects | 5/154 | 3286/24263 passivities | `██░░░░░░░░░░░░░░░░░░` 13% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
 
-Implemented: **9** / 213 total authored types (34 catalogued in `AbnormalityEffectType`).
+Implemented: **10** / 213 total authored types (34 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -39,13 +39,13 @@ Implemented: **9** / 213 total authored types (34 catalogued in `AbnormalityEffe
 | `51` | `PeriodicHpChange` | Implemented |
 | `52` | `PeriodicMpChange` | Implemented |
 | `53` | `PeriodicStaminaChange` | Missing |
-| `162` | `Shield` | Missing |
+| `162` | `DamageDealtMultiplier` | Missing |
 | `208` | `SkillCategoryDamage` | Missing |
 | `210` | `SkillCategoryCooldown` | Missing |
 | `211` | `SkillCategoryCastSpeed` | Missing |
 | `221` | `Invincible` | Missing |
 | `223` | `Block` | Missing |
-| `227` | `CritPower` | Missing |
+| `227` | `Shield` | Implemented |
 | `235` | `AttackSpeed` | Implemented |
 | `241` | `GlyphOrVisualFlag` | Missing |
 | `245` | `SkillRedirect` | Missing |

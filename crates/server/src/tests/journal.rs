@@ -531,3 +531,44 @@ async fn verify_onboarding(npc_count: usize) {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn party_members_see_each_others_abnormalities() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let invite = boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    boris
+        .send(C_ACCEPT_CONTRACT {
+            Type: 4,
+            Id: invite.Id,
+        })
+        .await;
+    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+
+    alice
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "!buff 98270001 300".into(),
+        })
+        .await;
+    let update = boris.receive_next::<S_PARTY_MEMBER_BUFF_UPDATE>().await;
+    assert_eq!(update.PlayerId, 1);
+    assert_eq!(update.Abnormalities.len(), 1);
+    let buff = &update.Abnormalities[0];
+    assert_eq!(buff.Id, 98270001);
+    assert!((1..=300).contains(&buff.Duration), "{}", buff.Duration);
+    // The expiry clears the member's buff row.
+    let cleared = boris.receive_next::<S_PARTY_MEMBER_BUFF_UPDATE>().await;
+    assert_eq!((cleared.PlayerId, cleared.Abnormalities.len()), (1, 0));
+    drop((alice, boris));
+    server.await.unwrap();
+}

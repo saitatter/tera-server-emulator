@@ -608,7 +608,17 @@ fn resolve_attack_hit(
         } else {
             target.incoming_stats.damage(target.level, impact.damage)
         };
-        let damage = target.damage_guard.limit(damage, target.hp);
+        let absorbed = target.absorb(damage);
+        if absorbed > 0
+            && let Ok(frame) = (S_ABNORMALITY_DAMAGE_ABSORB {
+                Target: target.game_id(),
+                Damage: u32::try_from(absorbed).unwrap_or(u32::MAX),
+            })
+            .encode()
+        {
+            let _ = target.mailbox.try_send(frame);
+        }
+        let damage = target.damage_guard.limit(damage - absorbed, target.hp);
         target.hp = (target.hp - damage).max(0);
         if let Some((trace, dispatch)) = timing.zip(dispatch) {
             trace.record(crate::timing::Sample {
@@ -625,7 +635,8 @@ fn resolve_attack_hit(
         let died = new_hp == 0 && before_hp > 0;
         let target_mailbox = target.mailbox.clone();
 
-        if applied > 0 {
+        // A fully absorbed hit still lands: the client shows the hit and the absorb text.
+        if applied > 0 || absorbed > 0 {
             tracing::debug!(
                 target: "combat",
                 "NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",

@@ -1,5 +1,10 @@
 # Research & Implementation Status
 
+## Party buffs, shields and changed bag slots (2026-12-11)
+
+- Party members see each other's buffs (`S_PARTY_MEMBER_BUFF_UPDATE`). Shield abnormalities (type 227, catalog format 17) absorb NPC damage with `S_ABNORMALITY_DAMAGE_ABSORB`. Loot pickups highlight the changed bag slots (`S_INVEN_CHANGEDSLOT`). Encrypted loopback covers all three; desktop rendering is unverified.
+- Blocking (`S_DEFEND_SUCCESS`) and Valkyrie runemarks (`S_WEAK_POINT`) need their combat mechanics first: the server models neither defence skills nor runemark stacks.
+
 ## Native system messages and cooldown reset banner (2026-12-11)
 
 - Server notices with a GF equivalent use `S_SYSTEM_MESSAGE` with the client's own `SMT_*` IDs, so the client localizes, styles and voices them. Passive cooldown resets also send `S_CREST_MESSAGE` type 6. Encrypted loopback covers both; the GF desktop rendering is unverified.

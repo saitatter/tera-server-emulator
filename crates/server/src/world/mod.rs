@@ -264,6 +264,7 @@ impl Visit {
                 displayed_companions: Default::default(),
                 pending_despawns: Vec::new(),
                 visible_npcs: Default::default(),
+                shields: Default::default(),
                 damage_guard: self.damage_guard,
                 skill_hit_invincibility: None,
             },

@@ -281,6 +281,31 @@ impl Directory {
         Ok(())
     }
 
+    /// Shows `player`'s active abnormalities (ID, remaining milliseconds) under their HP bar
+    /// in the other members' party window.
+    pub fn update_buffs(&mut self, player: i32, active: &[(u32, u64)]) -> io::Result<()> {
+        let Some(id) = self.group(player) else {
+            return Ok(());
+        };
+        let frame = S_PARTY_MEMBER_BUFF_UPDATE {
+            PlayerId: player as u32,
+            Abnormalities: active
+                .iter()
+                .map(|&(id, remaining)| PartyMemberAbnormality {
+                    Id: id,
+                    Duration: i32::try_from(remaining).unwrap_or(i32::MAX),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .encode()?;
+        for member in self.groups[&id].iter().filter(|member| member.id != player) {
+            send(member, frame.clone());
+        }
+        Ok(())
+    }
+
     pub fn disconnect(&mut self, player: i32) {
         self.invites
             .retain(|_, invite| invite.sender.id != player && invite.recipient.id != player);

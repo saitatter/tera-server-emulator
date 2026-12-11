@@ -1388,6 +1388,7 @@ mod tests {
                 displayed_companions: Default::default(),
                 pending_despawns: Vec::new(),
                 visible_npcs: registry.npcs.keys().copied().collect(),
+                shields: Default::default(),
                 damage_guard: Default::default(),
                 skill_hit_invincibility: None,
             },

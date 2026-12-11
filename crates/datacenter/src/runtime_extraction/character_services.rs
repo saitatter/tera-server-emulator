@@ -393,6 +393,8 @@ struct Abnormality {
     attack_speed_bonus: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     stack_trigger: Option<crate::AbnormalityStackTrigger>,
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    shield: i64,
     power_bonus: i32,
     endurance_bonus: i32,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -479,7 +481,8 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 ]
                 .iter()
                 .any(|&value| value != 0)
-                || !abnormality.ticks.is_empty();
+                || !abnormality.ticks.is_empty()
+                || abnormality.shield > 0;
             if has_runtime_effect || !abnormality.tooltip_values.is_empty() {
                 if !has_runtime_effect {
                     abnormality.duration_ms = 0;
@@ -493,6 +496,10 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
         }
     }
     Ok(effects.into_values().collect())
+}
+
+fn is_zero_i64(value: &i64) -> bool {
+    *value == 0
 }
 
 impl Abnormality {
@@ -521,6 +528,12 @@ impl Abnormality {
             }
             Some(tera_assets::effects::AbnormalityEffectType::Endurance) => {
                 self.endurance_bonus = self.endurance_bonus.wrapping_add(bonus(50.0));
+            }
+            // Flat absorb pools (`method` 0 or 2); the historical sheets author no percentages.
+            Some(tera_assets::effects::AbnormalityEffectType::Shield)
+                if value > 0.0 && matches!(method, 0 | 2) =>
+            {
+                self.shield = self.shield.saturating_add(value.round() as i64);
             }
             Some(
                 kind @ (tera_assets::effects::AbnormalityEffectType::PeriodicHpChange

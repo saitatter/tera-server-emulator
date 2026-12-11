@@ -443,3 +443,61 @@ async fn chasing_npc_sends_the_end_of_its_approach_as_destination() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn shield_abnormality_absorbs_npc_damage_before_hp() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Fierce Wolf",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {
+                "Aggressive": true,
+                "AggroRadius": 300.0,
+                "AttackRange": 250.0,
+                "AttackDamage": 500,
+                "AttackCooldownMs": 500
+            },
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
+    // A shield (`AbnormalityEffect` type 227) with a pool far above one bite.
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id": 2060, "DurationMs": 60000, "IsBuff": true, "Shield": 1000000}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "!buff 2060 60000".into(),
+        })
+        .await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 2060);
+
+    let absorbed = client.receive_next::<S_ABNORMALITY_DAMAGE_ABSORB>().await;
+    assert_eq!(absorbed.Target, online::game_id(1));
+    assert!(absorbed.Damage > 0);
+    // The bite lands for zero damage and HP stays full.
+    let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!((hit.Target, hit.Value), (online::game_id(1), 0));
+    let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!((hp.CurHp, hp.Diff), (hp.MaxHp, 0));
+    drop(client);
+    server.await.unwrap();
+}

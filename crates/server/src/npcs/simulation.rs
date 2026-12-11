@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::*;
+
+impl NpcRegistry {
+    /// Out-of-combat recovery. HP follows `UserHpRecovery` (a fraction of maximum HP per
+    /// interval). Mana follows the class profile on each user heartbeat.
+    pub fn regenerate_vitals(&self, players: &Players, hp: bool, mp: bool) {
+        let mut online = players.lock();
+        let aggroed_players: HashSet<i32> = self
+            .npcs
+            .values()
+            .filter(|npc| npc.alive)
+            .filter_map(|npc| npc.aggro_target)
+            .collect();
+        for player in online.players.values_mut() {
+            if player.hp <= 0 {
+                continue;
+            }
+            let gid = player.game_id();
+            if hp && player.hp < player.max_hp && !aggroed_players.contains(&player.id) {
+                let gain = ((player.max_hp as f64) * constant("hp_recovery_rate"))
+                    .round_ties_even()
+                    .max(1.0) as i64;
+                let before = player.hp;
+                player.hp = (player.hp + gain).min(player.max_hp);
+                if let Ok(frame) = (S_CREATURE_CHANGE_HP {
+                    CurHp: player.hp,
+                    MaxHp: player.max_hp,
+                    Diff: player.hp - before,
+                    Type: 1,
+                    Target: gid,
+                    Source: gid,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    let _ = player.mailbox.try_send(frame);
+                }
+            }
+            if mp {
+                let before = player.mp;
+                player.mp = player.mana.heartbeat(player.class, before, player.max_mp);
+                if before == player.mp {
+                    continue;
+                }
+                if let Ok(frame) = (S_PLAYER_CHANGE_MP {
+                    Current: player.mp,
+                    Max: player.max_mp,
+                    Diff: player.mp - before,
+                    Type: 1,
+                    Target: gid,
+                    Source: gid,
+                })
+                .encode()
+                {
+                    let _ = player.mailbox.try_send(frame);
+                }
+            }
+        }
+    }
+
+    pub fn tick(
+        &mut self,
+        players: &Players,
+        fallback_usage: &Usage,
+        timing: Option<&crate::timing::Trace>,
+    ) {
+        let _tick = tera_profile::scope!("npc.tick");
+        let now = Instant::now();
+        let lock = tera_profile::scope!("npc.tick.lock_players");
+        let mut online = players.lock();
+        lock.stop();
+
+        // 1. Expire old loot drops.
+        let drops = tera_profile::scope!("npc.tick.drops");
+        let expired_drops: Vec<(u64, WorldSpace)> = self
+            .drops
+            .iter()
+            .filter(|(_, drop)| now >= drop.expires_at)
+            .map(|(&id, drop)| (id, drop.space))
+            .collect();
+        for (drop_id, space) in expired_drops {
+            self.drops.remove(&drop_id);
+            if let Ok(frame) = (S_DESPAWN_DROPITEM { GameId: drop_id }).encode() {
+                broadcast_space(&online, space, &frame);
+            }
+        }
+
+        drops.stop();
+
+        // Player positions cannot change while the tick holds the player lock.
+        let index = tera_profile::scope!("npc.tick.index_players");
+        let mut by_zone: HashMap<i32, Vec<(i32, [f32; 3])>> = HashMap::new();
+        for player in online.players.values() {
+            by_zone
+                .entry(player.zone)
+                .or_default()
+                .push((player.id, [player.x, player.y, player.z]));
+        }
+        index.stop();
+
+        let npc_index = self.snapshot(|zone| by_zone.contains_key(&zone));
+
+        // 2. Update NPCs (respawns, perception, chase, leash, retaliation attacks).
+        let _npcs = tera_profile::scope!("npc.tick.npcs");
+        let Self {
+            npcs,
+            next_action_id,
+            next_hit_id,
+            impact_deadlines,
+            npc_hits,
+            ..
+        } = self;
+        for npc in npcs.values_mut() {
+            if !npc.alive {
+                let _respawn = tera_profile::scope!("npc.tick.npcs.respawn");
+                if npc.respawn_at.is_some_and(|at| now >= at) {
+                    npc.alive = true;
+                    npc.hp = npc.max_hp;
+                    npc.xyz = npc.spawn_xyz;
+                    npc.heading = npc.spawn_heading;
+                    npc.alert_target = None;
+                    npc.aggro_target = None;
+                    npc.active_attack = None;
+                    npc.air_reaction_until = None;
+                    npc.next_attack_at = None;
+                    npc.combat_ai.reset();
+                    npc.respawn_at = None;
+                    npc.patrol_index = 0;
+                    npc.next_patrol_at = None;
+                    npc.abnormalities.clear();
+                    npc.hp_events_fired.clear();
+                    npc.npc_target = None;
+                    npc.last_player_attacker = None;
+                    if let Ok(frame) = npc.spawn_packet().encode() {
+                        for player in online.players.values() {
+                            if npc.space.contains_player(player.id, player.zone)
+                                && player.visible_npcs.contains(&npc.game_id)
+                            {
+                                let _ = player.mailbox.try_send(frame.clone());
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            if let Some(until) = npc.air_reaction_until {
+                if now >= until {
+                    npc.air_reaction_until = None;
+                    if let Ok(frame) = (S_AIR_REACTION_END {
+                        Target: npc.game_id,
+                        X: npc.xyz[0],
+                        Y: npc.xyz[1],
+                        Z: npc.xyz[2],
+                    })
+                    .encode()
+                    {
+                        npc.broadcast(&online, &frame);
+                    }
+                } else {
+                    continue;
+                }
+            }
+            if !npc.abnormalities.is_empty() {
+                npc.expire_abnormalities(&online, now);
+            }
+            if npc.returning
+                && npc.aggro_target.is_none()
+                && npc.npc_target.is_none()
+                && npc.active_attack.is_none()
+            {
+                npc.step_home(&online);
+                continue;
+            }
+            if npc.alert_target.is_none()
+                && npc.aggro_target.is_none()
+                && npc.npc_target.is_none()
+                && npc.active_attack.is_none()
+            {
+                let _patrol = tera_profile::scope!("npc.tick.npcs.patrol");
+                npc.idle(&online, now);
+            }
+
+            npc.perceive(&online, &by_zone, now);
+            if npc.npc_target.is_none()
+                && !npc.returning
+                && npc.active_attack.is_none()
+                && npc.is_ally_fighter()
+            {
+                npc.npc_target = npc.find_npc_target(&npc_index);
+            }
+
+            if npc.advance_attack(
+                &mut online,
+                now,
+                impact_deadlines.is_some(),
+                next_hit_id,
+                (&npc_index, npc_hits),
+                timing,
+            ) {
+                continue;
+            }
+
+            let leash_sq = npc.template.behavior.leash_range.max(300.0).powi(2);
+            let Some(target_id) = npc.aggro_target else {
+                // No player to fight: an NPC opponent, if any.
+                let Some(other) = npc.npc_target else {
+                    npc.combat_ai.reset();
+                    continue;
+                };
+                let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
+                let Some(target_xyz) = npc_index
+                    .get(&other)
+                    .filter(|target| target.space == npc.space && within_leash)
+                    .map(|target| target.xyz)
+                else {
+                    npc.npc_target = None;
+                    npc.next_attack_at = None;
+                    npc.combat_ai.reset();
+                    if dist_sq_3d(npc.xyz, npc.spawn_xyz) > 4.0 {
+                        npc.returning = true;
+                        npc.broadcast_status(&online, NpcStatus::Return, 0);
+                    }
+                    continue;
+                };
+                npc.engage(
+                    &online,
+                    now,
+                    (0, Some(other), target_xyz),
+                    (next_action_id, impact_deadlines),
+                    fallback_usage,
+                );
+                continue;
+            };
+            let _engage = tera_profile::scope!("npc.tick.npcs.engage");
+            let target_pos = online
+                .players
+                .get(&target_id)
+                .filter(|p| {
+                    npc.space.contains_player(p.id, p.zone)
+                        && p.hp > 0
+                        && p.visible_npcs.contains(&npc.game_id)
+                })
+                .map(|p| [p.x, p.y, p.z]);
+            // Like the historical `returnDistance`, the leash limits how far the NPC itself
+            // strays from its spawn; measuring the target instead made an NPC at home drop a
+            // player standing at the edge of its view radius in the same tick it engaged.
+            let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
+            let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
+                // Lost target or exceeded leash: clear aggro and return to spawn.
+                npc.aggro_target = None;
+                npc.active_attack = None;
+                npc.next_attack_at = None;
+                npc.combat_ai.reset();
+                if let Some(old) = online.players.get(&target_id)
+                    && let Ok(frame) = (S_NPC_TARGET_USER {
+                        Target: npc.game_id,
+                        Status: 0,
+                    })
+                    .encode()
+                {
+                    let _ = old.mailbox.try_send(frame);
+                }
+                if dist_sq_3d(npc.xyz, npc.spawn_xyz) > 4.0 {
+                    npc.returning = true;
+                    npc.broadcast_status(&online, NpcStatus::Return, 0);
+                }
+                continue;
+            };
+
+            npc.engage(
+                &online,
+                now,
+                (target_id, None, target_xyz),
+                (next_action_id, impact_deadlines),
+                fallback_usage,
+            );
+        }
+
+        // 3. Scripted zone events started by AI works, health thresholds and flags.
+        let groups: Vec<(WorldSpace, u32)> = npcs
+            .values_mut()
+            .filter_map(|npc| {
+                let group = npc.combat_ai.pending_event.take()?;
+                Some((npc.space, group))
+            })
+            .collect();
+        self.apply_npc_hits(&online, now);
+        for (space, group) in groups {
+            self.queue_group(space, group);
+        }
+        self.run_events(&mut online, now);
+    }
+}

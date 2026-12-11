@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Static scene presentation and per-viewer phase decisions.
+use super::SpawnedNpc;
+use std::collections::HashMap;
+use tera_database::SavedQuest;
+use tera_datacenter::NpcTemplate;
+
+pub(super) struct Presentation {
+    pub(super) ranges: (f32, f32),
+    pub(super) fixed_pose: bool,
+}
+impl Presentation {
+    pub(super) fn new(template: &NpcTemplate) -> Self {
+        Self {
+            ranges: aoi_ranges_sq(template),
+            fixed_pose: tera_assets::fixed_pose(
+                template.key.hunting_zone_id,
+                template.key.template_id,
+                template.shape_id,
+            ),
+        }
+    }
+}
+impl SpawnedNpc {
+    pub(super) fn visible_in_phase(&self, known: &HashMap<i32, &SavedQuest>) -> bool {
+        self.encounter.is_some()
+            || self.event_territory.is_some()
+            || is_npc_visible(&self.template, known)
+    }
+}
+/// Area-of-interest cell edge. The historical server shares objects across the 3×3 block of
+/// cells around a player, or 5×5 for `isWideBroadcaster` templates, so one cell is the distance
+/// at which an NPC is always visible.
+const AOI_CELL: f32 = 2_048.0;
+/// Extra distance before a visible NPC is removed again, so walking along a boundary does not
+/// spawn and despawn the same NPC repeatedly.
+const AOI_DESPAWN_MARGIN: f32 = 512.0;
+/// Squared spawn and despawn distances for a template.
+fn aoi_ranges_sq(template: &NpcTemplate) -> (f32, f32) {
+    let cells = if template.wide_broadcaster { 2.0 } else { 1.0 };
+    let spawn = AOI_CELL * cells;
+    let despawn = spawn + AOI_DESPAWN_MARGIN;
+    (spawn * spawn, despawn * despawn)
+}
+
+fn is_npc_visible(template: &NpcTemplate, known: &HashMap<i32, &SavedQuest>) -> bool {
+    if template.appear_quest_id > 0 {
+        let Some(appear) = known.get(&template.appear_quest_id) else {
+            return false;
+        };
+        let appeared = if template.appear_quest_task_id > 0 {
+            appear.completed
+                || appear.step == 0
+                || appear.step > template.appear_quest_task_id
+                || (!template.appear_after_task && appear.step == template.appear_quest_task_id)
+        } else {
+            appear.completed
+        };
+        if !appeared {
+            return false;
+        }
+    }
+    if template.hide_quest_id > 0
+        && let Some(hide) = known.get(&template.hide_quest_id)
+    {
+        let hidden = if template.hide_quest_task_id > 0 {
+            hide.completed
+                || hide.step == 0
+                || hide.step > template.hide_quest_task_id
+                || (template.hide_at_task_start && hide.step == template.hide_quest_task_id)
+        } else {
+            hide.completed
+        };
+        if hidden {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tera_datacenter::{QuestNpc, RuntimeCatalog};
+
+    #[test]
+    fn bertell_remains_visible_until_the_first_rescue_objective_is_done() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join("npcs.tsv"),
+            "header\n599\t161\t720480\t1\t100\t1\t1\tBertell\n",
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let npc = catalog
+            .combat
+            .npc(QuestNpc {
+                hunting_zone_id: 599,
+                template_id: 161,
+            })
+            .unwrap();
+        let quest = |id, step| SavedQuest {
+            id,
+            step,
+            progress: 0,
+            target_count: 1,
+            completed: false,
+            terminal_task: None,
+        };
+        let prior = quest(59909, 4);
+        let accepted = quest(59912, 1);
+        let departed = quest(59912, 2);
+        let mut journal = HashMap::from([(prior.id, &prior)]);
+        assert!(is_npc_visible(npc, &journal));
+        journal.insert(accepted.id, &accepted);
+        assert!(is_npc_visible(npc, &journal));
+        journal.insert(departed.id, &departed);
+        assert!(!is_npc_visible(npc, &journal));
+    }
+}

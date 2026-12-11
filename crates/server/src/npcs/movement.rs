@@ -141,6 +141,9 @@ impl SpawnedNpc {
     /// when the AI defines one, otherwise the authored patrol route.
     pub(super) fn idle(&mut self, online: &Online, now: Instant) {
         self.maybe_balloon(online, now);
+        if self.presentation.fixed_pose {
+            return;
+        }
         if self.template.behavior.random_move.is_some() {
             self.wander(online, now);
         } else {

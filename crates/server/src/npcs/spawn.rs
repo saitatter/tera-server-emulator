@@ -10,25 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 use tera_database::SavedQuest;
-use tera_datacenter::{NpcSpawn, NpcTemplate, RuntimeCatalog, WorkNpcSpawn};
+use tera_datacenter::{NpcSpawn, RuntimeCatalog, WorkNpcSpawn};
 use tera_protocol::packets::S_SPAWN_NPC;
 
-/// Area-of-interest cell edge. The historical server shares objects across the 3×3 block of
-/// cells around a player, or 5×5 for `isWideBroadcaster` templates, so one cell is the distance
-/// at which an NPC is always visible.
-const AOI_CELL: f32 = 2_048.0;
-/// Extra distance before a visible NPC is removed again, so walking along a boundary does not
-/// spawn and despawn the same NPC repeatedly.
-const AOI_DESPAWN_MARGIN: f32 = 512.0;
 const NPC_SPAWN_GRACE: Duration = Duration::from_millis(1_500);
-
-/// Squared spawn and despawn distances for a template.
-fn aoi_ranges_sq(template: &NpcTemplate) -> (f32, f32) {
-    let cells = if template.wide_broadcaster { 2.0 } else { 1.0 };
-    let spawn = AOI_CELL * cells;
-    let despawn = spawn + AOI_DESPAWN_MARGIN;
-    (spawn * spawn, despawn * despawn)
-}
 
 impl SpawnedNpc {
     pub fn spawn_packet(&self) -> S_SPAWN_NPC {
@@ -90,6 +75,7 @@ impl NpcRegistry {
             SpawnedNpc {
                 game_id: id,
                 space,
+                presentation: super::presentation::Presentation::new(&template),
                 template,
                 attack_skills,
                 spawn_xyz: spawn.xyz,
@@ -215,22 +201,22 @@ impl NpcRegistry {
                     Some(result.next_encounter_spawn.map_or(at, |old| old.min(at)));
                 continue;
             }
-            // Encounter and event spawns exist because the scene asked for them.
-            let visible_by_phase = npc.encounter.is_some()
-                || npc.event_territory.is_some()
-                || is_npc_visible(&npc.template, known);
-            if !visible_by_phase {
+            if !npc.visible_in_phase(known) {
                 if already_visible.remove(&npc.game_id) {
-                    npc.alert_target = None;
-                    npc.aggro_target = None;
-                    npc.active_attack = None;
-                    npc.combat_ai.reset();
+                    // Quest phases are per viewer. A player leaving a phase must not
+                    // interrupt an attack against someone still watching the shared NPC.
+                    if matches!(space, WorldSpace::Solo(..)) {
+                        npc.alert_target = None;
+                        npc.aggro_target = None;
+                        npc.active_attack = None;
+                        npc.combat_ai.reset();
+                    }
                     result.despawned.push((npc.game_id, npc.xyz));
                 }
                 continue;
             }
             let d2 = dist_sq_2d(npc.xyz, origin);
-            let (spawn_sq, despawn_sq) = aoi_ranges_sq(&npc.template);
+            let (spawn_sq, despawn_sq) = npc.presentation.ranges;
             if d2 > despawn_sq {
                 if already_visible.remove(&npc.game_id) {
                     result.despawned.push((npc.game_id, npc.xyz));
@@ -316,82 +302,5 @@ impl NpcRegistry {
                 ));
             }
         }
-    }
-}
-
-fn is_npc_visible(template: &NpcTemplate, known: &HashMap<i32, &SavedQuest>) -> bool {
-    if template.appear_quest_id > 0 {
-        let Some(appear) = known.get(&template.appear_quest_id) else {
-            return false;
-        };
-        let appeared = if template.appear_quest_task_id > 0 {
-            appear.completed
-                || appear.step == 0
-                || appear.step > template.appear_quest_task_id
-                || (!template.appear_after_task && appear.step == template.appear_quest_task_id)
-        } else {
-            appear.completed
-        };
-        if !appeared {
-            return false;
-        }
-    }
-    if template.hide_quest_id > 0
-        && let Some(hide) = known.get(&template.hide_quest_id)
-    {
-        let hidden = if template.hide_quest_task_id > 0 {
-            hide.completed
-                || hide.step == 0
-                || hide.step > template.hide_quest_task_id
-                || (template.hide_at_task_start && hide.step == template.hide_quest_task_id)
-        } else {
-            hide.completed
-        };
-        if hidden {
-            return false;
-        }
-    }
-    true
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tera_datacenter::QuestNpc;
-
-    #[test]
-    fn bertell_remains_visible_until_the_first_rescue_objective_is_done() {
-        let temp = tempfile::tempdir().unwrap();
-        std::fs::write(
-            temp.path().join("npcs.tsv"),
-            "header\n599\t161\t720480\t1\t100\t1\t1\tBertell\n",
-        )
-        .unwrap();
-        let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-        catalog.load_embedded_world_content().unwrap();
-        let npc = catalog
-            .combat
-            .npc(QuestNpc {
-                hunting_zone_id: 599,
-                template_id: 161,
-            })
-            .unwrap();
-        let quest = |id, step| SavedQuest {
-            id,
-            step,
-            progress: 0,
-            target_count: 1,
-            completed: false,
-            terminal_task: None,
-        };
-        let prior = quest(59909, 4);
-        let accepted = quest(59912, 1);
-        let departed = quest(59912, 2);
-        let mut journal = HashMap::from([(prior.id, &prior)]);
-        assert!(is_npc_visible(npc, &journal));
-        journal.insert(accepted.id, &accepted);
-        assert!(is_npc_visible(npc, &journal));
-        journal.insert(departed.id, &departed);
-        assert!(!is_npc_visible(npc, &journal));
     }
 }

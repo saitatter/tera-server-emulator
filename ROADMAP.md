@@ -61,6 +61,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Combat and NPC behavior
 
+- [ ] Check the injured Deplen model on repeated approaches after disabling idle socials. Verify the shared phase rules with Bertell and the Zo-Zo departure.
+
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
 - [ ] Authored limits for held charge and press skills, which still end after 8 s. Confirm the block arc (front half is an assumption) and the follow-up window.

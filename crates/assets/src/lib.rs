@@ -673,6 +673,18 @@ pub fn mana_profile(class: i32) -> Option<ManaProfile> {
         .copied()
 }
 
+/// Scene actors whose base model supplies the pose, without ambient actions.
+pub fn fixed_pose(zone: u16, template: u32, shape: u32) -> bool {
+    static RULES: OnceLock<Vec<(u16, u32, u32)>> = OnceLock::new();
+    RULES
+        .get_or_init(|| {
+            rows(table!("quest/fixed_poses.tsv"))
+                .map(|r| (r.get(0), r.get(1), r.get(2)))
+                .collect()
+        })
+        .contains(&(zone, template, shape))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

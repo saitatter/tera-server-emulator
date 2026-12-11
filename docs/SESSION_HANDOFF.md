@@ -113,7 +113,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 
 - Desktop report: Glennock's menu showed only Cancel. The GF `S_DIALOG` handler opens the NPC menu window (the only one listing quest entries) for dialog type 1 alone; type 0 opened the conversation window, which ignores quest buttons. The menu now uses type 1 (confirmed on the desktop).
 - Quest offers (type 2) carry one `Accept` bar with the interaction key (button type 5), without Goodbye or the quest title, as in GF footage; closing the window declines.
-- After a turn-in the conversation stays open on the NPC's next quest offer when there is one, instead of closing (GF footage: 59902 follows 59901 without a new contact). The quest dialog test now covers it with a follow-up offer.
+- After a turn-in the NPC menu reopens in the same conversation when the NPC still has quests or services (no new contact needed, as in GF footage where 59902 follows 59901); the player picks the next quest from the list instead of landing in its offer. The quest dialog test covers the reopened menu and picking the follow-up.
 - Starter items follow the historical creation data: 20 minor HP (6550) and 20 minor MP (6560) potions; Reapers get 6551/6561 ×20, 362 ×10, 391 ×3 and 200999 ×5. Before: 10 × 6550 and 10 × 6552. Existing characters keep their bags; only new characters get the new set.
 - Adventure coins: maximum 1,400 (GF footage at level 1) instead of 1,000. The historical servers have no adventure coin system (their "fatigability" is the production points, `FatigueConfig` max 4,000), so the regeneration rate is unknown; nothing spends coins yet, so they stay full.
 

@@ -475,23 +475,7 @@ pub async fn dispatch(
             entry.Index = entry.Id;
             buttons.push(entry);
         }
-        if let ActorSource::Storefront(index) = source
-            && choices.len() < 5
-        {
-            choices.push(Choice::Shop(index));
-            buttons.push(button("Open Shop", choices.len() as u32, 1));
-        }
-        for service in source_services(&catalog, source) {
-            let (choice, label) = match service {
-                QuestActorService::Banker => (Choice::Banker, "Open Bank"),
-                QuestActorService::SkillTrainer => (Choice::SkillTrainer, "Tactics & Skills"),
-            };
-            if choices.len() >= 5 {
-                break;
-            }
-            choices.push(choice);
-            buttons.push(button(label, choices.len() as u32, 1));
-        }
+        push_source_entries(&catalog, source, &mut choices, &mut buttons);
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
                 .quest(*id)
@@ -617,19 +601,44 @@ pub async fn dispatch(
                         )
                         .await?,
                     );
-                    // The conversation stays open on the NPC's next quest offer, if any.
+                    // Reopen the NPC menu when the NPC still has quests or services, so the
+                    // player chooses the next quest from the list instead of jumping straight
+                    // into its offer dialog.
                     let snapshot = snapshot(db.clone(), visit.character().Id).await?;
-                    let next = build_choices(&catalog, dialog.npc, &snapshot.rows)
-                        .0
-                        .into_iter()
-                        .find_map(|choice| match choice {
-                            Choice::ViewOffer(id) => Some(id),
-                            _ => None,
+                    let (mut choices, mut buttons) =
+                        build_choices(&catalog, dialog.npc, &snapshot.rows);
+                    push_source_entries(&catalog, dialog.source, &mut choices, &mut buttons);
+                    if !buttons.is_empty() {
+                        visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
+                        let dialog_id = visit.dialogs.next_id;
+                        for (choice, entry) in choices.iter().zip(buttons.iter_mut()) {
+                            if let Some(quest) = choice.quest() {
+                                entry.Id = quest as u32;
+                            }
+                        }
+                        let npc = dialog.npc;
+                        let actor = dialog.actor;
+                        let source = dialog.source;
+                        visit.dialogs.active = Some(Dialog {
+                            actor,
+                            npc,
+                            source,
+                            choices,
+                            id: dialog_id,
                         });
-                    if let Some(next) = next
-                        && let Some(packet) = open_offer(&catalog, visit, dialog, next)?
-                    {
-                        frames.push(packet);
+                        frames.push(
+                            S_DIALOG {
+                                Buttons: buttons,
+                                GameId: actor,
+                                Type: MENU_DIALOG,
+                                Key1: npc.template_id,
+                                Key2: u32::from(npc.hunting_zone_id),
+                                TextId: source_dialog_text_id(&catalog, source),
+                                Id: dialog_id,
+                                ..Default::default()
+                            }
+                            .encode()?,
+                        );
                         return Ok(frames);
                     }
                 }
@@ -969,6 +978,33 @@ fn source_dialog_text_id(catalog: &RuntimeCatalog, source: ActorSource) -> u32 {
             .quest_actor(index)
             .map_or(0, |actor| actor.dialogue_text_id()),
         ActorSource::WorldNpc { .. } => 1,
+    }
+}
+
+/// Appends the source's shop and service entries after its quest entries, within the menu's
+/// five-button limit.
+fn push_source_entries(
+    catalog: &RuntimeCatalog,
+    source: ActorSource,
+    choices: &mut Vec<Choice>,
+    buttons: &mut Vec<DialogButtonEntry>,
+) {
+    if let ActorSource::Storefront(index) = source
+        && choices.len() < 5
+    {
+        choices.push(Choice::Shop(index));
+        buttons.push(button("Open Shop", choices.len() as u32, OPTION_BUTTON));
+    }
+    for service in source_services(catalog, source) {
+        let (choice, label) = match service {
+            QuestActorService::Banker => (Choice::Banker, "Open Bank"),
+            QuestActorService::SkillTrainer => (Choice::SkillTrainer, "Tactics & Skills"),
+        };
+        if choices.len() >= 5 {
+            break;
+        }
+        choices.push(choice);
+        buttons.push(button(label, choices.len() as u32, OPTION_BUTTON));
     }
 }
 

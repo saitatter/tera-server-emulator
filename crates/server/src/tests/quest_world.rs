@@ -524,10 +524,32 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             .Message
             .contains("Completed Quest #2001")
     );
-    // The conversation stays open on the giver's next offer instead of closing.
+    // The giver's menu reopens with the next quest and its services, so the player picks the
+    // follow-up from the list instead of being dropped into its offer.
     let follow_up = client.receive_next::<S_DIALOG>().await;
     assert_eq!(
         (follow_up.Type, follow_up.Key1, follow_up.TextId),
+        (1, 93, 9300)
+    );
+    assert_eq!(
+        follow_up
+            .Buttons
+            .iter()
+            .map(|button| (button.Text.as_str(), button.Id))
+            .collect::<Vec<_>>(),
+        [("Follow Up", 2003), ("Open Bank", 2), ("Tactics & Skills", 3)]
+    );
+    assert!(follow_up.QuestRewards.is_empty());
+    client
+        .send(C_DIALOG {
+            Id: follow_up.Id,
+            Index: follow_up.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
+    let next_offer = client.receive::<S_DIALOG>().await;
+    assert_eq!(
+        (next_offer.Type, next_offer.Key1, next_offer.TextId),
         (2, 2003, 200301)
     );
 

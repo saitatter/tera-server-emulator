@@ -611,7 +611,7 @@ pub(super) async fn play_skill(
                 frames.push(
                     S_CREST_MESSAGE {
                         Type: CREST_MESSAGE_COOLDOWN_RESET,
-                        SkillId: cd_skill_id as u32,
+                        SkillId: cd_skill_id,
                         ..Default::default()
                     }
                     .encode()?,

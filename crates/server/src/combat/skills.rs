@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// `S_CREST_MESSAGE` type for a skill whose cooldown a passive or glyph reset.
+const CREST_MESSAGE_COOLDOWN_RESET: u32 = 6;
+
 pub(super) async fn handle_release_press_skill(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -601,6 +604,15 @@ pub(super) async fn play_skill(
                         Milliseconds: 0,
                         UsedStacks: 0,
                         NextStackMilliseconds: 0,
+                    }
+                    .encode()?,
+                );
+                // The native "cooldown reset" banner and sound (`S_CREST_MESSAGE` type 6).
+                frames.push(
+                    S_CREST_MESSAGE {
+                        Type: CREST_MESSAGE_COOLDOWN_RESET,
+                        SkillId: cd_skill_id as u32,
+                        ..Default::default()
                     }
                     .encode()?,
                 );

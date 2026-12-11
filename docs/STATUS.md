@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Native system messages and cooldown reset banner (2026-12-11)
+
+- Server notices with a GF equivalent use `S_SYSTEM_MESSAGE` with the client's own `SMT_*` IDs, so the client localizes, styles and voices them. Passive cooldown resets also send `S_CREST_MESSAGE` type 6. Encrypted loopback covers both; the GF desktop rendering is unverified.
+
 ## Monster loot, motes and periodic abnormalities (2026-12-11)
 
 - Monsters drop from the historical `ECompensation` bags: each bag rolls its own chance, then one item by weight with an amount in range. `assets/world` stores 1,620 distinct item lists shared by 2,586 NPCs (about 295 KB instead of 1.15 MB). Regenerating from the TW `100.02` datasheets reproduces every world table byte for byte. NPCs without a bag drop nothing; the formula gold and potion roll are gone.

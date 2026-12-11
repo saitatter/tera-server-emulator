@@ -959,3 +959,57 @@ async fn manual_skills_require_learning_and_deduct_cost() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn passive_cooldown_resets_show_the_native_crest_banner() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    for (name, data) in [
+        (
+            "class_skills.json",
+            r#"{"0":[{"SkillId":10002,"IsActive":false,"RequiredLevel":1,"Race":-1,"Gender":-1}]}"#,
+        ),
+        (
+            "player_skills.json",
+            r#"[
+            {"TemplateId":10101,"SkillId":10100,"Categories":[1013],"CooldownMs":1000,"IsNonDamaging":true,"StageDurationsMs":[100]},
+            {"TemplateId":10101,"SkillId":10200,"Categories":[2000],"CooldownMs":5000,"IsNonDamaging":true,"StageDurationsMs":[100]}]"#,
+        ),
+        // Casting a category 1013 skill resets the cooldown of category 2000 skills.
+        (
+            "passivities.json",
+            r#"[{"Id":10002,"Type":76,"Method":2,"Value":2000,"Condition":0,"SkillCategory":1013}]"#,
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), data).unwrap();
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let cast = |skill: u64| C_START_SKILL {
+        SkillId: (1 << 28) | skill,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    client.send(cast(10200)).await;
+    let started = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(started.Milliseconds, 5000);
+    client.receive_next::<S_ACTION_END>().await;
+
+    client.send(cast(10100)).await;
+    assert_eq!(
+        client
+            .receive_next::<S_START_COOLTIME_SKILL>()
+            .await
+            .Milliseconds,
+        1000
+    );
+    let reset = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!((reset.SkillId, reset.Milliseconds), (started.SkillId, 0));
+    let banner = client.receive::<S_CREST_MESSAGE>().await;
+    assert_eq!((banner.Type, banner.SkillId), (6, 10200));
+    drop(client);
+    server.await.unwrap();
+}

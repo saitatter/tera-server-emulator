@@ -20,7 +20,7 @@ use crate::{
     npcs::{GOLD_ITEM_ID, NpcStatus, WorldNpcs, npc_key_exp, npc_quest_key},
     persistence::{Database, with_database},
     quests::journal,
-    social::system_chat,
+    social::system_message,
     vitals::Vitals,
     world::Visit,
 };

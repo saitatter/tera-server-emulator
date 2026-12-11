@@ -17,7 +17,7 @@ use tera_protocol::{
 use crate::{
     online::{Online, Player, Players, find_player},
     persistence::{Database, with_database},
-    social::{system_chat, system_chat_frame},
+    social::{system_chat, system_chat_frame, system_message},
 };
 
 const INVITE_TYPE: i32 = 4;
@@ -453,7 +453,7 @@ pub async fn dispatch(
             return Ok(Vec::new());
         };
         let Some(recipient) = find_player(players, request.Name.trim()) else {
-            return system_chat("That player is offline.");
+            return system_message("SMT_GENERAL_NOT_IN_THE_WORLD", &[]);
         };
         let sender_name = sender.name.clone();
         let recipient_id = recipient.id;
@@ -463,7 +463,7 @@ pub async fn dispatch(
         })
         .await?
         {
-            return system_chat("That player is not accepting invitations from you.");
+            return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
         }
         return parties.lock().invite(sender, recipient);
     }

@@ -205,12 +205,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         GameId: drop_pkt.GameId,
     };
     client.send(loot.clone()).await;
-    assert!(
-        client
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("inventory is full")
+    assert_eq!(
+        client.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        format!("@{}", tera_protocol::sysmsg::id("SMT_INVEN_FULL").unwrap())
     );
     // Free the bag again; the same drop can now be picked up.
     store

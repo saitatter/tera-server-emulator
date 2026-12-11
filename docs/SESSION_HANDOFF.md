@@ -2,6 +2,11 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Native system messages (2026-12-11)
+
+- `tera_protocol::sysmsg::format("SMT_…", &[(param, value)])` and `social::system_message` build `S_SYSTEM_MESSAGE`. Prefer them over `system_chat` whenever `StrSheet_SystemMessage` has a matching `SMT_*` text. The ID table came from the unpacked GF client (local notes record how); regenerate it only from that client.
+- Passive cooldown resets send `S_CREST_MESSAGE` type 6 after the zero-length `S_START_COOLTIME_SKILL`. Next: desktop check that the banner and the native messages render.
+
 ## Gameplay coverage bars (2026-12-11)
 
 - `tera-codegen progress` adds a **Gameplay systems** table to the README and combat registry: abnormality effects, passivity effects and quest tasks, each weighted by how often the TW `100.02` datasheets author it (`assets/game/progress/*.tsv`, written by `tera-codegen datasheets`). Supported quest task kinds are listed in `SUPPORTED_QUEST_TASKS` in the codegen; update it with the catalog's task mapping.

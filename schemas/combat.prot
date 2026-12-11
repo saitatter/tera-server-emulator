@@ -34,6 +34,12 @@ packet S_SKILL_LEARN_LIST {
 }
 
 # GF 115.02 uses the skill cooldown layout introduced in patch 114.
+packet S_CREST_MESSAGE {
+    uint32 Unk1 = 0;
+    uint32 Type;
+    uint32 SkillId;
+}
+
 packet S_START_COOLTIME_SKILL {
     uint64 SkillId;
     int32 Milliseconds;

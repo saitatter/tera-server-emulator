@@ -1,5 +1,11 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Native system messages and the cooldown reset banner (2026-12-11)
+
+- `S_SYSTEM_MESSAGE` carries one string: `@<id>` followed by `<name><value>` parameter pairs. The GF client maps the ID through its `SMT_*` enum; `assets/protocol/sysmsg.115.02.tsv` records that order (4,903 names) as recovered from the running GF `115.02` client. `SMT_LOOTED_ITEM` is `379`, the ID the loot popup already uses in the GF desktop. The DataCenter `StrSheet_SystemMessage` sheet is sorted by name and supplies only text, style and sound.
+- Inventory full, gold pickup, offline targets, blocked whispers and invitations, and party chat outside a party now use the native messages (`SMT_INVEN_FULL`, `SMT_LOOTED_MONEY`, `SMT_GENERAL_NOT_IN_THE_WORLD`, `SMT_FRIEND_BLOCKED_USER`, `SMT_CHAT_CANT_INPUT_PARTY`) instead of English system chat.
+- A passive cooldown reset sends `S_START_COOLTIME_SKILL` with zero duration followed by `S_CREST_MESSAGE` (unknown 0, type 6, base skill ID). Type 6 follows community captures of live servers; the GF client handler was not traced. [Crest message definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_CREST_MESSAGE.2.def) · [System message definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_SYSTEM_MESSAGE.1.def)
+
 ## Monster loot and periodic abnormalities (2026-12-11)
 
 - A kill spawns one `S_SPAWN_DROPITEM` per bag that rolls, using the historical `ECompensation` bag chance, item weight and amount range. An `IMMEDIATE` drop answers `C_TRY_LOOT_DROPITEM` with `S_LOOT_DROPITEM` and `S_DESPAWN_DROPITEM`, then `S_ABNORMALITY_BEGIN` for its linked skill's abnormality; it sends no loot popup and no inventory update.

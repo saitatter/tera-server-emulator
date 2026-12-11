@@ -75,11 +75,11 @@ pub(super) async fn handle_loot(
             .map_err(io::Error::other)
     })
     .await;
-    let balance = match granted {
-        Ok(Some(balance)) => balance,
+    match granted {
+        Ok(Some(_)) => {}
         Ok(None) => {
             npcs.lock().restore_drop(drop);
-            return system_chat("Your inventory is full.");
+            return system_message("SMT_INVEN_FULL", &[]);
         }
         Err(error) => {
             npcs.lock().restore_drop(drop);
@@ -101,10 +101,10 @@ pub(super) async fn handle_loot(
     visit.broadcast_space_except(&despawn_pkt);
     let mut frames = vec![loot_pkt, despawn_pkt];
     if item_id == GOLD_ITEM_ID {
-        frames.extend(system_chat(&format!(
-            "Looted {} gold (Total: {balance}).",
-            drop.amount
-        ))?);
+        frames.extend(system_message(
+            "SMT_LOOTED_MONEY",
+            &[("Money", &drop.amount.to_string())],
+        )?);
     } else {
         frames.push(loot_item_popup(
             &visit.character().Name,

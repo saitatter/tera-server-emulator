@@ -352,12 +352,12 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
         .BlockList
         .remove(0);
     alice.send(whisper).await;
-    assert!(
-        alice
-            .receive::<S_CHAT>()
-            .await
-            .Message
-            .contains("not accepting")
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        format!(
+            "@{}",
+            tera_protocol::sysmsg::id("SMT_FRIEND_BLOCKED_USER").unwrap()
+        )
     );
     boris
         .send(C_REMOVE_BLOCKED_USER {

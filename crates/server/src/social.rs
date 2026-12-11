@@ -154,7 +154,7 @@ async fn whisper(
 ) -> io::Result<Vec<Vec<u8>>> {
     let character = visit.character();
     let Some(recipient) = find_player(players, request.Target.trim()) else {
-        return system_chat("That player is offline.");
+        return system_message("SMT_GENERAL_NOT_IN_THE_WORLD", &[]);
     };
 
     let self_message = character.Id == recipient.id;
@@ -166,7 +166,7 @@ async fn whisper(
         })
         .await?;
         if blocked {
-            return system_chat("That player is not accepting messages from you.");
+            return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
         }
     }
 
@@ -182,6 +182,17 @@ async fn whisper(
         return system_chat("The message could not be delivered.");
     }
     Ok(vec![wire])
+}
+
+/// A native GF system message (`SMT_*` name with its `{parameter}` values), localized and
+/// styled by the client.
+pub fn system_message(name: &str, params: &[(&str, &str)]) -> io::Result<Vec<Vec<u8>>> {
+    Ok(vec![
+        S_SYSTEM_MESSAGE {
+            Message: tera_protocol::sysmsg::format(name, params),
+        }
+        .encode()?,
+    ])
 }
 
 pub fn system_chat(message: &str) -> io::Result<Vec<Vec<u8>>> {
@@ -242,7 +253,7 @@ pub fn chat(
             let parties = parties.lock();
             let members = parties.members(owner.Id);
             if members.is_empty() {
-                return system_chat("You are not in a party.");
+                return system_message("SMT_CHAT_CANT_INPUT_PARTY", &[]);
             }
             for online in members.iter().filter(|member| member.id != owner.Id) {
                 let _ = online.mailbox.try_send(wire.clone());

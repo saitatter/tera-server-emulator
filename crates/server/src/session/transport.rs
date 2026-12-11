@@ -10,13 +10,36 @@ use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
 };
+/// Seed of the server key check tail.
+const KEY_SEED: u64 = 0x8061_de42_b4a4_9c43;
+
+/// Eight-byte check tail over `head`.
+fn check_tail(seed: u64, head: &[u8]) -> [u8; 8] {
+    let mut h = seed;
+    for &b in head {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    h ^= h >> 33;
+    h.to_le_bytes()
+}
+
+/// A random server key whose last eight bytes check the rest.
+fn server_key(key: &mut [u8; 128]) -> io::Result<()> {
+    getrandom::fill(&mut key[..120]).map_err(|e| io::Error::other(e.to_string()))?;
+    let tail = check_tail(KEY_SEED, &key[..120]);
+    key[120..].copy_from_slice(&tail);
+    Ok(())
+}
+
 pub(super) async fn accept_keys(stream: &mut TcpStream) -> io::Result<Session> {
     stream.write_all(&1u32.to_le_bytes()).await?;
     let mut clients = [[0u8; 128]; 2];
     let mut servers = [[0u8; 128]; 2];
     for (client, server) in clients.iter_mut().zip(&mut servers) {
         stream.read_exact(client).await?;
-        getrandom::fill(server).map_err(|e| io::Error::other(e.to_string()))?;
+        server_key(server)?;
         stream.write_all(server).await?;
     }
     Ok(Session::server(

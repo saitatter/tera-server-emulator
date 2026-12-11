@@ -2,6 +2,10 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Server banner (2026-12-11)
+
+- The first world entry of a connection sends a `System` chat line naming the project and its GitHub link, right after `S_USER_BLOCK_LIST` (`session.greeted`); the test login helper expects that `S_CHAT`.
+
 ## Blocking (2026-12-11)
 
 - `PlayerSkill::defence` (`SkillDefence { all_direction, stamina_drain }`) comes from GF `Property@defence`, `Defence@allDirection` and the repeating `Targeting` `Cost@st`: 217 rows (Lancer, Berserker, Warrior blocks and the Brawler redirects), 66 with a drain. `play_skill` sets `online::Player::block.stance`; every skill end clears it. `resolve_attack_hit` blocks covered NPC hits (front half, an emulator assumption), records `block.succeeded_at` and broadcasts `S_DEFEND_SUCCESS`.

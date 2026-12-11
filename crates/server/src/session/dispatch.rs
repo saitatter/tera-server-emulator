@@ -69,6 +69,8 @@ pub(super) struct Session {
     pub(super) account: Option<String>,
     pub(super) visit: Option<world::Visit>,
     pub(super) last_character_id: Option<i32>,
+    /// The server banner was shown on the first world entry.
+    pub(super) greeted: bool,
     pub(super) out: Outbound,
     npcs: npcs::WorldNpcs,
 }
@@ -134,6 +136,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         account: None,
         visit: None,
         last_character_id: None,
+        greeted: false,
         npcs: ctx.npcs.clone(),
         out: Outbound {
             writer,

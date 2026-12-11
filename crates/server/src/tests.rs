@@ -115,6 +115,8 @@ impl TestClient {
         client.achievements = client.receive().await;
         client.expect(opcode::S_VISITED_SECTION_LIST).await;
         client.expect(opcode::S_USER_BLOCK_LIST).await;
+        // The first world entry of a connection announces the server in the system chat.
+        client.expect(opcode::S_CHAT).await;
         client
     }
 

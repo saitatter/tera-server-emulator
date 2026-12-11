@@ -178,6 +178,12 @@ async fn world_visit(
         replies.push(
             social::initial_block_list(db.clone(), ctx.players.clone(), v.character().Id).await?,
         );
+        if !session.greeted {
+            session.greeted = true;
+            replies.push(social::system_chat_frame(
+                "TERA Server Emulator by saitatter - github.com/saitatter/tera-server-emulator",
+            )?);
+        }
         v.gathering =
             gathering::Gathering::load(db.clone(), catalog, v.character().Id, v.location().0)
                 .await?;

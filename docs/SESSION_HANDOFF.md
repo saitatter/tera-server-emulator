@@ -2,6 +2,10 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Gameplay coverage bars (2026-12-11)
+
+- `tera-codegen progress` adds a **Gameplay systems** table to the README and combat registry: abnormality effects, passivity effects and quest tasks, each weighted by how often the TW `100.02` datasheets author it (`assets/game/progress/*.tsv`, written by `tera-codegen datasheets`). Supported quest task kinds are listed in `SUPPORTED_QUEST_TASKS` in the codegen; update it with the catalog's task mapping.
+
 ## Monster loot and periodic abnormalities (2026-12-11)
 
 - Loot comes from `assets/world/npcLoot*` and the shared `lootBags*` lists (`import-world-content` deduplicates identical item lists). The local TW `100.02` datasheets regenerate the tables exactly.
@@ -112,88 +116,3 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - `59901` "To Help by Gathering": task 3 is a historical flag-item delivery (`찔러준아이템전달Task`): Tiaran's Bark Sample is a virtual item with journal icon 59901 and GF text `59901005`/`59901006`, never an inventory item. The historical server picks an NPC's quest marker from the current task: turn-in when the task pays a reward group, active otherwise (repeatable quests add one to the available and active values). Task 3 pays reward group 1, so Glennock gets the mission turn-in marker 2 (the user's red icon) as soon as the sample is gathered; the server sent active 11 before. Markers now follow that rule; the repeatable +1 variant is not implemented.
 - Tests: a projectile hits the NPC on its aim line instead of a closer one beside it, after its flight time; a Backstep with a zero destination starts where the client stands and ends 200 units behind it; quest dialog tests pick the conversation from the menu. All workspace tests and Clippy passed.
 - Desktop checks: restart the server, then Fireball into a group, Backstep, Glennock's menu at 59901 tasks 1 and 3, and his marker after gathering the sample.
-
-## Achievements: window, progress and rewards (2026-12-05)
-
-- Desktop report: the achievement window was empty. The GF client never sent `C_REQUEST_ACHIEVEMENT_LIST`; the historical server pushes `S_LOAD_ACHIEVEMENT_LIST` from its on-spawn update. World entry now sends it after the crest list (the test login expects it).
-- The catalog keeps every `AchievementList` condition (`Count` event or state check, `Template`, `Value`), `Active`, `Points`, `Money` and the `ItemReward` items the old extractor missed (772 achievements). Local catalog regenerated (previous: `data/game_data.before-achievements`); validation unchanged.
-- `achievements.rs`: per-character event counters keyed by template and `value1` (`character_achievement_events`): deaths 1001 (at revive), quests 1002, money earned 1003 (gold loot, quest money, merchant sales), parties made/joined 1005/1006 (first party roster in the inbox), monster/boss kills 1009/1010, looted items 1018, successful enchants 1025, abnormality received 1074 (per abnormality), item used 1075 (per item). State checks: joined a party 1077, level 4002, money held 4003, quest 4012/4037, friends 4020, best enchant level 4021, other achievements 4023, item bought 4030, abnormality suffered 4032. Conditions keep `Param` (`value1`) and `Value` (`max`, else `value1`). Hooks queue events on the visit; the session counts them after each request, work event, inbox message and combat tick. Accomplishing stores the time, pays items and money, re-sends the list with laurel points and posts a chat notice.
-- Packets from the historical server writers (TW opcodes 0x884c, 0xb528, 0x6f88, 0x5a0f): `S_UPDATE_ACHIEVEMENT_PROGRESS` = array of `{array requirements {int32 condition id, int32 type 1 count/2 check, int64 count or 1}, int32 id}`, sent for open achievements whose counters an event moved, and at world entry for started counters and partly met multi-condition achievements; `S_ACCOMPLISH_ACHIEVEMENT` = array of `{int32 id, uint64 time, bool new}`, int32 season (-1), int32 grade, sent with the list after accomplishing (the chat notice is gone); `C_APPLY_TITLE {int32}` and `S_APPLY_TITLE {uint64 game id, int32 title, int64 title count}`. Titles are keyed by their achievement (`TitleReward@title` is `@Achievement:<id>501`, 860 achievements); the applied title is stored (`character_titles`) and sent in the list. `progression/achievement_any_condition.tsv` restores the 24 TW `conditionCheckMethod="OR"` achievements. GF 115.02 layouts are unverified on the desktop.
-- Open: ability rewards, titles on `S_SPAWN_USER` for peers, and the templates whose systems or parameters are missing (exploration sections, crafting levels, dungeon clears and bosses, PvP, battlegrounds, fishing, Pegasus, events); the TW datasheets still carry many of the parameters GF strips.
-
-## Test layout and C# doc cleanup (2026-12-05)
-
-- Server tests: `tests/combat.rs` (1,857 lines) became `skills`, `npc_ai`, `world_content`, `services` and a smaller `combat`; quest tests moved from `world_interactions` to `quest_world`. The shared helpers `rules`, `ping` and `move_to` live in `tests.rs`, and `TestClient::receive_next` (skip frames until a packet type arrives, 3 s deadline) replaces the two free-function copies.
-- `STATUS.md` lost its C#-era verification logs (in git history); `ARCHITECTURE.md` and `STATUS.md` mention C# only as the retired implementation.
-
-## Module splits: combat, dialog, Visit and RuntimeCatalog (2026-12-05)
-
-- `combat.rs` (2,011 lines) is now `combat/`: `mod.rs` (state, tick, request dispatch), `skills.rs` (presses, connections, lock-on, cancel, the cast), `hits.rs` (hit resolution, boss gauge), `loot.rs` (pickup, kill rewards, kill objectives), `revive.rs`.
-- `dialog.rs` is `dialog/`: `mod.rs` (the dialog protocol and choices), `world_npcs.rs` (nearby NPCs and markers), `quest_flow.rs` (accept, complete, final rewards, contact objectives).
-- `world.rs` is `world/`: `Visit` keeps its struct, selection, load and packet handling in `mod.rs`; its methods moved to `stats`, `abnormalities`, `presence`, `movement` and `settings`.
-- `datacenter` `cache.rs` is `cache/`: `load`, `world_content`, `journal` (quest and task rules), `quests`, `skills`, `services`.
-- Moves only, no behaviour change: same 116 tests, Clippy clean.
-
-## Logging, mutexes and local data cleanup (2026-12-05)
-
-- Server logging uses `tracing`. `TERA_LOG` takes a filter (default `info`); per-hit NPC combat (`combat`), spawn sends (`npc`) and view-range changes (`world`) are now `debug` and silent by default. Output goes to stderr without colours when not a terminal, so `data/rust_server.log` stays plain.
-- The server's shared state (`Database`, `Players`, `Parties`, `WorldNpcs`, reports) uses `parking_lot::Mutex`: a panic while holding a lock no longer poisons it and takes the server down; the 59 `lock().unwrap()` calls are gone. `tera-profile` keeps std locks.
-- Local `data/` cleanup with the owner's consent: 62 GB to 26 GB. Kept `client-dump`, `extracted-115`, `game_data`, `game_data.before-skill-connections`, `tera.db`, configs, logs, research folders and `world_content.local.json.before-tables`. Smoke directories cited in local notes are gone; their results remain in the notes. `skilldata-sheet` (SkillData as XML) can be regenerated with `extract --sheet SkillData`.
-
-## Session loop and journal reads (2026-12-05)
-
-- Audit item 2. The session loop repeated "sync world NPCs, mirror visible NPCs" after five timers and "refresh markers, sync quest collections, sync NPCs" after work-object ticks. One `after_world_change` helper in `session/dispatch.rs` now does it for every timer and work event, with a `Change::Npcs` / `Change::Quests` choice.
-- `quests::load_journal` is the shared journal read; `quests::sync_world` resends markers, quest collections and nearby NPCs from one read. `gathering::sync_quest_collections` and `dialog::sync_world_npcs_with` take the journal from the caller. World entry (`C_LOAD_TOPO_FIN`) reads the journal once for collections, quest actors and NPCs instead of three times; the work-object sync no longer re-reads it when no teleport advanced it. Reads inside read-modify-write closures stay where they are.
-- All workspace tests and Clippy passed. Desktop check: quest markers, quest collection nodes and nearby NPCs after gathering, crafting, work objects and encounter spawns.
-- The full previous handoff (932 lines) was moved to the local archive; this file was rewritten to the 200-line limit.
-
-## World content as tracked TSV tables (2026-12-05)
-
-- `data/world_content.local.json` (10.9 MB, local only) is now `assets/world` (645 KB, 25 normalized TSV tables, tracked). Nested objects are dotted columns; every list of objects is a child table with an `@parent` row reference (combat AI profiles → attacks → conditions, quest stages → fences and encounter spawns, work effects → outcomes → spawns). Perception, wandering and combat AI share 629, 603 and 1,007 profiles. JSON remains only for empty lists, `socials` lists and the one config patrol's points. A first draft kept nested lists as JSON cells (95% of the combat AI bytes); the user flagged it and the tables were normalized.
-- The importer now writes exact binary32 values with their shortest spelling (`0.8`, not `0.800000011920929`). Every touched field is read as `f32`; the new import equals the previous one at binary32 precision.
-- `tera_datacenter::world_tables` writes and reads the tables losslessly; the build script embeds every `assets/world/*.tsv`, so new child tables need no code change. `import-world-content` gained `--tables <dir>`; `world-tables --input <json> --output <dir> [--check]` converts or checks.
-- The server applies `config/world_content.json`, then the compiled tables, unless `data/world_content.local.json` exists (it then replaces the tables). The local file was renamed to `data/world_content.local.json.before-tables` so the tracked tables take effect.
-- A release server started from an empty directory with only the config and the compiled tables. Unit tests cover child tables, profiles, stale-table removal and unknown sections; the importer test checks `--tables` and `--check`. All 116 workspace tests and Clippy passed.
-- Policy: `AGENTS.md` now names `assets/world` next to `assets/game` as curated compact tables.
-
-## World content fully regenerated (2026-12-05)
-
-- The manual edits that only lived in `data/world_content.local.json` moved to `config/world_content.json`: the `599:118` patrol and `appearAfterTask` for the `828:101` phase. The output is now exactly what `import-world-content` produces.
-- The importer rejected NPC phases whose hide task targets the NPC itself (hiding at that task's start would block the quest), which left those NPCs visible for good. Such a phase is now kept with `hideAfterTask`, like the Tiaran sapling. Phases rose from 911 to 1,014, including `599:101` in 59909 and `829:104`/`829:109` in 59910. A phase whose NPC is targeted after its hide task stays rejected (`240:1050`). A new importer test covers both cases.
-- Full regeneration also adds 70 NPC placements (mainly hunting zones 27 and 827) that the current catalog validates. Report: 1,014 phases, 764 placements, 14,231 random moves, 4,675 combat profiles, 6,959 perception profiles, 261 work headings, 77 movies, 38 teleports, 33 item uses.
-- Backups: `data/world_content.local.json.before-full-import` (and the earlier `before-quest-tasks`). The release server started with the new file; all 112 workspace tests and Clippy passed.
-- Desktop checks: Stepstone NPC appearances through 59909 and 59910, and NPCs in zones 27 and 827 that were missing before.
-
-## Quest tasks imported from the historical datasheets (2026-12-05)
-
-- `import-world-content` now reads `QuestData/*.quest`. For every GF quest task without a kind, a historical movie, teleport or item-use task becomes an `instanceQuests` stage (`movieId`, `destination` with `arrivalHeading`, `useItemId`). Headings are degrees; the one row with 3640 wraps to 40°. A stage the defaults already define for the task wins.
-- On the TW 100.02 datasheets it added 77 movies, 38 teleports and 33 item uses across 96 quests. The hand-written Stepstone stages (59906 tasks 6–7, 59909, 59910, 59911, 59912) were removed from `config/world_content.json`; the import reproduces them.
-- The local `data/world_content.local.json` was updated by replacing only `instanceQuests` (backup `data/world_content.local.json.before-quest-tasks`). A full regeneration would drop the hand-written `npcPatrols` and change `npcPhases` (911 → 900) and `npcPlacements` (694 → 764); those differences are unexplained and were left alone.
-- An importer integration test covers the three kinds, the heading wrap, an unsupported escort task and a task GF already defines. The release server started with the real catalog and both overlays. All 111 workspace tests and Clippy passed.
-- The remaining 278 quests need new task kinds: condition (76), branch (65), PC move (59), visit, hunt, gather and hunt-collect variants GF ships empty, escort (31), dungeon event (29), Dark Rift (25) and smaller types.
-
-## GM command reference and world content scope (2026-12-05)
-
-- The historical GM command reference (in the local server archive, kept out of Git) documents 189 of the catalogued commands. `assets/gm/commands.tsv` gained a `usage` column with their argument syntax, and their summaries now follow the reference.
-- Implemented commands follow the reference: `nodie`, `invincible`, `itisagooddaytodie` and `nocool` take `on`/`off` (toggle without), `clear_quest` without an ID forgets every quest, and `teleport <zone> <x> <y> <z>` is implemented (48/513). Chat accepts the historical `/@command` prefix as well as `!command`. Whether the GF client sends `/@` lines as `C_CHAT` or as `C_ADMIN` is unverified; `C_ADMIN` has no schema or handler yet.
-- World content: `config/world_content.json` holds hand-checked corrections; `data/world_content.local.json` is generated by `import-world-content` from the historical datasheets (NPC phases, AI, placements, territories, work effects). The importer does not read quest task bodies yet. Of 2,591 GF quests, 426 have tasks GF ships empty while the historical `QuestData/*.quest` defines them: 77 movie, 38 teleport and 33 item-use tasks fit existing task kinds; the rest (condition, branch, PC move, escort, dungeon event and others) need new kinds. Next: import those three kinds for every quest and drop the manual Stepstone entries.
-
-## Stepstone quest gaps: sapling, teleport, movies and item use (2026-12-05)
-
-- Desktop report: after talking to Glennock again at "Pour water on the Tiaran Sapling" (59905 task 2), the sapling vanished. The sapling is NPC `827:233` at the work object's position. The historical row hides it at 59905 task 4, past GF's two tasks; the manual phase in `config/world_content.json` hid it at the start of task 2, the moment it has to be watered. It now hides after task 2 (`hideAfterTask`). The local `data/world_content.local.json` carried the same rule and got the same one-line change (backup `data/world_content.local.json.before-sapling-fix`).
-- Desktop report: 59909 "For Anya's Sake" stopped after reading Captain Emun's note. Task 4 is a historical teleport task (zone 5, 29295/12756/-1923, heading 3640 = 20°) that GF stripped to an empty task. A comparison of every Stepstone task against the historical datasheets found six more stripped tasks: movies 3004 and 3005 (59910 tasks 9 and 12), the teleport back to Anya (59910 task 14), movie 3006 (59911 task 3), movie 3003 (59912 task 2) and using item 81258 (59912 task 10). `config/world_content.json` restores all seven; the overlay gained `useItemId` for the last one, with a catalog unit test.
-- A character already stuck at 59909 task 4 is teleported and moved to task 5 when the server syncs its work tasks after the restart.
-- Desktop checks: Glennock then watering in 59905, the rest of 59909 after Emun's note, and the 59910–59912 movies.
-
-## Hits landed at the start of the attack animation (2026-12-05)
-
-- Desktop report: enemies took damage too early in the attack animation. Every Brawler punch opens with a t=0 impact whose only area has radius 1 (360°, `atk` 0.4), followed by the real hits (for example 170 and 215 ms for Punch I). The server used the skill's overall range (80) for every impact, so the contact entry hit anything in range at the start of the animation.
-- Each impact now uses its widest area's radius and angle. The allowance for an explicitly targeted NPC is the area radius capped at 80 instead of a flat 80, so a contact-sized area only reaches targets in contact. NPC body radii are not in the GF DataCenter; the historical server's shape data would refine this.
-- A new encrypted test places a target 70 units ahead and checks that its first hit arrives after the delayed impact; it fails with the old logic. All workspace tests and Clippy passed.
-
-## Combo chains reset when the action ends (2026-12-05)
-
-- Desktop report: the Brawler Punch combo continued from the remaining hit after releasing the button for a few seconds. The server kept the previous cast for the longer of its action and its connection abnormality (`10153060`, 3,000 ms from the start of each hit), so category rules still matched after the hit had finished.
-- In the historical server, the connect path compares abnormality conditions against the caster's active abnormality list (the same list `FinishAbnormalityOnly` clears). Category conditions belong to the skill that is still playing. The previous cast now expires with its action; abnormality rules keep checking the abnormality directly.
-- The connection test now plays an opener with a long connection abnormality, waits for its action to end and checks that the button starts over. It fails with the old window and passes with the new one. All workspace tests and Clippy passed.
-- Desktop check: Punch, wait until the hit finishes, Punch again; it should start from the first hit. Holding the button should still chain the four hits.

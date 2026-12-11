@@ -229,9 +229,10 @@ fn progress(root: &Path, check: bool) -> io::Result<bool> {
         })
         .collect();
 
-    let summary = summary(&rows);
+    let gameplay = systems_summary(root)?;
+    let summary = summary(&rows, &gameplay);
     let registry = registry(&rows, &summary);
-    let combat_registry = combat_registry(root)?;
+    let combat_registry = combat_registry(root, &gameplay)?;
     let readme_path = root.join("README.md");
     let readme = fs::read_to_string(&readme_path)?;
     let updated_readme = replace_block(&readme, &summary)?;
@@ -298,7 +299,7 @@ fn systems<'a>(rows: &'a [Row<'a>]) -> BTreeMap<&'static str, Vec<&'a Row<'a>>> 
     systems
 }
 
-fn summary(rows: &[Row]) -> String {
+fn summary(rows: &[Row], gameplay: &str) -> String {
     let systems = systems(rows);
     let mut table: Vec<(&str, Totals)> = systems
         .iter()
@@ -357,7 +358,7 @@ fn summary(rows: &[Row]) -> String {
     out.push_str("\nOpcode coverage measures Rust source, not gameplay fidelity. Desktop verification is tracked in [Status](docs/STATUS.md) and the [Roadmap](ROADMAP.md). Every unknown field and every missing opcode is listed in the [opcode registry](docs/OPCODE_REGISTRY.md).\n\n");
 
     out.push_str(&gm_summary());
-    out.push_str(&effects_summary());
+    out.push_str(gameplay);
 
     let mut details = String::new();
     let mut count = 0;
@@ -454,53 +455,110 @@ fn gm_summary() -> String {
     out
 }
 
-/// Abnormality and passivity effect type coverage against the historical datasheets.
-fn effects_summary() -> String {
-    use tera_assets::effects::{
-        ABNORMALITY_EFFECT_TYPES_TOTAL, AbnormalityEffectType, PASSIVITY_EFFECT_TYPES_TOTAL,
-        PassivityEffectType,
-    };
-    let ab_done = AbnormalityEffectType::ALL
-        .iter()
-        .filter(|effect| effect.implemented())
-        .count();
-    let pa_done = PassivityEffectType::ALL
-        .iter()
-        .filter(|effect| effect.implemented())
-        .count();
-    let ab_share = ratio(ab_done, ABNORMALITY_EFFECT_TYPES_TOTAL);
-    let pa_share = ratio(pa_done, PASSIVITY_EFFECT_TYPES_TOTAL);
-    let total_done = ab_done + pa_done;
-    let total_all = ABNORMALITY_EFFECT_TYPES_TOTAL + PASSIVITY_EFFECT_TYPES_TOTAL;
-    let total_share = ratio(total_done, total_all);
-    let mut out = String::from(
-        "### Effects & combat mechanics\n\nTyped effect coverage (`crates/assets/src/effects.rs`) against distinct effect types in the historical datasheets. Full effect tables and the per-class skill checklist live in the [combat registry](docs/COMBAT_REGISTRY.md).\n\n| Area | Implemented | Catalogued | Total | Coverage |\n| :--- | ---: | ---: | ---: | :--- |\n",
-    );
-    let _ = writeln!(
-        out,
-        "| Abnormality effect types | {ab_done} | {} | {ABNORMALITY_EFFECT_TYPES_TOTAL} | {} {}% |",
-        AbnormalityEffectType::ALL.len(),
-        bar(ab_share),
-        percent(ab_share)
-    );
-    let _ = writeln!(
-        out,
-        "| Passivity effect types | {pa_done} | {} | {PASSIVITY_EFFECT_TYPES_TOTAL} | {} {}% |",
-        PassivityEffectType::ALL.len(),
-        bar(pa_share),
-        percent(pa_share)
-    );
-    let _ = writeln!(
-        out,
-        "| **Total** | {total_done} | {} | {total_all} | {} {}% |\n",
-        AbnormalityEffectType::ALL.len() + PassivityEffectType::ALL.len(),
-        bar(total_share),
-        percent(total_share)
-    );
-    out
+/// Quest task kinds the server runs, as named in the historical `QuestData` (`Task/Header/이름`).
+/// The catalog maps these to task kinds (`runtime_extraction/quests.rs`); movie, teleport and
+/// item-use tasks, which GF ships empty, come back through `import-world-content`. Condition
+/// tasks count only for the conditions the server checks.
+const SUPPORTED_QUEST_TASKS: &[&str] = &[
+    "방문Task",
+    "사냥Task",
+    "그룹사냥Task",
+    "사냥전달Task",
+    "반복Task",
+    "아이템전달Task",
+    "찔러준아이템전달Task",
+    "채집Task",
+    "채집완료Task",
+    "오브젝트동작Task",
+    "PC이동Task",
+    "분기Task",
+    "동영상재생Task",
+    "텔레포트Task",
+    "아이템사용Task",
+    "조건Task/아이템사용",
+    "조건Task/스킬습득",
+];
+
+/// Reads a `assets/game/progress` usage table into `(key, weight)` rows; `column` picks the
+/// weight column.
+fn usage(root: &Path, name: &str, column: usize) -> io::Result<Vec<(String, usize)>> {
+    let path = root.join("assets/game/progress").join(name);
+    let text = fs::read_to_string(&path)
+        .map_err(|error| io::Error::other(format!("{}: {error}", path.display())))?;
+    text.lines()
+        .skip(1)
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let fields: Vec<&str> = line.trim_end().split('\t').collect();
+            let weight = fields
+                .get(column)
+                .and_then(|value| value.parse().ok())
+                .ok_or_else(|| io::Error::other(format!("{}: bad row {line}", path.display())))?;
+            Ok((fields[0].to_owned(), weight))
+        })
+        .collect()
 }
 
-fn combat_registry(root: &Path) -> io::Result<String> {
+/// Weighted coverage of gameplay systems against how often the historical datasheets author
+/// each kind of rule.
+fn systems_summary(root: &Path) -> io::Result<String> {
+    use tera_assets::effects::{AbnormalityEffectType, PassivityEffectType};
+    let abnormal = usage(root, "abnormality_effects.tsv", 2)?;
+    let passive = usage(root, "passivity_effects.tsv", 1)?;
+    let quests = usage(root, "quest_tasks.tsv", 1)?;
+    let done = |rows: &[(String, usize)], implemented: &dyn Fn(&str) -> bool| {
+        let kinds = rows.iter().filter(|(key, _)| implemented(key)).count();
+        let weight = rows
+            .iter()
+            .filter(|(key, _)| implemented(key))
+            .map(|(_, weight)| weight)
+            .sum::<usize>();
+        let total = rows.iter().map(|(_, weight)| weight).sum::<usize>();
+        (kinds, rows.len(), weight, total)
+    };
+    let effect = |id: &str, check: &dyn Fn(i32) -> bool| id.parse().is_ok_and(check);
+    let areas = [
+        (
+            "Abnormality effects",
+            "effect rows",
+            done(&abnormal, &|id| {
+                effect(id, &|id| {
+                    AbnormalityEffectType::from_id(id).is_some_and(|kind| kind.implemented())
+                })
+            }),
+        ),
+        (
+            "Passivity effects",
+            "passivities",
+            done(&passive, &|id| {
+                effect(id, &|id| {
+                    PassivityEffectType::from_id(id).is_some_and(|kind| kind.implemented())
+                })
+            }),
+        ),
+        (
+            "Quest tasks",
+            "tasks",
+            done(&quests, &|kind| SUPPORTED_QUEST_TASKS.contains(&kind)),
+        ),
+    ];
+    let mut out = String::from(
+        "### Gameplay systems\n\nCoverage weighted by how often the historical datasheets author each kind: a common abnormality effect or quest task counts more than a rare one. **Kinds** counts distinct types the server runs; **Authored** counts the rule rows they cover (`assets/game/progress`, regenerated by `tera-codegen datasheets`). Typed effect tables and the per-class skill checklist live in the [combat registry](docs/COMBAT_REGISTRY.md).\n\n| System | Kinds | Authored | Coverage |\n| :--- | ---: | ---: | :--- |\n",
+    );
+    for (name, unit, (kinds, all_kinds, weight, total)) in areas {
+        let share = ratio(weight, total);
+        let _ = writeln!(
+            out,
+            "| {name} | {kinds}/{all_kinds} | {weight}/{total} {unit} | {} {}% |",
+            bar(share),
+            percent(share)
+        );
+    }
+    out.push('\n');
+    Ok(out)
+}
+
+fn combat_registry(root: &Path, gameplay: &str) -> io::Result<String> {
     use tera_assets::effects::{
         ABNORMALITY_EFFECT_TYPES_TOTAL, AbnormalityEffectType, PASSIVITY_EFFECT_TYPES_TOTAL,
         PassivityEffectType,
@@ -508,9 +566,7 @@ fn combat_registry(root: &Path) -> io::Result<String> {
     let mut out = String::from(
         "# Combat Effects & Class Skill Registry\n\n_Generated by `cargo run -p tera-codegen -- progress`; do not edit by hand._\n\n",
     );
-    out.push_str(
-        &effects_summary().replace("](docs/COMBAT_REGISTRY.md)", "](#abnormality-effect-types)"),
-    );
+    out.push_str(&gameplay.replace("](docs/COMBAT_REGISTRY.md)", "](#abnormality-effect-types)"));
 
     let ab_done = AbnormalityEffectType::ALL
         .iter()

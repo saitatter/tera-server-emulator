@@ -22,4 +22,6 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
 | `quest/complete_buttons.tsv` | `StrSheet_Quest` string of the conversation button that completes each task (`완료버튼Text`), which GF strips from its quest data |
+| `progress/abnormality_effects.tsv`, `progress/passivity_effects.tsv` | How many abnormalities, effect rows and passivities author each effect type; weights for the `tera-codegen progress` coverage bars |
+| `progress/quest_tasks.tsv` | Authored quest tasks per task kind, with condition tasks split by condition; weights for the quest coverage bar |
 | `progression/achievement_any_condition.tsv` | Achievements accomplished by any one condition (`conditionCheckMethod="OR"`), which GF strips |

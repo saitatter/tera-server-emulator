@@ -21,7 +21,7 @@ pub use cache::{
     BranchOption, CONDITION_LEARN_SKILL, CONDITION_USE_ITEM, EncounterSpawn, GATHER_DELIVER,
     HUNT_DELIVER, JournalQuest, JournalTask, LearnableSkill, QuestNpc, QuestPosition, QuestReward,
     QuestRewardItem, QuestWorkObject, REPEAT_HUNT, RuntimeCatalog, ShopCatalogItem, TickResource,
-    WorkNpcSpawn, WorkOutcome, current_ranks,
+    WorkNpcSpawn, WorkOutcome, current_ranks, skill_rank_key,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAttackFallbacks,

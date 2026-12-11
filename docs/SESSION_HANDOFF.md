@@ -2,6 +2,11 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Hotbar on skill unlock and rank-up (2026-12-11, issues #23 and #22)
+
+- The GF client places skills on the hotbar only on a successful `S_SKILL_LEARN_RESULT` (static client analysis; see `docs/PROTOCOL.md`). `Visit::apply_progression_from` now sends one per newly granted active rank on level-up (`OldSkill` = previous rank), manual learns carry `PrevSkillId`, and every level-up path resends `S_SKILL_LIST`.
+- Desktop retest wanted: a free hotbar slot gets the new skill at level-up; learning rank II swaps the rank I slot in place.
+
 ## Quest talks count on confirmation (2026-12-11, issue #19)
 
 - Opening a quest conversation (type 3) no longer credits its talk objective; the closing button (`Choice::Confirm`) does, then turns in a quest whose last talk this was, opens the next conversation at the same NPC, or closes. Closing the window leaves the objective pending. Manual branches were already deferred; auto branches now roll on confirmation.

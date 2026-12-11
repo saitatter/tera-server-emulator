@@ -149,7 +149,11 @@ pub async fn credit_objectives(
 
     let mut frames = Vec::new();
     if let Some(progression) = progression {
+        let previous_level = visit.character().Level;
         frames.extend(visit.apply_progression(progression, gained_exp)?);
+        if visit.character().Level > previous_level {
+            frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
+        }
     }
     if inventory_changed {
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);

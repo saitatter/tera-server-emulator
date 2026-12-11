@@ -107,7 +107,54 @@ impl Visit {
             }
             .encode()?,
         );
+        if progression.level > previous_level {
+            frames.extend(self.granted_skill_results(previous_level, progression.level)?);
+        }
         Ok(frames)
+    }
+
+    /// One successful `S_SKILL_LEARN_RESULT` per active skill rank the new level grants, as the
+    /// historical server sends for each learned skill. The client puts `NewSkill` on the hotbar
+    /// itself: it replaces `OldSkill` (the previous rank) where that sits, or takes the skill's
+    /// default column or a free slot. `S_SKILL_LIST` alone never touches the hotbar.
+    fn granted_skill_results(&self, previous: i32, level: i32) -> io::Result<Vec<Vec<u8>>> {
+        let character = &self.state.character;
+        let ranks = |level| {
+            tera_datacenter::current_ranks(self.catalog.granted_skills(
+                character.Class,
+                level,
+                self.template_id(),
+                character.Race,
+                character.Gender,
+            ))
+            .into_iter()
+            .filter_map(|(id, active)| active.then_some(id))
+            .collect::<Vec<_>>()
+        };
+        let before: HashMap<_, _> = ranks(previous)
+            .into_iter()
+            .map(|id| (tera_datacenter::skill_rank_key(id), id))
+            .collect();
+        ranks(level)
+            .into_iter()
+            .filter(|id| before.get(&tera_datacenter::skill_rank_key(*id)) != Some(id))
+            .filter_map(|id| {
+                let old = before
+                    .get(&tera_datacenter::skill_rank_key(id))
+                    .copied()
+                    .unwrap_or(0);
+                Some((u32::try_from(id).ok()?, u32::try_from(old).ok()?))
+            })
+            .map(|(new, old)| {
+                S_SKILL_LEARN_RESULT {
+                    Success: true,
+                    OldSkill: old,
+                    NewSkill: new,
+                    ..Default::default()
+                }
+                .encode()
+            })
+            .collect()
     }
 
     pub(crate) fn combat_stats(&self) -> CombatStats {

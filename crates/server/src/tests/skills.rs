@@ -1013,3 +1013,56 @@ async fn passive_cooldown_resets_show_the_native_crest_banner() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn level_up_announces_granted_skills_so_the_client_fills_the_hotbar() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("class_skills.json"),
+        r#"{
+            "0": [
+                {"RequiredLevel": 1, "SkillId": 10100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 0},
+                {"RequiredLevel": 2, "SkillId": 10200, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 10100},
+                {"RequiredLevel": 2, "SkillId": 30100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 0},
+                {"RequiredLevel": 2, "SkillId": 40100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": false, "Cost": 35, "PrevSkillId": 0},
+                {"RequiredLevel": 2, "SkillId": 150002, "IsActive": false, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 0}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    client
+        .send(C_CHAT {
+            Message: "!level 2".into(),
+            Channel: 0,
+        })
+        .await;
+    let mut learned = Vec::new();
+    let mut listed = None;
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_SKILL_LEARN_RESULT => {
+                assert!(listed.is_none(), "learn results precede the skill list");
+                let result = S_SKILL_LEARN_RESULT::decode(&packet).unwrap();
+                assert!(result.Success && !result.Forced);
+                learned.push((result.OldSkill, result.NewSkill));
+            }
+            opcode::S_SKILL_LIST => listed = Some(S_SKILL_LIST::decode(&packet).unwrap()),
+            opcode::S_CHAT => break,
+            _ => {}
+        }
+    }
+    learned.sort_unstable();
+    // The new rank replaces rank 1 on the hotbar; the new skill takes a free slot. Passive and
+    // manually learned skills are not announced.
+    assert_eq!(learned, [(0, 30100), (10100, 10200)]);
+    let listed = listed.expect("the skill list follows the level-up");
+    assert!(listed.Skills.iter().any(|skill| skill.Id == 10200));
+    drop(client);
+    server.await.unwrap();
+}

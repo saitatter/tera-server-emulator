@@ -585,12 +585,17 @@ pub(crate) struct SkillGrant {
     pub(crate) prev_skill_id: u64,
 }
 
+/// The skill an active skill ID is a rank of: its group and variant, without the rank.
+pub fn skill_rank_key(id: u64) -> (u64, u64) {
+    (id / 10_000, id % 100)
+}
+
 /// Keeps the highest rank of each active skill. An active skill ID is
 /// `group * 10000 + rank * 100 + variant`; a higher rank replaces the lower ones, and the client
 /// lists one entry per skill, so sending every rank only multiplies the skill window's work.
 /// Passive IDs follow other numbering and stay as they are.
 pub fn current_ranks(skills: Vec<(u64, bool)>) -> Vec<(u64, bool)> {
-    let key = |id: u64| (id / 10_000, id % 100);
+    let key = skill_rank_key;
     let mut best = HashMap::<(u64, u64), u64>::new();
     for &(id, active) in &skills {
         if active {

@@ -301,7 +301,11 @@ pub(crate) async fn force_complete_quest(
     let Some(progression) = progression else {
         return Ok(None);
     };
+    let previous_level = visit.character().Level;
     let mut frames = visit.apply_progression(progression, gained_exp)?;
+    if visit.character().Level > previous_level {
+        frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
+    }
     frames.extend(inventory::initial(db, catalog, visit).await?);
     Ok(Some((frames, gained_exp, money)))
 }
@@ -515,7 +519,11 @@ pub(super) async fn credit_contact_objectives(
     .await?;
     let mut frames = Vec::new();
     if let Some(progression) = result.progression {
+        let previous_level = visit.character().Level;
         frames.extend(visit.apply_progression(progression, result.gained_exp)?);
+        if visit.character().Level > previous_level {
+            frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
+        }
     }
     if result.inventory {
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);

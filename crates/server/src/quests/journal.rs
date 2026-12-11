@@ -543,8 +543,10 @@ pub async fn dispatch(
             ]);
         }
         let mut frames = vec![
+            // The previous rank lets the client replace it on the hotbar.
             S_SKILL_LEARN_RESULT {
                 Success: true,
+                OldSkill: u32::try_from(prev_skill_id).unwrap_or(0),
                 NewSkill: request.Id,
                 ..Default::default()
             }

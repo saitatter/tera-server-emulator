@@ -537,7 +537,11 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             .iter()
             .map(|button| (button.Text.as_str(), button.Id))
             .collect::<Vec<_>>(),
-        [("Follow Up", 2003), ("Open Bank", 2), ("Tactics & Skills", 3)]
+        [
+            ("Follow Up", 2003),
+            ("Open Bank", 2),
+            ("Tactics & Skills", 3)
+        ]
     );
     assert!(follow_up.QuestRewards.is_empty());
     client

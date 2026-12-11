@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: AGPL-3.0-only
-; Inno Setup script for the TERA emulator. The release workflow passes
-; /DAppVersion=<version> /DSourceDir=<staged package folder> /DOutputName=<file name>.
+; Inno Setup script for the TERA emulator. packaging/package.ps1 -Installer passes
+; /DAppVersion=<version> /DSourceDir=<staged package folder> /DOutputDir=<folder> /DOutputName=<file name>.
 ; A per-user install into %LOCALAPPDATA%\Programs needs no administrator rights and stays
 ; writable, so the launcher can update it in place and keep its data folder next to it.
 
@@ -9,6 +9,9 @@
 #endif
 #ifndef SourceDir
   #define SourceDir "..\target\package\TeraEmulator"
+#endif
+#ifndef OutputDir
+  #define OutputDir "..\target\package"
 #endif
 #ifndef OutputName
   #define OutputName "tera-emulator-setup"
@@ -32,7 +35,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 RestartApplications=no
-OutputDir=..\target\package
+OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
 Compression=lzma2
 SolidCompression=yes

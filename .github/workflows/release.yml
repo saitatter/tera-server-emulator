@@ -1,8 +1,9 @@
 name: Release
 
-# A `v*` tag builds the installer and the portable package and publishes them, with
-# SHA256SUMS.txt and notes from packaging/release-notes.ps1 (quick start, the tag's
-# CHANGELOG.md section, the commits since the previous tag), as a GitHub release. Alpha
+# A `v*` tag builds the installer and the portable package with packaging/package.ps1 (the
+# same script builds them locally) and publishes them, with SHA256SUMS.txt and notes from
+# packaging/release-notes.ps1 (quick start, the tag's CHANGELOG.md section, the commits since
+# the previous tag), as a GitHub release. Alpha
 # versions (`0.2.0-alpha`) are full releases marked Latest, not pre-releases. A manual run
 # builds the same files as a workflow artifact without publishing anything.
 on:
@@ -38,46 +39,16 @@ jobs:
       - name: Build release binaries
         run: cargo build --release --locked -p tera-server -p tera-launcher -p tera-datacenter
 
-      - name: Stage the package
+      - name: Portable zip, installer, checksums and release notes
         shell: pwsh
-        run: |
-          $stage = "target/package/TeraEmulator"
-          New-Item -ItemType Directory -Force "$stage/config" | Out-Null
-          foreach ($exe in "tera-launcher", "tera-server", "tera-datacenter") {
-            Copy-Item "target/release/$exe.exe" $stage
-          }
-          Copy-Item config/world_content.json "$stage/config/"
-          Copy-Item LICENSE, NOTICE.md, README.md, CHANGELOG.md $stage
-
-      - name: Portable zip
-        shell: pwsh
-        run: |
-          $name = "tera-emulator-${{ steps.version.outputs.version }}-windows-x64-portable.zip"
-          Compress-Archive -Path target/package/TeraEmulator -DestinationPath "target/package/$name"
-
-      - name: Installer
-        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) {
             choco install innosetup --no-progress -y
           }
-          $version = "${{ steps.version.outputs.version }}"
-          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\target\package\TeraEmulator" "/DOutputName=tera-emulator-$version-windows-x64-setup" packaging/installer.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Checksums and release notes
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $version = "${{ steps.version.outputs.version }}"
-          Push-Location target/package
-          Get-ChildItem "tera-emulator-$version-*" | ForEach-Object {
-            "$((Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          } | Set-Content SHA256SUMS.txt -Encoding ascii
-          Pop-Location
-          ./packaging/release-notes.ps1 -Version $version -PackageDir target/package -Output target/package/notes.md -Repository "${{ github.repository }}"
+          ./packaging/package.ps1 -Version "${{ steps.version.outputs.version }}" -Installer -Iscc $iscc -Repository "${{ github.repository }}"
 
       - uses: actions/upload-artifact@v5
         with:

@@ -16,6 +16,7 @@ use std::{
 mod combat;
 mod combat_ai;
 mod debug;
+mod events;
 mod movement;
 mod perception;
 mod spawn;
@@ -27,7 +28,6 @@ use debug::debug_passive;
 pub use debug::toggle_debug_passive;
 
 use tera_assets::constant;
-#[cfg(test)]
 use tera_datacenter::RuntimeCatalog;
 use tera_datacenter::{EncounterSpawn, NpcAttackSkill, NpcLootBag, NpcTemplate, QuestNpc};
 use tera_protocol::{packets::*, wire::Packet};
@@ -134,6 +134,12 @@ pub struct SpawnedNpc {
     pub respawn_at: Option<Instant>,
     encounter: Option<(EncounterSpawn, tokio::time::Instant)>,
     work_origin: Option<(i32, [f32; 3])>,
+    /// Abnormalities a scripted event put on the NPC, with their end.
+    abnormalities: Vec<(u32, Instant)>,
+    /// Event territory whose `spawn` step created the NPC; it does not respawn.
+    event_territory: Option<u32>,
+    /// Health-threshold events this life of the NPC already started.
+    hp_events_fired: Vec<usize>,
 }
 
 impl SpawnedNpc {
@@ -237,6 +243,8 @@ pub struct NpcRegistry {
     next_hit_id: u32,
     rng_state: u64,
     impact_deadlines: Option<BinaryHeap<Reverse<ImpactDeadline>>>,
+    catalog: Option<Arc<RuntimeCatalog>>,
+    events: events::EventRuntime,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -486,7 +494,14 @@ impl NpcRegistry {
         if npc.space != space || !npc.alive || !npc.can_be_attacked() {
             return None;
         }
-        let applied_damage = damage.max(1).min(npc.hp);
+        let now = Instant::now();
+        // A scripted invincibility (the Argon Predator's argon spike phase) blocks the damage
+        // but the hit still draws the NPC's attention.
+        let immune = self
+            .catalog
+            .as_deref()
+            .is_some_and(|catalog| npc.immune(now, catalog));
+        let applied_damage = if immune { 0 } else { damage.max(1).min(npc.hp) };
         npc.hp -= applied_damage;
         let killed = npc.hp == 0;
         // Ambient spawns are only non-aggressive: like any monster without
@@ -495,20 +510,7 @@ impl NpcRegistry {
         let newly_aggroed = !killed && engages && npc.aggro_target != Some(attacker_char_id);
         let mut cancelled_attack = None;
         if killed {
-            npc.alive = false;
-            npc.aggro_target = None;
-            npc.air_reaction_until = None;
-            cancelled_attack = npc.active_attack.take().map(|attack| CancelledNpcAttack {
-                skill_id: attack.skill_id,
-                action_id: attack.action_id,
-                heading: attack.heading,
-            });
-            npc.next_attack_at = None;
-            npc.combat_ai.reset();
-            if npc.encounter.is_none() {
-                let respawn_ms = npc.template.behavior.respawn_ms.max(100);
-                npc.respawn_at = Some(Instant::now() + Duration::from_millis(respawn_ms));
-            }
+            cancelled_attack = npc.die(now);
         } else if engages {
             npc.aggro_target = Some(attacker_char_id);
             npc.returning = false;
@@ -526,9 +528,10 @@ impl NpcRegistry {
             aggro_target_game_id,
             cancelled_attack,
         };
-        if killed && npc.work_origin.is_some() {
-            self.npcs.remove(&npc_id);
+        if applied_damage > 0 {
+            self.check_hp_triggers(npc_id);
         }
+        self.forget_if_scripted(npc_id);
         Some(result)
     }
 
@@ -690,6 +693,8 @@ impl NpcRegistry {
         self.drops.retain(
             |_, drop| !matches!(drop.space, WorldSpace::Solo(_, owner) if owner == char_id),
         );
+        self.events
+            .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
     }
 
     /// Out-of-combat recovery. HP follows `UserHpRecovery` (a fraction of maximum HP per
@@ -815,6 +820,8 @@ impl NpcRegistry {
                     npc.respawn_at = None;
                     npc.patrol_index = 0;
                     npc.next_patrol_at = None;
+                    npc.abnormalities.clear();
+                    npc.hp_events_fired.clear();
                     if let Ok(frame) = npc.spawn_packet().encode() {
                         for player in online.players.values() {
                             if npc.space.contains_player(player.id, player.zone)
@@ -843,6 +850,9 @@ impl NpcRegistry {
                 } else {
                     continue;
                 }
+            }
+            if !npc.abnormalities.is_empty() {
+                npc.expire_abnormalities(&online, now);
             }
             if npc.returning && npc.aggro_target.is_none() && npc.active_attack.is_none() {
                 npc.step_home(&online);
@@ -910,6 +920,14 @@ impl NpcRegistry {
             };
 
             npc.combat_ai.started.get_or_insert(now);
+            if let Some(dest) = npc.combat_ai.moving {
+                if npc.step_to(&online, dest) {
+                    npc.combat_ai.moving = None;
+                    let roll = crate::damage::Roll::unit(&mut npc.wander_rng);
+                    npc.combat_ai.finish_work(roll);
+                }
+                continue;
+            }
             npc.check_flee();
             if npc.combat_ai.flee_remaining > 0.0 {
                 let moved = npc.flee(&online, target_xyz, npc.combat_ai.flee_remaining);
@@ -919,7 +937,7 @@ impl NpcRegistry {
             let attack_range = npc.combat_attack_range();
             let dist = dist_sq_3d(npc.xyz, target_xyz).sqrt();
             npc.heading = heading_toward(npc.xyz, target_xyz);
-            let held_position = dist <= attack_range
+            let held_position = (dist <= attack_range || npc.combat_ai.has_queued())
                 && npc.start_attack(
                     &online,
                     now,
@@ -933,6 +951,19 @@ impl NpcRegistry {
                 npc.chase(&online, target_xyz, approach);
             }
         }
+
+        // 3. Scripted zone events started by AI works, health thresholds and flags.
+        let groups: Vec<(WorldSpace, u32)> = npcs
+            .values_mut()
+            .filter_map(|npc| {
+                let group = npc.combat_ai.pending_event.take()?;
+                Some((npc.space, group))
+            })
+            .collect();
+        for (space, group) in groups {
+            self.queue_group(space, group);
+        }
+        self.run_events(&mut online, now);
     }
 }
 
@@ -1292,6 +1323,7 @@ mod tests {
 
     #[test]
     fn authored_attack_checks_range_time_and_work_cooldown() {
+        use super::combat_ai::Chosen;
         use tera_datacenter::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi};
         let directory = tempfile::tempdir().unwrap();
         let rules = directory.path().join("rules.json");
@@ -1314,26 +1346,28 @@ mod tests {
                 distance_rate: 0.5,
                 cooldown_ms: 10_000,
                 conditions: vec![NpcAiCondition::CombatTimeBelow(15_000)],
+                next: None,
             }],
             flee: None,
+            triggers: Vec::new(),
         });
         let now = Instant::now();
         npc.combat_ai.started = Some(now);
-        assert!(matches!(npc.choose_work(80.0, now), Some(None)));
+        assert!(matches!(npc.choose_work(80.0, now), Chosen::Wait));
         assert!(matches!(
             npc.choose_work(20.0, now),
-            Some(Some(NpcAiAction::Flee(350.0)))
+            Chosen::Act(NpcAiAction::Flee(350.0))
         ));
-        assert!(matches!(npc.choose_work(20.0, now), Some(None)));
+        assert!(matches!(npc.choose_work(20.0, now), Chosen::Wait));
         assert!(matches!(
             npc.choose_work(20.0, now + Duration::from_secs(10)),
-            Some(Some(NpcAiAction::Flee(350.0)))
+            Chosen::Act(NpcAiAction::Flee(350.0))
         ));
         npc.combat_ai.reset();
         npc.combat_ai.started = Some(now);
         assert!(matches!(
             npc.choose_work(20.0, now + Duration::from_secs(15)),
-            Some(None)
+            Chosen::Wait
         ));
     }
 

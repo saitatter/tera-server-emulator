@@ -112,6 +112,31 @@ impl SpawnedNpc {
         }
     }
 
+    /// One run step of a scripted move toward `dest`; returns whether the NPC arrived.
+    pub(super) fn step_to(&mut self, online: &Online, dest: [f32; 3]) -> bool {
+        let from = self.xyz;
+        let remaining = dist_sq_3d(from, dest).sqrt();
+        let speed = self.run_speed();
+        let step = distance_per_tick(speed);
+        let arrived = remaining <= step;
+        if remaining > 1.0 {
+            self.heading = heading_toward(from, dest);
+        }
+        self.xyz = if arrived {
+            dest
+        } else {
+            let ratio = step / remaining;
+            std::array::from_fn(|i| from[i] + (dest[i] - from[i]) * ratio)
+        };
+        let move_type = if arrived {
+            NPC_MOVE_STOP
+        } else {
+            NPC_MOVE_WALK
+        };
+        self.send_move(online, from, dest, speed, move_type);
+        arrived
+    }
+
     /// Peace-state behaviour: periodic ambient speech balloons, plus the historical `RandomMove`
     /// when the AI defines one, otherwise the authored patrol route.
     pub(super) fn idle(&mut self, online: &Online, now: Instant) {

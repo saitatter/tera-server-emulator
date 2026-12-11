@@ -133,7 +133,7 @@ pub(super) async fn handle_loot(
     Ok(frames)
 }
 
-pub(super) async fn on_monster_killed(
+pub(crate) async fn on_monster_killed(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,

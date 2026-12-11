@@ -1,1008 +1,1878 @@
-attacks	attacks[]	flee	flee.distance	flee.healthRatio	flee.probability	profile
-	5	null				1
-	2	null				2
-	3	null				3
-	3	null				4
-	2	null				5
-	3	null				6
-	3	null				7
-	3	null				8
-	3	null				9
-	4	null				10
-	1	null				11
-	2		500.0	0.1	0.5	12
-[]			1000.0	0.2	0.1	13
-	7	null				14
-	1	null				15
-	2	null				16
-	2	null				17
-[]			200.0	0.1	0.5	18
-	1	null				19
-	6	null				20
-	1	null				21
-	1	null				22
-	2	null				23
-	1	null				24
-	3	null				25
-	2	null				26
-	3	null				27
-	1	null				28
-	1	null				29
-	1	null				30
-	1	null				31
-	2		1000.0	0.2	0.1	32
-	1	null				33
-	1	null				34
-	4	null				35
-	4	null				36
-	1	null				37
-	1	null				38
-	3	null				39
-	2	null				40
-	3	null				41
-	2	null				42
-	4	null				43
-	1	null				44
-	2	null				45
-	10	null				46
-	1	null				47
-	4	null				48
-[]			350.0	0.1	0.5	49
-	2	null				50
-	2	null				51
-	1	null				52
-	6	null				53
-	1	null				54
-	3	null				55
-	6	null				56
-	5	null				57
-	2	null				58
-	1	null				59
-	1		350.0	0.1	0.5	60
-	1		350.0	0.1	0.5	61
-	1	null				62
-	1	null				63
-	2	null				64
-	3	null				65
-	2		350.0	0.1	0.5	66
-	2		350.0	0.1	0.5	67
-	1	null				68
-	3		350.0	0.1	0.5	69
-	1		350.0	0.1	0.5	70
-	3	null				71
-	4		350.0	0.1	0.5	72
-	1		350.0	0.1	0.5	73
-	5		350.0	0.1	0.5	74
-	2	null				75
-	2	null				76
-	1	null				77
-	3	null				78
-	3	null				79
-	2	null				80
-	1	null				81
-	1	null				82
-	2	null				83
-	2		350.0	0.1	0.5	84
-	3	null				85
-	2	null				86
-	4	null				87
-	1	null				88
-	2	null				89
-	1	null				90
-	2		350.0	0.1	0.5	91
-	6		350.0	0.1	0.5	92
-	6	null				93
-	1	null				94
-	1	null				95
-	3	null				96
-	2	null				97
-	3	null				98
-	1	null				99
-	2	null				100
-	2	null				101
-	2	null				102
-	2	null				103
-	2	null				104
-	1	null				105
-	1	null				106
-	1	null				107
-	3	null				108
-	3	null				109
-	6	null				110
-	1	null				111
-	1	null				112
-	1	null				113
-	3		350.0	0.1	0.5	114
-	1	null				115
-	3	null				116
-	1		350.0	0.1	0.5	117
-	1	null				118
-	2		350.0	0.1	0.5	119
-	2		350.0	0.1	0.5	120
-	1		350.0	0.1	0.5	121
-	3	null				122
-	2	null				123
-	2		350.0	0.1	0.5	124
-	1		350.0	0.1	0.5	125
-	2	null				126
-	1	null				127
-	3	null				128
-	7	null				129
-	2	null				130
-	2	null				131
-	4	null				132
-	8	null				133
-	4	null				134
-	4	null				135
-	4	null				136
-	2	null				137
-	10	null				138
-	10	null				139
-	12	null				140
-	8	null				141
-	13	null				142
-	4	null				143
-	2		350.0	0.1	0.5	144
-	1		350.0	0.1	0.5	145
-	2	null				146
-	6	null				147
-	2	null				148
-	6	null				149
-	1		350.0	0.1	0.5	150
-	6	null				151
-	2	null				152
-	2		200.0	0.1	0.5	153
-	1	null				154
-	6	null				155
-	2	null				156
-	2	null				157
-	6	null				158
-	2	null				159
-	1	null				160
-	1	null				161
-	5	null				162
-	2	null				163
-	5	null				164
-	12	null				165
-	11	null				166
-	2	null				167
-	3	null				168
-	2	null				169
-	4	null				170
-	11	null				171
-	3		500.0	0.1	0.5	172
-	2	null				173
-	1		1000.0	0.2	0.1	174
-	3	null				175
-	5	null				176
-	6	null				177
-	1	null				178
-	1	null				179
-	1	null				180
-	4		350.0	0.1	0.5	181
-	1	null				182
-	5	null				183
-	9	null				184
-	2		350.0	0.1	0.5	185
-	4	null				186
-	4	null				187
-	4	null				188
-	1	null				189
-	4	null				190
-	4	null				191
-	4	null				192
-	1	null				193
-	2	null				194
-	3	null				195
-	2		1000.0	0.2	0.1	196
-	5	null				197
-	4	null				198
-	2	null				199
-	3	null				200
-	4	null				201
-	3	null				202
-	3	null				203
-	2	null				204
-	2	null				205
-	3	null				206
-	2	null				207
-	4	null				208
-	3	null				209
-	1	null				210
-	1	null				211
-	1	null				212
-	3	null				213
-	4	null				214
-	6	null				215
-	3	null				216
-	4	null				217
-	3	null				218
-	3	null				219
-	3		1000.0	0.2	0.1	220
-	8	null				221
-	3	null				222
-	3	null				223
-	3	null				224
-	3	null				225
-	2	null				226
-	2	null				227
-	1	null				228
-	1	null				229
-	2	null				230
-	1	null				231
-	1	null				232
-	1	null				233
-	1	null				234
-	4	null				235
-	1	null				236
-	2	null				237
-	1	null				238
-	1	null				239
-	1	null				240
-	1	null				241
-	1	null				242
-	1	null				243
-	1	null				244
-	1	null				245
-	1	null				246
-	1	null				247
-[]			600.0	0.2	0.1	248
-	1		1000.0	0.2	0.1	249
-	1	null				250
-	2		600.0	0.2	0.1	251
-	2		350.0	0.1	0.5	252
-	2		350.0	0.1	0.5	253
-	1	null				254
-	1		350.0	0.1	0.5	255
-	1		350.0	0.1	0.5	256
-	1	null				257
-	2	null				258
-	3	null				259
-	2	null				260
-	3		350.0	0.1	0.5	261
-	2	null				262
-	1		350.0	0.1	0.5	263
-	4		350.0	0.1	0.5	264
-	3	null				265
-	4	null				266
-	3	null				267
-	3		350.0	0.1	0.5	268
-	5	null				269
-	6	null				270
-	2		350.0	0.1	0.5	271
-	6	null				272
-	2	null				273
-	1	null				274
-	2	null				275
-	1		350.0	0.1	0.5	276
-	2	null				277
-	4	null				278
-	3	null				279
-	1	null				280
-	3	null				281
-	3	null				282
-	2	null				283
-	1	null				284
-	2		350.0	0.1	0.5	285
-	1		350.0	0.1	0.5	286
-	2	null				287
-	4		350.0	0.1	0.5	288
-	1	null				289
-	1	null				290
-	7	null				291
-	6	null				292
-	8	null				293
-	2	null				294
-	3	null				295
-	9	null				296
-	6	null				297
-	2	null				298
-	7	null				299
-	6	null				300
-	3	null				301
-	3		1000.0	0.2	0.1	302
-	8	null				303
-	3	null				304
-	1		500.0	0.1	0.5	305
-	1		500.0	0.1	0.5	306
-[]			500.0	0.1	0.5	307
-	3	null				308
-	1	null				309
-	1	null				310
-	1	null				311
-	1		500.0	0.1	0.5	312
-	4	null				313
-	2	null				314
-	1	null				315
-	2	null				316
-	2		500.0	0.1	0.5	317
-	2		500.0	0.1	0.5	318
-	2		500.0	0.1	0.5	319
-	1		500.0	0.1	0.5	320
-	2	null				321
-	10	null				322
-	10	null				323
-	2	null				324
-	2	null				325
-	1	null				326
-	2	null				327
-	1	null				328
-	2	null				329
-	2	null				330
-	3	null				331
-	2		500.0	0.1	0.5	332
-	3	null				333
-	2	null				334
-	3	null				335
-	3		200.0	0.1	0.5	336
-	1		200.0	0.1	0.5	337
-	3		200.0	0.1	0.5	338
-	4	null				339
-	2		200.0	0.1	0.5	340
-	1	null				341
-	2	null				342
-	3	null				343
-	6	null				344
-	7	null				345
-	2	null				346
-	2	null				347
-	3	null				348
-	2	null				349
-	7	null				350
-	1	null				351
-	1	null				352
-	1	null				353
-	2	null				354
-	1	null				355
-	3	null				356
-	2	null				357
-	1	null				358
-	2	null				359
-	2	null				360
-	1	null				361
-	1	null				362
-	1	null				363
-	1	null				364
-	2	null				365
-	3	null				366
-	6	null				367
-	2	null				368
-	5	null				369
-	2	null				370
-	5	null				371
-	3	null				372
-	6	null				373
-	2	null				374
-	2	null				375
-	3	null				376
-	2	null				377
-	1	null				378
-	1	null				379
-	1	null				380
-	3	null				381
-	6	null				382
-	2	null				383
-	3	null				384
-	3	null				385
-	2	null				386
-	2	null				387
-	3	null				388
-	3	null				389
-	5	null				390
-	2	null				391
-	3	null				392
-	3	null				393
-	2	null				394
-	2	null				395
-	3	null				396
-	4	null				397
-	1	null				398
-	1	null				399
-	3	null				400
-	1	null				401
-	1	null				402
-	1	null				403
-	10	null				404
-	1	null				405
-	10	null				406
-	1	null				407
-	2	null				408
-	3	null				409
-	4	null				410
-	2	null				411
-	4	null				412
-	2	null				413
-	2		1000.0	0.5	1.0	414
-	2	null				415
-	4	null				416
-	2	null				417
-	3	null				418
-	2	null				419
-	2	null				420
-	3	null				421
-	7	null				422
-	1	null				423
-	1	null				424
-	4	null				425
-	2	null				426
-	4	null				427
-	2	null				428
-	2	null				429
-	1	null				430
-	2	null				431
-	1	null				432
-	2	null				433
-	1	null				434
-	2	null				435
-	2	null				436
-	8	null				437
-	2	null				438
-	1	null				439
-	1	null				440
-	2	null				441
-	1	null				442
-	1	null				443
-	4	null				444
-	1	null				445
-	3	null				446
-	4	null				447
-	3	null				448
-	1	null				449
-	2	null				450
-	1	null				451
-	4	null				452
-	3	null				453
-	1	null				454
-	5	null				455
-	1		1000.0	0.2	0.1	456
-	1		1000.0	0.2	0.1	457
-	1		1000.0	0.2	0.1	458
-	1		1000.0	0.2	0.1	459
-	1		1000.0	0.2	0.1	460
-	1		1000.0	0.2	0.1	461
-	1	null				462
-	1	null				463
-	1		1000.0	0.2	0.1	464
-	4	null				465
-	2	null				466
-	1	null				467
-	1	null				468
-	1	null				469
-	1	null				470
-	1	null				471
-	3	null				472
-	1	null				473
-	1	null				474
-	1		1000.0	0.2	0.1	475
-	1		1000.0	0.2	0.1	476
-	1	null				477
-	2	null				478
-	2	null				479
-	2		1000.0	0.2	0.1	480
-	1	null				481
-	5	null				482
-	5	null				483
-	5	null				484
-	3	null				485
-	3	null				486
-	5	null				487
-	5	null				488
-	2		500.0	0.1	0.5	489
-	4	null				490
-	2		500.0	0.1	0.5	491
-	2		500.0	0.1	0.5	492
-	5		500.0	0.1	0.5	493
-	1	null				494
-	2	null				495
-	1		500.0	0.1	0.5	496
-	2	null				497
-	2	null				498
-	1	null				499
-	1		500.0	0.1	0.5	500
-	2	null				501
-	2	null				502
-	2		500.0	0.1	0.5	503
-	2		500.0	0.1	0.5	504
-	2	null				505
-	3	null				506
-	2	null				507
-	2	null				508
-	2	null				509
-	2	null				510
-	2	null				511
-	3	null				512
-	2	null				513
-	2	null				514
-	2		500.0	0.1	0.5	515
-	4		500.0	0.1	0.5	516
-	2		500.0	0.1	0.5	517
-	2	null				518
-	3	null				519
-	3	null				520
-	2	null				521
-	1		500.0	0.1	0.5	522
-	2		500.0	0.1	0.5	523
-	2	null				524
-	2	null				525
-	3	null				526
-	2	null				527
-	3	null				528
-	1	null				529
-	3	null				530
-	5	null				531
-	3	null				532
-	2	null				533
-	1	null				534
-	1	null				535
-	2	null				536
-	1	null				537
-	1		500.0	0.1	0.5	538
-	2	null				539
-	2	null				540
-	4	null				541
-	3	null				542
-	5	null				543
-	3	null				544
-	2	null				545
-	2	null				546
-	3	null				547
-	3	null				548
-	2	null				549
-	1	null				550
-	4	null				551
-	3		500.0	0.1	0.5	552
-	2		500.0	0.1	0.5	553
-	3		500.0	0.1	0.5	554
-	4		500.0	0.1	0.5	555
-	4	null				556
-	3	null				557
-	3	null				558
-	4	null				559
-	6	null				560
-	7	null				561
-	3	null				562
-	4	null				563
-	4	null				564
-	2	null				565
-	4	null				566
-	5	null				567
-	3	null				568
-	3	null				569
-	1	null				570
-	6	null				571
-	1	null				572
-	5	null				573
-	2	null				574
-	2	null				575
-	2	null				576
-	2	null				577
-	1	null				578
-	6	null				579
-	2	null				580
-	6	null				581
-	6	null				582
-	3	null				583
-	2	null				584
-	1	null				585
-	2	null				586
-	2	null				587
-	2	null				588
-	2	null				589
-	2	null				590
-	2	null				591
-	3	null				592
-	3	null				593
-	2	null				594
-	3		500.0	0.1	0.5	595
-	2		500.0	0.1	0.5	596
-	2		500.0	0.1	0.5	597
-	2		500.0	0.1	0.5	598
-	3	null				599
-	2		500.0	0.1	0.5	600
-	8	null				601
-	3	null				602
-	3	null				603
-	2	null				604
-	2	null				605
-	1	null				606
-	8	null				607
-	2	null				608
-	1	null				609
-	1		1000.0	0.2	0.1	610
-	1	null				611
-	1	null				612
-	1		1000.0	0.2	0.1	613
-	1	null				614
-	1		1000.0	0.2	0.1	615
-	1		1000.0	0.2	0.1	616
-	2	null				617
-	1	null				618
-	3	null				619
-	2	null				620
-	1	null				621
-	7	null				622
-	1	null				623
-	2	null				624
-	3	null				625
-	1	null				626
-	2	null				627
-	1	null				628
-	1	null				629
-	1	null				630
-	7	null				631
-	1	null				632
-	2		1000.0	0.2	0.1	633
-	1	null				634
-	1		1000.0	0.2	0.1	635
-	5	null				636
-	4	null				637
-	6	null				638
-	6	null				639
-	1	null				640
-	6	null				641
-	3	null				642
-	5	null				643
-	3	null				644
-	1		1000.0	0.2	0.1	645
-	1		1000.0	0.2	0.1	646
-	2	null				647
-	7	null				648
-	6	null				649
-	1	null				650
-	2	null				651
-	7	null				652
-	3	null				653
-	4	null				654
-	2	null				655
-	3	null				656
-	6	null				657
-	1	null				658
-	1	null				659
-	1		1000.0	0.2	0.1	660
-	2	null				661
-	4	null				662
-	7	null				663
-	7	null				664
-	4	null				665
-	5	null				666
-	4	null				667
-	2	null				668
-	4	null				669
-	4	null				670
-	2	null				671
-	2	null				672
-	10	null				673
-	10	null				674
-	7	null				675
-	5	null				676
-	2	null				677
-	7	null				678
-	6	null				679
-	1	null				680
-	1	null				681
-	1	null				682
-	3	null				683
-	3	null				684
-	3	null				685
-	2	null				686
-	1	null				687
-	4	null				688
-	1		1000.0	0.2	0.1	689
-	7	null				690
-	1	null				691
-	1		1000.0	0.2	0.1	692
-	4	null				693
-	4	null				694
-	3	null				695
-	6	null				696
-	1	null				697
-	1	null				698
-	2	null				699
-	2	null				700
-	2	null				701
-	3	null				702
-	3	null				703
-	2	null				704
-	4	null				705
-	6	null				706
-	5	null				707
-	4	null				708
-	6	null				709
-	3	null				710
-	5	null				711
-	2	null				712
-	1	null				713
-	3	null				714
-	3	null				715
-	3	null				716
-	3	null				717
-	2	null				718
-	2	null				719
-	5		500.0	0.1	1.0	720
-	3		500.0	0.1	1.0	721
-	1	null				722
-	2	null				723
-	2		500.0	0.1	1.0	724
-[]			500.0	0.1	1.0	725
-	3	null				726
-	1		500.0	0.1	1.0	727
-	7	null				728
-	2	null				729
-	1	null				730
-	1	null				731
-	3		1000.0	0.2	0.1	732
-	5		1000.0	0.2	0.1	733
-	4	null				734
-	1	null				735
-	3	null				736
-	1	null				737
-	2	null				738
-	1		1000.0	0.2	0.1	739
-	1	null				740
-	2	null				741
-	1	null				742
-	8		1000.0	0.2	0.1	743
-	3	null				744
-	1		1000.0	0.2	0.1	745
-	1		1000.0	0.2	0.1	746
-	1		1000.0	0.2	0.1	747
-	1		1000.0	0.2	0.1	748
-	1	null				749
-	1		1000.0	0.2	0.1	750
-	4	null				751
-	3	null				752
-	1	null				753
-	3	null				754
-	2	null				755
-	2	null				756
-	2	null				757
-	3	null				758
-	3	null				759
-	1	null				760
-	6	null				761
-	2	null				762
-	3	null				763
-	5	null				764
-	3	null				765
-	2	null				766
-	2	null				767
-	1	null				768
-	4	null				769
-	2	null				770
-	1	null				771
-	2	null				772
-	1	null				773
-	2		200.0	0.1	0.5	774
-	1	null				775
-	1	null				776
-	1		1000.0	0.2	0.1	777
-	1		1000.0	0.2	0.1	778
-	1		1000.0	0.2	0.1	779
-	1		1000.0	0.2	0.1	780
-	3	null				781
-	2	null				782
-	3	null				783
-	2	null				784
-	3	null				785
-	3	null				786
-	2	null				787
-	4	null				788
-	4		500.0	0.1	0.5	789
-	4	null				790
-	6	null				791
-	3	null				792
-	2	null				793
-	2	null				794
-	2	null				795
-	4	null				796
-	3	null				797
-	4	null				798
-	2	null				799
-	2	null				800
-	2	null				801
-	2	null				802
-	4	null				803
-	2	null				804
-	2	null				805
-	4	null				806
-	6	null				807
-	1	null				808
-	2	null				809
-	1	null				810
-	2	null				811
-	1	null				812
-	2	null				813
-	1	null				814
-	2	null				815
-	2	null				816
-	1	null				817
-	1	null				818
-	2		500.0	0.1	0.5	819
-	1		500.0	0.1	0.5	820
-	5		500.0	0.1	0.5	821
-	3		500.0	0.1	0.5	822
-	2	null				823
-	2	null				824
-	1		500.0	0.1	0.5	825
-	2		500.0	0.1	0.5	826
-	5		500.0	0.1	0.5	827
-	3		500.0	0.1	0.5	828
-	3	null				829
-	3	null				830
-	6	null				831
-	5	null				832
-	3		500.0	0.1	0.5	833
-	2		500.0	0.1	0.5	834
-	2	null				835
-	2		500.0	0.1	0.5	836
-	1	null				837
-	3	null				838
-	3	null				839
-	3	null				840
-	1	null				841
-	3	null				842
-	2	null				843
-	3		350.0	0.1	0.5	844
-	1		200.0	0.1	0.5	845
-	2		200.0	0.1	0.5	846
-	2		200.0	0.1	0.5	847
-	1		200.0	0.1	0.5	848
-	1		200.0	0.1	0.5	849
-	3	null				850
-	2		200.0	0.1	0.5	851
-	1	null				852
-	12	null				853
-	9	null				854
-	6	null				855
-	12	null				856
-	12	null				857
-	2	null				858
-	1	null				859
-	4	null				860
-	1	null				861
-	2	null				862
-	1	null				863
-	6		350.0	0.1	0.5	864
-	3	null				865
-	1	null				866
-	2		1000.0	0.2	0.1	867
-	6	null				868
-	7	null				869
-	8	null				870
-	1	null				871
-	1	null				872
-	4	null				873
-	4	null				874
-	6	null				875
-	3	null				876
-	2	null				877
-	1	null				878
-	4	null				879
-	1		1000.0	0.2	0.1	880
-	1		1000.0	0.2	0.1	881
-	1	null				882
-	3	null				883
-	1	null				884
-	1	null				885
-	7	null				886
-	6	null				887
-	6	null				888
-	1	null				889
-	4	null				890
-	1	null				891
-	6		1000.0	0.2	0.1	892
-	1		1000.0	0.2	0.1	893
-	2	null				894
-	1	null				895
-	2	null				896
-	2	null				897
-	1	null				898
-	1	null				899
-	8	null				900
-	2	null				901
-	1	null				902
-	6	null				903
-	1	null				904
-	5	null				905
-	1	null				906
-	6		1000.0	0.2	0.1	907
-	1	null				908
-	2		500.0	0.1	0.5	909
-	2	null				910
-	4	null				911
-	1		500.0	0.1	0.5	912
-	2	null				913
-	2	null				914
-	4	null				915
-	2	null				916
-	2	null				917
-	3	null				918
-	2	null				919
-	1	null				920
-	2	null				921
-	4	null				922
-	3	null				923
-	1	null				924
-	6	null				925
-	6	null				926
-	5	null				927
-	8	null				928
-	6	null				929
-	6	null				930
-	2	null				931
-	4	null				932
-	4	null				933
-	4	null				934
-	2		1000.0	0.2	0.1	935
-	8	null				936
-	6	null				937
-	8	null				938
-	5	null				939
-	4	null				940
-	1	null				941
-	2	null				942
-	5	null				943
-	1	null				944
-	1		1000.0	0.2	0.1	945
-	2	null				946
-	5	null				947
-	4	null				948
-	1	null				949
-	1	null				950
-	4	null				951
-	1	null				952
-	3	null				953
-	3	null				954
-	3	null				955
-	2	null				956
-	2	null				957
-	3	null				958
-	4	null				959
-	3	null				960
-	1	null				961
-	2	null				962
-	2	null				963
-	2	null				964
-	1	null				965
-	2	null				966
-	2	null				967
-	2	null				968
-	3	null				969
-	2	null				970
-	2	null				971
-	2	null				972
-	1	null				973
-	1	null				974
-	1	null				975
-	1	null				976
-	1	null				977
-	1	null				978
-	10	null				979
-	3	null				980
-	2	null				981
-	6	null				982
-	2	null				983
-	2	null				984
-	1	null				985
-	3	null				986
-	3	null				987
-	3	null				988
-	2	null				989
-	2	null				990
-	2	null				991
-	2	null				992
-	2	null				993
-	3	null				994
-	2	null				995
-	2	null				996
-	3	null				997
-	1		1000.0	0.2	0.1	998
-	1	null				999
-	1	null				1000
-	5	null				1001
-	5	null				1002
-	2	null				1003
-	1	null				1004
-	9	null				1005
-	3	null				1006
-	5	null				1007
+attacks	attacks[]	flee	flee.distance	flee.healthRatio	flee.probability	profile	triggers[]
+	13	null				1	
+	9	null				2	
+	8	null				3	
+	10	null				4	
+	8	null				5	
+	9	null				6	
+	6	null				7	
+	3	null				8	
+	6	null				9	
+	3	null				10	
+	7	null				11	
+	13	null				12	
+	13	null				13	
+	2	null				14	
+	2		500.0	0.1	0.5	15	
+	6	null				16	
+[]			1000.0	0.2	0.1	17	
+	7	null				18	
+	8	null				19	
+	8	null				20	
+	4	null				21	
+	5	null				22	
+	6	null				23	
+	4		200.0	0.1	0.5	24	
+	8	null				25	
+	14	null				26	
+	3	null				27	
+	9	null				28	
+	6	null				29	
+	7	null				30	
+	11	null				31	
+	7	null				32	
+	9	null				33	
+	7	null				34	
+	3	null				35	
+	5	null				36	
+	3	null				37	
+	2	null				38	
+	18	null				39	
+	1	null				40	
+	1	null				41	
+	1	null				42	
+	1	null				43	
+	1	null				44	
+	2		1000.0	0.2	0.1	45	
+	1	null				46	
+	1	null				47	
+	4	null				48	
+	2	null				49	
+	2	null				50	
+	17	null				51	1
+	7	null				52	
+	6	null				53	
+	7	null				54	
+	5	null				55	
+	7	null				56	
+	5	null				57	
+	8	null				58	
+	13	null				59	
+	9	null				60	
+	2	null				61	
+	8	null				62	
+	6	null				63	
+	13	null				64	
+	2	null				65	
+	7	null				66	
+	3	null				67	
+	19	null				68	
+	13	null				69	
+	10	null				70	3
+	5	null				71	
+[]			350.0	0.1	0.5	72	
+	2	null				73	
+	3	null				74	
+	4	null				75	
+	4	null				76	
+	3	null				77	
+	6	null				78	
+	16	null				79	
+	6	null				80	
+	2	null				81	
+	1	null				82	
+	2	null				83	
+	6	null				84	
+	8	null				85	
+	9	null				86	
+	19	null				87	3
+	18	null				88	
+	7	null				89	1
+	2	null				90	
+	4	null				91	
+	8		350.0	0.1	0.5	92	
+	4		350.0	0.1	0.5	93	
+	2	null				94	
+	3	null				95	
+	3	null				96	
+	3	null				97	
+	6	null				98	
+	8	null				99	
+	8		350.0	0.1	0.5	100	
+	7		350.0	0.1	0.5	101	
+	3	null				102	
+	6		350.0	0.1	0.5	103	
+	8	null				104	
+	7		350.0	0.1	0.5	105	
+	5		350.0	0.1	0.5	106	
+	3	null				107	
+	7	null				108	
+	6		350.0	0.1	0.5	109	
+	7		350.0	0.1	0.5	110	
+	9		350.0	0.1	0.5	111	
+	2	null				112	
+	2	null				113	
+	3	null				114	
+	6	null				115	
+	3	null				116	
+	6	null				117	
+	9	null				118	
+	5	null				119	
+	3	null				120	
+	5	null				121	
+	3	null				122	
+	8		350.0	0.1	0.5	123	
+	11	null				124	
+	8	null				125	
+	12	null				126	
+	9	null				127	
+	9	null				128	
+	3	null				129	
+	8	null				130	
+	8	null				131	
+	2		350.0	0.1	0.5	132	
+	8		350.0	0.1	0.5	133	
+	8	null				134	
+	5	null				135	
+	8	null				136	
+	9	null				137	
+	9	null				138	
+	2	null				139	3
+	4	null				140	
+	4	null				141	
+	4	null				142	
+	8	null				143	
+	8	null				144	
+	6	null				145	
+	3	null				146	
+	4	null				147	
+	3	null				148	
+	3	null				149	
+	7	null				150	
+	5	null				151	
+	1	null				152	
+	1	null				153	
+	7	null				154	
+	8	null				155	
+	8	null				156	
+	4	null				157	
+	6	null				158	
+	7	null				159	
+	6	null				160	
+	8	null				161	
+	8	null				162	
+	10	null				163	1
+	9	null				164	
+	8	null				165	
+	5	null				166	
+	15	null				167	
+	7	null				168	
+	8	null				169	
+	6	null				170	
+	5	null				171	
+	5	null				172	
+	3	null				173	
+	9	null				174	
+	5	null				175	
+	5	null				176	
+	3	null				177	
+	7	null				178	
+	6	null				179	
+	5	null				180	
+	4	null				181	
+	3	null				182	
+	4	null				183	1
+	3	null				184	
+	4	null				185	
+	15	null				186	
+	13		350.0	0.1	0.5	187	
+	1	null				188	
+	10	null				189	
+	12	null				190	
+	10	null				191	
+	7	null				192	
+	2	null				193	
+	6	null				194	
+	7	null				195	
+	4		350.0	0.1	0.5	196	
+	9	null				197	
+	6		350.0	0.1	0.5	198	
+	8	null				199	
+	4	null				200	
+	5		350.0	0.1	0.5	201	
+	9		350.0	0.1	0.5	202	
+	14		350.0	0.1	0.5	203	
+	5		350.0	0.1	0.5	204	
+	8	null				205	
+	3	null				206	
+	9		350.0	0.1	0.5	207	
+	9	null				208	
+	4		350.0	0.1	0.5	209	
+	6		350.0	0.1	0.5	210	
+	4	null				211	
+	3		350.0	0.1	0.5	212	
+	2		350.0	0.1	0.5	213	
+	2		350.0	0.1	0.5	214	
+	1	null				215	
+	4	null				216	
+	1	null				217	
+	7	null				218	
+	7	null				219	
+	9	null				220	
+	2	null				221	
+	2	null				222	
+	2	null				223	
+	5	null				224	
+	15	null				225	
+	6	null				226	
+	6	null				227	
+	6	null				228	
+	9	null				229	
+	10	null				230	
+	2	null				231	
+	14	null				232	1
+	16	null				233	1
+	12	null				234	1
+	4	null				235	
+	5	null				236	
+	8	null				237	
+	7		350.0	0.1	0.5	238	
+	4		350.0	0.1	0.5	239	
+	2	null				240	
+	14	null				241	
+	6	null				242	
+	14	null				243	
+	2	null				244	
+	6		350.0	0.1	0.5	245	
+	10	null				246	1
+	7	null				247	
+	5	null				248	1
+	6		200.0	0.1	0.5	249	
+	12	null				250	
+	13	null				251	
+	8	null				252	1
+	8	null				253	1
+	2	null				254	
+	7	null				255	
+	3	null				256	
+	2	null				257	
+	2	null				258	
+	5	null				259	
+	2	null				260	
+	5	null				261	
+	16	null				262	1
+	15	null				263	1
+	2	null				264	
+	4	null				265	
+	2	null				266	
+	4	null				267	
+	15	null				268	1
+	4		500.0	0.1	0.5	269	
+	3	null				270	
+	2		1000.0	0.2	0.1	271	
+	3	null				272	
+	7	null				273	
+	10	null				274	1
+	12	null				275	1
+	1	null				276	
+	4	null				277	
+	3	null				278	
+	16	null				279	
+	7	null				280	
+	13	null				281	1
+	3		350.0	0.1	0.5	282	
+	4	null				283	
+	4	null				284	
+	4	null				285	
+	6	null				286	
+	4	null				287	
+	5	null				288	
+	4	null				289	
+	1	null				290	
+	2	null				291	
+	3	null				292	
+	4	null				293	
+	2		1000.0	0.2	0.1	294	
+	7	null				295	
+	16	null				296	1
+	12	null				297	1
+	10	null				298	1
+	13	null				299	1
+	6	null				300	1
+	7	null				301	
+	2	null				302	
+	12	null				303	1
+	6	null				304	
+	2	null				305	
+	3	null				306	
+	6	null				307	
+	5	null				308	
+	7	null				309	
+	3	null				310	
+	3	null				311	
+	3	null				312	
+	7	null				313	
+	3	null				314	
+	2	null				315	
+	3	null				316	
+	6	null				317	
+	8	null				318	
+	13	null				319	
+	6	null				320	
+	6	null				321	
+	12	null				322	
+	1	null				323	
+	5	null				324	
+	9	null				325	
+	18	null				326	
+	5	null				327	
+	1	null				328	
+	4	null				329	
+	1	null				330	
+	11	null				331	
+	3	null				332	
+	10	null				333	
+	8	null				334	
+	11	null				335	
+	14	null				336	
+	2	null				337	
+	9	null				338	
+	3	null				339	
+	4	null				340	
+	3	null				341	
+	3		1000.0	0.2	0.1	342	
+	2	null				343	
+	9	null				344	
+	3	null				345	
+	3	null				346	
+	3	null				347	
+	3	null				348	
+	2	null				349	
+	12	null				350	1
+	5	null				351	
+	12	null				352	
+	4	null				353	
+	4	null				354	
+	2	null				355	
+	3	null				356	
+	4	null				357	
+	2	null				358	
+	3	null				359	
+	5	null				360	
+	5	null				361	
+	3	null				362	
+	4	null				363	
+	3	null				364	
+	4	null				365	
+	9	null				366	
+	6	null				367	
+	5	null				368	
+	5	null				369	
+	10	null				370	
+	5	null				371	
+	3	null				372	
+	4	null				373	
+	2	null				374	
+	4	null				375	
+	4	null				376	
+	1	null				377	
+	1	null				378	
+	5	null				379	
+	5	null				380	
+	1		350.0	0.1	0.5	381	1
+	10	null				382	
+	2	null				383	
+	1	null				384	
+	2	null				385	
+	1	null				386	
+	2	null				387	
+	1	null				388	
+	3	null				389	
+	3	null				390	
+	2	null				391	
+	10	null				392	
+	1	null				393	
+	4	null				394	
+	2	null				395	
+	6	null				396	
+	1	null				397	
+	4	null				398	
+	1	null				399	
+	2	null				400	
+	3	null				401	
+	4		1000.0	0.2	0.1	402	
+	2		600.0	0.2	0.1	403	
+[]			600.0	0.2	0.1	404	
+	2		1000.0	0.2	0.1	405	
+	2	null				406	
+	3		600.0	0.2	0.1	407	
+	7	null				408	
+	5		350.0	0.1	0.5	409	
+	8		350.0	0.1	0.5	410	
+	6	null				411	
+	6	null				412	
+	8		350.0	0.1	0.5	413	
+	9		350.0	0.1	0.5	414	
+	7	null				415	
+	8	null				416	
+	8	null				417	
+	2	null				418	
+	1	null				419	
+	8	null				420	
+	5		350.0	0.1	0.5	421	
+	4	null				422	
+	8	null				423	
+	6	null				424	
+	5		350.0	0.1	0.5	425	
+	8		350.0	0.1	0.5	426	
+	3	null				427	
+	12		350.0	0.1	0.5	428	
+	4	null				429	
+	4	null				430	
+	8		350.0	0.1	0.5	431	
+	13	null				432	
+	4	null				433	
+	4	null				434	
+	4	null				435	
+	9	null				436	
+	7		350.0	0.1	0.5	437	
+	5		350.0	0.1	0.5	438	
+	9	null				439	
+	8		350.0	0.1	0.5	440	
+	2	null				441	
+	4	null				442	
+	5	null				443	
+	4	null				444	
+	2	null				445	
+	7		350.0	0.1	0.5	446	
+	5		350.0	0.1	0.5	447	
+	7	null				448	
+	14	null				449	
+	10	null				450	
+	10	null				451	
+	6	null				452	
+	4	null				453	
+	2		350.0	0.1	0.5	454	
+	1		350.0	0.1	0.5	455	
+	7	null				456	
+	5	null				457	
+	1	null				458	
+	1	null				459	
+	8	null				460	
+	10	null				461	
+	3		350.0	0.1	0.5	462	
+	2	null				463	
+	9	null				464	
+	1	null				465	
+	8		350.0	0.1	0.5	466	
+	5		350.0	0.1	0.5	467	
+	5	null				468	
+	11	null				469	
+	8	null				470	
+	6	null				471	
+	8		350.0	0.1	0.5	472	
+	5		350.0	0.1	0.5	473	
+	10		350.0	0.1	0.5	474	
+	1	null				475	
+	11	null				476	
+	5	null				477	
+	6	null				478	1
+	8	null				479	
+	7	null				480	
+	9	null				481	
+	10	null				482	
+	10	null				483	
+	10	null				484	
+	1	null				485	
+	6	null				486	
+	9	null				487	
+	15	null				488	1
+	7	null				489	
+	11	null				490	
+	10	null				491	
+	17	null				492	1
+	6	null				493	
+	8	null				494	
+	7	null				495	
+	2		1000.0	0.2	0.1	496	
+	3	null				497	
+	3		1000.0	0.2	0.1	498	
+	9	null				499	
+	4	null				500	
+	5		500.0	0.1	0.5	501	
+	4		500.0	0.1	0.5	502	
+	6		500.0	0.1	0.5	503	
+	3	null				504	
+	5	null				505	
+	5	null				506	
+	7	null				507	
+	2	null				508	
+	1	null				509	
+[]			500.0	0.1	0.5	510	
+	6		500.0	0.1	0.5	511	
+	14	null				512	1
+	2	null				513	
+	3	null				514	
+	6	null				515	
+	2	null				516	
+	1	null				517	
+	12	null				518	
+	5	null				519	
+	6		500.0	0.1	0.5	520	
+	7		500.0	0.1	0.5	521	
+	7		500.0	0.1	0.5	522	
+	6		500.0	0.1	0.5	523	
+	6		500.0	0.1	0.5	524	
+	5		500.0	0.1	0.5	525	
+	12	null				526	
+	6	null				527	
+	6	null				528	
+	26	null				529	
+	26	null				530	
+	8	null				531	
+	6	null				532	
+	11	null				533	
+	8	null				534	
+	5	null				535	
+	8	null				536	
+	5	null				537	
+	9	null				538	
+	9	null				539	
+	9	null				540	
+	9	null				541	
+	8	null				542	
+	8	null				543	
+	8	null				544	1
+	7	null				545	
+	7	null				546	
+	3	null				547	1
+	6	null				548	
+	7	null				549	1
+	5	null				550	
+	5	null				551	
+	6		500.0	0.1	0.5	552	
+	6		500.0	0.1	0.5	553	
+	9	null				554	
+	9	null				555	
+	4	null				556	
+	8	null				557	
+	7	null				558	
+	3	null				559	1
+	10	null				560	
+	8	null				561	
+	5	null				562	
+	4		200.0	0.1	0.5	563	
+	6	null				564	
+	5	null				565	
+	3	null				566	
+	6		200.0	0.1	0.5	567	
+	6		200.0	0.1	0.5	568	
+	3	null				569	
+	5	null				570	
+	5	null				571	
+	2	null				572	
+	6	null				573	
+	6	null				574	
+	5		200.0	0.1	0.5	575	
+	4		200.0	0.1	0.5	576	
+	4	null				577	
+	6		200.0	0.1	0.5	578	
+	6		200.0	0.1	0.5	579	
+	2	null				580	
+	4	null				581	
+	6		200.0	0.1	0.5	582	
+[]			200.0	0.1	0.5	583	
+	6	null				584	
+	8	null				585	
+	7	null				586	
+	8	null				587	
+	10	null				588	1
+	11	null				589	1
+	13	null				590	1
+	8	null				591	
+	8	null				592	
+	5	null				593	
+	6	null				594	
+	5	null				595	
+	3	null				596	
+	8	null				597	
+	6	null				598	
+	4	null				599	
+	6	null				600	
+	6	null				601	1
+	6	null				602	
+	4	null				603	
+	4	null				604	
+	14	null				605	
+	8	null				606	1
+	9	null				607	1
+	9	null				608	1
+	12	null				609	
+	11	null				610	
+	4	null				611	
+	8	null				612	
+	5	null				613	
+	2	null				614	
+	7	null				615	
+	2	null				616	
+	9	null				617	
+	8	null				618	
+	5	null				619	
+	7	null				620	
+	8	null				621	
+	8	null				622	
+	10	null				623	
+	10	null				624	
+	2	null				625	
+	1	null				626	
+	1	null				627	
+	7	null				628	
+	5	null				629	
+	8	null				630	
+	6	null				631	
+	12	null				632	
+	10	null				633	
+	12	null				634	
+	8	null				635	
+	5	null				636	
+	9	null				637	
+	11	null				638	
+	12	null				639	
+	10	null				640	
+	9	null				641	
+	7	null				642	
+	8	null				643	
+	1	null				644	
+	1	null				645	
+	2	null				646	
+	5	null				647	
+	6	null				648	
+	9	null				649	
+	8	null				650	
+	4	null				651	
+	4	null				652	
+	2	null				653	
+	8	null				654	
+	7	null				655	
+	3	null				656	
+	8	null				657	
+	2	null				658	
+	6	null				659	
+	15	null				660	
+	6	null				661	
+	2	null				662	
+	4	null				663	
+	15	null				664	
+	7	null				665	
+	14	null				666	
+	4	null				667	
+	2	null				668	
+	12	null				669	1
+	12	null				670	
+	13	null				671	
+	9	null				672	
+	8	null				673	
+	2	null				674	
+	1	null				675	
+	4	null				676	
+	13	null				677	
+	6	null				678	
+	2	null				679	
+	14	null				680	
+	7	null				681	
+	10	null				682	
+	17	null				683	
+	13	null				684	1
+	4	null				685	
+	1	null				686	
+	14	null				687	1
+	15	null				688	1
+	18	null				689	
+	2	null				690	
+	11	null				691	
+	9	null				692	
+	2	null				693	
+	4	null				694	
+	13	null				695	1
+	6	null				696	
+	15	null				697	1
+	11	null				698	
+	5	null				699	
+	11	null				700	
+	5	null				701	
+	4	null				702	
+	2	null				703	
+	11	null				704	1
+	10	null				705	1
+	1	null				706	
+	1	null				707	
+	7	null				708	
+	6	null				709	
+	7	null				710	
+	10	null				711	
+	11		1000.0	0.5	1.0	712	
+	9	null				713	
+	13	null				714	
+	11	null				715	
+	11	null				716	
+	11	null				717	
+	6	null				718	
+	3	null				719	
+	10	null				720	
+	3	null				721	
+	4	null				722	
+	8	null				723	
+	6	null				724	
+	8	null				725	
+	15	null				726	
+	9	null				727	
+	8	null				728	
+	7	null				729	
+	10	null				730	
+	8	null				731	
+	3	null				732	
+	1	null				733	
+	1	null				734	
+	2	null				735	
+	8	null				736	
+	9	null				737	
+	9	null				738	
+	2	null				739	
+	7	null				740	
+	8	null				741	
+	2	null				742	
+	2	null				743	
+	7	null				744	
+	2	null				745	
+	7	null				746	
+	10	null				747	
+	10	null				748	
+	8	null				749	
+	10	null				750	
+	9	null				751	
+	9	null				752	1
+	8	null				753	1
+	7	null				754	
+	6	null				755	
+	1	null				756	
+	7	null				757	
+	8	null				758	
+	4	null				759	
+	10	null				760	
+	7	null				761	
+	2	null				762	
+	2	null				763	
+	2	null				764	
+	2	null				765	
+	13	null				766	
+	12	null				767	
+	16	null				768	
+	5	null				769	
+	14	null				770	
+	6	null				771	
+	3	null				772	
+	7	null				773	2
+	2	null				774	
+	13	null				775	
+	11	null				776	
+	3	null				777	
+	4	null				778	
+	1	null				779	
+	2	null				780	
+	2	null				781	
+	7	null				782	
+	3	null				783	
+	7	null				784	
+	15	null				785	1
+	15	null				786	1
+	14	null				787	1
+	13	null				788	1
+	7	null				789	
+	18	null				790	3
+	19	null				791	
+	3	null				792	
+	1		1000.0	0.2	0.1	793	
+	1		1000.0	0.2	0.1	794	
+	1		1000.0	0.2	0.1	795	
+	1		1000.0	0.2	0.1	796	
+	1		1000.0	0.2	0.1	797	
+	1		1000.0	0.2	0.1	798	
+	1	null				799	
+	3	null				800	
+	15	null				801	3
+	13	null				802	2
+	1		1000.0	0.2	0.1	803	
+	4	null				804	
+	14	null				805	
+	11	null				806	1
+	6	null				807	
+	22	null				808	
+	7	null				809	
+	1	null				810	
+	17	null				811	2
+	13	null				812	
+	5	null				813	
+	1	null				814	
+	1	null				815	
+	6	null				816	
+	3	null				817	
+	1	null				818	
+	7	null				819	
+	15	null				820	3
+	9	null				821	
+	2		1000.0	0.2	0.1	822	
+	7	null				823	
+	10	null				824	
+	12	null				825	1
+	1	null				826	
+	6	null				827	
+	58	null				828	
+	2	null				829	
+	18		1000.0	0.2	0.1	830	
+	11		1000.0	0.2	0.1	831	
+	1	null				832	
+	2	null				833	
+	3	null				834	
+	6	null				835	
+	8	null				836	
+	10	null				837	
+	1	null				838	
+	2	null				839	
+	3	null				840	
+	3	null				841	
+	5	null				842	
+	9	null				843	
+	9	null				844	
+	9	null				845	
+	9	null				846	
+	7	null				847	
+	3	null				848	
+	8	null				849	
+	8	null				850	
+	5		500.0	0.1	0.5	851	
+	5	null				852	
+	7	null				853	
+	12	null				854	
+	6	null				855	
+	5	null				856	
+	21	null				857	3
+	6	null				858	
+	4		500.0	0.1	0.5	859	
+	4	null				860	
+	4		500.0	0.1	0.5	861	
+	7		500.0	0.1	0.5	862	
+	2		500.0	0.1	0.5	863	
+	5	null				864	
+	12		500.0	0.1	0.5	865	
+	1	null				866	
+	3	null				867	
+	2	null				868	
+	6	null				869	
+	3		1000.0	0.2	0.1	870	
+	2	null				871	
+	2	null				872	
+	3		500.0	0.1	0.5	873	
+	4		500.0	0.1	0.5	874	
+	3	null				875	
+	3	null				876	
+	7	null				877	
+	3	null				878	
+	6	null				879	
+	6		500.0	0.1	0.5	880	
+	3	null				881	
+	4	null				882	
+	3	null				883	
+	3	null				884	
+	8	null				885	
+	2	null				886	
+	9		500.0	0.1	0.5	887	
+	5		500.0	0.1	0.5	888	
+	8	null				889	
+	8	null				890	
+	6	null				891	
+	8	null				892	
+	6	null				893	
+	5	null				894	
+	9	null				895	
+	10	null				896	
+	4	null				897	
+	4	null				898	
+	9	null				899	
+	5	null				900	
+	8	null				901	
+	4	null				902	
+	7	null				903	
+	5	null				904	
+	10	null				905	
+	6		500.0	0.1	0.5	906	
+	8	null				907	
+	9	null				908	
+	7	null				909	
+	4	null				910	
+	6	null				911	
+	5		500.0	0.1	0.5	912	
+	8		500.0	0.1	0.5	913	
+	8		500.0	0.1	0.5	914	
+	4		500.0	0.1	0.5	915	
+	5	null				916	
+	8	null				917	
+	2	null				918	
+	5	null				919	
+	5	null				920	
+	8	null				921	
+	8	null				922	
+	3	null				923	
+	3	null				924	
+	7		500.0	0.1	0.5	925	
+	7		500.0	0.1	0.5	926	
+	8	null				927	
+	6	null				928	
+	7	null				929	
+	7	null				930	
+	7	null				931	
+	7	null				932	
+	3	null				933	
+	4	null				934	
+	5	null				935	
+	5	null				936	
+	1	null				937	
+	9	null				938	
+	11	null				939	
+	3	null				940	
+	3	null				941	
+	5	null				942	
+	3	null				943	
+	1	null				944	
+	3	null				945	
+	5	null				946	
+	5	null				947	
+	2	null				948	
+	3	null				949	
+	4	null				950	
+	3		500.0	0.1	0.5	951	
+	4	null				952	
+	3	null				953	
+	3	null				954	
+	10	null				955	
+	11	null				956	
+	12	null				957	
+	9	null				958	
+	9	null				959	
+	9	null				960	
+	2	null				961	
+	4	null				962	
+	2	null				963	
+	7	null				964	
+	7	null				965	
+	6		500.0	0.1	0.5	966	
+	6	null				967	
+	2	null				968	
+	11	null				969	
+	11	null				970	
+	11	null				971	
+	5	null				972	
+	8	null				973	
+	8	null				974	
+	8	null				975	
+	8	null				976	
+	7	null				977	
+	9	null				978	
+	6	null				979	
+	3		500.0	0.1	0.5	980	
+	11	null				981	
+	4	null				982	
+	6	null				983	
+	11		500.0	0.1	0.5	984	
+	8		500.0	0.1	0.5	985	
+	9		500.0	0.1	0.5	986	
+	9		500.0	0.1	0.5	987	
+	9	null				988	
+	9	null				989	
+	10	null				990	
+	5	null				991	
+	8	null				992	
+	13	null				993	
+	8	null				994	
+	5	null				995	
+	5	null				996	
+	8	null				997	
+	9	null				998	1
+	8	null				999	1
+	4	null				1000	
+	4	null				1001	
+	4	null				1002	
+	7	null				1003	
+	7	null				1004	
+	4	null				1005	
+	3	null				1006	
+	2	null				1007	
+	8	null				1008	
+	14	null				1009	1
+	8	null				1010	
+	5	null				1011	
+	9	null				1012	
+	2	null				1013	
+	13	null				1014	1
+	9	null				1015	
+	12	null				1016	1
+	12	null				1017	1
+	15	null				1018	1
+	6	null				1019	
+	10	null				1020	
+	2	null				1021	
+	9	null				1022	
+	11	null				1023	
+	10	null				1024	
+	7	null				1025	
+	7	null				1026	
+	6	null				1027	
+	6	null				1028	
+	6	null				1029	
+	6	null				1030	
+	2	null				1031	
+	2	null				1032	
+	9	null				1033	
+	7	null				1034	
+	5	null				1035	
+	5	null				1036	
+	7	null				1037	
+	9	null				1038	
+	7	null				1039	
+	10	null				1040	
+	8	null				1041	
+	8	null				1042	
+	2	null				1043	
+	5	null				1044	
+	13	null				1045	1
+	9	null				1046	
+	7	null				1047	
+	9	null				1048	
+	7	null				1049	
+	5	null				1050	
+	1	null				1051	
+	8	null				1052	
+	3	null				1053	
+	6	null				1054	
+	3	null				1055	
+	3	null				1056	
+	4	null				1057	
+	4	null				1058	
+	3	null				1059	
+	2	null				1060	
+	6	null				1061	
+	8	null				1062	
+	6	null				1063	
+	6	null				1064	
+	7	null				1065	
+	6	null				1066	
+	5	null				1067	
+	3	null				1068	
+	8		500.0	0.1	0.5	1069	
+	5		500.0	0.1	0.5	1070	
+	8		500.0	0.1	0.5	1071	
+	5		500.0	0.1	0.5	1072	
+	4		500.0	0.1	0.5	1073	
+	13		500.0	0.1	0.5	1074	
+	5	null				1075	
+	3	null				1076	
+	3		500.0	0.1	0.5	1077	
+	10	null				1078	
+	8	null				1079	1
+	9	null				1080	1
+	5	null				1081	
+	3	null				1082	
+	8	null				1083	
+	6	null				1084	
+	3	null				1085	
+	13	null				1086	1
+	12	null				1087	1
+	14	null				1088	
+	5	null				1089	
+	3	null				1090	
+	10	null				1091	
+	9	null				1092	
+	9	null				1093	1
+	8	null				1094	1
+	8	null				1095	
+	11	null				1096	1
+	9	null				1097	
+	10	null				1098	
+	1		1000.0	0.2	0.1	1099	
+	1	null				1100	
+	2	null				1101	
+	1	null				1102	
+	1		1000.0	0.2	0.1	1103	
+	1	null				1104	
+	2		1000.0	0.2	0.1	1105	
+	1	null				1106	
+	1		1000.0	0.2	0.1	1107	
+	2		1000.0	0.2	0.1	1108	
+	4	null				1109	
+	13	null				1110	1
+	2	null				1111	
+	11	null				1112	
+	7	null				1113	
+	5	null				1114	
+	2	null				1115	
+	12	null				1116	
+	5	null				1117	
+	4	null				1118	
+	2	null				1119	
+	7	null				1120	
+	1	null				1121	
+	16	null				1122	1
+	16	null				1123	
+	19	null				1124	1
+	2	null				1125	
+	4	null				1126	1
+	4	null				1127	
+	10	null				1128	
+	8	null				1129	
+	1	null				1130	
+	2	null				1131	
+	1	null				1132	
+	1	null				1133	
+	1	null				1134	
+	14	null				1135	
+	13	null				1136	
+	12	null				1137	
+	10	null				1138	
+	8	null				1139	
+	3		1000.0	0.2	0.1	1140	
+	1	null				1141	
+	1		1000.0	0.2	0.1	1142	
+	5	null				1143	
+	6		1000.0	0.2	0.1	1144	
+	9	null				1145	
+	13	null				1146	1
+	10	null				1147	1
+	11	null				1148	1
+	10	null				1149	1
+	12	null				1150	
+	15	null				1151	1
+	10	null				1152	1
+	8	null				1153	
+	15	null				1154	1
+	3	null				1155	
+	11	null				1156	1
+	11	null				1157	1
+	14	null				1158	
+	11	null				1159	
+	3	null				1160	
+	6	null				1161	
+	7	null				1162	
+	7	null				1163	
+	1	null				1164	
+	13	null				1165	
+	25	null				1166	
+	6	null				1167	
+	3	null				1168	
+	6	null				1169	
+	3	null				1170	
+	1		1000.0	0.2	0.1	1171	
+	1	null				1172	
+	1		1000.0	0.2	0.1	1173	
+	10	null				1174	
+	4	null				1175	1
+	6	null				1176	
+	2	null				1177	
+	7	null				1178	
+	6	null				1179	
+	4	null				1180	
+	4	null				1181	
+	4	null				1182	
+	4	null				1183	
+	8	null				1184	
+	8	null				1185	
+	8	null				1186	
+	8	null				1187	
+	9	null				1188	
+	9	null				1189	
+	10	null				1190	1
+	9	null				1191	1
+	9	null				1192	1
+	9	null				1193	1
+	10	null				1194	1
+	10	null				1195	1
+	11	null				1196	1
+	5	null				1197	
+	4	null				1198	
+	5	null				1199	
+	6	null				1200	
+	2	null				1201	
+	17	null				1202	1
+	2	null				1203	
+	4	null				1204	
+	1	null				1205	
+	7	null				1206	1
+	5	null				1207	
+	3		1000.0	0.2	0.1	1208	
+	4	null				1209	
+	14	null				1210	1
+	5	null				1211	
+	8	null				1212	1
+	12	null				1213	1
+	8	null				1214	
+	17	null				1215	1
+	5	null				1216	
+	4	null				1217	
+	6	null				1218	
+	4	null				1219	
+	2	null				1220	
+	14	null				1221	
+	13	null				1222	
+	23	null				1223	
+	2	null				1224	
+	2	null				1225	1
+	16	null				1226	1
+	12	null				1227	1
+	7	null				1228	1
+	5	null				1229	1
+	8	null				1230	
+	8	null				1231	1
+	8	null				1232	
+	9	null				1233	
+	10	null				1234	
+	1	null				1235	
+	9	null				1236	
+	1	null				1237	
+	16	null				1238	
+	1	null				1239	
+	13	null				1240	
+	3	null				1241	
+	16	null				1242	1
+	12	null				1243	
+	3	null				1244	
+	14	null				1245	
+	5	null				1246	
+	5	null				1247	1
+	17	null				1248	1
+	1		1000.0	0.2	0.1	1249	
+	2	null				1250	
+	5	null				1251	
+	10	null				1252	
+	1		1000.0	0.2	0.1	1253	
+	7	null				1254	
+	1	null				1255	
+	2	null				1256	
+	1		1000.0	0.2	0.1	1257	
+	2		1000.0	0.2	0.1	1258	
+	11	null				1259	1
+	4	null				1260	
+	8	null				1261	
+	4	null				1262	
+	8	null				1263	
+	4	null				1264	
+	8	null				1265	
+	1	null				1266	
+	4	null				1267	
+	12	null				1268	
+	7	null				1269	
+	7	null				1270	
+	6	null				1271	1
+	2	null				1272	
+	2	null				1273	
+	3	null				1274	
+	3	null				1275	
+	3	null				1276	
+	4	null				1277	
+	2	null				1278	
+	4	null				1279	
+	10	null				1280	
+	9	null				1281	
+	20	null				1282	
+	4	null				1283	
+	17	null				1284	1
+	4	null				1285	
+	14	null				1286	1
+	17	null				1287	1
+	4	null				1288	
+	15	null				1289	1
+	14	null				1290	1
+	9	null				1291	1
+	2	null				1292	
+	12	null				1293	1
+	13	null				1294	1
+	7	null				1295	1
+	4	null				1296	
+	14	null				1297	1
+	12	null				1298	
+	11	null				1299	
+	5	null				1300	
+	3	null				1301	
+	8	null				1302	
+	6	null				1303	
+	9	null				1304	
+	15	null				1305	
+	2	null				1306	
+	5	null				1307	
+	7	null				1308	
+	18	null				1309	
+	5	null				1310	
+	7		500.0	0.1	1.0	1311	
+	8		500.0	0.1	1.0	1312	
+	1	null				1313	
+	11	null				1314	
+	6		500.0	0.1	1.0	1315	
+	6		500.0	0.1	1.0	1316	
+	9	null				1317	
+	7		500.0	0.1	1.0	1318	
+	6		500.0	0.1	1.0	1319	
+	3		500.0	0.1	1.0	1320	
+	9	null				1321	
+	8	null				1322	
+	4	null				1323	
+	2	null				1324	
+	3	null				1325	
+	3		1000.0	0.2	0.1	1326	
+	7		1000.0	0.2	0.1	1327	
+	4	null				1328	
+	27	null				1329	
+	1	null				1330	
+	17	null				1331	
+	1	null				1332	
+	3	null				1333	
+	2		1000.0	0.2	0.1	1334	
+	1	null				1335	
+	6	null				1336	
+	28	null				1337	
+	34		1000.0	0.2	0.1	1338	
+	4	null				1339	
+	1		1000.0	0.2	0.1	1340	
+	2		1000.0	0.2	0.1	1341	
+	2		1000.0	0.2	0.1	1342	
+	2		1000.0	0.2	0.1	1343	
+	2		1000.0	0.2	0.1	1344	
+	1	null				1345	
+	1		1000.0	0.2	0.1	1346	
+	7	null				1347	
+	10	null				1348	1
+	16	null				1349	1
+	17	null				1350	1
+	15	null				1351	1
+	5	null				1352	
+	19	null				1353	
+	13	null				1354	
+	5	null				1355	
+	12	null				1356	
+	4	null				1357	
+	5	null				1358	
+	3	null				1359	
+	15	null				1360	1
+	16	null				1361	1
+	12	null				1362	1
+	32	null				1363	
+	16	null				1364	
+	12	null				1365	
+	14	null				1366	
+	22	null				1367	
+	2	null				1368	
+	8	null				1369	
+	8	null				1370	
+	11	null				1371	
+	11	null				1372	1
+	9	null				1373	1
+	11	null				1374	1
+	7	null				1375	
+	10	null				1376	1
+	4	null				1377	
+	8	null				1378	
+	7	null				1379	
+	11	null				1380	1
+	6	null				1381	
+	8	null				1382	
+	1	null				1383	
+	10	null				1384	
+	12	null				1385	
+	9	null				1386	
+	6	null				1387	
+	5	null				1388	
+	9	null				1389	
+	10	null				1390	1
+	6	null				1391	
+	8	null				1392	
+	6	null				1393	
+	2	null				1394	
+	2	null				1395	
+	3	null				1396	
+	1	null				1397	
+	3	null				1398	
+	5	null				1399	
+	3	null				1400	
+	15	null				1401	1
+	13	null				1402	1
+	16	null				1403	1
+	12	null				1404	
+	7	null				1405	
+	7	null				1406	
+	6	null				1407	
+	1	null				1408	
+	8	null				1409	1
+	4	null				1410	
+	6	null				1411	
+	1	null				1412	
+	4	null				1413	
+	10	null				1414	
+	6	null				1415	
+	2	null				1416	
+	3	null				1417	
+	4	null				1418	
+	2	null				1419	
+	6	null				1420	
+	7	null				1421	
+	8	null				1422	
+	3		200.0	0.1	0.5	1423	
+	10	null				1424	1
+	2	null				1425	
+	5	null				1426	
+	1	null				1427	
+	11	null				1428	
+	1	null				1429	
+	1		1000.0	0.2	0.1	1430	
+	9	null				1431	
+	9	null				1432	
+	1		1000.0	0.2	0.1	1433	
+	1		1000.0	0.2	0.1	1434	
+	1		1000.0	0.2	0.1	1435	
+	5	null				1436	
+	2	null				1437	
+	6	null				1438	
+	5	null				1439	
+	10	null				1440	
+	3	null				1441	
+	2	null				1442	
+	6	null				1443	
+	15	null				1444	1
+	11		500.0	0.1	0.5	1445	
+	17	null				1446	1
+	12	null				1447	
+	4	null				1448	
+	7	null				1449	
+	5	null				1450	
+	8	null				1451	
+	9	null				1452	
+	5	null				1453	
+	8	null				1454	
+	7	null				1455	
+	7	null				1456	
+	3	null				1457	
+	7	null				1458	
+	4	null				1459	
+	5	null				1460	
+	9	null				1461	
+	7	null				1462	
+	9	null				1463	
+	7	null				1464	
+	6		500.0	0.1	0.5	1465	
+	4	null				1466	
+	7	null				1467	
+	5	null				1468	
+	8	null				1469	
+	10	null				1470	
+	4	null				1471	
+	9	null				1472	
+	7	null				1473	
+	14	null				1474	1
+	10	null				1475	1
+	10	null				1476	1
+	11	null				1477	1
+	10	null				1478	1
+	14	null				1479	1
+	13	null				1480	1
+	5	null				1481	
+	10	null				1482	1
+	3	null				1483	
+	6	null				1484	
+	5	null				1485	
+	4	null				1486	
+	7	null				1487	
+	7	null				1488	
+	5	null				1489	
+	8	null				1490	
+	9	null				1491	
+	2	null				1492	
+	4	null				1493	
+	3	null				1494	
+	3	null				1495	
+	3		500.0	0.1	0.5	1496	
+	6	null				1497	
+	1		500.0	0.1	0.5	1498	
+	5	null				1499	
+	3		500.0	0.1	0.5	1500	
+	4	null				1501	
+	3		500.0	0.1	0.5	1502	
+	4		500.0	0.1	0.5	1503	
+	5		500.0	0.1	0.5	1504	
+	6		500.0	0.1	0.5	1505	
+	4	null				1506	
+	2	null				1507	
+	4	null				1508	
+	3	null				1509	
+	10	null				1510	1
+	9	null				1511	
+	3		500.0	0.1	0.5	1512	
+	1		500.0	0.1	0.5	1513	
+	5		500.0	0.1	0.5	1514	
+	5		500.0	0.1	0.5	1515	
+	8		500.0	0.1	0.5	1516	
+	8		500.0	0.1	0.5	1517	
+	6		500.0	0.1	0.5	1518	
+	9	null				1519	
+	5	null				1520	
+	2	null				1521	
+	9	null				1522	
+	1	null				1523	
+	9	null				1524	1
+	6	null				1525	1
+	11	null				1526	1
+	2	null				1527	
+	4	null				1528	
+	2	null				1529	
+	6		1000.0	0.2	0.1	1530	
+	7	null				1531	
+	6	null				1532	
+	3		500.0	0.1	0.5	1533	
+	4	null				1534	
+	13	null				1535	
+	2		500.0	0.1	0.5	1536	
+	7	null				1537	
+	2		500.0	0.1	0.5	1538	
+	5		500.0	0.1	0.5	1539	
+	1	null				1540	
+	1	null				1541	
+	5	null				1542	
+	15		500.0	0.1	0.5	1543	1
+	3	null				1544	
+	11	null				1545	1
+	3	null				1546	
+	3	null				1547	
+	1	null				1548	
+	5	null				1549	
+	4	null				1550	
+	10		200.0	0.1	0.5	1551	
+	10	null				1552	
+	8		200.0	0.1	0.5	1553	
+	8		200.0	0.1	0.5	1554	
+	10		200.0	0.1	0.5	1555	
+	9		200.0	0.1	0.5	1556	
+	10	null				1557	
+	3	null				1558	
+	8	null				1559	
+	3	null				1560	
+	5		200.0	0.1	0.5	1561	
+	9		200.0	0.1	0.5	1562	
+	5		200.0	0.1	0.5	1563	
+	3		200.0	0.1	0.5	1564	
+	8	null				1565	
+	6		200.0	0.1	0.5	1566	
+	6		200.0	0.1	0.5	1567	
+	6		200.0	0.1	0.5	1568	
+	6	null				1569	
+	18	null				1570	
+	27	null				1571	
+	15	null				1572	1
+	13	null				1573	1
+	7	null				1574	
+	16	null				1575	1
+	16	null				1576	1
+	8	null				1577	
+	2	null				1578	
+	8	null				1579	
+	4	null				1580	
+	1	null				1581	
+	5	null				1582	
+	6	null				1583	
+	1	null				1584	
+	1	null				1585	
+	2	null				1586	
+	6	null				1587	
+	3	null				1588	
+	8	null				1589	
+	11	null				1590	
+	13		350.0	0.1	0.5	1591	
+	11	null				1592	
+	8	null				1593	
+	9	null				1594	
+	14	null				1595	
+	12	null				1596	
+	2		1000.0	0.2	0.1	1597	
+	13	null				1598	
+	12	null				1599	
+	7		1000.0	0.2	0.1	1600	
+	11	null				1601	1
+	18		1000.0	0.2	0.1	1602	
+	4		1000.0	0.2	0.1	1603	
+	16	null				1604	2
+	8	null				1605	2
+	3	null				1606	
+	10	null				1607	
+	8	null				1608	
+	3		1000.0	0.2	0.1	1609	
+	1	null				1610	
+	6	null				1611	
+	3	null				1612	
+	3	null				1613	
+	4	null				1614	1
+	2	null				1615	
+	3	null				1616	
+	10	null				1617	
+	3	null				1618	
+	7	null				1619	
+	5	null				1620	
+	15	null				1621	
+	10	null				1622	
+	11	null				1623	
+	3	null				1624	
+	2	null				1625	
+	1	null				1626	
+	11	null				1627	
+	1		1000.0	0.2	0.1	1628	
+	4		1000.0	0.2	0.1	1629	
+	34	null				1630	
+	7	null				1631	
+	7	null				1632	
+	10	null				1633	1
+	2	null				1634	
+	20	null				1635	
+	20	null				1636	
+	11	null				1637	1
+	2	null				1638	
+	17	null				1639	
+	3	null				1640	
+	6	null				1641	
+	8	null				1642	
+	5	null				1643	
+	10	null				1644	1
+	11	null				1645	1
+	7	null				1646	
+	9	null				1647	
+	6	null				1648	
+	5	null				1649	
+	8	null				1650	
+	27	null				1651	
+	18	null				1652	
+	2	null				1653	
+	6	null				1654	
+	23	null				1655	
+	27		1000.0	0.2	0.1	1656	
+	18		1000.0	0.2	0.1	1657	3
+	8	null				1658	1
+	10	null				1659	
+	4		1000.0	0.2	0.1	1660	
+	2	null				1661	
+	10	null				1662	
+	3	null				1663	
+	13	null				1664	
+	14	null				1665	
+	10	null				1666	
+	16	null				1667	
+	13	null				1668	
+	3	null				1669	
+	3	null				1670	
+	3	null				1671	
+	15	null				1672	
+	5	null				1673	
+	9	null				1674	
+	5	null				1675	
+	5	null				1676	3
+	1	null				1677	
+	2	null				1678	
+	8	null				1679	
+	6	null				1680	
+	3	null				1681	
+	2	null				1682	
+	5	null				1683	
+	1	null				1684	
+	7	null				1685	
+	15	null				1686	
+	37	null				1687	
+	13	null				1688	
+	6	null				1689	
+	1	null				1690	
+	6		1000.0	0.2	0.1	1691	
+	21	null				1692	
+	12	null				1693	
+	4	null				1694	
+	9		500.0	0.1	0.5	1695	
+	5	null				1696	
+	4	null				1697	
+	3	null				1698	
+	6	null				1699	
+	7	null				1700	
+	4	null				1701	
+	5		500.0	0.1	0.5	1702	
+	8	null				1703	
+	6	null				1704	
+	4	null				1705	
+	7	null				1706	
+	9	null				1707	
+	3	null				1708	
+	2	null				1709	
+	8	null				1710	
+	2	null				1711	
+	6	null				1712	
+	6	null				1713	
+	3	null				1714	
+	5	null				1715	
+	7	null				1716	
+	7	null				1717	
+	12	null				1718	
+	10	null				1719	
+	13	null				1720	
+	16	null				1721	
+	4	null				1722	
+	3	null				1723	
+	3	null				1724	
+	3	null				1725	
+	3	null				1726	
+	3	null				1727	
+	3	null				1728	
+	3	null				1729	
+	3	null				1730	
+	3	null				1731	
+	3	null				1732	
+	3	null				1733	
+	3	null				1734	
+	3	null				1735	
+	3	null				1736	
+	3	null				1737	
+	3	null				1738	
+	15	null				1739	
+	6	null				1740	
+	2	null				1741	
+	9	null				1742	
+	6	null				1743	
+	8	null				1744	
+	6	null				1745	
+	7	null				1746	
+	8	null				1747	1
+	16	null				1748	
+	7	null				1749	1
+	7	null				1750	1
+	7	null				1751	1
+	3	null				1752	1
+	4	null				1753	
+	6	null				1754	
+	2		1000.0	0.2	0.1	1755	
+	5	null				1756	1
+	7		1000.0	0.2	0.1	1757	
+	8	null				1758	
+	8	null				1759	
+	8	null				1760	
+	5	null				1761	
+	7	null				1762	1
+	9	null				1763	
+	2	null				1764	
+	1	null				1765	
+	1		1000.0	0.2	0.1	1766	
+	3	null				1767	
+	7	null				1768	
+	14	null				1769	1
+	4	null				1770	
+	2	null				1771	
+	15	null				1772	1
+	2	null				1773	
+	4	null				1774	
+	3	null				1775	
+	16	null				1776	1
+	12	null				1777	1
+	8	null				1778	
+	4	null				1779	
+	2	null				1780	
+	6	null				1781	
+	4	null				1782	
+	18	null				1783	1
+	3	null				1784	
+	8	null				1785	1
+	3	null				1786	
+	2	null				1787	
+	13	null				1788	1
+	4	null				1789	
+	16	null				1790	1
+	9	null				1791	
+	14	null				1792	1
+	2	null				1793	
+	1	null				1794	
+	2	null				1795	
+	5	null				1796	
+	3	null				1797	
+	3	null				1798	
+	2	null				1799	
+	3	null				1800	
+	2	null				1801	
+	2	null				1802	
+	1	null				1803	
+	3	null				1804	
+	9	null				1805	
+	15	null				1806	
+	14	null				1807	
+	2	null				1808	
+	1	null				1809	
+	1	null				1810	
+	3	null				1811	
+	2	null				1812	
+	2	null				1813	
+	1	null				1814	
+	3	null				1815	
+	10	null				1816	
+	10	null				1817	
+	9	null				1818	
+	8	null				1819	
+	11	null				1820	
+	9	null				1821	
+	10	null				1822	
+	10	null				1823	
+	5	null				1824	
+	3	null				1825	
+	10	null				1826	
+	2	null				1827	
+	8	null				1828	
+	4	null				1829	
+	4	null				1830	
+	6	null				1831	
+	6	null				1832	
+	2	null				1833	
+	6	null				1834	
+	3	null				1835	
+	3	null				1836	
+	6	null				1837	
+	4	null				1838	
+	3	null				1839	
+	4	null				1840	
+	4	null				1841	
+	4	null				1842	
+	3	null				1843	
+	3	null				1844	
+	3	null				1845	
+	4	null				1846	
+	5	null				1847	
+	7	null				1848	
+	18		1000.0	0.2	0.1	1849	
+	5	null				1850	
+	58	null				1851	
+	4	null				1852	
+	9	null				1853	
+	6	null				1854	
+	1		1000.0	0.2	0.1	1855	
+	8	null				1856	5
+	4	null				1857	2
+	1	null				1858	
+	18		1000.0	0.2	0.1	1859	3
+	19	null				1860	
+	9	null				1861	2
+	11	null				1862	
+	5		1000.0	0.2	0.1	1863	
+	16	null				1864	1
+	27	null				1865	
+	7	null				1866	
+	12	null				1867	
+	14	null				1868	
+	9	null				1869	
+	10	null				1870	
+	45	null				1871	
+	13	null				1872	
+	4	null				1873	
+	8	null				1874	
+	10	null				1875	
+	5	null				1876	
+	36	null				1877	

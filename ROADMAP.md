@@ -56,8 +56,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Authored limits for held charge and press skills, which still end after 8 s. Confirm the block arc (front half is an assumption) and the follow-up window.
 - [ ] Valkyrie runemarks (`S_WEAK_POINT`): runemark stacks on monsters and their detonation.
 - [ ] Authoritative grounded and air reactions with validated position reports.
-- [ ] NPC abnormality ticks and stamina effects (type 53); native per-skill conditions and encounter phase actions.
-- [ ] AI coverage for anger patterns, scripted actions and unsupported target selectors; encounter-specific AI.
+- [ ] NPC abnormality ticks and stamina effects (type 53); native per-skill conditions.
+- [ ] Scripted encounters beyond the AI and health-threshold events: quest-progress, timer, territory and kill-count event triggers, and the event steps not modelled yet (pattern changes, AI toggles, timers, guides, movies, work-object spawns). The import report lists them by count.
+- [ ] AI coverage for anger patterns, social and rotate works, dynamic spawns and unsupported target selectors (aggro rank, skill used, class).
 - [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.
 - [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence.
 - [ ] Reconstruct the class `ManaPoint` rules (MP gain, decay and regeneration) and add a curated NPC walk and run speed table. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)

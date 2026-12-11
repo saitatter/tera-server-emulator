@@ -149,6 +149,7 @@ async fn main() -> io::Result<()> {
     }
     players.lock().solo_zones.extend(catalog.encounter_zones());
     let catalog = Arc::new(catalog);
+    world_npcs.lock().attach_catalog(catalog.clone());
     let router = http::router(http::HttpState {
         server: name.clone(),
         players: players.clone(),

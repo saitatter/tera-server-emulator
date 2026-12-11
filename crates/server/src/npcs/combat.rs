@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use super::combat_ai::Chosen;
 use super::{
     ImpactDeadline, NpcRegistry, Online, Players, ROOT_MOTION_STOP_SHORT, SpawnedNpc,
     broadcast_space, dist_sq_3d, game_id,
@@ -227,11 +228,15 @@ impl SpawnedNpc {
                 return Some(skill);
             }
         }
-        // Without authored priorities, rotate through the skills that reach the target so the
-        // NPC does not repeat the first catalog entry forever.
-        let in_range: Vec<&NpcAttackSkill> = self
-            .attack_skills
-            .iter()
+        // Without authored priorities, rotate through the attacks that reach the target so the
+        // NPC does not repeat the first catalog entry forever. Motion-only skills (roars, back
+        // jumps) play only when an authored work asks for them.
+        let attacks = || {
+            self.attack_skills
+                .iter()
+                .filter(|skill| skill.deals_damage())
+        };
+        let in_range: Vec<&NpcAttackSkill> = attacks()
             .filter(|skill| {
                 skill.attack_range <= 0.0 || distance <= skill.attack_range.max(attack_range)
             })
@@ -239,7 +244,7 @@ impl SpawnedNpc {
         in_range
             .get(self.attacks_started % in_range.len().max(1))
             .copied()
-            .or_else(|| self.attack_skills.first())
+            .or_else(|| attacks().next())
     }
 
     pub(super) fn advance_attack(
@@ -308,6 +313,8 @@ impl SpawnedNpc {
             let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
             if finished {
                 self.xyz = end_xyz;
+                let roll = crate::damage::Roll::unit(&mut self.wander_rng);
+                self.combat_ai.finish_work(roll);
             }
             let (skill_id, action_id) = (attack.skill_id, attack.action_id);
             self.active_attack = if finished { None } else { Some(attack) };
@@ -345,20 +352,26 @@ impl SpawnedNpc {
         let (target_id, target_xyz) = target;
         let (dist, attack_range) = ranges;
         let (next_action_id, impact_deadlines) = scheduler;
-        if self.next_attack_at.is_some_and(|at| now < at) {
+        // A linked work follows the previous one at once, like the historical next attack, and
+        // a short-term trigger interrupts the pause between attacks.
+        if self.next_attack_at.is_some_and(|at| now < at)
+            && !self.combat_ai.has_queued()
+            && !self.fire_trigger(dist, now)
+        {
             return true;
         }
-        let authored = self.choose_work(dist, now);
-        let chosen_skill = match authored {
-            Some(Some(NpcAiAction::Flee(distance))) => {
+        let (authored, chosen_skill) = match self.choose_work(dist, now) {
+            Chosen::Act(NpcAiAction::Flee(distance)) => {
                 self.combat_ai.flee_remaining = distance;
                 return true;
             }
-            Some(Some(NpcAiAction::Skill(id))) => {
-                self.attack_skills.iter().find(|skill| skill.skill_id == id)
-            }
-            Some(None) => return false,
-            None => self.select_attack(dist, attack_range),
+            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
+            Chosen::Act(NpcAiAction::Skill(id)) => (
+                true,
+                self.attack_skills.iter().find(|skill| skill.skill_id == id),
+            ),
+            Chosen::Wait => return false,
+            Chosen::Rules => (false, self.select_attack(dist, attack_range)),
         };
         let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
         let record_fallback = |reason| {
@@ -471,7 +484,7 @@ impl SpawnedNpc {
                 areas: impact.areas.clone(),
             })
             .collect();
-        let authored_non_damage = authored.is_some()
+        let authored_non_damage = authored
             && chosen_skill.is_some_and(|skill| skill.total_atk <= 0.0)
             && impacts.is_empty();
         if impacts.is_empty() && !authored_non_damage {

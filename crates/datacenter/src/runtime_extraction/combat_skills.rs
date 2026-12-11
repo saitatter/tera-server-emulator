@@ -721,15 +721,14 @@ fn projectile(
     Ok(None)
 }
 
+/// NPC actions the AI can play. Skills without `totalAtk` (roars, back jumps, groggy and summon
+/// motions) are kept so authored AI works and scripted phases can play them; general attack
+/// selection skips them.
 pub(super) fn is_npc_attack(attrs: &Attributes) -> bool {
     matches!(
         attrs.text("type"),
         "normal" | "movingSkill" | "dash" | "combo" | "combo_instance"
-    ) && !attrs
-        .text("totalAtk")
-        .trim()
-        .parse::<f32>()
-        .is_ok_and(|attack| attack <= 0.0)
+    )
 }
 
 fn npc(
@@ -789,6 +788,11 @@ fn npc(
             hit_delay: hit <= 0,
             range: authored_range <= 0.0 && area_range <= 0.0,
         },
+        motion_only: attrs
+            .text("totalAtk")
+            .trim()
+            .parse::<f32>()
+            .is_ok_and(|attack| attack <= 0.0),
     }))
 }
 

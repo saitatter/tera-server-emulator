@@ -8,13 +8,13 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 10/213 | 5395/15151 effect rows | `███████░░░░░░░░░░░░░` 35% |
+| Abnormality effects | 11/213 | 5701/15151 effect rows | `███████░░░░░░░░░░░░░` 37% |
 | Passivity effects | 5/154 | 3286/24263 passivities | `██░░░░░░░░░░░░░░░░░░` 13% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
 
-Implemented: **10** / 213 total authored types (34 catalogued in `AbnormalityEffectType`).
+Implemented: **11** / 213 total authored types (34 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -48,7 +48,7 @@ Implemented: **10** / 213 total authored types (34 catalogued in `AbnormalityEff
 | `227` | `Shield` | Implemented |
 | `235` | `AttackSpeed` | Implemented |
 | `241` | `GlyphOrVisualFlag` | Missing |
-| `245` | `SkillRedirect` | Missing |
+| `245` | `Immunity` | Implemented |
 | `248` | `StackTrigger` | Implemented |
 | `264` | `ClassResourceModify` | Missing |
 | `335` | `AwakeningStat` | Missing |

@@ -2,6 +2,14 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Scripted encounter phases (2026-12-11, issue #27)
+
+- The AI import now keeps every work the tension list, a `ShorttermTarget` trigger or a `nextAttackId` link reaches: skills, scripted moves (`ActiveMove` types 0 and 1) and `dungeonEventGroup` works. `NpcCombatAi::triggers` hold the HP thresholds; `compatible` skips works whose skill GF lacks and relinks around them. Triggers fire whenever the NPC is free (they bypass the 2.2 s attack pause); linked works ignore range, cooldown and conditions.
+- `dungeonEvents` / `eventTerritories` (5,529 events from all `DungeonData_*.xml`) start from an AI work (`group`), an NPC HP threshold (`npcHp`, 0 = death) or a `flag`. `npcs/events.rs` runs them per world space: message (`S_DUNGEON_EVENT_MESSAGE`, or an NPC balloon), NPC and player abnormalities, territory spawn/despawn, `killNpc` (credit through `WorkEvent::NpcKilled`), action scripts and flags. Quest-progress, timer and territory triggers and the other task types are not modelled; the import report counts them.
+- NPCs holding an effect 245 (`Immunity`, renamed from `SkillRedirect`) or 221 abnormality take no damage. Catalog format 20 keeps motion-only NPC skills (`totalAtk="0"`, `NpcAttackSkill::motion_only`) so AI works can play roars and back jumps; general attack selection skips them.
+- Argon Predator (`828:5000`): below 80% HP it shows `@dungeon:9828008`, gets `99000085` (15 s), walks to two points, summons the argon spike `828:6000` (territory `82800109`), back-jumps and plays scripted attack 3113; the spike's death kills it 3 s later. The reference screenshot at 19.7% fits a fast burst past the 80% check.
+- Desktop retest wanted: the warning renders center screen (type 42), the boss shows the buff and takes no damage, the spike spawns, and the quest credits the kill when the spike dies. `data/game_data` is format 20 (old catalog in `data/game_data.before-format20`).
+
 ## Hotbar on skill unlock and rank-up (2026-12-11, issues #23 and #22)
 
 - The GF client places skills on the hotbar only on a successful `S_SKILL_LEARN_RESULT` (static client analysis; see `docs/PROTOCOL.md`). `Visit::apply_progression_from` now sends one per newly granted active rank on level-up (`OldSkill` = previous rank), manual learns carry `PrevSkillId`, and every level-up path resends `S_SKILL_LIST`.

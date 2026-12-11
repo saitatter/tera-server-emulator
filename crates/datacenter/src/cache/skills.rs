@@ -40,6 +40,17 @@ impl RuntimeCatalog {
             .map_or(&[], |entry| &entry.tooltip_values)
     }
 
+    /// Whether abnormality `id` authors an effect of type `effect`.
+    pub fn abnormality_has_effect(
+        &self,
+        id: u32,
+        effect: tera_assets::effects::AbnormalityEffectType,
+    ) -> bool {
+        self.abnormality_tooltip_values(id)
+            .iter()
+            .any(|value| value.effect_type == effect.id() as u32)
+    }
+
     pub fn passive_run_speed(&self, skill_id: u64) -> i32 {
         i32::try_from(skill_id)
             .ok()

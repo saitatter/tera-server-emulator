@@ -17,6 +17,7 @@ use crate::{
 };
 
 mod combat_ai;
+mod dungeon_events;
 
 type NpcKey = (i32, i32);
 type TerritorySpawns = HashMap<NpcKey, Option<Vec<(i32, i64)>>>;
@@ -38,6 +39,7 @@ pub struct Report {
     added_quest_movies: usize,
     added_quest_teleports: usize,
     added_quest_item_uses: usize,
+    dungeon_events: dungeon_events::EventReport,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +96,8 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     )?;
 
     import_quest_tasks(directory, &catalog, &mut defaults, &mut report)?;
+    let (events, event_territories) =
+        dungeon_events::import(directory, &catalog, &mut report.dungeon_events)?;
 
     defaults["npcPhases"] = Value::Array(phases.into_values().collect());
     defaults["npcPlacements"] = Value::Array(placements.into_values().collect());
@@ -102,6 +106,8 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     defaults["lootBags"] = Value::Array(loot_bags);
     defaults["npcLoot"] = Value::Array(npc_loot);
     defaults["npcCombatAi"] = Value::Array(combat_ai);
+    defaults["dungeonEvents"] = Value::Array(events);
+    defaults["eventTerritories"] = Value::Array(event_territories);
     defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
     defaults["workHeadings"] = Value::Array(headings);
     shorten_f32(&mut defaults);
@@ -667,12 +673,19 @@ fn import_npc_ai(
         }
         let ai_text = xml_text(&ai_path)?;
         let ai_doc = xml(&ai_text, &ai_path)?;
+        let moves_path = directory.join(format!("ActiveMove_{zone}.xml"));
+        let active_moves = if moves_path.exists() {
+            let text = xml_text(&moves_path)?;
+            combat_ai::active_moves(xml(&text, &moves_path)?.root_element())
+        } else {
+            HashMap::new()
+        };
         let mut peace = HashMap::new();
         let mut peace_balloons = HashMap::new();
         let mut combat = HashMap::new();
         for ai in children(ai_doc.root_element(), "Ai") {
             let ai_id = integer(ai, "id");
-            if let Some(profile) = combat_ai::read(ai) {
+            if let Some(profile) = combat_ai::read(ai, &active_moves) {
                 combat.insert(ai_id, profile);
             }
             let Some(state) = children(ai, "PeaceState").next() else {

@@ -59,7 +59,7 @@ The unpacked GF client confirms the air and periodic reaction position packet la
 
 ## Combat AI, mana and objective updates
 
-The world overlay imports compatible normal-mode NPC attacks, including range rates, probabilities, cooldowns and supported combat-time and HP predicates. The server runs class-specific `ManaPoint` rules and sends an incremental update for kill objectives. The native item-mix contract has encrypted server coverage. Client rendering for that contract, kill markers and the opt-in boss stack packet still needs a GF desktop session. [Protocol](PROTOCOL.md#quest-kill-updates-item-mixing-and-the-boss-counter)
+The world overlay imports compatible normal-mode NPC attacks, including range rates, probabilities, cooldowns and supported combat-time and HP predicates. It also imports the historical short-term triggers, the links between works, scripted moves and the zone event groups that AI works and NPC health thresholds start (5,529 events from `DungeonData`). The server runs these scenes per world space: the Argon Predator below 80% HP shows its warning, turns invincible, walks to the device point and summons the argon spike, and destroying the spike kills it (issue #27). Headless tests cover the import and the scene; the GF rendering of `S_DUNGEON_EVENT_MESSAGE` is unconfirmed. The server runs class-specific `ManaPoint` rules and sends an incremental update for kill objectives. The native item-mix contract has encrypted server coverage. Client rendering for that contract, kill markers and the opt-in boss stack packet still needs a GF desktop session. [Protocol](PROTOCOL.md#quest-kill-updates-item-mixing-and-the-boss-counter)
 
 ## NPC encounters and compatibility
 

@@ -227,6 +227,7 @@ async fn host_test_world_observed(
     players.lock().solo_zones.extend(solo_zone);
     let parties = party::Parties::default();
     let world_npcs = npcs::WorldNpcs::default();
+    world_npcs.lock().attach_catalog(catalog.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let report = Arc::new(fallbacks::Usage::default());

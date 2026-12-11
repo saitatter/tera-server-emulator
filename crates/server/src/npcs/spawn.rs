@@ -74,7 +74,7 @@ impl NpcRegistry {
         }
     }
 
-    fn insert_spawn(
+    pub(super) fn insert_spawn(
         &mut self,
         space: WorldSpace,
         catalog: &RuntimeCatalog,
@@ -118,6 +118,9 @@ impl NpcRegistry {
                 respawn_at: None,
                 encounter: None,
                 work_origin,
+                abnormalities: Vec::new(),
+                event_territory: None,
+                hp_events_fired: Vec::new(),
             },
         );
         self.npcs.get_mut(&id)
@@ -210,7 +213,10 @@ impl NpcRegistry {
                     Some(result.next_encounter_spawn.map_or(at, |old| old.min(at)));
                 continue;
             }
-            let visible_by_phase = npc.encounter.is_some() || is_npc_visible(&npc.template, known);
+            // Encounter and event spawns exist because the scene asked for them.
+            let visible_by_phase = npc.encounter.is_some()
+                || npc.event_territory.is_some()
+                || is_npc_visible(&npc.template, known);
             if !visible_by_phase {
                 if already_visible.remove(&npc.game_id) {
                     npc.alert_target = None;

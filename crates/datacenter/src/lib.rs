@@ -3,6 +3,7 @@ mod cache;
 pub mod catalog;
 mod combat;
 mod combat_ai;
+mod dungeon_events;
 pub mod export;
 mod interactions;
 mod items;
@@ -29,7 +30,15 @@ pub use combat::{
     NpcSize, NpcSpawn, NpcTemplate, PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq,
     SkillArea, SkillConnection, SkillDefence, SkillImpact, StaminaDrain,
 };
-pub use combat_ai::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi, NpcFlee};
+pub use combat_ai::{
+    NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext, NpcAiTrigger, NpcCombatAi,
+    NpcFlee,
+};
+pub use dungeon_events::{
+    DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,
+    EventAbnormality, EventActionScript, EventFlag, EventMessage, EventNpc, EventTerritory,
+    EventTerritoryNpc, NpcHpTrigger,
+};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{
     ActorTemplate, GatheringNode, QuestActor, QuestActorService, distance_squared,

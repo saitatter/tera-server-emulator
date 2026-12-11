@@ -50,7 +50,9 @@ pub enum AbnormalityEffectType {
     Shield = 227,
     AttackSpeed = 235,
     GlyphOrVisualFlag = 241,
-    SkillRedirect = 245,
+    /// Immunity to damage, reactions or abnormalities (`method` selects which). NPCs holding
+    /// it take no damage, as the Argon Predator during its argon spike phase (`99000085`).
+    Immunity = 245,
     StackTrigger = 248,
     ClassResourceModify = 264,
     AwakeningStat = 335,
@@ -89,7 +91,7 @@ impl AbnormalityEffectType {
         Self::Shield,
         Self::AttackSpeed,
         Self::GlyphOrVisualFlag,
-        Self::SkillRedirect,
+        Self::Immunity,
         Self::StackTrigger,
         Self::ClassResourceModify,
         Self::AwakeningStat,
@@ -127,7 +129,7 @@ impl AbnormalityEffectType {
             227 => Some(Self::Shield),
             235 => Some(Self::AttackSpeed),
             241 => Some(Self::GlyphOrVisualFlag),
-            245 => Some(Self::SkillRedirect),
+            245 => Some(Self::Immunity),
             248 => Some(Self::StackTrigger),
             264 => Some(Self::ClassResourceModify),
             335 => Some(Self::AwakeningStat),
@@ -171,7 +173,7 @@ impl AbnormalityEffectType {
             Self::Shield => "Shield",
             Self::AttackSpeed => "AttackSpeed",
             Self::GlyphOrVisualFlag => "GlyphOrVisualFlag",
-            Self::SkillRedirect => "SkillRedirect",
+            Self::Immunity => "Immunity",
             Self::StackTrigger => "StackTrigger",
             Self::ClassResourceModify => "ClassResourceModify",
             Self::AwakeningStat => "AwakeningStat",
@@ -192,6 +194,7 @@ impl AbnormalityEffectType {
                 | Self::Shield
                 | Self::AttackSpeed
                 | Self::StackTrigger
+                | Self::Immunity
         )
     }
 }

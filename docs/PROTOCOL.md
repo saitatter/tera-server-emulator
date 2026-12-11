@@ -1,5 +1,12 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Scripted encounter phases (2026-12-11)
+
+- `S_DUNGEON_EVENT_MESSAGE` (`53331`) carries `string Message`, `uint32 Type`, `bool Chat` and `uint32 Channel`; the layout follows the community notes. The historical server maps an event message's style to `Type`: default 31, alert 32, countdown 41, combat 42, speech bubble 43. A message aimed at an NPC is that NPC's `S_QUEST_BALLOON`. The GF decoder is not yet confirmed; the Argon Predator warning (`@dungeon:9828008`, "The Argon Predator is up to something...") is the desktop check.
+- Event abnormalities on NPCs use `S_ABNORMALITY_BEGIN` and `S_ABNORMALITY_END` with the NPC as target and source. Effect type 245 is an immunity in the historical data (the Predator's `99000085`: 15 s, method 10); an NPC holding it takes no damage.
+- An event `killNpc` sends `S_NPC_STATUS` dead and `S_DESPAWN_NPC` type 5 like a player kill, after `S_ACTION_END` type 23 for a cancelled attack.
+- [Dungeon event message definition](https://github.com/tera-toolbox/tera-data/blob/HEAD/definitions/S_DUNGEON_EVENT_MESSAGE.2.def)
+
 ## Blocking (2026-12-11)
 
 - `S_DEFEND_SUCCESS` carries the defender's game ID, the defence skill as the client cast it, a u32 (0) and a perfect-block flag (false). The historical server broadcasts it to the players who see the defender; the emulator sends it to the attacking NPC's viewers, with no `S_EACH_SKILL_RESULT` or HP change for the blocked hit. GF skill data marks defence skills with `Property@defence` and optional `Defence@allDirection`; it carries no block angle. The stamina cost sits on a repeating `Targeting` (`interval` 500, `until` -1, `Cost@st`). NPC skills mark unblockable attacks with `Skill@ignoreDefence` and unblockable areas with `Area@subIgnoreDefence`. Follow-ups carry `Property@afterDefenceSuccess` (`onlyAfter`, `canAfter`, `none`) without a time window. The block ends with `S_ACTION_END` type 0 when the stamina runs out.

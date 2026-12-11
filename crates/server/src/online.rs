@@ -147,6 +147,13 @@ pub enum WorkEvent {
         id: u32,
         duration_ms: u64,
     },
+    /// A scripted event killed an NPC this player fought or saw: credit the kill as if the
+    /// player had landed the final hit.
+    NpcKilled {
+        npc_id: u64,
+        xyz: [f32; 3],
+        template: Box<tera_datacenter::NpcTemplate>,
+    },
     /// A GM command from the launcher bridge, run against this player's session.
     Gm {
         line: String,

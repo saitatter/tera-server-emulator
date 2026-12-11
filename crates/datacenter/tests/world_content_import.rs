@@ -175,7 +175,8 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
             "added_perception_profiles":1,"added_work_effects":2,"added_work_headings":1,
             "added_quest_movies":0,"added_quest_teleports":0,"added_quest_item_uses":0,
             "skipped_npc_phases":1,"incompatible_work_templates":[9103],
-            "remapped_work_windows":[9101],"unsupported_work_effects":[9104]
+            "remapped_work_windows":[9101],"unsupported_work_effects":[9104],
+            "dungeon_events":{"events":0,"tasks":0,"territories":0,"unsupported_tasks":{}}
         })
     );
     let output = fs::read(&output_path).unwrap();
@@ -516,4 +517,197 @@ fn monster_loot_shares_identical_item_lists() {
         .unwrap();
     assert_eq!(wolf.loot_bags.len(), 2);
     assert_eq!(wolf.loot_bags[1].items.len(), 2);
+}
+
+/// A boss with a health-triggered scripted phase, modelled on the Argon Predator: below 80% HP
+/// it starts an event group (message, invincibility, spawn of a device), walks to a fixed point
+/// and plays a motion; the device's death kills the boss three seconds later.
+#[test]
+fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let catalog = temp.path().join("catalog");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&catalog).unwrap();
+    for (name, content) in [
+        ("teleports.json", "[]"),
+        (
+            "abnormalities.json",
+            r#"[{"Id":7000085,"DurationMs":15000,"TooltipValues":[{"EffectType":245,"Value":0.0}]}]"#,
+        ),
+        (
+            "npc_skills.json",
+            r#"[{"HuntingZoneId":88,"TemplateId":5000,"Skills":[
+                {"SkillId":3101,"TotalAtk":10.0,"AttackRange":120.0},
+                {"SkillId":1204,"TotalAtk":0.0}]}]"#,
+        ),
+        ("work_objects.json", "[]"),
+        ("quests.json", "[]"),
+        (
+            "npcs.tsv",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
+             88\t5000\t51\t5\t3900\t1\t0\tPredator\n\
+             88\t6000\t52\t10\t6000\t1\t0\tDevice\n",
+        ),
+    ] {
+        write(&catalog, name, content);
+    }
+    write(&source, "TeleportData.xml", "<TeleportData />");
+    write(&source, "WorkObjectData.xml", "<WorkObjectData />");
+    write(
+        &source,
+        "NpcData_88.xml",
+        r#"<NpcData><Template id="5000" aiid="0"/><Template id="6000" aiid="1"/></NpcData>"#,
+    );
+    write(
+        &source,
+        "ActiveMove_88.xml",
+        r#"<ActiveMoveTemplate huntingZoneId="88">
+        <ActiveMove id="32" type="0" pos="100,200,-5" skillId="0"/>
+        <ActiveMove id="33" type="3" distance="200" skillId="0"/>
+    </ActiveMoveTemplate>"#,
+    );
+    // Work 214 plays a skill GF does not ship, so the link skips over it to 215.
+    write(
+        &source,
+        "AIData_88.xml",
+        r#"<AIData huntingZoneId="88"><Ai id="0"><CombatState enable="true">
+        <Attack>
+            <WorkList>
+                <Work id="101" normalBehaviorId="3101" normalBehaviorType="skill" preProcess="PcTargetByDirection(360, 360, 1, 3000, 0)" coolTime="0" />
+                <Work id="212" normalBehaviorId="9" normalBehaviorType="dungeonEventGroup" preProcess="" nextAttackProb="1" nextAttackId="213" />
+                <Work id="213" normalBehaviorId="32" normalBehaviorType="activeMove" nextAttackProb="1" nextAttackId="214" />
+                <Work id="214" normalBehaviorId="1212" normalBehaviorType="skill" nextAttackProb="1" nextAttackId="215" />
+                <Work id="215" normalBehaviorId="1204" normalBehaviorType="skill" nextAttackProb="" nextAttackId="" />
+                <Work id="216" normalBehaviorId="33" normalBehaviorType="activeMove" />
+            </WorkList>
+            <TensionList><Tension id="1">
+                <Info workId="212" prob="0.0" distanceRate="0.0" />
+                <Info workId="216" prob="1.0" />
+                <Info workId="101" prob="1.0" distanceRate="0.8" />
+            </Tension></TensionList>
+        </Attack>
+        <PatternList id="1"><Pattern default="true"><NormalMode>
+            <Tension attackTension="1" cooperationTension="1" shorttermTargetTension="1" />
+            <Incline attackProb="1.0" shorttermTargetProb="1.0" />
+        </NormalMode></Pattern></PatternList>
+        <ShorttermTarget>
+            <StTensionList><StTension id="1">
+                <Info stWorkId="4" prob="1.0" />
+                <Info stWorkId="3" prob="0.8" />
+            </StTension></StTensionList>
+            <StWorkList>
+                <StWork id="3" preProcess="PcTargetByDirectionEx(190, 120, 1104, 1, 1, 0)" immediateAttackId="101" coolTime="" />
+                <StWork id="4" preProcess="GetHpRatio() &lt; 0.8" immediateAttackId="212" coolTime="3600000" />
+            </StWorkList>
+        </ShorttermTarget>
+    </CombatState></Ai></AIData>"#,
+    );
+    write(
+        &source,
+        "DungeonData_9088.xml",
+        r#"<Dungeon>
+        <!-- <EventGroup type="none" id="11"><Event><EventTaskGroup><EventTask type="killNpc" targetNpcId="88,5000" next="none"/></EventTaskGroup></Event></EventGroup> -->
+        <EventGroup type="none" id="9" repeat="true"><Event><EventTaskGroup>
+            <EventTask type="message" string="@dungeon:9088008" style="combat" next="none" />
+            <EventTask type="abnormality" abnormalityId="7000085" target="npc" targetNpcId="88,5000" next="none"/>
+            <EventTask type="changePatternList" targetNpcId="88,5000" patternListId="2" next="time" nextValue="1"/>
+            <EventTask type="spawn" huntingZoneId="88" territoryId="8800109" next="none"/>
+        </EventTaskGroup></Event></EventGroup>
+        <EventGroup type="npcHp" uniqueId="88,6000" value="0" repeat="true"><Event><EventTaskGroup>
+            <EventTask type="empty" next="time" nextValue="3" />
+            <EventTask type="killNpc" targetNpcId="88,5000" next="none" />
+        </EventTaskGroup></Event></EventGroup>
+        <EventGroup type="questProgress"><Event questId="1" taskId="1"><EventTaskGroup>
+            <EventTask type="flag" name="mission" value="1" next="none" />
+        </EventTaskGroup></Event></EventGroup>
+    </Dungeon>"#,
+    );
+    write(
+        &source,
+        "TerritoryData_88.xml",
+        r#"<TerritoryData><TerritoryList>
+        <Territory id="8800109" type="event">
+            <Npc npcTemplateId="6000" spawnCount="1" pos="18482.5,9135.6,-3400.7" offsetZ="0" dir="-90"/>
+            <Npc npcTemplateId="7000" spawnCount="1" pos="1,2,3" dir="0"/>
+        </Territory>
+    </TerritoryList></TerritoryData>"#,
+    );
+    let output = temp.path().join("world.json");
+    let result = Command::new(env!("CARGO_BIN_EXE_tera-datacenter"))
+        .args(["import-world-content", "--input"])
+        .arg(&source)
+        .arg("--catalog")
+        .arg(&catalog)
+        .arg("--output")
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        report["dungeon_events"],
+        serde_json::json!({"events": 2, "tasks": 5, "territories": 1,
+            "unsupported_tasks": {"changepatternlist": 1}})
+    );
+    let world: Value = serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
+    let boss = &world["npcCombatAi"][0];
+    assert_eq!(
+        boss["npc"],
+        serde_json::json!({"huntingZoneId": 88, "templateId": 5000})
+    );
+    assert_eq!(
+        boss["triggers"],
+        serde_json::json!([{"id": 4, "attack": 212, "probability": 1.0,
+            "cooldownMs": 3_600_000, "conditions": [{"healthBelow": 0.8}]}])
+    );
+    let attacks = boss["attacks"].as_array().unwrap();
+    let ids: Vec<_> = attacks
+        .iter()
+        .map(|work| work["id"].as_u64().unwrap())
+        .collect();
+    // 216 moves by an unmodelled kind; 214's skill is missing.
+    assert_eq!(ids, [101, 212, 213, 215]);
+    assert_eq!(attacks[1]["action"], serde_json::json!({"event": 9}));
+    assert_eq!(attacks[1]["probability"], 0.0);
+    assert_eq!(
+        attacks[2]["action"],
+        serde_json::json!({"move": {"x": 100.0, "y": 200.0, "z": -5.0}})
+    );
+    assert_eq!(
+        attacks[2]["next"],
+        serde_json::json!({"attack": 215, "probability": 1.0})
+    );
+    assert_eq!(
+        world["dungeonEvents"],
+        serde_json::json!([
+            {"zoneId": 9088, "trigger": {"group": 9}, "repeat": true, "tasks": [
+                {"action": {"message": {"text": "@dungeon:9088008", "style": 42}}},
+                {"action": {"abnormality": {"id": 7000085,
+                    "npc": {"huntingZoneId": 88, "templateId": 5000}}}, "waitMs": 1000},
+                {"action": {"spawn": 8800109}}
+            ]},
+            {"zoneId": 9088, "trigger": {"npcHp": {"npc": {"huntingZoneId": 88, "templateId": 6000},
+                "percent": 0.0}}, "repeat": true, "tasks": [
+                {"action": "wait", "waitMs": 3000},
+                {"action": {"killNpc": {"huntingZoneId": 88, "templateId": 5000}}}
+            ]}
+        ])
+    );
+    assert_eq!(
+        world["eventTerritories"],
+        serde_json::json!([{"id": 8800109, "npcs": [{"npc": {"huntingZoneId": 88,
+            "templateId": 6000}, "x": 18482.5, "y": 9135.6, "z": -3400.7, "heading": -16384}]}])
+    );
+
+    // The runtime catalog indexes the events and the territory.
+    let mut loaded = RuntimeCatalog::from_cache(&catalog).unwrap();
+    loaded.load_world_content(&output).unwrap();
+    let events = loaded.combat.dungeon_events();
+    assert_eq!(events.in_zone(9088).count(), 2);
+    assert_eq!(events.territory(8800109).unwrap().npcs.len(), 1);
 }

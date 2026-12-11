@@ -594,6 +594,17 @@ pub struct NpcAttackSkill {
     pub ignore_defence: bool,
     #[serde(default, skip_serializing_if = "NpcAttackFallbacks::is_empty")]
     pub fallbacks: NpcAttackFallbacks,
+    /// The skill authors `totalAtk="0"`: a roar, back jump or summon motion that only AI works
+    /// and scripted phases play.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub motion_only: bool,
+}
+
+impl NpcAttackSkill {
+    /// Whether the skill can be chosen as an attack.
+    pub fn deals_damage(&self) -> bool {
+        !self.motion_only
+    }
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -630,6 +641,7 @@ pub struct CombatCatalog {
     npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>>,
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
+    dungeon_events: crate::DungeonEvents,
 }
 
 impl CombatCatalog {
@@ -698,6 +710,7 @@ impl CombatCatalog {
             npc_attack_skills,
             npcs,
             spawns_by_zone,
+            dungeon_events: Default::default(),
         })
     }
 
@@ -792,6 +805,10 @@ impl CombatCatalog {
 
     pub fn npc_template_count(&self) -> usize {
         self.npcs.len()
+    }
+
+    pub fn dungeon_events(&self) -> &crate::DungeonEvents {
+        &self.dungeon_events
     }
 
     pub fn spawns(&self, zone_id: i32) -> &[NpcSpawn] {
@@ -1012,6 +1029,10 @@ struct WorldContentFile {
     npc_loot: Vec<WorldNpcLoot>,
     #[serde(default)]
     npc_combat_ai: Vec<WorldNpcCombatAi>,
+    #[serde(default)]
+    dungeon_events: Vec<crate::DungeonEvent>,
+    #[serde(default)]
+    event_territories: Vec<crate::EventTerritory>,
 }
 
 #[derive(Deserialize)]
@@ -1145,6 +1166,8 @@ impl CombatCatalog {
     pub fn apply_world_content(&mut self, text: &str) -> io::Result<()> {
         let content: WorldContentFile = serde_json::from_str(text)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        self.dungeon_events
+            .extend(content.dungeon_events, content.event_territories);
         for entry in content.npc_combat_ai {
             let key = QuestNpc {
                 hunting_zone_id: entry.npc.hunting_zone_id,

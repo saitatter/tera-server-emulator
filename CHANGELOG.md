@@ -1,6 +1,33 @@
 # Changelog
 
-All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha.N`) until the roadmap's playable milestone.
+All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
+
+## [0.2.0-alpha] - 2026-12-11
+
+Second alpha for the Gameforge EU `115.02` x64 client: blocking, scripted boss phases, fighting allies and many quest and skill fixes. The launcher rebuilds the game data on its first start after the update (catalog format 20); characters are kept.
+
+### Added
+- Blocking with held defence skills: frontal NPC hits are stopped, blocks drain stamina while held and unlock their follow-up skills (Lancer, Warrior, Berserker, Brawler).
+- Scripted boss phases from the historical AI and dungeon events: HP thresholds, warnings, summons, immunity buffs and linked attacks (for example the Argon Predator).
+- Guards and quest companions fight nearby monsters.
+- Historical monster loot tables, loot motes, periodic abnormality ticks, shield absorption and party buff updates.
+- Monster XP restored from historical base values for templates the GF data leaves at zero.
+- Quest sharing with party members, quest reward popups (money and XP) and the NPC menu reopening after a turn-in.
+- Native system messages, ambient NPC speech balloons and server-driven projectiles for projectile skills.
+- A project banner in chat on the first world entry (required attribution, see `NOTICE.md`).
+- The launcher uses the client's own icon.
+
+### Fixed
+- Skills learned at level-up or ranked up land on the hotbar; starting racial and class passives unlock automatically.
+- Quest talk objectives count only when the conversation is confirmed; departure scenes keep their NPCs; gathering and turn-ins refresh changed bag slots.
+- Combo chains, redirect buttons, class run speeds, NPC walk and run speeds, patrols and knock-ups follow the client data.
+- The launcher recovers from a failed game data build and honours a custom game data path.
+- A client closing mid-write no longer logs a server error.
+
+### Known limitations
+- Many quest task kinds the client data strips (escort, conditions, timers) are not modelled; some quests outside Stepstone Isle stall.
+- Monster XP on the Stepstone route still falls short of the historical levels (issue #28).
+- PvP damage and blocks against players are not implemented.
 
 ## [0.1.0-alpha.1] - 2026-12-05
 
@@ -20,4 +47,5 @@ First packaged alpha for the Gameforge EU `115.02` x64 client. It needs your own
 - Adventure coins do not regenerate; nothing spends them yet.
 - The launcher's News tab shows the Git history only in a source checkout.
 
+[0.2.0-alpha]: https://github.com/saitatter/tera-server-emulator/releases/tag/v0.2.0-alpha
 [0.1.0-alpha.1]: https://github.com/saitatter/tera-server-emulator/releases/tag/v0.1.0-alpha.1

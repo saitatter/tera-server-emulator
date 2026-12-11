@@ -40,4 +40,4 @@ Use the issue forms: a bug report needs the emulator version, steps and logs; a 
 
 ## Releases
 
-The owner tags `vX.Y.Z[-alpha.N]` on `main`; the release workflow builds the installer and the portable package and publishes them on GitHub Releases, where the launcher's updater finds them. TERA releases are alpha (`0.x.y-alpha.N`) until the roadmap's playable milestone.
+The owner adds a `CHANGELOG.md` section, bumps the workspace version and tags `vX.Y.Z[-alpha]` on `main`; the release workflow builds the installer and the portable package and publishes them on GitHub Releases (marked Latest), where the launcher's updater finds them. `packaging/release-notes.ps1` writes the notes: quick start, the changelog section, the commits since the previous tag by type and the checksums. TERA releases are alpha (`0.x.y-alpha`) until the roadmap's playable milestone.

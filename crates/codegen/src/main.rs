@@ -175,10 +175,7 @@ fn rust_replies(directory: &Path, replies: &mut BTreeSet<String>) -> io::Result<
             continue;
         }
         let source = fs::read_to_string(&path)?;
-        let source = source
-            .find("#[cfg(test)]\nmod")
-            .or_else(|| source.find("#[cfg(test)]\r\nmod"))
-            .map_or(source.as_str(), |end| &source[..end]);
+        let source = &source[..inline_test_module(&source).unwrap_or(source.len())];
         let bytes = source.as_bytes();
         let mut index = 0;
         while let Some(offset) = source[index..].find("S_") {
@@ -200,6 +197,18 @@ fn rust_replies(directory: &Path, replies: &mut BTreeSet<String>) -> io::Result<
         }
     }
     Ok(())
+}
+
+/// Start of the first inline `#[cfg(test)] mod name { ... }`. A `mod tests;` declaration
+/// points to another file and leaves the rest of this one in scope.
+fn inline_test_module(source: &str) -> Option<usize> {
+    source
+        .match_indices("#[cfg(test)]")
+        .find_map(|(start, attribute)| {
+            let item = source[start + attribute.len()..].trim_start();
+            let line = item.lines().next().unwrap_or("");
+            (item.starts_with("mod ") && line.trim_end().ends_with('{')).then_some(start)
+        })
 }
 
 fn progress(root: &Path, check: bool) -> io::Result<bool> {
@@ -740,4 +749,20 @@ fn registry(rows: &[Row], summary: &str) -> String {
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inline_test_module;
+
+    #[test]
+    fn test_module_declarations_keep_the_file_in_scope() {
+        let source =
+            "#[cfg(test)]\nmod tests;\nfn f() { S_A {}; }\n#[cfg(test)]\r\nmod inline {\n}\n";
+        assert_eq!(
+            inline_test_module(source),
+            source.find("#[cfg(test)]\r\nmod inline")
+        );
+        assert_eq!(inline_test_module("#[cfg(test)]\nuse x;\n"), None);
+    }
 }

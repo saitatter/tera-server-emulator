@@ -1,9 +1,10 @@
 name: Release
 
 # A `v*` tag builds the installer and the portable package and publishes them, with
-# SHA256SUMS.txt and the tag's CHANGELOG.md section, as a GitHub release. Versions with a
-# pre-release suffix (`0.1.0-alpha.1`) are published as pre-releases. A manual run builds
-# the same files as a workflow artifact without publishing anything.
+# SHA256SUMS.txt and notes from packaging/release-notes.ps1 (quick start, the tag's
+# CHANGELOG.md section, the commits since the previous tag), as a GitHub release. Alpha
+# versions (`0.2.0-alpha`) are full releases marked Latest, not pre-releases. A manual run
+# builds the same files as a workflow artifact without publishing anything.
 on:
   push:
     tags: [ 'v*' ]
@@ -19,6 +20,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Read the version
         id: version
@@ -65,6 +68,8 @@ jobs:
 
       - name: Checksums and release notes
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $version = "${{ steps.version.outputs.version }}"
           Push-Location target/package
@@ -72,10 +77,7 @@ jobs:
             "$((Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content SHA256SUMS.txt -Encoding ascii
           Pop-Location
-          $text = Get-Content CHANGELOG.md -Raw
-          $match = [regex]::Match($text, "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|^\[[0-9])")
-          if (!$match.Success) { throw "CHANGELOG.md has no section for $version" }
-          $match.Groups[1].Value.Trim() | Set-Content target/package/notes.md -Encoding utf8
+          ./packaging/release-notes.ps1 -Version $version -PackageDir target/package -Output target/package/notes.md -Repository "${{ github.repository }}"
 
       - uses: actions/upload-artifact@v5
         with:
@@ -92,7 +94,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = "${{ steps.version.outputs.version }}"
-          $flag = if ($version.Contains('-')) { '--prerelease' } else { '--latest' }
           Push-Location target/package
-          gh release create "${{ github.ref_name }}" --title "TERA Emulator $version" --notes-file notes.md $flag `
+          gh release create "${{ github.ref_name }}" --title "TERA Emulator $version" --notes-file notes.md --latest `
             "tera-emulator-$version-windows-x64-setup.exe" "tera-emulator-$version-windows-x64-portable.zip" SHA256SUMS.txt

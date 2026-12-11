@@ -33,6 +33,8 @@ pub const SECTIONS: &[(&str, bool)] = &[
     ("npcPerceptions", true),
     ("npcRandomMoves", true),
     ("npcBalloons", true),
+    ("lootBags", false),
+    ("npcLoot", true),
     ("npcCombatAi", true),
     ("teleports", false),
     ("workVisuals", false),

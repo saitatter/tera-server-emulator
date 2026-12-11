@@ -17,17 +17,17 @@ use aes::{
     cipher::{BlockEncrypt, KeyInit},
 };
 pub use cache::{
-    AbnormalityStackTrigger, Achievement, AchievementCondition, BRANCH, BranchOption,
-    CONDITION_LEARN_SKILL, CONDITION_USE_ITEM, EncounterSpawn, GATHER_DELIVER, HUNT_DELIVER,
-    JournalQuest, JournalTask, LearnableSkill, QuestNpc, QuestPosition, QuestReward,
-    QuestRewardItem, QuestWorkObject, REPEAT_HUNT, RuntimeCatalog, ShopCatalogItem, WorkNpcSpawn,
-    WorkOutcome, current_ranks,
+    AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, BRANCH,
+    BranchOption, CONDITION_LEARN_SKILL, CONDITION_USE_ITEM, EncounterSpawn, GATHER_DELIVER,
+    HUNT_DELIVER, JournalQuest, JournalTask, LearnableSkill, QuestNpc, QuestPosition, QuestReward,
+    QuestRewardItem, QuestWorkObject, REPEAT_HUNT, RuntimeCatalog, ShopCatalogItem, TickResource,
+    WorkNpcSpawn, WorkOutcome, current_ranks,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAttackFallbacks,
-    NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate,
-    PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection,
-    SkillImpact,
+    NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcLootBag, NpcLootItem, NpcRandomMove,
+    NpcSize, NpcSpawn, NpcTemplate, PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq,
+    SkillArea, SkillConnection, SkillImpact,
 };
 pub use combat_ai::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi, NpcFlee};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};

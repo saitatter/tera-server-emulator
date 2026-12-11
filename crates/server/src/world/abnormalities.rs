@@ -39,9 +39,8 @@ impl Visit {
         } else {
             (id, duration_ms)
         };
-        let Some(deadline) =
-            tokio::time::Instant::now().checked_add(Duration::from_millis(duration_ms))
-        else {
+        let begin = tokio::time::Instant::now();
+        let Some(deadline) = begin.checked_add(Duration::from_millis(duration_ms)) else {
             return Ok(Vec::new());
         };
         let refreshed = self.abnormalities.insert(id, deadline).is_some();
@@ -69,6 +68,8 @@ impl Visit {
             .encode()?
         };
         self.broadcast_space_except(&frame);
+        let mut frames = vec![frame];
+        frames.extend(self.schedule_abnormality_ticks(id, begin, refreshed)?);
         let effect = self.catalog.abnormality_stats(id);
         if effect.attack_speed_bonus != 0
             || effect.power_bonus != 0
@@ -77,9 +78,90 @@ impl Visit {
             || effect.combat_speed_bonus != 0
         {
             self.sync_combat_stats();
-            return Ok(vec![frame, self.build_stat_update().encode()?]);
+            frames.push(self.build_stat_update().encode()?);
         }
-        Ok(vec![frame])
+        Ok(frames)
+    }
+
+    /// Starts the periodic HP/MP effects of abnormality `id`. A refresh keeps the running
+    /// schedule; a new abnormality applies its once-only (zero-interval) changes immediately.
+    fn schedule_abnormality_ticks(
+        &mut self,
+        id: u32,
+        begin: tokio::time::Instant,
+        refreshed: bool,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let catalog = self.catalog.clone();
+        let ticks = catalog.abnormality_ticks(id);
+        if ticks.is_empty() || refreshed {
+            return Ok(Vec::new());
+        }
+        let mut immediate = Vec::new();
+        for (index, tick) in ticks.iter().enumerate() {
+            if tick.interval_ms == 0 {
+                immediate.push(*tick);
+            } else {
+                self.abnormality_ticks.insert(
+                    (id, index),
+                    begin + Duration::from_millis(u64::from(tick.interval_ms)),
+                );
+            }
+        }
+        self.apply_ticks(&immediate)
+    }
+
+    /// Applies HP and MP changes of periodic effects in one vitals update. HP drains stop at 1:
+    /// periodic damage alone never kills the player.
+    fn apply_ticks(
+        &mut self,
+        ticks: &[tera_datacenter::AbnormalityTick],
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut vitals = self.vitals();
+        if ticks.is_empty() || vitals.hp <= 0 {
+            return Ok(Vec::new());
+        }
+        let before = (vitals.hp, vitals.mp);
+        for tick in ticks {
+            match tick.resource {
+                tera_datacenter::TickResource::Hp => {
+                    let change = tick.amount(vitals.max_hp);
+                    vitals.hp = (vitals.hp + change).clamp(1.min(vitals.hp), vitals.max_hp);
+                }
+                tera_datacenter::TickResource::Mp => {
+                    let change = tick.amount(i64::from(vitals.max_mp));
+                    vitals.mp =
+                        (i64::from(vitals.mp) + change).clamp(0, i64::from(vitals.max_mp)) as i32;
+                }
+            }
+        }
+        if (vitals.hp, vitals.mp) == before {
+            return Ok(Vec::new());
+        }
+        self.apply_vitals(vitals)
+    }
+
+    /// Runs every periodic effect due by now, including a tick that falls exactly on its
+    /// abnormality's end, and reschedules it.
+    fn run_abnormality_ticks(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let now = tokio::time::Instant::now();
+        let catalog = self.catalog.clone();
+        let mut due = Vec::new();
+        let abnormalities = &self.abnormalities;
+        self.abnormality_ticks.retain(|&(id, index), next| {
+            let Some(&until) = abnormalities.get(&id) else {
+                return false;
+            };
+            let Some(tick) = catalog.abnormality_ticks(id).get(index) else {
+                return false;
+            };
+            let interval = Duration::from_millis(u64::from(tick.interval_ms.max(1)));
+            while *next <= now && *next <= until {
+                due.push(*tick);
+                *next += interval;
+            }
+            *next <= until
+        });
+        self.apply_ticks(&due)
     }
 
     /// Ends the active abnormalities `which` selects, as if they expired now.
@@ -139,6 +221,7 @@ impl Visit {
                     .values()
                     .map(|&(_, deadline)| deadline),
             )
+            .chain(self.abnormality_ticks.values().copied())
             .min()
     }
 
@@ -167,6 +250,7 @@ impl Visit {
     }
 
     pub fn expire_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = self.run_abnormality_ticks()?;
         let now = tokio::time::Instant::now();
         self.abnormality_stacks
             .retain(|_, (_, deadline)| *deadline > now);
@@ -176,7 +260,7 @@ impl Visit {
             .filter(|&(_, &until)| until <= now)
             .map(|(&id, _)| id)
             .collect();
-        let mut frames = Vec::with_capacity(expired.len());
+        frames.reserve(expired.len());
         let refresh = expired.iter().any(|&id| {
             let effect = self.catalog.abnormality_stats(id);
             effect.attack_speed_bonus != 0
@@ -192,6 +276,8 @@ impl Visit {
         }
         for id in expired {
             self.abnormalities.remove(&id);
+            self.abnormality_ticks
+                .retain(|&(tick_id, _), _| tick_id != id);
             let frame = S_ABNORMALITY_END {
                 Target: self.game_id(),
                 Id: id,

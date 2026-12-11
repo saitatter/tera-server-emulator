@@ -69,6 +69,8 @@ pub struct Visit {
     pub mount_id: u32,
     abnormalities: HashMap<u32, tokio::time::Instant>,
     abnormality_stacks: HashMap<u32, (u32, tokio::time::Instant)>,
+    /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
+    abnormality_ticks: HashMap<(u32, usize), tokio::time::Instant>,
     pub companion_tick: Option<tokio::time::Instant>,
     /// GM protection against incoming damage, kept across zone changes.
     damage_guard: crate::online::DamageGuard,
@@ -175,6 +177,7 @@ impl Visit {
                 mount_id: 0,
                 abnormalities: HashMap::new(),
                 abnormality_stacks: HashMap::new(),
+                abnormality_ticks: HashMap::new(),
                 companion_tick: None,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),

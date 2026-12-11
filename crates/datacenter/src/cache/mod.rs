@@ -360,7 +360,39 @@ struct AbnormalityEntry {
     #[serde(flatten)]
     stats: AbnormalityStats,
     #[serde(default)]
+    ticks: Vec<AbnormalityTick>,
+    #[serde(default)]
     tooltip_values: Vec<AbnormalityTooltipValue>,
+}
+
+/// Resource a periodic abnormality effect changes (`AbnormalityEffect` types 51 and 52).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub enum TickResource {
+    Hp,
+    Mp,
+}
+
+/// One periodic HP or MP change of an abnormality.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct AbnormalityTick {
+    pub resource: TickResource,
+    /// Milliseconds between changes; zero changes once when the abnormality begins.
+    pub interval_ms: u32,
+    /// Fraction of the maximum when `percent`, otherwise a flat amount. Negative drains.
+    pub value: f32,
+    pub percent: bool,
+}
+
+impl AbnormalityTick {
+    /// The signed change this tick applies to a resource with maximum `max`.
+    pub fn amount(&self, max: i64) -> i64 {
+        if self.percent {
+            (max as f64 * f64::from(self.value)).round() as i64
+        } else {
+            f64::from(self.value).round() as i64
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]

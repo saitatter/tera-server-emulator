@@ -321,3 +321,98 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     let journal = store.quest_journal(1).unwrap();
     assert_eq!((journal[0].id, journal[0].step), (3001, 0));
 }
+
+#[tokio::test]
+async fn historical_loot_bags_drop_motes_that_apply_periodic_recovery_on_pickup() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{
+            "TemplateId": 10101,
+            "SkillId": 10100,
+            "MpCost": 50,
+            "CooldownMs": 4000,
+            "AttackRange": 300.0,
+            "AttackAngle": 360.0,
+            "DamageMultiplier": 1.0,
+            "StageDurationsMs": [150]
+        }]"#,
+    )
+    .unwrap();
+    // MP Replenishment Mote: an `IMMEDIATE` drop whose linked skill applies abnormality 2010.
+    std::fs::write(
+        temp.path().join("item_use.json"),
+        r#"[{"TemplateId": 8002, "Name": "MP Replenishment Mote", "Category": "combat",
+            "CombatItemType": "IMMEDIATE", "LinkSkillId": 60080100, "VehicleId": 0,
+            "Abnormalities": [2010]}]"#,
+    )
+    .unwrap();
+    // Restores the whole MP bar once, 200 ms after it begins.
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id": 2010, "DurationMs": 200, "IsBuff": true,
+            "Ticks": [{"Resource": "Mp", "IntervalMs": 200, "Value": 1.0, "Percent": true}]}]"#,
+    )
+    .unwrap();
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Mote Slime",
+            "Level": 2,
+            "MaxHp": 100,
+            "Exp": 10,
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    // The historical bag always drops and always picks the mote.
+    catalog
+        .apply_world_content(
+            r#"{"lootBags": [{"id": 1, "items": [
+                    {"itemId": 8002, "minAmount": 1, "maxAmount": 1, "weightBp": 10000}]}],
+                "npcLoot": [{"npc": {"huntingZoneId": 9, "templateId": 502},
+                    "bags": [{"chanceBp": 10000, "bag": 1}]}]}"#,
+        )
+        .unwrap();
+    let (address, _server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mob = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!((mob.HuntingZoneId, mob.TemplateId), (9, 502));
+
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16280.0,
+            DestY: 1253.0,
+            ..Default::default()
+        })
+        .await;
+    let spent = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!(spent.Diff, -50);
+    let drop = client.receive_next::<S_SPAWN_DROPITEM>().await;
+    assert_eq!((drop.Item, drop.Amount), (8002, 1));
+
+    client
+        .send(C_TRY_LOOT_DROPITEM {
+            GameId: drop.GameId,
+        })
+        .await;
+    let looted = client.receive_next::<S_LOOT_DROPITEM>().await;
+    assert_eq!((looted.DropId, looted.Success), (drop.GameId, true));
+    client.expect(opcode::S_DESPAWN_DROPITEM).await;
+    // The mote never enters the bag: its abnormality begins and its tick refills MP.
+    let begin = client.receive::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((begin.Id, begin.Duration), (2010, 200));
+    let refill = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!((refill.Diff, refill.Current), (50, refill.Max));
+    let end = client.receive_next::<S_ABNORMALITY_END>().await;
+    assert_eq!(end.Id, 2010);
+}

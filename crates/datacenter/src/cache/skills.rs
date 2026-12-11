@@ -27,6 +27,13 @@ impl RuntimeCatalog {
         stats
     }
 
+    /// Periodic HP and MP changes of abnormality `id`.
+    pub fn abnormality_ticks(&self, id: u32) -> &[crate::AbnormalityTick] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.ticks.as_slice())
+    }
+
     pub fn abnormality_tooltip_values(&self, id: u32) -> &[AbnormalityTooltipValue] {
         self.abnormalities
             .get(&id)

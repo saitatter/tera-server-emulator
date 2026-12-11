@@ -36,9 +36,9 @@ Implemented: **9** / 213 total authored types (34 catalogued in `AbnormalityEffe
 | `29` | `Sleep` | Missing |
 | `30` | `Root` | Missing |
 | `31` | `Silence` | Missing |
-| `51` | `PeriodicHpHeal` | Implemented |
-| `52` | `PeriodicHpDamage` | Implemented |
-| `53` | `PeriodicMpChange` | Missing |
+| `51` | `PeriodicHpChange` | Implemented |
+| `52` | `PeriodicMpChange` | Implemented |
+| `53` | `PeriodicStaminaChange` | Missing |
 | `162` | `Shield` | Missing |
 | `208` | `SkillCategoryDamage` | Missing |
 | `210` | `SkillCategoryCooldown` | Missing |

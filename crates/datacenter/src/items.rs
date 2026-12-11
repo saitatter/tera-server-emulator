@@ -37,6 +37,8 @@ pub(crate) struct EquipmentStats {
 struct ItemUse {
     template_id: u32,
     category: String,
+    #[serde(default)]
+    combat_item_type: String,
     #[serde(flatten)]
     effect: ItemUseEffect,
 }
@@ -93,7 +95,13 @@ pub struct ItemCatalog {
     pub(crate) mix_timing: HashMap<u32, ItemMixTiming>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
+    /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
+    #[serde(skip)]
+    pickup_effects: HashMap<u32, ItemUseEffect>,
 }
+
+/// `ItemData@combatItemType` of drops applied on pickup instead of entering the inventory.
+const PICKUP_ITEM_TYPE: &str = "IMMEDIATE";
 
 fn serialize_ordered<T: Serialize, S: Serializer>(
     map: &HashMap<u32, T>,
@@ -110,18 +118,25 @@ impl ItemCatalog {
             .map(|row| (row.item_id, row.combat))
             .collect();
         let uses = read_json::<Vec<ItemUse>>(&directory.join("item_use.json"))?;
-        let use_effects = uses
+        let (pickup, used): (Vec<&ItemUse>, Vec<&ItemUse>) = uses
             .iter()
             .filter(|row| !row.effect.is_empty())
-            .map(|row| (row.template_id, row.effect.clone()))
-            .collect();
+            .partition(|row| row.combat_item_type.eq_ignore_ascii_case(PICKUP_ITEM_TYPE));
+        let effects = |rows: Vec<&ItemUse>| {
+            rows.into_iter()
+                .map(|row| (row.template_id, row.effect.clone()))
+                .collect::<HashMap<_, _>>()
+        };
+        let (use_effects, pickup_effects) = (effects(used), effects(pickup));
         if let Some(mut items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
             items.combat_stats = combat_stats;
             items.use_effects = use_effects;
+            items.pickup_effects = pickup_effects;
             return Ok(items);
         }
         Ok(Self {
             use_effects,
+            pickup_effects,
             combat_stats,
             cooldowns: equipment
                 .iter()
@@ -167,6 +182,11 @@ impl ItemCatalog {
     /// HP, MP and abnormality effect of using `template`, from its linked skill.
     pub fn use_effect(&self, template: u32) -> Option<&ItemUseEffect> {
         self.use_effects.get(&template)
+    }
+
+    /// Effect of a drop that applies on pickup (`combatItemType="IMMEDIATE"`).
+    pub fn pickup_effect(&self, template: u32) -> Option<&ItemUseEffect> {
+        self.pickup_effects.get(&template)
     }
 
     pub fn category(&self, template: u32) -> Option<&str> {

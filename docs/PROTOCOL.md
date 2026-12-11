@@ -1,5 +1,10 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Monster loot and periodic abnormalities (2026-12-11)
+
+- A kill spawns one `S_SPAWN_DROPITEM` per bag that rolls, using the historical `ECompensation` bag chance, item weight and amount range. An `IMMEDIATE` drop answers `C_TRY_LOOT_DROPITEM` with `S_LOOT_DROPITEM` and `S_DESPAWN_DROPITEM`, then `S_ABNORMALITY_BEGIN` for its linked skill's abnormality; it sends no loot popup and no inventory update.
+- A periodic abnormality effect sends `S_CREATURE_CHANGE_HP` or `S_PLAYER_CHANGE_MP` (`Type` 1) on each tick, starting one interval after `S_ABNORMALITY_BEGIN` and including a tick at the end time, before `S_ABNORMALITY_END`. `AbnormalityEffect@method` 3 is a fraction of the maximum, 2 a flat amount, and `tickInterval` is in seconds; the GF DataCenter and the TW `100.02` datasheet agree on the mote abnormalities `1610`, `1630`, `2000`, `2010` and `2020`.
+
 ## Party quest sharing (2026-12-08)
 
 The journal Share action sends `C_REQUEST_SHARE_QUEST` with the quest ID. The server delivers an offer ID through `S_CHAT` to other party members in the same world space. A recipient's `C_CHAT` reply must match its outstanding offer ID and the original party. Wrong IDs leave the pending offer intact. A matching reply consumes it once. The existing `C_ANS_QUEST_SHARE` schema carries a single boolean and the chat flow ignores it. The payloads for `S_ASK_QUEST_SHARE` and `S_CANCEL_QUEST_SHARE` remain unverified for GF `115.02`.

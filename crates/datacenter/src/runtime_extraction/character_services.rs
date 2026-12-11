@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     Document,
-    cache::{AbnormalityTooltipValue, QuestItemAmount},
+    cache::{AbnormalityTick, AbnormalityTooltipValue, QuestItemAmount, TickResource},
     export::write_json,
 };
 
@@ -395,8 +395,8 @@ struct Abnormality {
     stack_trigger: Option<crate::AbnormalityStackTrigger>,
     power_bonus: i32,
     endurance_bonus: i32,
-    periodic_hp_delta: i32,
-    tick_interval_ms: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ticks: Vec<AbnormalityTick>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tooltip_values: Vec<AbnormalityTooltipValue>,
 }
@@ -476,10 +476,10 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     abnormality.attack_speed_bonus,
                     abnormality.power_bonus,
                     abnormality.endurance_bonus,
-                    abnormality.periodic_hp_delta,
                 ]
                 .iter()
-                .any(|&value| value != 0);
+                .any(|&value| value != 0)
+                || !abnormality.ticks.is_empty();
             if has_runtime_effect || !abnormality.tooltip_values.is_empty() {
                 if !has_runtime_effect {
                     abnormality.duration_ms = 0;
@@ -488,8 +488,6 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 abnormality.combat_speed_bonus = abnormality.combat_speed_bonus.clamp(-150, 300);
                 abnormality.power_bonus = abnormality.power_bonus.clamp(-200, 500);
                 abnormality.endurance_bonus = abnormality.endurance_bonus.clamp(-200, 500);
-                abnormality.periodic_hp_delta =
-                    abnormality.periodic_hp_delta.clamp(-50_000, 50_000);
                 effects.insert(id, abnormality);
             }
         }
@@ -525,13 +523,27 @@ impl Abnormality {
                 self.endurance_bonus = self.endurance_bonus.wrapping_add(bonus(50.0));
             }
             Some(
-                tera_assets::effects::AbnormalityEffectType::PeriodicHpHeal
-                | tera_assets::effects::AbnormalityEffectType::PeriodicHpDamage,
-            ) if interval > 0 => {
-                self.tick_interval_ms = (interval.wrapping_mul(1000)).max(1000);
-                self.periodic_hp_delta = self
-                    .periodic_hp_delta
-                    .wrapping_add(value.round_ties_even() as i32);
+                kind @ (tera_assets::effects::AbnormalityEffectType::PeriodicHpChange
+                | tera_assets::effects::AbnormalityEffectType::PeriodicMpChange),
+            ) if value != 0.0 && matches!(method, 2 | 3) => {
+                // `method="3"` is a fraction of the maximum, `method="2"` a flat amount;
+                // `tickInterval` is in seconds and zero applies once when the effect begins.
+                self.ticks.push(AbnormalityTick {
+                    resource: if kind
+                        == tera_assets::effects::AbnormalityEffectType::PeriodicHpChange
+                    {
+                        TickResource::Hp
+                    } else {
+                        TickResource::Mp
+                    },
+                    interval_ms: interval.clamp(0, 3_600).unsigned_abs() * 1000,
+                    value: if method == 3 {
+                        value
+                    } else {
+                        value.clamp(-1_000_000.0, 1_000_000.0)
+                    },
+                    percent: method == 3,
+                });
             }
             _ => {}
         }

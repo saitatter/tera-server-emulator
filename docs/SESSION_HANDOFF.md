@@ -2,6 +2,13 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Monster loot and periodic abnormalities (2026-12-11)
+
+- Loot comes from `assets/world/npcLoot*` and the shared `lootBags*` lists (`import-world-content` deduplicates identical item lists). The local TW `100.02` datasheets regenerate the tables exactly.
+- Motes and other `IMMEDIATE` items apply their linked skill on pickup (`ItemCatalog::pickup_effect`). Catalog format 16 adds abnormality `Ticks`; `Visit::expire_abnormalities` runs due ticks before expiry. Type 52 is MP.
+- Level-up already restores full HP and MP (progression rebuilds vitals at the new level and the server sends a stat update). No evidence was found for a cooldown reset on level-up.
+- Next: desktop check of a mote pickup and an MP-over-time tick; NPC abnormality ticks and stamina (type 53) remain open.
+
 ## Stepstone desktop retest (2026-12-08)
 
 - GF `115.02` reproduced #7 after gathering advanced quest `59902` from task 6 to task 7. After the server began refreshing visible actors whose template was no longer needed, the remaining plants stayed in place and their red icons cleared as the tracker advanced. The harvested actor keeps its respawn delay.

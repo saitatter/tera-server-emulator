@@ -223,7 +223,6 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
     );
     client.expect(opcode::S_DESPAWN_NPC).await;
     client.expect(opcode::S_PLAYER_CHANGE_EXP).await;
-    client.expect(opcode::S_SPAWN_DROPITEM).await;
     client.expect(opcode::S_ACTION_END).await;
 
     // Return to lobby, then send C_SAVE_CLIENT_USER_SETTING (as GF client does on logout).

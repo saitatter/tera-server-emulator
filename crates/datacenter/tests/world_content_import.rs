@@ -421,3 +421,99 @@ fn an_npc_the_hide_task_targets_hides_after_that_task() {
     assert_eq!(phases[0]["hide"]["taskId"], 2);
     assert_eq!(phases[0]["hideAfterTask"], true);
 }
+
+#[test]
+fn monster_loot_shares_identical_item_lists() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let catalog = temp.path().join("catalog");
+    fs::create_dir_all(source.join("CompensationData")).unwrap();
+    fs::create_dir_all(&catalog).unwrap();
+    for (name, content) in [
+        ("teleports.json", "[]"),
+        ("abnormalities.json", "[]"),
+        ("npc_skills.json", "[]"),
+        ("work_objects.json", "[]"),
+        ("quests.json", "[]"),
+        (
+            "npcs.tsv",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
+             91\t1\t41\t5\t100\t1\t0\tWolf\n\
+             91\t2\t42\t5\t100\t1\t0\tBear\n",
+        ),
+    ] {
+        write(&catalog, name, content);
+    }
+    write(&source, "TeleportData.xml", "<TeleportData />");
+    write(&source, "WorkObjectData.xml", "<WorkObjectData />");
+    // Both NPCs repeat the same mote bag; only the wolf drops gold. NPC 3 is not in the catalog.
+    write(
+        &source.join("CompensationData"),
+        "ECompensation_91.xml",
+        r#"<ECompensationData huntingZoneId="91">
+        <Compensation npcTemplateId="1">
+            <GoldBag probability="0.25" min="10" max="20" />
+            <ItemBag probability="0.5">
+                <Item templateId="8001" min="1" max="1" probability="0.7" />
+                <Item templateId="8002" min="1" max="1" probability="0.3" />
+            </ItemBag>
+        </Compensation>
+        <Compensation npcTemplateId="2">
+            <ItemBag probability="0.00001">
+                <Item templateId="8001" min="1" max="1" probability="0.7" />
+                <Item templateId="8002" min="1" max="1" probability="0.3" />
+            </ItemBag>
+        </Compensation>
+        <Compensation npcTemplateId="3">
+            <ItemBag probability="1"><Item templateId="1" probability="1" /></ItemBag>
+        </Compensation>
+    </ECompensationData>"#,
+    );
+    let output = temp.path().join("world.json");
+    let result = Command::new(env!("CARGO_BIN_EXE_tera-datacenter"))
+        .args(["import-world-content", "--input"])
+        .arg(&source)
+        .arg("--catalog")
+        .arg(&catalog)
+        .arg("--output")
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let world: Value = serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
+    let bags = world["lootBags"].as_array().unwrap();
+    assert_eq!(bags.len(), 2, "{bags:?}");
+    assert_eq!(bags[0]["items"][0]["itemId"], 20_000_000);
+    assert_eq!(bags[1]["items"][1]["weightBp"], 3000);
+    let loot = world["npcLoot"].as_array().unwrap();
+    assert_eq!(loot.len(), 2, "{loot:?}");
+    assert_eq!(
+        loot[0]["bags"][0],
+        serde_json::json!({"chanceBp": 2500, "bag": 1})
+    );
+    assert_eq!(
+        loot[0]["bags"][1],
+        serde_json::json!({"chanceBp": 5000, "bag": 2})
+    );
+    // The tiny chance keeps one basis point and shares the wolf's list.
+    assert_eq!(
+        loot[1]["bags"][0],
+        serde_json::json!({"chanceBp": 1, "bag": 2})
+    );
+
+    let mut loaded = RuntimeCatalog::from_cache(&catalog).unwrap();
+    loaded.load_world_content(&output).unwrap();
+    let wolf = loaded
+        .combat
+        .npc(tera_datacenter::QuestNpc {
+            hunting_zone_id: 91,
+            template_id: 1,
+        })
+        .unwrap();
+    assert_eq!(wolf.loot_bags.len(), 2);
+    assert_eq!(wolf.loot_bags[1].items.len(), 2);
+}

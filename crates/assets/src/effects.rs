@@ -33,9 +33,12 @@ pub enum AbnormalityEffectType {
     Sleep = 29,
     Root = 30,
     Silence = 31,
-    PeriodicHpHeal = 51,
-    PeriodicHpDamage = 52,
-    PeriodicMpChange = 53,
+    /// HP change per tick (`method` 3: fraction of maximum, 2: flat); negative values drain.
+    PeriodicHpChange = 51,
+    /// MP change per tick, with the same methods as HP.
+    PeriodicMpChange = 52,
+    /// Stamina (class resource) change per tick.
+    PeriodicStaminaChange = 53,
     Shield = 162,
     SkillCategoryDamage = 208,
     SkillCategoryCooldown = 210,
@@ -72,9 +75,9 @@ impl AbnormalityEffectType {
         Self::Sleep,
         Self::Root,
         Self::Silence,
-        Self::PeriodicHpHeal,
-        Self::PeriodicHpDamage,
+        Self::PeriodicHpChange,
         Self::PeriodicMpChange,
+        Self::PeriodicStaminaChange,
         Self::Shield,
         Self::SkillCategoryDamage,
         Self::SkillCategoryCooldown,
@@ -110,9 +113,9 @@ impl AbnormalityEffectType {
             29 => Some(Self::Sleep),
             30 => Some(Self::Root),
             31 => Some(Self::Silence),
-            51 => Some(Self::PeriodicHpHeal),
-            52 => Some(Self::PeriodicHpDamage),
-            53 => Some(Self::PeriodicMpChange),
+            51 => Some(Self::PeriodicHpChange),
+            52 => Some(Self::PeriodicMpChange),
+            53 => Some(Self::PeriodicStaminaChange),
             162 => Some(Self::Shield),
             208 => Some(Self::SkillCategoryDamage),
             210 => Some(Self::SkillCategoryCooldown),
@@ -154,9 +157,9 @@ impl AbnormalityEffectType {
             Self::Sleep => "Sleep",
             Self::Root => "Root",
             Self::Silence => "Silence",
-            Self::PeriodicHpHeal => "PeriodicHpHeal",
-            Self::PeriodicHpDamage => "PeriodicHpDamage",
+            Self::PeriodicHpChange => "PeriodicHpChange",
             Self::PeriodicMpChange => "PeriodicMpChange",
+            Self::PeriodicStaminaChange => "PeriodicStaminaChange",
             Self::Shield => "Shield",
             Self::SkillCategoryDamage => "SkillCategoryDamage",
             Self::SkillCategoryCooldown => "SkillCategoryCooldown",
@@ -182,8 +185,8 @@ impl AbnormalityEffectType {
                 | Self::MoveSpeed
                 | Self::CombatMoveSpeed
                 | Self::MoveSpeedPercent
-                | Self::PeriodicHpHeal
-                | Self::PeriodicHpDamage
+                | Self::PeriodicHpChange
+                | Self::PeriodicMpChange
                 | Self::AttackSpeed
                 | Self::StackTrigger
         )

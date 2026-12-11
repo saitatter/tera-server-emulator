@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::{collections::HashMap, fs, io, path::Path};
+use std::{collections::HashMap, fs, io, path::Path, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
@@ -450,6 +450,25 @@ pub struct ConfiguredSpawn {
     pub heading: i16,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcLootItem {
+    pub item_id: u32,
+    pub min_amount: i32,
+    pub max_amount: i32,
+    /// Relative selection weight within its bag (`Item@probability`, scaled to basis points).
+    pub weight_bp: u32,
+}
+
+/// One monster loot bag: it drops with `chance_bp` and then yields one item picked by weight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NpcLootBag {
+    /// Drop chance in basis points (`0..=10_000`, from `GoldBag@probability` / `ItemBag@probability`).
+    pub chance_bp: u32,
+    /// The shared item list of this bag (`lootBags`).
+    pub items: Arc<[NpcLootItem]>,
+}
+
 #[derive(Clone)]
 pub struct NpcTemplate {
     pub key: QuestNpc,
@@ -470,6 +489,8 @@ pub struct NpcTemplate {
     pub appear_after_task: bool,
     pub behavior: NpcBehaviorRule,
     pub loot: Option<Vec<LootRule>>,
+    /// Weighted monster loot bags imported from `ECompensation_*.xml`.
+    pub loot_bags: Vec<NpcLootBag>,
     /// Authored `Stat@atk`.
     pub attack: f32,
     /// Authored `Stat@def`.
@@ -659,6 +680,7 @@ impl CombatCatalog {
                 appear_after_task: false,
                 behavior: rule.behavior.clone(),
                 loot: None,
+                loot_bags: Vec::new(),
                 attack: 0.0,
                 defence: 0.0,
                 size: NpcSize::default(),
@@ -823,6 +845,7 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 appear_after_task: false,
                 behavior: NpcBehaviorRule::default(),
                 loot: None,
+                loot_bags: Vec::new(),
                 attack: float(14),
                 defence: float(15),
                 size,
@@ -944,7 +967,34 @@ struct WorldContentFile {
     #[serde(default)]
     npc_balloons: Vec<WorldNpcBalloon>,
     #[serde(default)]
+    loot_bags: Vec<WorldLootBag>,
+    #[serde(default)]
+    npc_loot: Vec<WorldNpcLoot>,
+    #[serde(default)]
     npc_combat_ai: Vec<WorldNpcCombatAi>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcLoot {
+    npc: WorldNpcKey,
+    #[serde(default)]
+    bags: Vec<WorldNpcLootBag>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcLootBag {
+    chance_bp: u32,
+    /// ID of the shared item list in `lootBags`.
+    bag: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldLootBag {
+    id: u32,
+    items: Vec<NpcLootItem>,
 }
 
 #[derive(Deserialize)]
@@ -1191,6 +1241,39 @@ impl CombatCatalog {
             {
                 npc.behavior.balloon = Some(entry.balloon);
             }
+        }
+        let lists: HashMap<u32, Arc<[NpcLootItem]>> = content
+            .loot_bags
+            .into_iter()
+            .map(|bag| (bag.id, Arc::from(bag.items)))
+            .collect();
+        for entry in content.npc_loot {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            let Some(npc) = self.npcs.get_mut(&key) else {
+                continue;
+            };
+            npc.loot_bags = entry
+                .bags
+                .into_iter()
+                .map(|bag| {
+                    let items = lists.get(&bag.bag).cloned().ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!(
+                                "NPC {}:{} references missing loot bag {}",
+                                key.hunting_zone_id, key.template_id, bag.bag
+                            ),
+                        )
+                    })?;
+                    Ok(NpcLootBag {
+                        chance_bp: bag.chance_bp.min(10_000),
+                        items,
+                    })
+                })
+                .collect::<io::Result<_>>()?;
         }
         Ok(())
     }

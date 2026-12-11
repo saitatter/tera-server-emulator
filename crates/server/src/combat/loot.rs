@@ -36,6 +36,39 @@ pub(super) async fn handle_loot(
     };
     let amount = u32::try_from(drop.amount).unwrap_or(0);
     let item_id = drop.item_id;
+    // Motes and other `IMMEDIATE` drops apply their linked skill's effect on pickup and never
+    // enter the inventory.
+    if let Some(effect) = catalog.items.pickup_effect(item_id).cloned() {
+        let mut frames = Vec::new();
+        for packet in [
+            S_LOOT_DROPITEM {
+                DropId: drop.game_id,
+                LooterId: visit.game_id(),
+                OwnerId: drop.owner_game_id,
+                Success: true,
+            }
+            .encode()?,
+            S_DESPAWN_DROPITEM {
+                GameId: drop.game_id,
+            }
+            .encode()?,
+        ] {
+            visit.broadcast_space_except(&packet);
+            frames.push(packet);
+        }
+        let mp_diff = effect.mp_for(visit.character().Class);
+        if effect.hp_diff != 0 || mp_diff != 0 {
+            let mut vitals = visit.vitals();
+            vitals.hp = (vitals.hp + i64::from(effect.hp_diff)).clamp(0, vitals.max_hp);
+            vitals.mp = (vitals.mp + mp_diff).clamp(0, vitals.max_mp);
+            frames.extend(visit.apply_vitals(vitals)?);
+        }
+        for &abnormality in &effect.abnormalities {
+            let duration = catalog.abnormality_duration(abnormality).unwrap_or(10_000);
+            frames.extend(visit.apply_abnormality(abnormality, duration)?);
+        }
+        return Ok(frames);
+    }
     let granted = with_database(db.clone(), move |store| {
         store
             .grant_loot(owner, item_id, amount, GOLD_ITEM_ID)

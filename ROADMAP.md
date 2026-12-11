@@ -1,5 +1,7 @@
 # Roadmap
 
+Issue #28 remains open. Imported 10,220 historical base kill values. Of 12,425 GF non-villager templates with zero XP, 9,927 match zone, template, shape and level. The recorded Stepstone route originally reached 8,149 total XP after Predator and 16,041 at Walgrey. Replaying with these values predicts 11,662 and 19,554 (levels 4 and 5). Investigate missing multipliers or reward sources before treating levels 5 and 7 as verified.
+
 Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
 
 Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. Confirm the transition in the GF client. For #33 the local trace reaches step 10 with Flare in the bag but contains no subsequent item-use request. The client-side cause is still open.

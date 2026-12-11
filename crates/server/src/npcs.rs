@@ -1050,6 +1050,15 @@ fn heading_toward(from: [f32; 3], to: [f32; 3]) -> i16 {
 pub fn npc_key_exp(template: &NpcTemplate) -> i64 {
     if template.exp > 0 {
         template.exp
+    } else if !template.is_villager
+        && let Some(exp) = tera_assets::monster_exp(
+            template.key.hunting_zone_id,
+            template.key.template_id,
+            template.shape_id,
+            template.level,
+        )
+    {
+        exp
     } else {
         i64::from(template.level.max(1)) * 35
     }

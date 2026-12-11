@@ -8,6 +8,7 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 
 | Table | Contents |
 | --- | --- |
+| `progression/monster_exp.tsv` | Historical kill XP rounded to whole points. Used only for matching zone, template, shape and level when GF has no positive XP. |
 | `combat/class_stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, and directional critical adjustment |
 | `combat/constants.tsv` | Named combat, recovery, loot and aggro constants |
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |

@@ -162,6 +162,20 @@ pub fn constant(key: &str) -> f64 {
         .unwrap_or_else(|| panic!("combat/constants.tsv lacks {key}"))
 }
 
+/// Historical base kill XP. Both level and shape must still match the GF template.
+/// A recorded zero is distinct from an absent reward.
+pub fn monster_exp(zone: u16, template: u32, shape: u32, level: i32) -> Option<i64> {
+    type Key = (u16, u32, u32, i32);
+    static XP: OnceLock<HashMap<Key, i64>> = OnceLock::new();
+    XP.get_or_init(|| {
+        rows(table!("progression/monster_exp.tsv"))
+            .map(|r| ((r.get(0), r.get(1), r.get(2), r.get(3)), r.get(4)))
+            .collect()
+    })
+    .get(&(zone, template, shape, level))
+    .copied()
+}
+
 /// NPC critical stats (`combat/npc_critical.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NpcCritical {
@@ -694,6 +708,11 @@ mod tests {
         assert_eq!(npc_speeds(599, 118), (60, 110));
         assert_eq!(npc_speeds(827, 5019), (45, 108));
         assert_eq!(npc_speeds(828, 5000), (0, 190));
+        assert_eq!(monster_exp(828, 5000, 300722, 5), Some(820));
+        assert_eq!(monster_exp(828, 5000, 300722, 6), None);
+        assert_eq!(monster_exp(828, 5000, 300723, 5), None);
+        assert_eq!(monster_exp(827, 5019, 300933, 2), Some(149));
+        assert_eq!(monster_exp(599, 124, 301600, 1), Some(0));
         let pulse = user_projectile(4, 40110).unwrap();
         assert_eq!(
             (

@@ -47,6 +47,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stepstone_kill_and_quest_ledger() {
+        // Replay the observed order of awards with recovered base kill values.
+        // These totals describe the current model, not verified GF level targets.
+        let kill =
+            |zone, id, shape, level| tera_assets::monster_exp(zone, id, shape, level).unwrap();
+        let mut state = CharacterProgression {
+            level: 1,
+            exp: 0,
+            money: 0,
+            hp: 100,
+            mp: 50,
+        };
+        for amount in [
+            198,
+            kill(599, 124, 301600, 1),
+            480,
+            kill(827, 5017, 300930, 1),
+            1165,
+            kill(827, 5019, 300933, 2),
+            1507,
+            3100,
+            1104,
+            kill(828, 5006, 301750, 4),
+            kill(828, 5011, 300740, 4),
+            kill(828, 5000, 300722, 5),
+        ] {
+            state = calculate_progression(state, amount, 0, 0);
+        }
+        assert_eq!(tera_assets::cumulative_exp(state.level, state.exp), 11662);
+        state = calculate_progression(state, 7892, 0, 0);
+        assert_eq!(tera_assets::cumulative_exp(state.level, state.exp), 19554);
+    }
+
+    #[test]
     fn experience_crosses_exact_and_multiple_thresholds() {
         let first = tera_assets::exp_to_next(1).unwrap();
         let second = tera_assets::exp_to_next(2).unwrap();

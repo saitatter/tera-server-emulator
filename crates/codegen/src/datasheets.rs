@@ -138,7 +138,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
         mana(&user)?,
     ];
     tables.push(npc_critical(directory)?);
-    tables.push(npc_speeds(directory)?);
+    tables.extend(npc_stats(directory)?);
     tables.push(user_projectiles(directory)?);
     tables.push(stamina_recovery_delays(directory)?);
     tables.push(skill_air_reactions(directory)?);
@@ -1277,7 +1277,8 @@ fn npc_critical(directory: &Path) -> io::Result<Table> {
 /// NPC movement speeds (`Stat@walkSpeed` and `Stat@runSpeed`), which the GF client DataCenter
 /// strips (leaving only `NpcShape` animation reference speeds). The first row (zone 0, template 0)
 /// is the most common pair; other rows list only templates that differ from it.
-fn npc_speeds(directory: &Path) -> io::Result<Table> {
+/// Collect kill XP in the same pass, retaining shape and level for compatibility checks.
+fn npc_stats(directory: &Path) -> io::Result<[Table; 2]> {
     let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| {
@@ -1288,6 +1289,7 @@ fn npc_speeds(directory: &Path) -> io::Result<Table> {
         .collect();
     paths.sort();
     let mut speeds = BTreeMap::new();
+    let mut experience = BTreeMap::new();
     for path in paths {
         let text = fs::read_to_string(&path)?;
         let document = parse(text.trim_start_matches('\u{feff}'))?;
@@ -1317,6 +1319,24 @@ fn npc_speeds(directory: &Path) -> io::Result<Table> {
                     .round()
                     .clamp(0.0, f64::from(i16::MAX)) as i16
             };
+            if template.attribute("villager") != Some("true")
+                && let Some(shape) = template
+                    .attribute("shapeId")
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .filter(|v| *v > 0)
+                && let Some(level) = stat
+                    .attribute("level")
+                    .and_then(|v| v.parse::<i32>().ok())
+                    .filter(|v| *v > 0)
+                && let Some(exp) = stat
+                    .attribute("exp")
+                    .and_then(|v| v.trim().parse::<f64>().ok())
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                && u16::try_from(zone).is_ok()
+                && id > 0
+            {
+                experience.insert((zone, id, shape, level), exp.round() as i64);
+            }
             let walk = speed("walkSpeed");
             let run = speed("runSpeed");
             speeds.insert((zone, id), (walk, run));
@@ -1347,13 +1367,32 @@ fn npc_speeds(directory: &Path) -> io::Result<Table> {
             ]);
         }
     }
-    Ok(Table {
-        path: "combat/npc_speeds.tsv",
-        content: tsv(
-            &["hunting_zone_id", "template_id", "walk_speed", "run_speed"],
-            rows,
-        ),
-    })
+    Ok([
+        Table {
+            path: "combat/npc_speeds.tsv",
+            content: tsv(
+                &["hunting_zone_id", "template_id", "walk_speed", "run_speed"],
+                rows,
+            ),
+        },
+        Table {
+            path: "progression/monster_exp.tsv",
+            content: tsv(
+                &["hunting_zone_id", "template_id", "shape_id", "level", "exp"],
+                experience
+                    .into_iter()
+                    .map(|((zone, id, shape, level), xp)| {
+                        vec![
+                            zone.to_string(),
+                            id.to_string(),
+                            shape.to_string(),
+                            level.to_string(),
+                            xp.to_string(),
+                        ]
+                    }),
+            ),
+        },
+    ])
 }
 
 /// `stRecoveryDelay` of player skills that spend stamina (`UserSkillData_*.xml`): how long

@@ -8,8 +8,8 @@
 
 ## Find by name
 
-Use the browser search to find a name, then open its checklist page.
+Search for a name and click it to open the checklist. The numbers show manual passes out of all checks for that name.
 
-- `Horizon Run` ? [1](0001.md)
-- `Kaiator's Drums` ? [1](0001.md)
-- `Last Aman Standing` ? [1](0001.md)
+- [`Horizon Run`](0001.md) (0/3)
+- [`Kaiator's Drums`](0001.md) (0/3)
+- [`Last Aman Standing`](0001.md) (0/3)

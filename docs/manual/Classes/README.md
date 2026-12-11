@@ -8,18 +8,18 @@
 
 ## Find by name
 
-Use the browser search to find a name, then open its checklist page.
+Search for a name and click it to open the checklist. The numbers show manual passes out of all checks for that name.
 
-- `Archer` ? [1](0001.md)
-- `Berserker` ? [1](0001.md)
-- `Brawler` ? [1](0001.md)
-- `Gunner` ? [1](0001.md)
-- `Lancer` ? [1](0001.md)
-- `Mystic` ? [1](0001.md)
-- `Ninja` ? [1](0001.md)
-- `Priest` ? [1](0001.md)
-- `Reaper` ? [1](0001.md)
-- `Slayer` ? [1](0001.md)
-- `Sorcerer` ? [1](0001.md)
-- `Valkyrie` ? [1](0001.md)
-- `Warrior` ? [1](0001.md)
+- [`Archer`](0001.md) (0/9)
+- [`Berserker`](0001.md) (0/9)
+- [`Brawler`](0001.md) (0/9)
+- [`Gunner`](0001.md) (0/9)
+- [`Lancer`](0001.md) (0/9)
+- [`Mystic`](0001.md) (0/9)
+- [`Ninja`](0001.md) (0/9)
+- [`Priest`](0001.md) (0/9)
+- [`Reaper`](0001.md) (0/9)
+- [`Slayer`](0001.md) (0/9)
+- [`Sorcerer`](0001.md) (0/9)
+- [`Valkyrie`](0001.md) (0/9)
+- [`Warrior`](0001.md) (0/9)

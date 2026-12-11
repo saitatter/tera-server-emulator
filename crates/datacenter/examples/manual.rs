@@ -131,7 +131,7 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
         );
         let mut sorted: Vec<_> = rows.into_iter().collect();
         sorted.sort_by_cached_key(|r| r.0.to_lowercase());
-        let mut directory = BTreeMap::<String, BTreeSet<usize>>::new();
+        let mut directory = BTreeMap::<String, (BTreeSet<usize>, usize, usize)>::new();
         for (i, page) in sorted.chunks(175).enumerate() {
             let name = format!("{:04}.md", i + 1);
             let mut body = format!(
@@ -156,7 +156,10 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
                         }
                         _ => label,
                     };
-                    directory.entry(title.to_owned()).or_default().insert(i + 1);
+                    let entry = directory.entry(title.to_owned()).or_default();
+                    entry.0.insert(i + 1);
+                    entry.1 += usize::from(*done);
+                    entry.2 += 1;
                 }
                 body += &format!("- [{}] {id}\n", if *done { 'x' } else { ' ' });
             }
@@ -172,16 +175,17 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
             files.push((folder.join(name), body));
         }
         if !directory.is_empty() {
-            list += "\n## Find by name\n\nUse the browser search to find a name, then open its checklist page.\n\n";
+            list += "\n## Find by name\n\nSearch for a name and click it to open the checklist. The numbers show manual passes out of all checks for that name.\n\n";
             let mut entries: Vec<_> = directory.into_iter().collect();
             entries.sort_by_cached_key(|(title, _)| title.to_lowercase());
-            for (title, pages) in entries {
-                let links = pages
-                    .into_iter()
-                    .map(|n| format!("[{n}]({n:04}.md)"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                list += &format!("- `{title}` ? {links}\n");
+            for (title, (pages, done, total)) in entries {
+                let mut pages = pages.into_iter();
+                let first = pages.next().expect("Indexed names always have a page");
+                list += &format!("- [`{title}`]({first:04}.md) ({done}/{total})");
+                for page in pages {
+                    list += &format!(" [continued]({page:04}.md)");
+                }
+                list.push('\n');
             }
         }
         files.push((folder.join("README.md"), list));
@@ -653,6 +657,10 @@ fn label_changes_preserve_only_the_matching_action() -> Result<()> {
     render(&labels, &path, c, "test")?;
     render(&Labels::new(), &path, Cases::new(), "test")?;
     let text = fs::read_to_string(page)?;
+    assert!(
+        fs::read_to_string(path.join("Quests/README.md"))?
+            .contains("[`Second name`](0001.md) (1/2)")
+    );
     assert!(!text.contains("First name"));
     assert!(text.contains("[x] `Second name` Accept") && text.contains("[ ] `Second name` Finish"));
     assert!(fs::read_to_string(path.join("coverage.md"))?.contains("| Quests | 2 | 2 | 0 |"));

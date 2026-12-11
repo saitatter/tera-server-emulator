@@ -515,6 +515,8 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     );
     client.expect(opcode::S_ITEMLIST).await;
     client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    let changed = client.receive::<S_INVEN_CHANGEDSLOT>().await;
+    assert_eq!(changed.Slots.len(), 1);
     client.expect(opcode::S_SKILL_LIST).await;
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client
@@ -1269,4 +1271,60 @@ async fn persistent_work_objects_are_visible_before_their_quest() {
         .is_err()
     );
     server.abort();
+}
+
+#[tokio::test]
+async fn flare_uses_the_embedded_rescue_stage_once_and_stays_until_turn_in() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 59912,
+                step: 10,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    rusqlite::Connection::open(&path).unwrap().execute_batch(
+        "INSERT INTO inventory_items (db_id, character_id, item_id, container, slot, amount) VALUES (101,1,81258,0,0,1);"
+    ).unwrap();
+    // GF leaves the use task untyped. The embedded stage restores the action.
+    std::fs::write(temp.path().join("quests.json"),r#"[{"QuestId":59912,"IsMission":true,"Tasks":[
+        {"Id":10,"NextId":11,"Kind":0,"Objectives":[{"ItemId":81258,"RequiredCount":1}]},
+        {"Id":11,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":151}],"RequiredCount":1}]}
+    ]}]"#).unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let request = C_USE_ITEM {
+        OwnerId: online::game_id(1),
+        ItemId: 81258,
+        DbId: 101,
+        ..Default::default()
+    };
+    client.send(request.clone()).await;
+    let journal = client.receive_next::<S_QUEST_INFO>().await;
+    assert!(journal.Quests.iter().any(|q| q.Id == 59912 && q.Step == 11));
+    client.send(request).await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
+    assert!(
+        db.lock()
+            .quest_journal(1)
+            .unwrap()
+            .iter()
+            .any(|r| r.id == 59912 && r.step == 11)
+    );
+    assert_eq!(
+        db.lock().items(1, Container::Inventory).unwrap()[0].template,
+        81258
+    );
+    drop(client);
+    server.await.unwrap();
 }

@@ -1,5 +1,7 @@
 # Session Handoff
 
+Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
+
 Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. Confirm the transition in the GF client. For #33 the local trace reaches step 10 with Flare in the bag but contains no subsequent item-use request. The client-side cause is still open.
 
 The [playtest register](manual/README.md) now sorts by English display name. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.

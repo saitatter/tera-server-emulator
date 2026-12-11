@@ -338,6 +338,9 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     std::fs::write(
         &world_content,
         r#"{
+            "npcPhases": [
+                {"npc":{"huntingZoneId":599,"templateId":202},"hide":{"questId":59902,"taskId":10}}
+            ],
             "npcPlacements": [
                 {"continentId": 5, "huntingZoneId": 599, "templateId": 202, "x": 16288.0, "y": 1253.0, "z": -4410.0}
             ],

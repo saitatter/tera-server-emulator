@@ -70,19 +70,17 @@ pub(super) async fn handle_loot(
         return Ok(frames);
     }
     let granted = with_database(db.clone(), move |store| {
-        let bag = |store: &tera_database::Store| {
-            store
-                .items(owner, tera_database::Container::Inventory)
-                .map_err(io::Error::other)
-        };
-        let before = bag(store)?;
+        let before = inventory::bag_snapshot(store, owner)?;
         let Some(_) = store
             .grant_loot(owner, item_id, amount, GOLD_ITEM_ID)
             .map_err(io::Error::other)?
         else {
             return Ok(None);
         };
-        Ok(Some(inventory::changed_slots(&before, &bag(store)?)))
+        Ok(Some(inventory::changed_slots(
+            &before,
+            &inventory::bag_snapshot(store, owner)?,
+        )))
     })
     .await;
     let changed = match granted {
@@ -218,7 +216,7 @@ pub(super) async fn credit_kill_objectives(
 ) -> io::Result<Vec<Vec<u8>>> {
     crate::quests::credit_objectives(db, catalog, visit, move |quest_id, task| {
         // Hunt kills grant their quest item with the monster's chance. The GF DataCenter strips
-        // `수여확률`; the curated table restores it.
+        // `ìˆ˜ì—¬í™•ë¥ `; the curated table restores it.
         task.kill_credits(killed)
             .into_iter()
             .filter(|&(index, _)| {

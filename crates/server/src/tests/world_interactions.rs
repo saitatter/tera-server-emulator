@@ -141,6 +141,9 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     assert_eq!((item.Id, item.Amount), (500, 2));
     alice.expect(opcode::S_ITEMLIST).await;
     alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    let changed = alice.receive::<S_INVEN_CHANGEDSLOT>().await;
+    assert_eq!(changed.Slots.len(), 1);
+    assert_eq!(changed.Slots[0].Slot, 0);
     alice
         .write(frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap())
         .await;

@@ -397,16 +397,24 @@ pub async fn tick(
             let rule = node.rule;
             let (item, amount) = rule.reward();
             let now_ms = unix_millis();
-            let granted = with_database(db.clone(), move |db| {
-                db.harvest(
-                    owner,
-                    rule.id,
-                    item,
-                    amount,
-                    now_ms,
-                    i64::from(rule.respawn_ms),
-                )
-                .map_err(io::Error::other)
+            let (granted, slots) = with_database(db.clone(), move |db| {
+                let before = inventory::bag_snapshot(db, owner)?;
+                let granted = db
+                    .harvest(
+                        owner,
+                        rule.id,
+                        item,
+                        amount,
+                        now_ms,
+                        i64::from(rule.respawn_ms),
+                    )
+                    .map_err(io::Error::other)?;
+                let slots = if granted {
+                    inventory::changed_slots(&before, &inventory::bag_snapshot(db, owner)?)
+                } else {
+                    Vec::new()
+                };
+                Ok((granted, slots))
             })
             .await?;
             frames.push(finish_packet(
@@ -430,6 +438,7 @@ pub async fn tick(
                     amount as i32,
                 )?);
                 frames.extend(inventory::initial(db, catalog, visit).await?);
+                frames.extend(inventory::changed_slot_frame(slots)?);
             }
         }
         AttemptTarget::Quest(slot) => {
@@ -451,12 +460,13 @@ pub async fn tick(
                 .encode()?,
             );
             let cat = catalog.clone();
-            let (changed_quests, granted_items, inventory_changed) =
+            let (changed_quests, granted_items, inventory_changed, slots) =
                 with_database(db.clone(), move |db| {
                     let rows = db.quest_journal(owner).map_err(io::Error::other)?;
                     let mut changed_quests = Vec::new();
                     let mut granted_items = Vec::new();
                     let mut inventory_changed = false;
+                    let mut before = None;
                     for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
                         let Some(quest) = cat.quest(row.id) else {
                             continue;
@@ -481,6 +491,9 @@ pub async fn tick(
                             (0, 0)
                         };
                         let items = task_item_changes(task);
+                        if !items.is_empty() && before.is_none() {
+                            before = Some(inventory::bag_snapshot(db, owner)?);
+                        }
                         let transition = QuestTransition {
                             next_step,
                             next_target_count,
@@ -505,7 +518,12 @@ pub async fn tick(
                             }
                         }
                     }
-                    Ok((changed_quests, granted_items, inventory_changed))
+                    let slots = if let Some(before) = before {
+                        inventory::changed_slots(&before, &inventory::bag_snapshot(db, owner)?)
+                    } else {
+                        Vec::new()
+                    };
+                    Ok((changed_quests, granted_items, inventory_changed, slots))
                 })
                 .await?;
             for (item_id, delta) in granted_items {
@@ -526,6 +544,7 @@ pub async fn tick(
             }
             if inventory_changed {
                 frames.extend(inventory::initial(db, catalog, visit).await?);
+                frames.extend(inventory::changed_slot_frame(slots)?);
             }
         }
     }

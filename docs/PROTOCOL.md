@@ -1,5 +1,7 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
+
 ## Quest completion and NPC fights (2026-12-11)
 
 - `S_DELETE_QUEST` (`60336`): `uint32 Id`, `uint32 DbId`, `bool Cancelled`, `bool` (false), `float GoldBoost`, `float ReputationBoost`, `uint32 CompensationType` (the quest compensation's type: normal 1, completion 2, support 4), `bool EventItems`. The historical server sends it on completion with the boosts (1.0 without a bonus event) and on abandon cancelled with no boost. It sends multipliers, not amounts, which points to the client drawing the reward popups from its own quest compensation data. The GF decoder and popups still need a desktop check. `S_COMPLETE_QUEST` (`41296`) carries a single byte in the historical writer and stays unimplemented.

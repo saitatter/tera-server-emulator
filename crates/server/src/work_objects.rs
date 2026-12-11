@@ -83,6 +83,10 @@ pub struct WorkObjects {
 }
 
 impl WorkObjects {
+    pub fn departing(&self) -> bool {
+        self.pending_teleport.is_some()
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         match (
             self.active.as_ref().map(|a| a.deadline),

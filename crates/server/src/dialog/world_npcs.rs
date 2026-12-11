@@ -32,7 +32,9 @@ pub fn sync_world_npcs_with(
     visit: &mut Visit,
     rows: &[SavedQuest],
 ) -> io::Result<Vec<Vec<u8>>> {
-    if !has_world_npcs(catalog, npcs, visit) {
+    // Keep the source scene intact during the departure script. Work-object markers
+    // update independently. The destination load establishes the next visibility set.
+    if visit.work_objects.departing() || !has_world_npcs(catalog, npcs, visit) {
         return Ok(Vec::new());
     }
     let (zone, origin) = visit.location();

@@ -527,6 +527,12 @@ fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
     }
 }
 
+pub(crate) fn bag_snapshot(store: &Store, owner: i32) -> io::Result<Vec<Item>> {
+    store
+        .items(owner, Container::Inventory)
+        .map_err(io::Error::other)
+}
+
 /// Bag slots whose item or amount differs between two snapshots of the inventory.
 pub(crate) fn changed_slots(before: &[Item], after: &[Item]) -> Vec<i32> {
     let key = |item: &Item| (item.template, item.amount);

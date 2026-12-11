@@ -144,7 +144,7 @@ pub(super) async fn complete_quest(
                 target_count: task.target_count()?,
             })
         }));
-    let (completed, retry_delivery, progression) = with_database(db.clone(), move |db| {
+    let (completed, retry_delivery, progression, slots) = with_database(db.clone(), move |db| {
         let current = db
             .progression(owner)
             .map_err(io::Error::other)?
@@ -153,15 +153,15 @@ pub(super) async fn complete_quest(
             })?;
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
-            return Ok((false, false, current));
+            return Ok((false, false, current, Vec::new()));
         };
         if row.step != expected_step || row.terminal_task != expected_terminal {
-            return Ok((false, false, current));
+            return Ok((false, false, current, Vec::new()));
         }
         let delivering = row.step != 0;
         let mut items = if delivering {
             let Some((_, required)) = delivery.filter(|(step, _)| *step == row.step) else {
-                return Ok((false, false, current));
+                return Ok((false, false, current, Vec::new()));
             };
             required
         } else {
@@ -185,19 +185,19 @@ pub(super) async fn complete_quest(
             })
             .collect();
         let progression = calculate_progression(current, gained_exp, money_reward, class);
-        if let Some((limit, restart)) = repeat {
+        let before = (!items.is_empty())
+            .then(|| inventory::bag_snapshot(db, owner))
+            .transpose()?;
+        let completed = if let Some((limit, restart)) = repeat {
             let effects = QuestEffects {
                 items,
                 progression: Some(progression),
                 ..Default::default()
             };
-            let completed = db
-                .repeat_quest_at_step(owner, quest_id, row.step, &effects, restart, limit)
-                .map_err(io::Error::other)?;
-            return Ok((completed, delivering, progression));
-        }
-        let completed = db
-            .complete_quest_at_step(
+            db.repeat_quest_at_step(owner, quest_id, row.step, &effects, restart, limit)
+                .map_err(io::Error::other)?
+        } else {
+            db.complete_quest_at_step(
                 owner,
                 quest_id,
                 row.step,
@@ -208,8 +208,14 @@ pub(super) async fn complete_quest(
                 },
                 &follow_ups,
             )
-            .map_err(io::Error::other)?;
-        Ok((completed, delivering, progression))
+            .map_err(io::Error::other)?
+        };
+        let slots = if let Some(before) = before {
+            inventory::changed_slots(&before, &inventory::bag_snapshot(db, owner)?)
+        } else {
+            Vec::new()
+        };
+        Ok((completed, delivering, progression, slots))
     })
     .await?;
     if !completed {
@@ -239,6 +245,7 @@ pub(super) async fn complete_quest(
         }
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    frames.extend(inventory::changed_slot_frame(slots)?);
     if visit.character().Level > previous_level {
         frames.extend(journal::initial(db.clone(), catalog.clone(), visit).await?);
     } else {

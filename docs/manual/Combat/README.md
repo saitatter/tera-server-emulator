@@ -4,4 +4,4 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `Apply | `Stun` | 0 | 18 |
+| [1](0001.md) | Apply buff | Stun | 0 | 18 |

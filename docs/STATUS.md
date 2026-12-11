@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+The [playtest register](manual/README.md) now sorts by English display name. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
+
 Use the [manual playtest register](manual/README.md) to record desktop checks. Only testers edit checkboxes. Regenerate the summary after recording passes. The Rust generator retains prior cases when the source changes.
 
 ## Blocking (2026-12-11)

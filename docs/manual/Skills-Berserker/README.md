@@ -4,6 +4,6 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `10000` | `14108` | 0 | 175 |
-| [2](0002.md) | `14108` | `310300` | 0 | 175 |
-| [3](0003.md) | `310300` | `9100100` | 0 | 142 |
+| [1](0001.md) | Axe Block I | Leaping Strike IV | 0 | 175 |
+| [2](0002.md) | Leaping Strike IV | Thunder Strike V | 0 | 175 |
+| [3](0003.md) | Thunder Strike V | Vampiric Blow X | 0 | 73 |

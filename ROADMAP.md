@@ -1,5 +1,7 @@
 # Roadmap
 
+The [playtest register](docs/manual/README.md) now sorts by English display name. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
+
 Use the [manual playtest register](docs/manual/README.md) to record desktop checks. Only testers edit checkboxes. Regenerate the summary after recording passes. The Rust generator retains prior cases when the source changes.
 
 Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**. Finished milestones are removed; [Status](docs/STATUS.md), the [session handoff](docs/SESSION_HANDOFF.md) and git history record them. The project is playable once a character can be controlled on the map with persistent state in the unmodified client.

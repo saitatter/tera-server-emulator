@@ -4,10 +4,10 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `2103` | `3028` | 0 | 175 |
-| [2](0002.md) | `3028` | `9022` | 0 | 175 |
-| [3](0003.md) | `9022` | `9067` | 0 | 175 |
-| [4](0004.md) | `9067` | `9505` | 0 | 175 |
-| [5](0005.md) | `9505` | `9768` | 0 | 175 |
-| [6](0006.md) | `9768` | `9828` | 0 | 175 |
-| [7](0007.md) | `9829` | `9994` | 0 | 150 |
+| [1](0001.md) | Akalath Quarantine (Guide) | Bathysmal Rise | 0 | 175 |
+| [2](0002.md) | Bathysmal Rise | Draakon Arena (Hard) | 0 | 175 |
+| [3](0003.md) | Draakon Arena (Hard) | Grotto of Lost Souls | 0 | 175 |
+| [4](0004.md) | Grotto of Lost Souls | Macellarius Catacombs | 0 | 175 |
+| [5](0005.md) | Macellarius Catacombs | Saleron's Sky Garden | 0 | 175 |
+| [6](0006.md) | Saleron's Sky Garden | The Vault of Oriyn | 0 | 175 |
+| [7](0007.md) | Three Towers Spires | Wyrmgorge | 0 | 132 |

@@ -4,4 +4,4 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `100100` | `9100100` | 0 | 162 |
+| [1](0001.md) | Binding Scythes | Whipsaw II | 0 | 111 |

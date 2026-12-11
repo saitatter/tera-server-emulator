@@ -4,7 +4,6 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `10001` | `160100` | 0 | 175 |
-| [2](0002.md) | `160100` | `260100` | 0 | 175 |
-| [3](0003.md) | `260100` | `50200` | 0 | 175 |
-| [4](0004.md) | `50300` | `9100100` | 0 | 36 |
+| [1](0001.md) | Aerial Scythe | Combo Attack XI | 0 | 175 |
+| [2](0002.md) | Combo Attack XI | Retaliate IX | 0 | 175 |
+| [3](0003.md) | Retaliate IX | Vortex Slash VII | 0 | 166 |

@@ -4,7 +4,6 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `10002` | `190900` | 0 | 175 |
-| [2](0002.md) | `190900` | `290500` | 0 | 175 |
-| [3](0003.md) | `290500` | `9010100` | 0 | 175 |
-| [4](0004.md) | `9020100` | `9100100` | 0 | 9 |
+| [1](0001.md) | Apex Urgency | Grace of Resurrection | 0 | 175 |
+| [2](0002.md) | Grace of Resurrection | Regeneration Circle III | 0 | 175 |
+| [3](0003.md) | Regeneration Circle III | Zenobia's Vortex X | 0 | 151 |

@@ -4,6 +4,6 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `10002` | `220100` | 0 | 175 |
-| [2](0002.md) | `220100` | `350100` | 0 | 175 |
-| [3](0003.md) | `350100` | `9100100` | 0 | 169 |
+| [1](0001.md) | Arun's Cleansing Touch | Mana Infusion | 0 | 175 |
+| [2](0002.md) | Mana Infusion | Thrall of Life I | 0 | 175 |
+| [3](0003.md) | Thrall of Life I | Warding Totem II | 0 | 148 |

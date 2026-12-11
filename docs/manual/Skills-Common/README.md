@@ -4,4 +4,4 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `19100` | `9030100` | 0 | 54 |
+| [1](0001.md) | Horizon Run | Last Aman Standing | 0 | 9 |

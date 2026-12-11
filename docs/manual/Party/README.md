@@ -4,4 +4,4 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `Distribute | `Transfer | 0 | 11 |
+| [1](0001.md) | Distribute loot once | Transfer leadership | 0 | 11 |

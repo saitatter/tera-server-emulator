@@ -53,9 +53,27 @@ fn previous(dir: &Path) -> Result<BTreeMap<String, bool>> {
     }
     Ok(old)
 }
-fn render(dir: &Path, mut cases: Cases, command: &str) -> Result<()> {
+type Labels = BTreeMap<(String, String), String>;
+fn valid(value: &str) -> bool {
+    let s = value.trim();
+    !s.is_empty()
+        && s.len() <= 90
+        && !s.contains(['<', '>', '\n', '\r', '\t', '`'])
+        && !s.starts_with('@')
+        && !matches!(s, "TBA" | "None" | "TBD")
+}
+fn named(labels: &Labels, group: &str, case: &str) -> Option<String> {
+    let (key, action) = case.strip_prefix('`')?.split_once("` ")?;
+    let label = match group {
+        "Session" | "Social" | "Party" | "Inventory" | "Combat" | "Launcher" => key.to_owned(),
+        _ => lookup(labels, group, key)?,
+    };
+    let label = label.replace('|', "/");
+    Some(format!("`{label}` {action} <!-- {key} -->"))
+}
+fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Result<()> {
     let mut index = format!(
-        "# Manual playtests\n\nOnly mark a box after observing that exact result in the desktop client. Edit the relevant page on GitHub and change `[ ]` to `[x]`. Include the build, class, server revision and evidence in the commit or linked issue. Leave untested, blocked and failing checks open. Clear a pass on regression.\n\nIDs refer to the game tables. Some entries are candidates pending implementation. Use the first and last IDs below to find a page. Refresh counts from the workspace root with `{command} -- --summary`. Omit `-- --summary` to include new cases from the local GF catalog and world tables. Regeneration keeps previous cases and their marks. Change only the boxes on generated pages.\n\n| Area | Passed | Total |\n|---|---:|---:|\n"
+        "# Manual playtests\n\nOnly mark a box after observing that exact result in the desktop client. Edit the relevant page on GitHub and change `[ ]` to `[x]`. Include the build, class, server revision and evidence in the commit or linked issue. Leave untested, blocked and failing checks open. Clear a pass on regression.\n\nSearch by the English name displayed in the game. Technical keys are hidden in Markdown comments. Entries without an identified label are excluded from the named totals. Some entries are candidates pending implementation. Use the first and last names below to find a page. Refresh counts from the workspace root with `{command} -- --summary`. Omit `-- --summary` to include new cases from the local GF catalog, data/extracted-115/image.dat and world tables. Regeneration keeps previous cases and their marks. Change only the boxes on generated pages.\n\n| Area | Passed | Total |\n|---|---:|---:|\n"
     );
     if dir.exists() {
         for entry in fs::read_dir(dir)? {
@@ -73,8 +91,22 @@ fn render(dir: &Path, mut cases: Cases, command: &str) -> Result<()> {
     for (group, ids) in cases {
         let folder = dir.join(&group);
         let mut rows = previous(&folder)?;
+        // Localized names may change across builds. Match by action and hidden source key.
+        let mut existing = BTreeMap::new();
+        for row in rows.keys() {
+            if let Some((_, identity)) = row.rsplit_once("` ") {
+                existing.insert(identity.to_owned(), row.clone());
+            }
+        }
         for id in ids {
-            rows.entry(id).or_default();
+            if let Some(row) = named(labels, &group, &id) {
+                let identity = row.rsplit_once("` ").unwrap().1;
+                let mark = existing
+                    .remove(identity)
+                    .and_then(|old| rows.remove(&old))
+                    .unwrap_or_default();
+                rows.insert(row, mark);
+            }
         }
         if rows.is_empty() {
             continue;
@@ -86,7 +118,9 @@ fn render(dir: &Path, mut cases: Cases, command: &str) -> Result<()> {
         let mut list = format!(
             "# {group}\n\n[All checks](../README.md)\n\n| Page | First | Last | Passed | Total |\n|---|---|---|---:|---:|\n"
         );
-        for (i, page) in rows.into_iter().collect::<Vec<_>>().chunks(175).enumerate() {
+        let mut sorted: Vec<_> = rows.into_iter().collect();
+        sorted.sort_by_cached_key(|r| r.0.to_lowercase());
+        for (i, page) in sorted.chunks(175).enumerate() {
             let name = format!("{:04}.md", i + 1);
             let mut body = format!(
                 "# {group} / {}\n\n[Pages](README.md) · [Instructions](../README.md)\n\n",
@@ -95,7 +129,7 @@ fn render(dir: &Path, mut cases: Cases, command: &str) -> Result<()> {
             for (id, done) in page {
                 body += &format!("- [{}] {id}\n", if *done { 'x' } else { ' ' });
             }
-            let key = |i: usize| page[i].0.split_whitespace().next().unwrap();
+            let key = |i: usize| page[i].0.split('`').nth(1).unwrap();
             list += &format!(
                 "| [{}]({name}) | {} | {} | {} | {} |\n",
                 i + 1,
@@ -163,6 +197,11 @@ fn main() -> Result<()> {
         populate(&mut c)?;
     }
     render(
+        &if c.is_empty() {
+            Labels::new()
+        } else {
+            labels()?
+        },
         Path::new("docs/manual"),
         c,
         "cargo run --locked -p tera-datacenter --example manual",
@@ -178,13 +217,13 @@ fn human_pass_survives_insertion_and_missing_source() -> Result<()> {
     ));
     fs::create_dir(&path)?;
     let mut c = Cases::new();
-    add(&mut c, "Quest", 2, &["Finish"]);
-    render(&path, c, "test")?;
-    let page = path.join("Quest/0001.md");
+    add(&mut c, "Session", 2, &["Finish"]);
+    render(&Labels::new(), &path, c, "test")?;
+    let page = path.join("Session/0001.md");
     fs::write(&page, fs::read_to_string(&page)?.replace("[ ]", "[X]"))?;
     let mut c = Cases::new();
-    add(&mut c, "Quest", 1, &["Finish"]);
-    render(&path, c, "test")?;
+    add(&mut c, "Session", 1, &["Finish"]);
+    render(&Labels::new(), &path, c, "test")?;
     let text = fs::read_to_string(page)?;
     assert!(text.contains("[x] `2` Finish") && text.contains("[ ] `1` Finish"));
     fs::remove_dir_all(path)?;
@@ -355,4 +394,191 @@ fn populate(c: &mut Cases) -> Result<()> {
         add(c, "Regressions", id, &[action]);
     }
     Ok(())
+}
+use tera_datacenter::{Document, Value};
+fn labels() -> Result<Labels> {
+    let doc = Document::parse(fs::read("data/extracted-115/image.dat")?)?;
+    let mut labels = Labels::new();
+    let mut names = BTreeMap::new();
+    let classes = [
+        "Warrior",
+        "Lancer",
+        "Slayer",
+        "Berserker",
+        "Sorcerer",
+        "Archer",
+        "Priest",
+        "Mystic",
+        "Reaper",
+        "Gunner",
+        "Brawler",
+        "Ninja",
+        "Valkyrie",
+    ];
+    for sheet in doc.children(doc.root()?)? {
+        let n = doc.name(sheet)?;
+        let Some(kind) = n.strip_prefix("StrSheet_") else {
+            continue;
+        };
+        if !matches!(
+            kind,
+            "Quest"
+                | "Item"
+                | "Dungeon"
+                | "Achievement"
+                | "Crest"
+                | "Creature"
+                | "UserSkill"
+                | "Region"
+                | "HuntingZone"
+        ) {
+            continue;
+        }
+        for row in doc.children(sheet)? {
+            let fields = doc.attributes(row)?;
+            let Some(id) = number(&fields, "id") else {
+                continue;
+            };
+            if kind == "Creature" {
+                for npc in doc.children(row)? {
+                    let attrs = doc.attributes(npc)?;
+                    if let Some(t) = number(&attrs, "templateId") {
+                        let name = text(&attrs, "name");
+                        if valid(name) {
+                            labels.insert(("NPCs".into(), format!("{id}/{t}")), name.into());
+                        }
+                    }
+                }
+                continue;
+            }
+            let name = text(
+                &fields,
+                if matches!(kind, "Crest" | "UserSkill") {
+                    "name"
+                } else {
+                    "string"
+                },
+            );
+            if !valid(name) {
+                continue;
+            }
+            if kind == "UserSkill" {
+                let class = text(&fields, "class").to_ascii_lowercase();
+                let class = [
+                    "warrior",
+                    "lancer",
+                    "slayer",
+                    "berserker",
+                    "sorcerer",
+                    "archer",
+                    "priest",
+                    "elementalist",
+                    "soulless",
+                    "engineer",
+                    "fighter",
+                    "assassin",
+                    "glaiver",
+                ]
+                .iter()
+                .position(|v| *v == class)
+                .map_or("Common", |i| classes[i]);
+                labels
+                    .entry((format!("Skills-{class}"), id.to_string()))
+                    .or_insert_with(|| name.into());
+            } else {
+                names
+                    .entry((kind.to_string(), id))
+                    .or_insert_with(|| name.to_string());
+            }
+        }
+    }
+    for ((kind, id), name) in &names {
+        let (group, key) = match kind.as_str() {
+            "Quest" if id % 1000 == 1 => ("Quests", id / 1000),
+            "Item" => ("Item-use", *id),
+            "Dungeon" => ("Dungeon-zones", *id),
+            "Achievement" if id % 1000 == 1 => ("Achievements", id / 1000),
+            "Crest" => ("Glyphs", *id),
+            _ => continue,
+        };
+        labels.insert((group.into(), key.to_string()), name.clone());
+    }
+    for (file, group, key, field, kind) in [
+        ("crafting_recipes", "Crafting", "Id", "ResultItemId", "Item"),
+        (
+            "pegasus_routes",
+            "Travel",
+            "PathId",
+            "DestinationRegionId",
+            "Region",
+        ),
+        (
+            "work_objects",
+            "Work-objects",
+            "TemplateId",
+            "QuestId",
+            "Quest",
+        ),
+    ] {
+        let data: serde_json::Value =
+            serde_json::from_slice(&fs::read(format!("data/game_data/{file}.json"))?)?;
+        for r in data.as_array().ok_or("Missing rows")? {
+            let Some(mut id) = r[field].as_u64() else {
+                continue;
+            };
+            if kind == "Quest" {
+                id = id * 1000 + 1;
+            }
+            if let Some(name) = names.get(&(kind.into(), id as u32)) {
+                labels.insert((group.into(), r[key].to_string()), name.clone());
+            }
+        }
+    }
+    tsv("assets/world/dungeonEvents.tsv", |r| {
+        if let Some(zone) = labels.get(&("Dungeon-zones".into(), r[7].into())) {
+            let actor = labels
+                .get(&("NPCs".into(), format!("{}/{}", r[4], r[5])))
+                .map_or("Encounter", String::as_str);
+            let label = format!("{zone} / {actor} at {}% HP", r[6]);
+            labels.insert(
+                (
+                    "Encounter-phases".into(),
+                    format!("{}/{}/{}%", r[7], r[5], r[6]),
+                ),
+                label,
+            );
+        }
+    })?;
+    Ok(labels)
+}
+fn number(fields: &[(String, Value)], key: &str) -> Option<u32> {
+    fields.iter().find_map(|(k, v)| match v {
+        Value::Integer(i) if k == key => Some(*i),
+        _ => None,
+    })
+}
+fn text<'a>(fields: &'a [(String, Value)], key: &str) -> &'a str {
+    fields
+        .iter()
+        .find_map(|(k, v)| match v {
+            Value::Text(s) if k == key => Some(s.as_str()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+fn lookup(labels: &Labels, group: &str, key: &str) -> Option<String> {
+    if group == "Quest-steps" {
+        let (q, t) = key.split_once('/')?;
+        return Some(format!(
+            "{} / Step {t:0>2}",
+            labels.get(&("Quests".into(), q.into()))?
+        ));
+    }
+    if group == "Regressions" {
+        return Some("Stepstone".into());
+    }
+    if group == "Classes" {
+        return Some(key.into());
+    }
+    labels.get(&(group.into(), key.into())).cloned()
 }

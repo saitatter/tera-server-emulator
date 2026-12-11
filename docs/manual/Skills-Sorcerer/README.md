@@ -4,6 +4,6 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `10002` | `15110` | 0 | 175 |
-| [2](0002.md) | `15110` | `270800` | 0 | 175 |
-| [3](0003.md) | `270800` | `9100100` | 0 | 172 |
+| [1](0001.md) | Arcane Pulse I | Glacial Retreat IV | 0 | 175 |
+| [2](0002.md) | Glacial Retreat IV | Nova VI | 0 | 175 |
+| [3](0003.md) | Nova VI | Warp Barrier | 0 | 121 |

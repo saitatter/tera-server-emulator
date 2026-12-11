@@ -4,19 +4,15 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `1001` | `1500` | 0 | 175 |
-| [2](0002.md) | `150` | `1750` | 0 | 175 |
-| [3](0003.md) | `1751` | `1916` | 0 | 175 |
-| [4](0004.md) | `1917` | `2038` | 0 | 175 |
-| [5](0005.md) | `2039` | `2186` | 0 | 175 |
-| [6](0006.md) | `2187` | `2523` | 0 | 175 |
-| [7](0007.md) | `2524` | `2680` | 0 | 175 |
-| [8](0008.md) | `2681` | `2838` | 0 | 175 |
-| [9](0009.md) | `2839` | `2913` | 0 | 175 |
-| [10](0010.md) | `2914` | `3055` | 0 | 175 |
-| [11](0011.md) | `3056` | `40206` | 0 | 175 |
-| [12](0012.md) | `40207` | `510048` | 0 | 175 |
-| [13](0013.md) | `510049` | `530005` | 0 | 175 |
-| [14](0014.md) | `530006` | `75` | 0 | 175 |
-| [15](0015.md) | `76` | `954` | 0 | 175 |
-| [16](0016.md) | `955` | `9` | 0 | 118 |
+| [1](0001.md) | ...Make Demonade? | Baldera: Poisoned Unicorn | 0 | 175 |
+| [2](0002.md) | Baldera: Shurian Minion | Circle of Friends | 0 | 175 |
+| [3](0003.md) | Classical Armorsmith | Dummy Achievement 1 | 0 | 175 |
+| [4](0004.md) | Dummy Achievement 20 | Fox Hunt | 0 | 175 |
+| [5](0005.md) | Fraywind Canyon: Bronze | I'll Carry That for You | 0 | 175 |
+| [6](0006.md) | I'm A Rock Legend! | Lord of the Labyrinth | 0 | 175 |
+| [7](0007.md) | Lord of the Lake | Nowhere to Hide | 0 | 175 |
+| [8](0008.md) | Oblivion Vista | PvE Leaderboard Rewards Crimson Killing Grounds 1st Place (BTS) | 0 | 175 |
+| [9](0009.md) | PvE Leaderboard Rewards Crimson Killing Grounds 2nd, 3rd Place (BTS) | Smelting Artisan | 0 | 175 |
+| [10](0010.md) | Smelting Master | Things Fall Apart | 0 | 175 |
+| [11](0011.md) | Think like a Pirate | Watch 'Em Hatch | 0 | 175 |
+| [12](0012.md) | Water From the Sky | Zulfikar Fortress Tourist | 0 | 104 |

@@ -4,7 +4,6 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `10002` | `16093` | 0 | 175 |
-| [2](0002.md) | `16093` | `250300` | 0 | 175 |
-| [3](0003.md) | `250300` | `50900` | 0 | 175 |
-| [4](0004.md) | `51000` | `9100100` | 0 | 75 |
+| [1](0001.md) | Arrow I | Incendiary Trap VII | 0 | 175 |
+| [2](0002.md) | Incendiary Trap VII | Retaliate VIII | 0 | 175 |
+| [3](0003.md) | Retaliate VIII | Windsong I | 0 | 139 |

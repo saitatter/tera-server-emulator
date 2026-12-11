@@ -4,6 +4,6 @@
 
 | Page | First | Last | Passed | Total |
 |---|---|---|---:|---:|
-| [1](0001.md) | `100100` | `160300` | 0 | 175 |
-| [2](0002.md) | `160300` | `40800` | 0 | 175 |
-| [3](0003.md) | `40800` | `9100100` | 0 | 73 |
+| [1](0001.md) | Adrenaline Rush I | Master's Leash II | 0 | 175 |
+| [2](0002.md) | Master's Leash II | Super Leap | 0 | 175 |
+| [3](0003.md) | Super Leap | Wallop X | 0 | 31 |

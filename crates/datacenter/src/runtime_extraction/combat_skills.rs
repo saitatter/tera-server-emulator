@@ -478,6 +478,15 @@ fn player(
         })
     });
     let cancel = fields(doc, first_child(doc, action, "Cancel")?)?;
+    let defence = fields(doc, first_child(doc, Some(skill), "Property")?)?
+        .authored_flag("defence")
+        .then(|| -> io::Result<_> {
+            let block = fields(doc, first_child(doc, Some(skill), "Defence")?)?;
+            Ok(crate::combat::SkillDefence {
+                all_direction: block.authored_flag("allDirection"),
+            })
+        })
+        .transpose()?;
     let connect = first_child(doc, Some(skill), "ConnectSkill")?;
     let connect_next_skill_id = attrs.number("connectNextSkill");
     let redirect_skill_id = if kind == "change" {
@@ -521,6 +530,7 @@ fn player(
             0
         },
         hit_invincibility,
+        defence,
         hit_delay_ms: impacts.first().map_or(0, |impact| impact.delay_ms),
         attack_range: largest_area.map_or_else(
             || finite(attrs.float_or_text("attackRange"), 0.0),

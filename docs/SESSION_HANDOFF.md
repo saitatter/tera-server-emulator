@@ -2,10 +2,15 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Blocking (2026-12-11)
+
+- Catalog format 18 adds `PlayerSkill::defence` (`SkillDefence { all_direction }`) from GF `Property@defence` and `Defence@allDirection`: 217 rows, covering Lancer, Berserker and Warrior blocks and the Brawler block redirects; none has `allDirection`. `play_skill` sets `online::Player::block_stance` and every skill end clears it. `resolve_attack_hit` blocks covered NPC hits (front half, an emulator assumption) and broadcasts `S_DEFEND_SUCCESS`.
+- Not modelled: stamina drain while blocking (GF authors a per-interval `st` cost), unblockable NPC attacks, the NPC answer to repeated blocks, `afterDefenceSuccess` gating (Riposte, Shield Counter) and player-vs-player blocks. Held skills still end after 8 s. Next: rebuild `data/game_data` (format 18) and check a Lancer block on the desktop, then `S_WEAK_POINT` runemarks.
+
 ## Party buffs, shields and changed slots (2026-12-11)
 
 - `Directory::update_buffs` runs from `Visit::apply_abnormality` and on expiry. Shield pools live in `online::Player::shields` (filled on begin, cleared on expiry) and `Player::absorb` drains them in the NPC hit path. Catalog format 17 adds `Shield`; type 162 is `DamageDealtMultiplier`, 227 is `Shield`.
-- `inventory::changed_slots` diffs two bag snapshots; only loot pickups use it so far. Next: use it for quest rewards and gathering, then model blocking (`S_DEFEND_SUCCESS`) and runemarks (`S_WEAK_POINT`).
+- `inventory::changed_slots` diffs two bag snapshots; only loot pickups use it so far. Next: use it for quest rewards and gathering.
 
 ## Native system messages (2026-12-11)
 

@@ -25,6 +25,7 @@ pub(super) async fn handle_release_press_skill(
     }
     let finished = visit.combat.active_skill.take().unwrap();
     visit.set_skill_hit_invincibility(None);
+    visit.set_block_stance(None);
     let (_, current_xyz) = visit.location();
     let req_xyz = [req.X, req.Y, req.Z];
     if is_valid_coord(req_xyz) && dist_sq(req_xyz, current_xyz) <= 1500.0 * 1500.0 {
@@ -197,6 +198,7 @@ pub(super) fn handle_cancel_skill(visit: &mut Visit, packet: &[u8]) -> io::Resul
     }
     let active = visit.combat.active_skill.take().unwrap();
     visit.set_skill_hit_invincibility(None);
+    visit.set_block_stance(None);
     visit
         .combat
         .pending_hits
@@ -802,6 +804,15 @@ pub(super) async fn play_skill(
                         ..(now + Duration::from_millis(scaled(window.end_ms as i32) as u64)),
                     exception_categories: window.exception_categories.clone(),
                 }
+            }),
+    );
+    visit.set_block_stance(
+        skill_info
+            .as_ref()
+            .and_then(|skill| skill.defence)
+            .map(|defence| crate::online::BlockStance {
+                skill_id: cast.skill_id,
+                all_direction: defence.all_direction,
             }),
     );
     let connection_effect = skill_info

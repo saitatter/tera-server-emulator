@@ -572,10 +572,26 @@ fn resolve_attack_hit(
             .is_some_and(|window| window.blocks(impact.at, &attack.categories))
         && attack.reaches(impact, [target.x, target.y, target.z])
     {
-        *next_hit_id = next_hit_id.wrapping_add(1).max(1);
-        let hit_id = *next_hit_id;
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
+        if let Some(stance) = target
+            .block_stance
+            .filter(|stance| stance.covers(target_xyz, target.heading, npc_xyz))
+        {
+            // A blocked attack deals no damage; everyone watching sees the block.
+            if let Ok(frame) = (S_DEFEND_SUCCESS {
+                GameId: target_gid,
+                SkillId: stance.skill_id,
+                ..Default::default()
+            })
+            .encode()
+            {
+                npc.broadcast(online, &frame);
+            }
+            return false;
+        }
+        *next_hit_id = next_hit_id.wrapping_add(1).max(1);
+        let hit_id = *next_hit_id;
         let before_hp = target.hp;
         let damage = if impact.power > 0.0 {
             let defender = crate::damage::Defender::player(

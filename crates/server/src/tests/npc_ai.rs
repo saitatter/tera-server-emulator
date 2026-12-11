@@ -501,3 +501,91 @@ async fn shield_abnormality_absorbs_npc_damage_before_hp() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn held_defence_skill_blocks_frontal_npc_attacks_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Fierce Wolf",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {
+                "Aggressive": true,
+                "AggroRadius": 300.0,
+                "AttackRange": 250.0,
+                "AttackDamage": 500,
+                "AttackCooldownMs": 500
+            },
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
+    // A frontal block, like the Lancer's Shield Defence (`Property@defence`, no `allDirection`).
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId": 10101, "SkillId": 20100, "Defence": {}}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let player = online::game_id(1);
+    let block = (1u64 << 28) | 20100;
+    let press = |press, heading| C_PRESS_SKILL {
+        SkillId: block,
+        Press: press,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        Heading: heading,
+    };
+
+    // Facing the wolf (heading 0 points along +X), its bites are blocked and deal no damage.
+    client.send(press(true, 0)).await;
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_DEFEND_SUCCESS => {
+                let defended = S_DEFEND_SUCCESS::decode(&packet).unwrap();
+                assert_eq!((defended.GameId, defended.SkillId), (player, block));
+                break;
+            }
+            opcode::S_CREATURE_CHANGE_HP => {
+                let hp = S_CREATURE_CHANGE_HP::decode(&packet).unwrap();
+                assert!(hp.Target != player || hp.Diff >= 0, "a blocked bite hurt");
+            }
+            _ => {}
+        }
+    }
+    client.send(press(false, 0)).await;
+    client.receive_next::<S_ACTION_END>().await;
+
+    // Turned away from the wolf, the same stance no longer covers the bite.
+    client.send(press(true, i16::MIN)).await;
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_DEFEND_SUCCESS => panic!("a bite from behind was blocked"),
+            opcode::S_CREATURE_CHANGE_HP => {
+                let hp = S_CREATURE_CHANGE_HP::decode(&packet).unwrap();
+                if hp.Target == player && hp.Diff < 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    drop(client);
+    server.await.unwrap();
+}

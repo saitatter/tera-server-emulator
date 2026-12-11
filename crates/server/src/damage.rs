@@ -56,16 +56,7 @@ impl Direction {
     /// Direction from the defender's heading (TERA units, 65536 per turn) to the attacker.
     /// Quadrants of 90° are an emulator assumption.
     pub fn from_positions(defender: [f32; 3], heading: i16, attacker: [f32; 3]) -> Self {
-        let dx = attacker[0] - defender[0];
-        let dy = attacker[1] - defender[1];
-        if dx.abs() < f32::EPSILON && dy.abs() < f32::EPSILON {
-            return Self::Front;
-        }
-        let facing = f32::from(heading) * std::f32::consts::PI / 32_768.0;
-        let mut angle = (dy.atan2(dx) - facing).abs() % std::f32::consts::TAU;
-        if angle > std::f32::consts::PI {
-            angle = std::f32::consts::TAU - angle;
-        }
+        let angle = angle_from_facing(defender, heading, attacker);
         if angle <= std::f32::consts::FRAC_PI_4 {
             Self::Front
         } else if angle >= 3.0 * std::f32::consts::FRAC_PI_4 {
@@ -81,6 +72,23 @@ impl Direction {
             Self::Side => 1,
             Self::Back => 2,
         }
+    }
+}
+
+/// Angle in radians (0 to π) between the defender's facing and the direction to the attacker;
+/// an attacker on the defender's position counts as straight ahead.
+pub fn angle_from_facing(defender: [f32; 3], heading: i16, attacker: [f32; 3]) -> f32 {
+    let dx = attacker[0] - defender[0];
+    let dy = attacker[1] - defender[1];
+    if dx.abs() < f32::EPSILON && dy.abs() < f32::EPSILON {
+        return 0.0;
+    }
+    let facing = f32::from(heading) * std::f32::consts::PI / 32_768.0;
+    let angle = (dy.atan2(dx) - facing).abs() % std::f32::consts::TAU;
+    if angle > std::f32::consts::PI {
+        std::f32::consts::TAU - angle
+    } else {
+        angle
     }
 }
 

@@ -458,6 +458,7 @@ pub async fn tick(
             frames.push(stage_pkt);
         } else {
             let finished = visit.combat.active_skill.take().unwrap();
+            visit.set_block_stance(None);
             let (_, current_xyz) = visit.location();
             if finished.moves_caster && dist_sq(finished.origin, current_xyz) < 25.0 {
                 let dest_dist_sq = dist_sq(finished.origin, finished.dest);

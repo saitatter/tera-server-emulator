@@ -42,6 +42,31 @@ pub struct Player {
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
     pub skill_hit_invincibility: Option<SkillHitWindow>,
+    /// Block stance of the defence skill this player holds.
+    pub block_stance: Option<BlockStance>,
+}
+
+/// Block stance of a held defence skill (`Property@defence` in the GF skill data).
+#[derive(Clone, Copy, Debug)]
+pub struct BlockStance {
+    /// The skill as the client cast it; `S_DEFEND_SUCCESS` echoes it.
+    pub skill_id: u64,
+    /// Authored `Defence@allDirection`.
+    pub all_direction: bool,
+}
+
+impl BlockStance {
+    /// Half-angle of the front arc a stance without `allDirection` covers. The GF data
+    /// carries no angle; the front half is an emulator assumption.
+    const FRONT_HALF_ANGLE: f32 = std::f32::consts::FRAC_PI_2;
+
+    /// Whether this stance blocks an attack from `attacker` against a defender at `defender`
+    /// facing `heading`.
+    pub fn covers(&self, defender: [f32; 3], heading: i16, attacker: [f32; 3]) -> bool {
+        self.all_direction
+            || crate::damage::angle_from_facing(defender, heading, attacker)
+                <= Self::FRONT_HALF_ANGLE
+    }
 }
 
 #[derive(Clone)]

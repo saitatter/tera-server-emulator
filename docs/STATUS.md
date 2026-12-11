@@ -1,9 +1,13 @@
 # Research & Implementation Status
 
+## Blocking (2026-12-11)
+
+- Holding a GF defence skill (catalog format 18) blocks NPC attacks from the front half, or from every side when the skill authors `allDirection`. A blocked hit deals no damage and broadcasts `S_DEFEND_SUCCESS`. Encrypted loopback covers a frontal block and an unblocked hit from behind; desktop rendering is unverified. Stamina drain, unblockable attacks and block-gated follow-ups (Riposte, Shield Counter) are not modelled.
+
 ## Party buffs, shields and changed bag slots (2026-12-11)
 
 - Party members see each other's buffs (`S_PARTY_MEMBER_BUFF_UPDATE`). Shield abnormalities (type 227, catalog format 17) absorb NPC damage with `S_ABNORMALITY_DAMAGE_ABSORB`. Loot pickups highlight the changed bag slots (`S_INVEN_CHANGEDSLOT`). Encrypted loopback covers all three; desktop rendering is unverified.
-- Blocking (`S_DEFEND_SUCCESS`) and Valkyrie runemarks (`S_WEAK_POINT`) need their combat mechanics first: the server models neither defence skills nor runemark stacks.
+- Valkyrie runemarks (`S_WEAK_POINT`) need runemark stacks on monsters and their detonation first.
 
 ## Native system messages and cooldown reset banner (2026-12-11)
 

@@ -28,6 +28,12 @@ impl Visit {
         }
     }
 
+    pub(crate) fn set_block_stance(&self, stance: Option<crate::online::BlockStance>) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            player.block_stance = stance;
+        }
+    }
+
     pub fn apply_progression(
         &mut self,
         progression: tera_database::CharacterProgression,

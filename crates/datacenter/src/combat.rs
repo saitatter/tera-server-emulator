@@ -107,6 +107,10 @@ pub struct PlayerSkill {
     pub invincible_ms: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hit_invincibility: Option<HitInvincibility>,
+    /// Block stance of an authored defence skill (`Property@defence`): while the skill is
+    /// held, attacks it covers are blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defence: Option<SkillDefence>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub hit_delay_ms: i32,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -163,6 +167,14 @@ pub struct PlayerSkill {
     /// targeting time, and `abnormalityOnShot` at its invoke time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub self_abnormalities: Vec<SelfAbnormality>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillDefence {
+    /// Authored `Defence@allDirection`: blocks attacks from every side, not only the front.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_direction: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

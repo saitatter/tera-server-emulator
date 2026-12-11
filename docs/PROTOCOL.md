@@ -1,5 +1,10 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Blocking (2026-12-11)
+
+- `S_DEFEND_SUCCESS` carries the defender's game ID, the defence skill as the client cast it, a u32 (0) and a perfect-block flag (false). The historical server broadcasts it to the players who see the defender; the emulator sends it to the attacking NPC's viewers, with no `S_EACH_SKILL_RESULT` or HP change for the blocked hit. GF skill data marks defence skills with `Property@defence` and optional `Defence@allDirection`; it carries no block angle.
+- [Defend success definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_DEFEND_SUCCESS.3.def)
+
 ## Party buffs, shields and changed bag slots (2026-12-11)
 
 - `S_PARTY_MEMBER_BUFF_UPDATE` (server ID, player ID, linked abnormality entries with ID, remaining milliseconds, unknown 0 and stacks 1, and an empty condition array) goes to the other party members whenever a player's abnormality begins, refreshes or ends. A member who joins later sees the list after the next change.

@@ -267,6 +267,7 @@ impl Visit {
                 shields: Default::default(),
                 damage_guard: self.damage_guard,
                 skill_hit_invincibility: None,
+                block_stance: None,
             },
         );
         online.reconcile(character.Id, false)

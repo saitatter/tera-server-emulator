@@ -166,7 +166,9 @@ Development milestones for **tera-server-emulator** targeting **TERA Online PC (
 - [x] Apply the Castanic Skirmish Running buff, enforce Warrior Evasive Roll RE cost, and run the Needle and Thread recipe timer
 - [ ] Verify the Stepstone NPC and work-object icons, patrols, recipe bar, RE display, and Varkas HP bar in the desktop client
 - [x] Show party members' buffs, absorb NPC damage with shield abnormalities and highlight changed bag slots after loot
-- [ ] Model blocking (`S_DEFEND_SUCCESS`) and Valkyrie runemarks (`S_WEAK_POINT`)
+- [x] Block frontal NPC attacks while a GF defence skill is held and broadcast `S_DEFEND_SUCCESS`
+- [ ] Drain stamina while blocking, honour unblockable NPC attacks and gate block follow-ups (`afterDefenceSuccess`)
+- [ ] Model Valkyrie runemarks (`S_WEAK_POINT`)
 - [x] Send native `S_SYSTEM_MESSAGE` notices by `SMT_*` name and the `S_CREST_MESSAGE` cooldown reset banner
 - [x] Report gameplay coverage weighted by authored usage (abnormality and passivity effects, quest task kinds) in the generated progress tables
 - [x] Drop monster loot from the historical per-template bags, apply `IMMEDIATE` motes on pickup and tick periodic HP/MP abnormalities on players

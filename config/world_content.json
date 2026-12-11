@@ -3,6 +3,7 @@
     { "zoneId": 5, "questId": 59901, "movieId": 3001 }
   ],
   "npcPhases": [
+    { "npc": { "huntingZoneId": 599, "templateId": 161 }, "shapeId": 720480, "appear": { "questId": 59909, "taskId": 4 }, "hide": { "questId": 59912, "taskId": 1 }, "hideAfterTask": true },
     { "npc": { "huntingZoneId": 599, "templateId": 116 }, "shapeId": 400020, "appear": { "questId": 59902, "taskId": 8 }, "hide": { "questId": 59902, "taskId": 10 } },
     { "npc": { "huntingZoneId": 599, "templateId": 117 }, "shapeId": 400010, "hide": { "questId": 59902, "taskId": 10 } },
     { "npc": { "huntingZoneId": 599, "templateId": 118 }, "shapeId": 400090, "hide": { "questId": 59902, "taskId": 10 } },

@@ -353,3 +353,45 @@ fn is_npc_visible(template: &NpcTemplate, known: &HashMap<i32, &SavedQuest>) -> 
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tera_datacenter::QuestNpc;
+
+    #[test]
+    fn bertell_remains_visible_until_the_first_rescue_objective_is_done() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join("npcs.tsv"),
+            "header\n599\t161\t720480\t1\t100\t1\t1\tBertell\n",
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let npc = catalog
+            .combat
+            .npc(QuestNpc {
+                hunting_zone_id: 599,
+                template_id: 161,
+            })
+            .unwrap();
+        let quest = |id, step| SavedQuest {
+            id,
+            step,
+            progress: 0,
+            target_count: 1,
+            completed: false,
+            terminal_task: None,
+        };
+        let prior = quest(59909, 4);
+        let accepted = quest(59912, 1);
+        let departed = quest(59912, 2);
+        let mut journal = HashMap::from([(prior.id, &prior)]);
+        assert!(is_npc_visible(npc, &journal));
+        journal.insert(accepted.id, &accepted);
+        assert!(is_npc_visible(npc, &journal));
+        journal.insert(departed.id, &departed);
+        assert!(!is_npc_visible(npc, &journal));
+    }
+}

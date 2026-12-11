@@ -221,7 +221,8 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
             .chars()
             .filter(|ch| !ch.is_whitespace())
             .collect();
-        if matches!(expression.as_str(), "" | "1") {
+        // `PcTargetByAggro()` only selects the current target, which the NPC fights anyway.
+        if matches!(expression.as_str(), "" | "1" | "PcTargetByAggro()") {
             continue;
         }
         let condition = if let Some(ms) = expression.strip_prefix("GetCombatTime()<") {
@@ -283,7 +284,7 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
     });
     // Keep the existing attack selection if no compatible damage work survived import.
     let has_attack = profile.attacks.iter().any(|attack| {
-        matches!(attack.action, NpcAiAction::Skill(id) if skills.iter().any(|s| s.skill_id == id && s.deals_damage()))
+        matches!(attack.action, NpcAiAction::Skill(id) if skills.iter().any(|s| s.skill_id == id && s.hits()))
     });
     if !has_attack {
         profile.attacks.clear();

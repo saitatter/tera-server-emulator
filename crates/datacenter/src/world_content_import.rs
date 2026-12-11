@@ -993,11 +993,16 @@ fn import_territories(
         let doc = xml(&source, &path)?;
         for row in doc.descendants().filter(|row| row.has_tag_name("Npc")) {
             let key = (zone, integer(row, "npcTemplateId"));
+            // Villagers matter only when they fight: guards and quest companions placed with
+            // `isAggressiveMonster` attack hostile NPCs inside their view radius.
+            let fights = row
+                .attribute("isAggressiveMonster")
+                .is_some_and(|value| value.eq_ignore_ascii_case("true"));
             if perceptions.contains_key(&key)
                 || !npc(key)
                     .and_then(|npc| catalog.combat.npc(npc))
                     .is_some_and(|template| {
-                        !template.is_villager
+                        (!template.is_villager || fights)
                             && template.shape_id > 0
                             && shapes.get(&key).is_some_and(|&shape| {
                                 i64::from(shape) == i64::from(template.shape_id)

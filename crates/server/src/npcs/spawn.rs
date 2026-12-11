@@ -121,6 +121,8 @@ impl NpcRegistry {
                 abnormalities: Vec::new(),
                 event_territory: None,
                 hp_events_fired: Vec::new(),
+                npc_target: None,
+                last_player_attacker: None,
             },
         );
         self.npcs.get_mut(&id)

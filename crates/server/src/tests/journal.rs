@@ -317,6 +317,8 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     assert_eq!(active.len(), 1);
     assert_eq!(active[0].Id, 825001);
     assert!(!active[0].ShowTracker);
+    let abandoned = alice.receive::<S_DELETE_QUEST>().await;
+    assert_eq!((abandoned.Id, abandoned.Cancelled), (825003, true));
     assert!(alice.receive::<S_CHAT>().await.Message.contains("825003"));
     // A reconnect must restore the hidden tracker state from SQLite.
     // The second character's preferences remain independent.
@@ -373,6 +375,7 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
         .await;
     alice.expect(opcode::S_COMPLETED_MISSION_INFO).await;
     assert!(alice.receive::<S_QUEST_INFO>().await.Quests.is_empty());
+    alice.expect(opcode::S_DELETE_QUEST).await;
     alice.expect(opcode::S_CHAT).await;
 
     // The world session remains healthy after the tracker round trips.

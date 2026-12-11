@@ -625,6 +625,15 @@ pub async fn dispatch(
     let mut frames = frames;
     for id in abandoned {
         visit.hidden_tracked_quests.remove(&id);
+        frames.push(
+            S_DELETE_QUEST {
+                Id: id as u32,
+                DbId: id as u32,
+                Cancelled: true,
+                ..Default::default()
+            }
+            .encode()?,
+        );
         frames.extend(system_chat(&format!("Abandoned Quest #{id}."))?);
     }
     Ok(frames)

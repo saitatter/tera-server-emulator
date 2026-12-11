@@ -489,6 +489,8 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     );
 
     // Turn in quest 2001: awards XP/gold/item 500, levels up to 2, auto-chains 2002, reconciles markers.
+    let done = client.receive::<S_DELETE_QUEST>().await;
+    assert_eq!((done.Id, done.DbId, done.Cancelled), (2001, 2001, false));
     let levelup = client.receive::<S_USER_LEVELUP>().await;
     assert_eq!(levelup.Level, 2);
     client.expect(opcode::S_PLAYER_STAT_UPDATE).await;
@@ -929,6 +931,9 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
             ..Default::default()
         })
         .await;
+    // Completing the quest removes it, and the client shows its money and XP reward.
+    let done = client.receive::<S_DELETE_QUEST>().await;
+    assert!(!done.Cancelled && done.CompensationType == 1);
     client.expect(opcode::S_PLAYER_CHANGE_EXP).await;
     let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
     assert_eq!((popup.Item, popup.Amount), (501, 2));

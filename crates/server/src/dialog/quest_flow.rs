@@ -218,7 +218,17 @@ pub(super) async fn complete_quest(
         }
         return Ok(Vec::new());
     }
-    let mut frames = visit.apply_progression(progression, gained_exp)?;
+    // The client shows the money and XP reward popups when the completed quest leaves the
+    // journal, from its own quest compensation data.
+    let mut frames = vec![
+        S_DELETE_QUEST {
+            Id: quest_id as u32,
+            DbId: quest_id as u32,
+            ..Default::default()
+        }
+        .encode()?,
+    ];
+    frames.extend(visit.apply_progression(progression, gained_exp)?);
     for change in reward_item_changes(&reward, class) {
         if change.amount > 0 {
             frames.push(crate::combat::loot::loot_item_popup(

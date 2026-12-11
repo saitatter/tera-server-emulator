@@ -38,6 +38,8 @@ pub struct ActiveNpcAttack {
     /// Stages after the first, as (stage index, start time, animation), latest first.
     pub later_stages: Vec<(u32, Instant, Vec<ActionStageAnimSeq>)>,
     pub target_xyz: [f32; 3],
+    /// The NPC this attack aims at, when it is not a player.
+    pub target_npc: Option<u64>,
 }
 
 pub(super) struct NpcImpact {
@@ -177,6 +179,13 @@ impl NpcRegistry {
             };
             let mut attack = npc.active_attack.take().unwrap();
             let impact = attack.impacts.pop().unwrap();
+            // Deadline dispatch has no snapshot: the NPC target is checked where it stood when
+            // the attack began.
+            if let Some(target) = attack.target_npc
+                && let Some(hit) = npc_hit_at(npc, &attack, &impact, target, attack.target_xyz)
+            {
+                self.npc_hits.push(hit);
+            }
             if resolve_attack_hit(
                 npc,
                 &attack,
@@ -196,6 +205,7 @@ impl NpcRegistry {
             }
             npc.active_attack = Some(attack);
         }
+        self.apply_npc_hits(&online, now);
     }
 }
 
@@ -253,6 +263,10 @@ impl SpawnedNpc {
         now: Instant,
         use_deadlines: bool,
         next_hit_id: &mut u32,
+        npc_fight: (
+            &super::fights::NpcIndex,
+            &mut Vec<super::fights::PendingNpcHit>,
+        ),
         timing: Option<&crate::timing::Trace>,
     ) -> bool {
         // Resolve an in-flight NPC attack animation (delayed impact + delayed S_ACTION_END).
@@ -299,6 +313,9 @@ impl SpawnedNpc {
 
             while !use_deadlines && attack.impacts.last().is_some_and(|impact| impact.at <= now) {
                 let impact = attack.impacts.pop().unwrap();
+                if let Some(hit) = npc_hit(self, &attack, &impact, npc_fight.0) {
+                    npc_fight.1.push(hit);
+                }
                 if resolve_attack_hit(self, &attack, &impact, online, next_hit_id, timing) {
                     target_died = true;
                     attack.impacts.clear();
@@ -344,12 +361,12 @@ impl SpawnedNpc {
         &mut self,
         online: &Online,
         now: Instant,
-        target: (i32, [f32; 3]),
+        target: (i32, Option<u64>, [f32; 3]),
         ranges: (f32, f32),
         scheduler: (&mut u32, &mut Option<BinaryHeap<Reverse<ImpactDeadline>>>),
         fallback_usage: &Usage,
     ) -> bool {
-        let (target_id, target_xyz) = target;
+        let (target_id, target_npc, target_xyz) = target;
         let (dist, attack_range) = ranges;
         let (next_action_id, impact_deadlines) = scheduler;
         // A linked work follows the previous one at once, like the historical next attack, and
@@ -430,7 +447,7 @@ impl SpawnedNpc {
             | (1u64 << 28)
             | ((npc_hz & 0xFFF) << 16)
             | (u64::from(raw_skill_id) & 0xFFFF);
-        let target_gid = game_id(target_id);
+        let target_gid = target_npc.unwrap_or_else(|| game_id(target_id));
         // Every authored stage is played in order; later stages start when the previous
         // stage's duration has elapsed (a jump's landing is its own stage).
         // Forward root motion is shortened so the NPC lands at its target instead of
@@ -530,6 +547,7 @@ impl SpawnedNpc {
                     .rev()
                     .collect(),
                 target_xyz,
+                target_npc,
             });
             if let (Some(queue), Some(hit_at)) = (impact_deadlines, hit_at) {
                 queue.push(Reverse(ImpactDeadline {
@@ -760,6 +778,40 @@ fn resolve_attack_hit(
         return died;
     }
     false
+}
+
+/// The NPC-on-NPC hit of an impact whose area reaches the targeted NPC.
+fn npc_hit(
+    npc: &SpawnedNpc,
+    attack: &ActiveNpcAttack,
+    impact: &NpcImpact,
+    index: &super::fights::NpcIndex,
+) -> Option<super::fights::PendingNpcHit> {
+    let target = attack.target_npc?;
+    let at = index
+        .get(&target)
+        .filter(|other| other.space == npc.space)?;
+    npc_hit_at(npc, attack, impact, target, at.xyz)
+}
+
+fn npc_hit_at(
+    npc: &SpawnedNpc,
+    attack: &ActiveNpcAttack,
+    impact: &NpcImpact,
+    target: u64,
+    xyz: [f32; 3],
+) -> Option<super::fights::PendingNpcHit> {
+    attack
+        .reaches(impact, xyz)
+        .then(|| super::fights::PendingNpcHit {
+            attacker: npc.game_id,
+            target,
+            skill_id: attack.skill_id,
+            damage: impact.damage,
+            power: impact.power,
+            stats: attack.attacker,
+            from: attack.position_at(impact.at),
+        })
 }
 
 #[cfg(test)]

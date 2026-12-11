@@ -605,6 +605,12 @@ impl NpcAttackSkill {
     pub fn deals_damage(&self) -> bool {
         !self.motion_only
     }
+
+    /// Whether the skill can hit anything: an attack, or authored hit areas without `totalAtk`
+    /// (guards and quest companions author their attacks on monsters this way).
+    pub fn hits(&self) -> bool {
+        self.deals_damage() || !self.impacts.is_empty()
+    }
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]

@@ -2,6 +2,12 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Quest reward popups and fighting allies (2026-12-11, issues #18, #25, #31)
+
+- #18: a completed quest now sends `S_DELETE_QUEST` (historical layout: id, DbId, cancelled, flag, gold and reputation boosts, compensation type 1 = normal, event items) before the XP update; the historical server sends boosts, not amounts, so the client shows the money and XP popups from its own compensation data. Abandon sends it cancelled. Item rewards keep their `S_SYSTEM_MESSAGE_LOOT_ITEM` popup. Desktop check: Money/XP popups once per turn-in, and no duplicate item popup.
+- #25/#31: guards and quest companions (villagers placed `isAggressiveMonster`: Emun `599:126` and the Shadetree party `828:102-107`, the Valkyon soldiers `599:165`) now fight. GF authors their skills with `totalAtk="0"` and hit areas, so `NpcAttackSkill::hits` counts those as playable; perception rows are imported for aggressive villagers and `PcTargetByAggro()` is an always-true selector. `npcs/fights.rs`: an ally picks the nearest hostile NPC inside its view radius (`npc_target`), the struck monster fights back unless a player holds it, NPC impacts on NPCs are queued (`PendingNpcHit`) and applied after the NPC pass with the common damage formula. Allies never drop below 1 HP (emulator choice); a monster an ally kills credits the last player who hit it.
+- Desktop retest wanted: Emun and the Shadetree party engage the Argon sentries and raiders; the soldiers near the Argon Soldiers fight those that walk within 200 units.
+
 ## Scripted encounter phases (2026-12-11, issue #27)
 
 - The AI import now keeps every work the tension list, a `ShorttermTarget` trigger or a `nextAttackId` link reaches: skills, scripted moves (`ActiveMove` types 0 and 1) and `dungeonEventGroup` works. `NpcCombatAi::triggers` hold the HP thresholds; `compatible` skips works whose skill GF lacks and relinks around them. Triggers fire whenever the NPC is free (they bypass the 2.2 s attack pause); linked works ignore range, cooldown and conditions.

@@ -517,6 +517,7 @@ impl SpawnedNpc {
         self.hp = 0;
         self.alive = false;
         self.aggro_target = None;
+        self.npc_target = None;
         self.air_reaction_until = None;
         self.next_attack_at = None;
         self.combat_ai.reset();

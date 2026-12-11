@@ -17,6 +17,7 @@ mod combat;
 mod combat_ai;
 mod debug;
 mod events;
+mod fights;
 mod movement;
 mod perception;
 mod spawn;
@@ -140,6 +141,10 @@ pub struct SpawnedNpc {
     event_territory: Option<u32>,
     /// Health-threshold events this life of the NPC already started.
     hp_events_fired: Vec<usize>,
+    /// The NPC this one fights (guards and companions against monsters, and back).
+    npc_target: Option<u64>,
+    /// The last player who hit the NPC, credited when another NPC lands the killing blow.
+    last_player_attacker: Option<i32>,
 }
 
 impl SpawnedNpc {
@@ -245,6 +250,7 @@ pub struct NpcRegistry {
     impact_deadlines: Option<BinaryHeap<Reverse<ImpactDeadline>>>,
     catalog: Option<Arc<RuntimeCatalog>>,
     events: events::EventRuntime,
+    npc_hits: Vec<fights::PendingNpcHit>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -502,6 +508,7 @@ impl NpcRegistry {
             .as_deref()
             .is_some_and(|catalog| npc.immune(now, catalog));
         let applied_damage = if immune { 0 } else { damage.max(1).min(npc.hp) };
+        npc.last_player_attacker = Some(attacker_char_id);
         npc.hp -= applied_damage;
         let killed = npc.hp == 0;
         // Ambient spawns are only non-aggressive: like any monster without
@@ -794,6 +801,8 @@ impl NpcRegistry {
         }
         index.stop();
 
+        let npc_index = self.snapshot(|zone| by_zone.contains_key(&zone));
+
         // 2. Update NPCs (respawns, perception, chase, leash, retaliation attacks).
         let _npcs = tera_profile::scope!("npc.tick.npcs");
         let Self {
@@ -801,6 +810,7 @@ impl NpcRegistry {
             next_action_id,
             next_hit_id,
             impact_deadlines,
+            npc_hits,
             ..
         } = self;
         for npc in npcs.values_mut() {
@@ -822,6 +832,8 @@ impl NpcRegistry {
                     npc.next_patrol_at = None;
                     npc.abnormalities.clear();
                     npc.hp_events_fired.clear();
+                    npc.npc_target = None;
+                    npc.last_player_attacker = None;
                     if let Ok(frame) = npc.spawn_packet().encode() {
                         for player in online.players.values() {
                             if npc.space.contains_player(player.id, player.zone)
@@ -854,12 +866,17 @@ impl NpcRegistry {
             if !npc.abnormalities.is_empty() {
                 npc.expire_abnormalities(&online, now);
             }
-            if npc.returning && npc.aggro_target.is_none() && npc.active_attack.is_none() {
+            if npc.returning
+                && npc.aggro_target.is_none()
+                && npc.npc_target.is_none()
+                && npc.active_attack.is_none()
+            {
                 npc.step_home(&online);
                 continue;
             }
             if npc.alert_target.is_none()
                 && npc.aggro_target.is_none()
+                && npc.npc_target.is_none()
                 && npc.active_attack.is_none()
             {
                 let _patrol = tera_profile::scope!("npc.tick.npcs.patrol");
@@ -867,23 +884,57 @@ impl NpcRegistry {
             }
 
             npc.perceive(&online, &by_zone, now);
+            if npc.npc_target.is_none()
+                && !npc.returning
+                && npc.active_attack.is_none()
+                && npc.is_ally_fighter()
+            {
+                npc.npc_target = npc.find_npc_target(&npc_index);
+            }
 
             if npc.advance_attack(
                 &mut online,
                 now,
                 impact_deadlines.is_some(),
                 next_hit_id,
+                (&npc_index, npc_hits),
                 timing,
             ) {
                 continue;
             }
 
+            let leash_sq = npc.template.behavior.leash_range.max(300.0).powi(2);
             let Some(target_id) = npc.aggro_target else {
-                npc.combat_ai.reset();
+                // No player to fight: an NPC opponent, if any.
+                let Some(other) = npc.npc_target else {
+                    npc.combat_ai.reset();
+                    continue;
+                };
+                let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
+                let Some(target_xyz) = npc_index
+                    .get(&other)
+                    .filter(|target| target.space == npc.space && within_leash)
+                    .map(|target| target.xyz)
+                else {
+                    npc.npc_target = None;
+                    npc.next_attack_at = None;
+                    npc.combat_ai.reset();
+                    if dist_sq_3d(npc.xyz, npc.spawn_xyz) > 4.0 {
+                        npc.returning = true;
+                        npc.broadcast_status(&online, NpcStatus::Return, 0);
+                    }
+                    continue;
+                };
+                npc.engage(
+                    &online,
+                    now,
+                    (0, Some(other), target_xyz),
+                    (next_action_id, impact_deadlines),
+                    fallback_usage,
+                );
                 continue;
             };
             let _engage = tera_profile::scope!("npc.tick.npcs.engage");
-            let leash_sq = npc.template.behavior.leash_range.max(300.0).powi(2);
             let target_pos = online
                 .players
                 .get(&target_id)
@@ -919,37 +970,13 @@ impl NpcRegistry {
                 continue;
             };
 
-            npc.combat_ai.started.get_or_insert(now);
-            if let Some(dest) = npc.combat_ai.moving {
-                if npc.step_to(&online, dest) {
-                    npc.combat_ai.moving = None;
-                    let roll = crate::damage::Roll::unit(&mut npc.wander_rng);
-                    npc.combat_ai.finish_work(roll);
-                }
-                continue;
-            }
-            npc.check_flee();
-            if npc.combat_ai.flee_remaining > 0.0 {
-                let moved = npc.flee(&online, target_xyz, npc.combat_ai.flee_remaining);
-                npc.combat_ai.flee_remaining = (npc.combat_ai.flee_remaining - moved).max(0.0);
-                continue;
-            }
-            let attack_range = npc.combat_attack_range();
-            let dist = dist_sq_3d(npc.xyz, target_xyz).sqrt();
-            npc.heading = heading_toward(npc.xyz, target_xyz);
-            let held_position = (dist <= attack_range || npc.combat_ai.has_queued())
-                && npc.start_attack(
-                    &online,
-                    now,
-                    (target_id, target_xyz),
-                    (dist, attack_range),
-                    (next_action_id, impact_deadlines),
-                    fallback_usage,
-                );
-            let approach = attack_range.min(npc.template.behavior.attack_range.max(60.0));
-            if !held_position && dist > approach {
-                npc.chase(&online, target_xyz, approach);
-            }
+            npc.engage(
+                &online,
+                now,
+                (target_id, None, target_xyz),
+                (next_action_id, impact_deadlines),
+                fallback_usage,
+            );
         }
 
         // 3. Scripted zone events started by AI works, health thresholds and flags.
@@ -960,6 +987,7 @@ impl NpcRegistry {
                 Some((npc.space, group))
             })
             .collect();
+        self.apply_npc_hits(&online, now);
         for (space, group) in groups {
             self.queue_group(space, group);
         }
@@ -1456,6 +1484,7 @@ mod tests {
                 });
             }
             npc.active_attack = Some(ActiveNpcAttack {
+                target_npc: None,
                 categories: Vec::new(),
                 ignore_defence: false,
                 target_id: 1,

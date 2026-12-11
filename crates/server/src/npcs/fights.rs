@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Fights between NPCs. Guards and quest companions are villagers placed with
+//! `isAggressiveMonster`: like the historical server, they attack hostile NPCs inside their
+//! view radius, and a monster they strike fights back. Players keep precedence: a monster a
+//! player engages turns to that player.
+
+use std::{collections::HashMap, time::Instant};
+
+use tera_protocol::{packets::*, wire::Packet};
+
+use super::{NpcRegistry, NpcStatus, SpawnedNpc, WorldSpace, dist_sq_2d};
+use crate::online::{Online, WorkEvent};
+
+/// Where an NPC stood at the start of the tick, for target searches and hit checks.
+#[derive(Clone, Copy)]
+pub(super) struct NpcSnapshot {
+    pub(super) space: WorldSpace,
+    pub(super) xyz: [f32; 3],
+    pub(super) hostile: bool,
+}
+
+/// An NPC attack impact that reached another NPC, applied after the NPC pass.
+pub(super) struct PendingNpcHit {
+    pub(super) attacker: u64,
+    pub(super) target: u64,
+    pub(super) skill_id: u64,
+    pub(super) damage: i64,
+    pub(super) power: f64,
+    pub(super) stats: crate::damage::Attacker,
+    pub(super) from: [f32; 3],
+}
+
+pub(super) type NpcIndex = HashMap<u64, NpcSnapshot>;
+
+impl SpawnedNpc {
+    /// A villager that fights: placed aggressive, with a view radius and an authored AI.
+    pub(super) fn is_ally_fighter(&self) -> bool {
+        let behavior = &self.template.behavior;
+        self.template.is_villager
+            && behavior.aggressive
+            && behavior.aggro_radius > 0.0
+            && behavior.combat_ai.is_some()
+            && !self.attack_skills.is_empty()
+    }
+
+    /// The nearest living hostile NPC inside the ally's view radius.
+    pub(super) fn find_npc_target(&self, index: &NpcIndex) -> Option<u64> {
+        let radius = self.template.behavior.aggro_radius;
+        index
+            .iter()
+            .filter(|(_, other)| other.space == self.space && other.hostile)
+            .map(|(&id, other)| (id, dist_sq_2d(self.xyz, other.xyz)))
+            .filter(|&(_, d2)| d2 <= radius * radius)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+}
+
+impl NpcRegistry {
+    /// Living NPCs of the zones players are in.
+    pub(super) fn snapshot(&self, zones: impl Fn(i32) -> bool) -> NpcIndex {
+        self.npcs
+            .values()
+            .filter(|npc| npc.alive && zones(npc.space.zone_id()))
+            .map(|npc| {
+                (
+                    npc.game_id,
+                    NpcSnapshot {
+                        space: npc.space,
+                        xyz: npc.xyz,
+                        hostile: !npc.template.is_villager && npc.can_be_attacked(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// Applies the NPC-on-NPC impacts of this tick.
+    pub(super) fn apply_npc_hits(&mut self, online: &Online, now: Instant) {
+        for hit in std::mem::take(&mut self.npc_hits) {
+            self.apply_npc_hit(online, hit, now);
+        }
+    }
+
+    fn apply_npc_hit(&mut self, online: &Online, hit: PendingNpcHit, now: Instant) {
+        let Some(attacker) = self.npcs.get(&hit.attacker) else {
+            return;
+        };
+        let (space, attacker_template, attacker_ally) = (
+            attacker.space,
+            attacker.template.key.template_id,
+            attacker.template.is_villager,
+        );
+        let defender = (hit.power > 0.0)
+            .then(|| self.defender(space, hit.target, hit.from))
+            .flatten();
+        self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
+        let hit_id = self.next_hit_id;
+        let immune = self.catalog.clone();
+        let Some(target) = self
+            .npcs
+            .get_mut(&hit.target)
+            .filter(|target| target.alive && target.space == space)
+        else {
+            return;
+        };
+        let amount = match defender {
+            Some((defender, direction)) => {
+                let roll = crate::damage::Hit {
+                    power: hit.power,
+                    physical_factor: 1.0,
+                    magical_factor: 1.0,
+                    damage_type: tera_datacenter::DamageType::None,
+                    ignore_defence_rate: 0.0,
+                    critical_rate: 1.0,
+                    direction,
+                };
+                let seed = (u64::from(hit_id) << 32) ^ hit.attacker ^ hit.skill_id;
+                crate::damage::resolve(
+                    &hit.stats,
+                    &defender,
+                    &roll,
+                    &mut crate::damage::SplitMix(seed),
+                )
+                .amount
+            }
+            None => hit.damage,
+        };
+        let immune = immune
+            .as_deref()
+            .is_some_and(|catalog| target.immune(now, catalog));
+        // Guards and companions are not meant to fall: their HP stops at 1 (an emulator
+        // choice; the historical data gives them no death handling of their own).
+        let floor = i64::from(target.template.is_villager);
+        let applied = if immune {
+            0
+        } else {
+            amount.max(1).min((target.hp - floor).max(0))
+        };
+        target.hp -= applied;
+        if let Ok(frame) = (S_EACH_SKILL_RESULT {
+            Source: hit.attacker,
+            Target: hit.target,
+            TemplateId: attacker_template,
+            SkillId: hit.skill_id,
+            OriginSkill: hit.skill_id,
+            Id: hit_id,
+            Value: applied,
+            Type: 1,
+            DamageType: 1,
+            ..Default::default()
+        })
+        .encode()
+        {
+            target.broadcast(online, &frame);
+        }
+        if let Ok(frame) = (S_CREATURE_CHANGE_HP {
+            CurHp: target.hp,
+            MaxHp: target.max_hp,
+            Diff: -applied,
+            Target: hit.target,
+            Source: hit.attacker,
+            ..Default::default()
+        })
+        .encode()
+        {
+            target.broadcast(online, &frame);
+        }
+        // A monster an ally strikes fights back unless a player holds its attention.
+        if attacker_ally != target.template.is_villager
+            && target.aggro_target.is_none()
+            && target.npc_target.is_none()
+        {
+            target.npc_target = Some(hit.attacker);
+            target.returning = false;
+        }
+        if target.hp > 0 {
+            if applied > 0 {
+                self.check_hp_triggers(hit.target);
+            }
+            return;
+        }
+        let credited = target
+            .last_player_attacker
+            .and_then(|id| online.players.get(&id))
+            .filter(|player| space.contains_player(player.id, player.zone));
+        if let Some(player) = credited {
+            let _ = player.work_mailbox.try_send(WorkEvent::NpcKilled {
+                npc_id: hit.target,
+                xyz: target.xyz,
+                template: Box::new(target.template.clone()),
+            });
+        }
+        target.die(now);
+        target.broadcast_status(online, NpcStatus::Dead, 0);
+        if let Ok(frame) = (S_DESPAWN_NPC {
+            GameId: hit.target,
+            X: target.xyz[0],
+            Y: target.xyz[1],
+            Z: target.xyz[2],
+            Type: 5,
+            ..Default::default()
+        })
+        .encode()
+        {
+            target.broadcast(online, &frame);
+        }
+        for npc in self.npcs.values_mut() {
+            if npc.npc_target == Some(hit.target) {
+                npc.npc_target = None;
+            }
+        }
+        self.check_hp_triggers(hit.target);
+        self.forget_if_scripted(hit.target);
+    }
+}
+
+impl SpawnedNpc {
+    /// One combat step against a player (`target.0`) or an NPC (`target.1`): a scripted move,
+    /// the flee rule, an attack or the approach.
+    pub(super) fn engage(
+        &mut self,
+        online: &Online,
+        now: Instant,
+        target: (i32, Option<u64>, [f32; 3]),
+        scheduler: (
+            &mut u32,
+            &mut Option<std::collections::BinaryHeap<std::cmp::Reverse<super::ImpactDeadline>>>,
+        ),
+        fallback_usage: &crate::fallbacks::Usage,
+    ) {
+        let (target_id, target_npc, target_xyz) = target;
+        self.combat_ai.started.get_or_insert(now);
+        if let Some(dest) = self.combat_ai.moving {
+            if self.step_to(online, dest) {
+                self.combat_ai.moving = None;
+                let roll = crate::damage::Roll::unit(&mut self.wander_rng);
+                self.combat_ai.finish_work(roll);
+            }
+            return;
+        }
+        self.check_flee();
+        if self.combat_ai.flee_remaining > 0.0 {
+            let moved = self.flee(online, target_xyz, self.combat_ai.flee_remaining);
+            self.combat_ai.flee_remaining = (self.combat_ai.flee_remaining - moved).max(0.0);
+            return;
+        }
+        let attack_range = self.combat_attack_range();
+        let dist = super::dist_sq_3d(self.xyz, target_xyz).sqrt();
+        self.heading = super::heading_toward(self.xyz, target_xyz);
+        let held_position = (dist <= attack_range || self.combat_ai.has_queued())
+            && self.start_attack(
+                online,
+                now,
+                (target_id, target_npc, target_xyz),
+                (dist, attack_range),
+                scheduler,
+                fallback_usage,
+            );
+        let approach = attack_range.min(self.template.behavior.attack_range.max(60.0));
+        if !held_position && dist > approach {
+            self.chase(online, target_xyz, approach);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

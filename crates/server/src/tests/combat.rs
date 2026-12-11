@@ -99,7 +99,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
             "Level": 2,
             "MaxHp": 100,
             "Exp": 120,
-            "Behavior": {"RespawnMs": 350},
+            "Behavior": {"RespawnMs": 1500},
             "Loot": [{"ItemId": 777, "MinAmount": 3, "MaxAmount": 3, "ChanceBasisPoints": 10000}],
             "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
         }]}"#,
@@ -255,7 +255,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         [bag.Items[0].Slot as i32]
     );
 
-    // Wait for mob respawn (350ms).
+    // Wait for mob respawn (1500ms, long enough that it never races the cooldown rejection above).
     let respawned = client.receive::<S_SPAWN_NPC>().await;
     assert_eq!((respawned.GameId, respawned.MaxHp), (mob.GameId, 100));
 

@@ -2,6 +2,11 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## CI flake fixes (2026-12-11)
+
+- Windows reports a client that closes while the server is writing as `ConnectionAborted` (10053); the server and the test harness now treat it like `ConnectionReset`/EOF as a normal disconnect.
+- The combat end-to-end test respawns its mob after 1500 ms (was 350 ms) so the respawn cannot overtake the cooldown rejection on slow runners.
+
 ## Server banner (2026-12-11)
 
 - The first world entry of a connection sends a `System` chat line naming the project and its GitHub link, right after `S_USER_BLOCK_LIST` (`session.greeted`); the test login helper expects that `S_CHAT`.

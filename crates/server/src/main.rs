@@ -258,7 +258,9 @@ async fn main() -> io::Result<()> {
             if let Err(err) = result
                 && !matches!(
                     err.kind(),
-                    io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::ConnectionAborted
                 )
             {
                 tracing::info!("Session ended: {err}");

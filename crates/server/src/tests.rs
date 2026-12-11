@@ -265,7 +265,9 @@ async fn host_test_world_observed(
             assert!(
                 matches!(
                     error.kind(),
-                    io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::ConnectionAborted
                 ),
                 "{error:?}"
             );

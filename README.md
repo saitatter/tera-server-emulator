@@ -20,6 +20,8 @@ The launcher offers updates when a new release is out and never touches `data/` 
 
 ## Status
 
+[Manual playtest progress by system, quest, class, skill and dungeon](docs/manual/README.md)
+
 Working, with headless tests and desktop checks:
 
 - Encrypted login, lobby, character creation and world entry; several clients on one PC or a LAN.

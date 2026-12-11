@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+Use the [manual playtest register](manual/README.md) to record desktop checks. Only testers edit checkboxes. Regenerate the summary after recording passes. The Rust generator retains prior cases when the source changes.
+
 ## Blocking (2026-12-11)
 
 - Holding a GF defence skill blocks NPC attacks from the front half, or from every side when the skill authors `allDirection`. A blocked hit deals no damage and broadcasts `S_DEFEND_SUCCESS`.

@@ -178,6 +178,8 @@ async fn world_visit(
         replies.push(
             social::initial_block_list(db.clone(), ctx.players.clone(), v.character().Id).await?,
         );
+        // Author attribution that NOTICE.md (AGPL-3.0 section 7(b)) requires every version to keep
+        // displaying, once per connection.
         if !session.greeted {
             session.greeted = true;
             replies.push(social::system_chat_frame(

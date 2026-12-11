@@ -44,7 +44,7 @@ jobs:
             Copy-Item "target/release/$exe.exe" $stage
           }
           Copy-Item config/world_content.json "$stage/config/"
-          Copy-Item LICENSE, README.md, CHANGELOG.md $stage
+          Copy-Item LICENSE, NOTICE.md, README.md, CHANGELOG.md $stage
 
       - name: Portable zip
         shell: pwsh

@@ -5,6 +5,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 ## Server banner (2026-12-11)
 
 - The first world entry of a connection sends a `System` chat line naming the project and its GitHub link, right after `S_USER_BLOCK_LIST` (`session.greeted`); the test login helper expects that `S_CHAT`.
+- `NOTICE.md` adds AGPL section 7(b) terms: every version must keep showing users that attribution; the release ZIP ships it next to `LICENSE`.
 
 ## Blocking (2026-12-11)
 

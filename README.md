@@ -243,6 +243,10 @@ later version. It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE)
 for the full text. If you run a modified version as a network service, the
 AGPL requires you to offer its users the corresponding source code.
 
+Additional terms under AGPL section 7(b) are in [NOTICE.md](NOTICE.md): every
+version, modified or not, must keep showing its users the in-game author
+attribution ("by saitatter" with the project link).
+
 The license covers this repository's source and documentation only. The TERA
 Online client, its game data, and any extracted assets are not part of this
 project and are not covered by it.

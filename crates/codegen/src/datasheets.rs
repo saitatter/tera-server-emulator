@@ -140,6 +140,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(npc_critical(directory)?);
     tables.push(npc_speeds(directory)?);
     tables.push(user_projectiles(directory)?);
+    tables.push(stamina_recovery_delays(directory)?);
     tables.push(skill_air_reactions(directory)?);
     tables.push(npc_air_reactions(directory)?);
     tables.push(hunt_credit(directory)?);
@@ -1352,6 +1353,59 @@ fn npc_speeds(directory: &Path) -> io::Result<Table> {
             &["hunting_zone_id", "template_id", "walk_speed", "run_speed"],
             rows,
         ),
+    })
+}
+
+/// `stRecoveryDelay` of player skills that spend stamina (`UserSkillData_*.xml`): how long
+/// the class pool waits after the spend before it regenerates. GF strips the attribute.
+/// Keyed by `(class_id, skill_id)`, with the class taken from the skill's `templateId`.
+fn stamina_recovery_delays(directory: &Path) -> io::Result<Table> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("UserSkillData_") && name.ends_with(".xml"))
+        })
+        .collect();
+    paths.sort();
+    let number = |node: Node<'_, '_>, name: &str| {
+        node.attribute(name)
+            .and_then(|value| value.trim().parse::<i64>().ok())
+            .unwrap_or(0)
+    };
+    let mut entries = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        for skill in document
+            .root_element()
+            .descendants()
+            .filter(|node| node.has_tag_name("Skill"))
+        {
+            let delay = number(skill, "stRecoveryDelay");
+            let spends_stamina = skill
+                .descendants()
+                .any(|node| node.has_tag_name("Cost") && number(node, "st") > 0);
+            if delay <= 0 || !spends_stamina {
+                continue;
+            }
+            let class_id = number(skill, "templateId") % 100 - 1;
+            entries
+                .entry((class_id, number(skill, "id")))
+                .or_insert(delay);
+        }
+    }
+    let rows = entries.into_iter().map(|((class_id, skill_id), delay)| {
+        vec![
+            class_id.to_string(),
+            skill_id.to_string(),
+            delay.to_string(),
+        ]
+    });
+    Ok(Table {
+        path: "combat/stamina_recovery_delays.tsv",
+        content: tsv(&["class_id", "skill_id", "delay_ms"], rows),
     })
 }
 

@@ -368,6 +368,34 @@ fn self_abnormalities(
     Ok(out)
 }
 
+/// Stamina spent by a repeating `Targeting` (`interval > 0`, `until = -1`) with a `Cost@st`,
+/// as GF authors the Lancer and Warrior blocks. The times stay as authored: `timeRate`
+/// paces the animation, not the cost.
+fn stamina_drain(
+    doc: &Document,
+    skill: Element<'_>,
+) -> io::Result<Option<crate::combat::StaminaDrain>> {
+    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+        return Ok(None);
+    };
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let timing = fields(doc, Some(targeting))?;
+        let interval = timing.integer("interval", 0);
+        let amount = fields(doc, first_child(doc, Some(targeting), "Cost")?)?.integer("st", 0);
+        if interval > 0 && amount > 0 && timing.integer("until", 0) == -1 {
+            return Ok(Some(crate::combat::StaminaDrain {
+                amount,
+                first_ms: timing.integer("time", 0).clamp(0, 30_000) as u32,
+                interval_ms: interval.min(30_000) as u32,
+            }));
+        }
+    }
+    Ok(None)
+}
+
 fn read_impacts(
     doc: &Document,
     skill: Element<'_>,
@@ -411,6 +439,7 @@ fn read_impacts(
                 rotate_angle: finite(attrs.float("rotateAngle", 0.0), 0.0),
                 max_targets: attrs.integer("maxCount", 0).clamp(0, 64),
                 atk: finite(effect.float("atk", 0.0), 0.0).max(0.0),
+                ignore_defence: attrs.authored_flag("subIgnoreDefence"),
             };
             let areas = timings.entry(delay).or_default();
             if !areas.contains(&area) {
@@ -478,12 +507,14 @@ fn player(
         })
     });
     let cancel = fields(doc, first_child(doc, action, "Cancel")?)?;
-    let defence = fields(doc, first_child(doc, Some(skill), "Property")?)?
+    let property = fields(doc, first_child(doc, Some(skill), "Property")?)?;
+    let defence = property
         .authored_flag("defence")
         .then(|| -> io::Result<_> {
             let block = fields(doc, first_child(doc, Some(skill), "Defence")?)?;
             Ok(crate::combat::SkillDefence {
                 all_direction: block.authored_flag("allDirection"),
+                stamina_drain: stamina_drain(doc, skill)?,
             })
         })
         .transpose()?;
@@ -519,6 +550,8 @@ fn player(
         mp_cost: cost.integer("mp", 0).max(0),
         hp_cost: cost.integer("hp", 0).max(0),
         stamina_cost: Some(cost.integer("st", 0).max(0)).filter(|&cost| cost != 0),
+        stamina_recovery_delay_ms: tera_assets::stamina_recovery_delay(template_id, skill_id),
+        only_after_defence: property.text("afterDefenceSuccess") == "onlyAfter",
         cooldown_ms: condition.integer("coolTime", 0).max(0),
         show_cooldown_ms: condition.integer("showCoolTime", 0).max(0),
         max_stacks: condition.integer("maxStack", 1).max(1),
@@ -751,6 +784,7 @@ fn npc(
         root_motion_distance: stages.root_motion(),
         stage_durations_ms: stages.durations_ms.clone(),
         stage_anim_seqs: stages.animations,
+        ignore_defence: attrs.authored_flag("ignoreDefence"),
         fallbacks: NpcAttackFallbacks {
             hit_delay: hit <= 0,
             range: authored_range <= 0.0 && area_range <= 0.0,

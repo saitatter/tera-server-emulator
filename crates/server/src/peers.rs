@@ -248,7 +248,7 @@ mod tests {
             shields: Default::default(),
             damage_guard: Default::default(),
             skill_hit_invincibility: None,
-            block_stance: None,
+            block: Default::default(),
         }
     }
 

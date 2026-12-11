@@ -19,6 +19,8 @@ pub struct ActiveNpcAttack {
     pub target_id: i32,
     pub skill_id: u64,
     pub categories: Vec<i32>,
+    /// Authored `Skill@ignoreDefence`: blocks do not stop this attack.
+    pub ignore_defence: bool,
     pub action_id: u32,
     pub hit_range: f32,
     /// NPC `Stat@atk` and level.
@@ -96,6 +98,22 @@ impl ActiveNpcAttack {
             .areas
             .iter()
             .any(|area| reaches_area(area, facing, origin, target))
+    }
+}
+
+impl ActiveNpcAttack {
+    /// Whether `impact` passes through a block: the skill ignores defence, or an area that
+    /// reaches `target` carries `subIgnoreDefence`.
+    fn ignores_block(&self, impact: &NpcImpact, target: [f32; 3]) -> bool {
+        if self.ignore_defence {
+            return true;
+        }
+        let origin = self.position_at(impact.at);
+        let facing = f32::from(self.heading) * (PI / 32_768.0);
+        impact
+            .areas
+            .iter()
+            .any(|area| area.ignore_defence && reaches_area(area, facing, origin, target))
     }
 }
 
@@ -472,6 +490,7 @@ impl SpawnedNpc {
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
         impacts.reverse();
         let categories = chosen_skill.map_or_else(Vec::new, |skill| skill.categories.clone());
+        let ignore_defence = chosen_skill.is_some_and(|skill| skill.ignore_defence);
         self.next_attack_at = Some(now + cooldown);
         self.attacks_started = self.attacks_started.wrapping_add(1);
         *next_action_id = next_action_id.wrapping_add(1).max(1);
@@ -481,6 +500,7 @@ impl SpawnedNpc {
                 target_id,
                 skill_id,
                 categories,
+                ignore_defence,
                 action_id,
                 hit_range,
                 attacker,
@@ -574,11 +594,12 @@ fn resolve_attack_hit(
     {
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
-        if let Some(stance) = target
-            .block_stance
-            .filter(|stance| stance.covers(target_xyz, target.heading, npc_xyz))
-        {
+        if let Some(stance) = target.block.stance.filter(|stance| {
+            stance.covers(target_xyz, target.heading, npc_xyz)
+                && !attack.ignores_block(impact, target_xyz)
+        }) {
             // A blocked attack deals no damage; everyone watching sees the block.
+            target.block.succeeded_at = Some(impact.at);
             if let Ok(frame) = (S_DEFEND_SUCCESS {
                 GameId: target_gid,
                 SkillId: stance.skill_id,
@@ -743,6 +764,7 @@ mod tests {
             rotate_angle: 180.0,
             max_targets: 1,
             atk: 1.0,
+            ignore_defence: false,
         };
         let hits = |x, y| reaches_area(&area, 0.0, [0.0; 3], [x, y, 0.0]);
         assert!(hits(-50.0, 100.0));

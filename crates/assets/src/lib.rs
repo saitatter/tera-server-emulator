@@ -212,6 +212,22 @@ pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
         .unwrap_or_else(|| panic!("combat/npc_speeds.tsv lacks the default row"))
 }
 
+/// Milliseconds after `skill_id` spends stamina before the class pool regenerates again
+/// (`combat/stamina_recovery_delays.tsv`); 0 when the pool recovers at its next tick.
+pub fn stamina_recovery_delay(template_id: u32, skill_id: u32) -> u32 {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/stamina_recovery_delays.tsv"))
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(class_id, skill_id))
+        .copied()
+        .unwrap_or(0)
+}
+
 /// Authored flying `userslug` projectile launched by a player skill (`combat/user_projectiles.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UserProjectile {

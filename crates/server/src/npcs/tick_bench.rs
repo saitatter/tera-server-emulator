@@ -63,7 +63,7 @@ fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         shields: Default::default(),
         damage_guard: Default::default(),
         skill_hit_invincibility: None,
-        block_stance: None,
+        block: Default::default(),
     }
 }
 

@@ -502,9 +502,13 @@ async fn shield_abnormality_absorbs_npc_damage_before_hp() {
     server.await.unwrap();
 }
 
-#[tokio::test]
-async fn held_defence_skill_blocks_frontal_npc_attacks_only() {
-    let temp = tempfile::tempdir().unwrap();
+/// A world with one aggressive wolf in front of the test player (who faces it at heading 0),
+/// the wolf attack `npc_skill` and the player skills `player_skills` (JSON).
+async fn wolf_world(
+    temp: &tempfile::TempDir,
+    npc_skill: &str,
+    player_skills: &str,
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let db = test_store(&temp.path().join("test.db"));
     let rules_path = temp.path().join("gameplay.json");
     std::fs::write(
@@ -527,65 +531,194 @@ async fn held_defence_skill_blocks_frontal_npc_attacks_only() {
     .unwrap();
     std::fs::write(
         temp.path().join("npc_skills.json"),
-        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+        format!(r#"[{{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{npc_skill}]}}]"#),
     )
     .unwrap();
-    // A frontal block, like the Lancer's Shield Defence (`Property@defence`, no `allDirection`).
-    std::fs::write(
-        temp.path().join("player_skills.json"),
-        r#"[{"TemplateId": 10101, "SkillId": 20100, "Defence": {}}]"#,
-    )
-    .unwrap();
+    std::fs::write(temp.path().join("player_skills.json"), player_skills).unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
-    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
-    let mut client = TestClient::connect(address, "first", 1).await;
-    let player = online::game_id(1);
-    let block = (1u64 << 28) | 20100;
-    let press = |press, heading| C_PRESS_SKILL {
-        SkillId: block,
+    host_test_world(db, Arc::new(catalog), None, 1).await
+}
+
+const WOLF_BITE: &str = r#"{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}"#;
+/// A frontal block, like the Lancer's Shield Defence (`Property@defence`, no `allDirection`).
+const PLAIN_BLOCK: &str = r#"[{"TemplateId": 10101, "SkillId": 20100, "Defence": {}}]"#;
+const BLOCK: u64 = (1u64 << 28) | 20100;
+
+fn press_block(press: bool, heading: i16) -> C_PRESS_SKILL {
+    C_PRESS_SKILL {
+        SkillId: BLOCK,
         Press: press,
         X: 16260.0,
         Y: 1253.0,
         Z: -4410.0,
         Heading: heading,
-    };
+    }
+}
 
-    // Facing the wolf (heading 0 points along +X), its bites are blocked and deal no damage.
-    client.send(press(true, 0)).await;
+/// Reads until the wolf's next bite lands on or is blocked by `player`; true when blocked.
+async fn next_bite_blocked(client: &mut TestClient, player: u64) -> bool {
     loop {
         let packet = client.read().await;
         match field_u16(&packet, 2).unwrap() {
             opcode::S_DEFEND_SUCCESS => {
                 let defended = S_DEFEND_SUCCESS::decode(&packet).unwrap();
-                assert_eq!((defended.GameId, defended.SkillId), (player, block));
-                break;
+                assert_eq!((defended.GameId, defended.SkillId), (player, BLOCK));
+                return true;
             }
             opcode::S_CREATURE_CHANGE_HP => {
                 let hp = S_CREATURE_CHANGE_HP::decode(&packet).unwrap();
-                assert!(hp.Target != player || hp.Diff >= 0, "a blocked bite hurt");
+                if hp.Target == player && hp.Diff < 0 {
+                    return false;
+                }
             }
             _ => {}
         }
     }
-    client.send(press(false, 0)).await;
+}
+
+#[tokio::test]
+async fn held_defence_skill_blocks_frontal_npc_attacks_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = wolf_world(&temp, WOLF_BITE, PLAIN_BLOCK).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let player = online::game_id(1);
+
+    // Facing the wolf (heading 0 points along +X), its bites are blocked and deal no damage.
+    client.send(press_block(true, 0)).await;
+    assert!(
+        next_bite_blocked(&mut client, player).await,
+        "a blocked bite hurt"
+    );
+    client.send(press_block(false, 0)).await;
     client.receive_next::<S_ACTION_END>().await;
 
     // Turned away from the wolf, the same stance no longer covers the bite.
-    client.send(press(true, i16::MIN)).await;
+    client.send(press_block(true, i16::MIN)).await;
+    assert!(
+        !next_bite_blocked(&mut client, player).await,
+        "a bite from behind was blocked"
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn ignore_defence_npc_attack_passes_through_a_block() {
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = wolf_world(
+        &temp,
+        r#"{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0, "IgnoreDefence": true}"#,
+        PLAIN_BLOCK,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.send(press_block(true, 0)).await;
+    assert!(
+        !next_bite_blocked(&mut client, online::game_id(1)).await,
+        "an unblockable bite was blocked"
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+/// Reads until the server starts or refuses `skill`; true when it started.
+async fn skill_started(client: &mut TestClient, skill: u64) -> bool {
     loop {
         let packet = client.read().await;
         match field_u16(&packet, 2).unwrap() {
-            opcode::S_DEFEND_SUCCESS => panic!("a bite from behind was blocked"),
-            opcode::S_CREATURE_CHANGE_HP => {
-                let hp = S_CREATURE_CHANGE_HP::decode(&packet).unwrap();
-                if hp.Target == player && hp.Diff < 0 {
+            opcode::S_CANNOT_START_SKILL => {
+                assert_eq!(
+                    S_CANNOT_START_SKILL::decode(&packet).unwrap().SkillId,
+                    skill
+                );
+                return false;
+            }
+            opcode::S_ACTION_STAGE if S_ACTION_STAGE::decode(&packet).unwrap().SkillId == skill => {
+                return true;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn block_follow_up_needs_a_recent_block_and_spends_it() {
+    let temp = tempfile::tempdir().unwrap();
+    // Riposte (`afterDefenceSuccess="onlyAfter"`) answers a block.
+    let (address, server) = wolf_world(
+        &temp,
+        WOLF_BITE,
+        r#"[{"TemplateId": 10101, "SkillId": 20100, "Defence": {}},
+            {"TemplateId": 10101, "SkillId": 80100, "OnlyAfterDefence": true, "StageDurationsMs": [300]}]"#,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let riposte = (1u64 << 28) | 80100;
+    let cast = || C_START_SKILL {
+        SkillId: riposte,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16260.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+
+    client.send(cast()).await;
+    assert!(
+        !skill_started(&mut client, riposte).await,
+        "Riposte without a block"
+    );
+    client.send(press_block(true, 0)).await;
+    assert!(next_bite_blocked(&mut client, online::game_id(1)).await);
+    client.send(cast()).await;
+    assert!(
+        skill_started(&mut client, riposte).await,
+        "Riposte after a block"
+    );
+    client.send(cast()).await;
+    assert!(
+        !skill_started(&mut client, riposte).await,
+        "one block allowed two Ripostes"
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn held_block_spends_stamina_until_it_breaks() {
+    let temp = tempfile::tempdir().unwrap();
+    // Warrior RE: 1,500 maximum. Each charge of 500 also holds regeneration for 3 s, so the
+    // third charge empties the pool and the fourth breaks the block.
+    let (address, server) = wolf_world(
+        &temp,
+        r#"{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 10.0}"#,
+        r#"[{"TemplateId": 10101, "SkillId": 20100, "StaminaRecoveryDelayMs": 3000,
+             "Defence": {"StaminaDrain": {"Amount": 500, "FirstMs": 100, "IntervalMs": 200}}}]"#,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.send(press_block(true, 0)).await;
+    let mut stamina = Vec::new();
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_PLAYER_CHANGE_STAMINA => {
+                stamina.push(S_PLAYER_CHANGE_STAMINA::decode(&packet).unwrap().Current);
+            }
+            opcode::S_ACTION_END => {
+                let end = S_ACTION_END::decode(&packet).unwrap();
+                if end.GameId == online::game_id(1) {
+                    assert_eq!(end.SkillId, BLOCK);
                     break;
                 }
             }
             _ => {}
         }
     }
+    assert_eq!(stamina, [1000, 500, 0]);
     drop(client);
     server.await.unwrap();
 }

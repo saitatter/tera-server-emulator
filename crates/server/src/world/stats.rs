@@ -30,8 +30,17 @@ impl Visit {
 
     pub(crate) fn set_block_stance(&self, stance: Option<crate::online::BlockStance>) {
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
-            player.block_stance = stance;
+            player.block.stance = stance;
         }
+    }
+
+    /// Whether the player's last block allows a follow-up skill; `spend` uses it up.
+    pub(crate) fn block_follow_up(&self, spend: bool) -> bool {
+        self.online
+            .lock()
+            .players
+            .get_mut(&self.character().Id)
+            .is_some_and(|player| player.block.follow_up(std::time::Instant::now(), spend))
     }
 
     pub fn apply_progression(

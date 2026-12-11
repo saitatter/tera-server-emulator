@@ -2,7 +2,10 @@
 
 ## Blocking (2026-12-11)
 
-- Holding a GF defence skill (catalog format 18) blocks NPC attacks from the front half, or from every side when the skill authors `allDirection`. A blocked hit deals no damage and broadcasts `S_DEFEND_SUCCESS`. Encrypted loopback covers a frontal block and an unblocked hit from behind; desktop rendering is unverified. Stamina drain, unblockable attacks and block-gated follow-ups (Riposte, Shield Counter) are not modelled.
+- Holding a GF defence skill blocks NPC attacks from the front half, or from every side when the skill authors `allDirection`. A blocked hit deals no damage and broadcasts `S_DEFEND_SUCCESS`.
+- Catalog format 19: a held block spends its authored stamina each interval (Lancer Shield Defence 50 RE every 500 ms) and breaks when the pool cannot pay. Spending stamina holds regeneration for the historical `stRecoveryDelay` (3 s on Lancer and Warrior skills, 1 s on Evasive Roll; `combat/stamina_recovery_delays.tsv`), so a Lancer can block for about 15 s. A block lasts until it is released or its stamina runs out; other held skills still end after 8 s.
+- NPC skills with `ignoreDefence` (5,605 attacks) and areas with `subIgnoreDefence` (841) pass through blocks. Skills with `afterDefenceSuccess="onlyAfter"` (146, Riposte and the Warrior follow-ups) need a block in the last 2 s (an emulator assumption) and spend it.
+- Encrypted loopback covers the frontal block, a hit from behind, an unblockable hit, the follow-up gate and the stamina drain; desktop rendering is unverified. Not modelled: player-vs-player blocks (the server has no PvP damage) and the historical forced attack after repeated blocks, which only two TW 100.02 AI entries author and GF does not ship.
 
 ## Party buffs, shields and changed bag slots (2026-12-11)
 

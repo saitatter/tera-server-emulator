@@ -52,6 +52,9 @@ pub struct CombatState {
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
     stamina: Option<i32>,
     stamina_due: Option<tokio::time::Instant>,
+    /// The pool does not regenerate before this time (the spending skill's
+    /// `stRecoveryDelay`).
+    stamina_recovers_at: Option<tokio::time::Instant>,
     /// NPCs whose boss gauge the client requested; damage updates keep the gauge current.
     boss_gauges: HashSet<u64>,
     in_combat: bool,
@@ -191,6 +194,10 @@ struct ActiveSkill {
     target: u64,
     pressed: bool,
     hit_targets: HashSet<u64>,
+    /// Stamina a held block spends, with the time of its next charge.
+    stamina_drain: Option<(tera_datacenter::StaminaDrain, tokio::time::Instant)>,
+    /// `stRecoveryDelay` of the skill, applied after each drain charge.
+    stamina_recovery_delay_ms: u32,
 }
 
 struct LastCast {
@@ -217,8 +224,36 @@ impl CombatState {
         self.in_combat
     }
 
+    /// Spends `amount` of the class resource and holds regeneration for `recovery_delay_ms`.
+    fn spend_stamina(
+        &mut self,
+        pool: Option<tera_assets::ClassResource>,
+        amount: i32,
+        recovery_delay_ms: u32,
+    ) -> io::Result<Vec<u8>> {
+        let (current, max) = self.stamina(pool);
+        let remaining = current - amount;
+        self.stamina = Some(remaining);
+        let now = tokio::time::Instant::now();
+        if recovery_delay_ms > 0 {
+            let until = now + Duration::from_millis(u64::from(recovery_delay_ms));
+            self.stamina_recovers_at =
+                Some(self.stamina_recovers_at.map_or(until, |at| at.max(until)));
+        }
+        if self.stamina_due.is_none()
+            && let Some(pool) = pool
+            && pool.recovery_per_tick() > 0
+        {
+            self.stamina_due = Some(now + Duration::from_millis(pool.tick_ms.max(1)));
+        }
+        stamina_frame(remaining, max)
+    }
+
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
-        let action = self.active_skill.as_ref().map(|a| a.next_stage_at);
+        let action = self.active_skill.as_ref().map(|a| {
+            a.stamina_drain
+                .map_or(a.next_stage_at, |(_, due)| due.min(a.next_stage_at))
+        });
         let hit = self.pending_hits.iter().map(|h| h.due_at).min();
         let stance = if self.in_combat && self.active_skill.is_none() {
             self.last_combat_at.map(|t| t + combat_timeout())
@@ -305,15 +340,23 @@ pub async fn tick(
         let pool = visit.class_resource();
         let (previous, max) = visit.stamina();
         let per_tick = pool.map_or(0, |pool| pool.recovery_per_tick());
-        let current = if visit.vitals().hp > 0 {
+        // A recent spend holds regeneration back; the pool ticks again once the delay ends.
+        let held_until = visit
+            .combat
+            .stamina_recovers_at
+            .filter(|&until| until > now);
+        let current = if held_until.is_some() {
+            previous
+        } else if visit.vitals().hp > 0 {
             (previous + per_tick).min(max)
         } else {
             previous
         };
         visit.combat.stamina = Some(current);
-        visit.combat.stamina_due = pool
-            .filter(|_| current < max && per_tick > 0)
-            .map(|pool| now + Duration::from_millis(pool.tick_ms.max(1)));
+        visit.combat.stamina_due = pool.filter(|_| current < max && per_tick > 0).map(|pool| {
+            let next = now + Duration::from_millis(pool.tick_ms.max(1));
+            held_until.map_or(next, |until| until.max(next))
+        });
         if current != previous {
             frames.push(stamina_frame(current, max)?);
         }
@@ -415,11 +458,38 @@ pub async fn tick(
         }
     }
 
+    // A held block spends stamina at each authored interval and breaks when the pool cannot
+    // pay the next charge.
+    let mut out_of_stamina = false;
+    if let Some(active) = visit.combat.active_skill.as_ref()
+        && let Some((drain, due)) = active.stamina_drain
+        && due <= now
+    {
+        let recovery_delay_ms = active.stamina_recovery_delay_ms;
+        let pool = visit.class_resource();
+        let (current, max) = visit.stamina();
+        if max > 0 && current >= drain.amount {
+            frames.push(
+                visit
+                    .combat
+                    .spend_stamina(pool, drain.amount, recovery_delay_ms)?,
+            );
+            if let Some(active) = visit.combat.active_skill.as_mut() {
+                active.stamina_drain = Some((
+                    drain,
+                    due + Duration::from_millis(u64::from(drain.interval_ms.max(1))),
+                ));
+            }
+        } else {
+            out_of_stamina = true;
+        }
+    }
+
     if let Some(active) = visit.combat.active_skill.as_mut()
-        && now >= active.next_stage_at
+        && (now >= active.next_stage_at || out_of_stamina)
     {
         let next_index = (active.stage as usize) + 1;
-        if next_index < active.stage_durations_ms.len() && !active.pressed {
+        if next_index < active.stage_durations_ms.len() && !active.pressed && !out_of_stamina {
             active.stage = next_index as u32;
             let delay =
                 stage_delay_ms(&active.stage_durations_ms, next_index, active.invincible_ms);

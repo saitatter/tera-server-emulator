@@ -1391,7 +1391,7 @@ mod tests {
                 shields: Default::default(),
                 damage_guard: Default::default(),
                 skill_hit_invincibility: None,
-                block_stance: None,
+                block: Default::default(),
             },
         );
         let now = Instant::now();
@@ -1423,6 +1423,7 @@ mod tests {
             }
             npc.active_attack = Some(ActiveNpcAttack {
                 categories: Vec::new(),
+                ignore_defence: false,
                 target_id: 1,
                 skill_id: 1101,
                 action_id: if cancelled { 2 } else { 1 },

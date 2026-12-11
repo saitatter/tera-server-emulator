@@ -45,6 +45,9 @@ pub struct SkillArea {
     /// Authored `Effect@atk`: the share of the skill's `totalAtk` dealt by this area.
     #[serde(default)]
     pub atk: f32,
+    /// Authored `Area@subIgnoreDefence`: a block does not stop a hit from this area.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_defence: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -91,6 +94,14 @@ pub struct PlayerSkill {
     pub hp_cost: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamina_cost: Option<i32>,
+    /// Time after this skill spends stamina before the pool regenerates again. GF strips the
+    /// historical `stRecoveryDelay`; `combat/stamina_recovery_delays.tsv` restores it.
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub stamina_recovery_delay_ms: u32,
+    /// Authored `Property@afterDefenceSuccess="onlyAfter"`: the skill (Riposte, Shield
+    /// Counter) can only follow a successful block.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_after_defence: bool,
     #[serde(default, deserialize_with = "null_to_default")]
     pub cooldown_ms: i32,
     /// Authored `showCoolTime`: the cooldown the client displays for a skill without its own
@@ -175,6 +186,20 @@ pub struct SkillDefence {
     /// Authored `Defence@allDirection`: blocks attacks from every side, not only the front.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub all_direction: bool,
+    /// Stamina the held stance spends: the repeating `Targeting` (`interval`, `until=-1`)
+    /// with a `Cost@st`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamina_drain: Option<StaminaDrain>,
+}
+
+/// Stamina a held skill spends: `amount` at `first_ms` after the start, then every
+/// `interval_ms` while it is held.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StaminaDrain {
+    pub amount: i32,
+    pub first_ms: u32,
+    pub interval_ms: u32,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -564,6 +589,9 @@ pub struct NpcAttackSkill {
     pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
     #[serde(default)]
     pub root_motion_distance: f32,
+    /// Authored `Skill@ignoreDefence`: no block stops this attack.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_defence: bool,
     #[serde(default, skip_serializing_if = "NpcAttackFallbacks::is_empty")]
     pub fallbacks: NpcAttackFallbacks,
 }

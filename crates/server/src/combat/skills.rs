@@ -3,6 +3,11 @@
 
 use super::*;
 
+/// How long a held charge or press skill lasts without a release.
+const HELD_SKILL_LIMIT_MS: u64 = 8_000;
+/// Safety cap on a held block; release or an empty stamina pool ends it first.
+const HELD_BLOCK_LIMIT_MS: u64 = 3_600_000;
+
 /// `S_CREST_MESSAGE` type for a skill whose cooldown a passive or glyph reset.
 const CREST_MESSAGE_COOLDOWN_RESET: u32 = 6;
 
@@ -494,6 +499,16 @@ pub(super) async fn play_skill(
         .unwrap_or(0)
         .max(0);
     let (stamina, stamina_max) = visit.stamina();
+    // Riposte and Shield Counter (`afterDefenceSuccess="onlyAfter"`) answer a block.
+    let follows_block = skill_info.as_ref().is_some_and(|s| s.only_after_defence);
+    if follows_block && !visit.block_follow_up(false) {
+        return Ok(vec![
+            S_CANNOT_START_SKILL {
+                SkillId: encode_action_skill_id(player_skill_id),
+            }
+            .encode()?,
+        ]);
+    }
     if hp_cost >= vitals.hp
         || mp_cost > vitals.mp
         || (stamina_cost > 0 && (stamina_max == 0 || stamina_cost > stamina))
@@ -622,6 +637,9 @@ pub(super) async fn play_skill(
         }
     }
 
+    if follows_block {
+        visit.block_follow_up(true);
+    }
     if hp_cost > 0 || mp_cost > 0 {
         let updated = Vitals {
             hp: vitals.hp - hp_cost,
@@ -630,17 +648,16 @@ pub(super) async fn play_skill(
         };
         frames.extend(visit.apply_vitals(updated)?);
     }
+    let stamina_recovery_delay_ms = skill_info
+        .as_ref()
+        .map_or(0, |s| s.stamina_recovery_delay_ms);
     if stamina_cost > 0 {
-        let remaining = stamina - stamina_cost;
-        visit.combat.stamina = Some(remaining);
-        if visit.combat.stamina_due.is_none()
-            && let Some(pool) = visit.class_resource()
-            && pool.recovery_per_tick() > 0
-        {
-            visit.combat.stamina_due =
-                Some(tokio::time::Instant::now() + Duration::from_millis(pool.tick_ms.max(1)));
-        }
-        frames.push(stamina_frame(remaining, stamina_max)?);
+        let pool = visit.class_resource();
+        frames.push(
+            visit
+                .combat
+                .spend_stamina(pool, stamina_cost, stamina_recovery_delay_ms)?,
+        );
     }
 
     let (_, current_xyz) = visit.location();
@@ -766,8 +783,12 @@ pub(super) async fn play_skill(
 
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
-    let first_delay = if cast.held_input {
-        8_000
+    let block = skill_info.as_ref().and_then(|skill| skill.defence);
+    let first_delay = if cast.held_input && block.is_some() {
+        // A block lasts until it is released or its stamina runs out; the hour is only a cap.
+        HELD_BLOCK_LIMIT_MS
+    } else if cast.held_input {
+        HELD_SKILL_LIMIT_MS
     } else {
         stage_delay_ms(&stage_durations, 0, invincible_ms)
     };
@@ -856,6 +877,16 @@ pub(super) async fn play_skill(
         target: cast.target,
         pressed: cast.held_input,
         hit_targets: HashSet::new(),
+        stamina_drain: block
+            .and_then(|block| block.stamina_drain)
+            .filter(|_| cast.held_input && stamina_max > 0)
+            .map(|drain| {
+                (
+                    drain,
+                    now_stage + Duration::from_millis(u64::from(drain.first_ms)),
+                )
+            }),
+        stamina_recovery_delay_ms,
     });
     for buff in skill_info
         .as_ref()

@@ -2,10 +2,12 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
-## CI flake fixes (2026-12-11)
+## CI and launcher icon (2026-12-11)
 
 - Windows reports a client that closes while the server is writing as `ConnectionAborted` (10053); the server and the test harness now treat it like `ConnectionReset`/EOF as a normal disconnect.
 - The combat end-to-end test respawns its mob after 1500 ms (was 350 ms) so the respawn cannot overtake the cooldown rejection on slow runners.
+- CI caches Cargo builds (`Swatinem/rust-cache`, saved from `main` only), cancels superseded runs only on PRs so every `main` push is verified, and uses the Node 24 action majors.
+- `assets/ui/tera.ico` is now the client's own icon (6 images, 16-64 px) rebuilt from the GF `TERA.exe` icon group, as DarkBlood ships its game icon; the launcher and installer embed it unchanged.
 
 ## Server banner (2026-12-11)
 
@@ -91,7 +93,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - **Zozo doll departure script & marker hide (`81813` / `5990001`)**: `work_objects.rs` previously sent `S_START_ACTION_SCRIPT` (`5990001`, `playingTime=5000` with fade-out and red system text at `1000 ms`) and `S_LOAD_TOPO` in the same burst. It now syncs/despawns the work object marker immediately when starting the departure script and delays `teleport_to` via `PendingWorkTeleport` for the script's authored duration (`5000 ms` for `5990001`, `4200 ms` for `40000`, `3000 ms` for `5990009`/`9507006`).
 - **Air reactions (knockup / aerial suspension, e.g. Valkyrie Leaping Slash `60100`)**: Added `assets/game/combat/skill_air_reactions.tsv` and `assets/game/combat/npc_air_reactions.tsv` (via `tera-codegen datasheets`) and `S_AIR_REACTION_END` in `schemas/combat.prot`. `combat/hits.rs` and `npcs.rs` now track per-targeting `Targeting` indices, retain zero-power air-reaction targetings (such as Leaping Slash's aerial slam-down), populate `S_EACH_SKILL_RESULT`'s `ReactionEnable`/`ReactionAir`/`ReactionAirChain`/`ReactionSkillId` for normal/minion NPCs, pause airborne NPC AI, and broadcast `S_AIR_REACTION_END` when the air reaction finishes.
 - **Desktop feedback pass (2026-12-07)**: Fixed per-class base `RunSpeed`/`WalkSpeed`/`AttackSpeed` in `world/stats.rs` (`UserData` base 95–130 + starting speed passive = 170 instead of 150 + 60 = 210); restored a 3 s waypoint dwell with `NPC_MOVE_STOP` in `npcs/movement.rs::patrol`; added `S_SYSTEM_MESSAGE_LOOT_ITEM` (`@379`) popups for loot pickups, gathering and quest rewards; implemented passive crit-rate multipliers (`type 155, method 3`, e.g. Valkyrie `94009` 5× crit on Slash 4th hit) and passive skill cooldown resets (`type 76`, e.g. Valkyrie `94002` resetting Leaping Slash category `13006`); fixed `S_UPDATE_QUEST`'s second `int32` field (`DbId`, not `Step`) and restored incremental `S_QUEST_INFO` (without `S_CLEAR_QUEST_INFO`) + `S_UPDATE_QUEST` in `journal::update_quests` so quest gathering advances the tracker and clears Sticky Grass markers.
-- **Ambient balloons, typed effects registry and launcher icon (2026-12-07)**: Imported `PeaceState` `popupMsg`/`msgProb`/`msgInterval` into `assets/world/npcBalloons*.tsv` and broadcast periodic `S_QUEST_BALLOON` (`@npc:<id>`) in `npcs/movement.rs`; added `tera_assets::effects` (`AbnormalityEffectType` and `PassivityEffectType`) replacing raw effect IDs plus `docs/COMBAT_REGISTRY.md` (effect progress + 13-class skill checklist) via `tera-codegen progress`; added original `assets/ui/tera.ico` embedded via `crates/launcher/build.rs` (`winresource`) and `packaging/installer.iss`.
+- **Ambient balloons, typed effects registry and launcher icon (2026-12-07)**: Imported `PeaceState` `popupMsg`/`msgProb`/`msgInterval` into `assets/world/npcBalloons*.tsv` and broadcast periodic `S_QUEST_BALLOON` (`@npc:<id>`) in `npcs/movement.rs`; added `tera_assets::effects` (`AbnormalityEffectType` and `PassivityEffectType`) replacing raw effect IDs plus `docs/COMBAT_REGISTRY.md` (effect progress + 13-class skill checklist) via `tera-codegen progress`; added `assets/ui/tera.ico` embedded via `crates/launcher/build.rs` (`winresource`) and `packaging/installer.iss`.
 - Rebuilt local format-15 catalog (28/28 checksums verified); all workspace tests and Clippy passed.
 
 ## Combat and quest parity pass (2026-12-06)

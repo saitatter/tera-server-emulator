@@ -74,6 +74,12 @@ enum Choice {
         task: i32,
         text: u32,
     },
+    /// The confirmation button of a quest conversation: only pressing it counts the talk
+    /// objective of `task`, and turns the quest in when that was its last step.
+    Confirm {
+        quest: i32,
+        task: i32,
+    },
 }
 
 impl Choice {
@@ -591,53 +597,44 @@ pub async fn dispatch(
                     }
                 }
                 Choice::TurnIn(quest_id) => {
+                    if turn_in(db, catalog, visit, &dialog, quest_id, &mut frames).await? {
+                        return Ok(frames);
+                    }
+                }
+                Choice::Confirm { quest, task } => {
                     frames.extend(
-                        complete_quest(
+                        credit_contact_objectives(
                             db.clone(),
                             catalog.clone(),
                             visit,
-                            quest_id,
-                            Some(dialog.npc),
+                            dialog.npc,
+                            ContactCredit::Story { quest, task },
                         )
                         .await?,
                     );
-                    // Reopen the NPC menu when the NPC still has quests or services, so the
-                    // player chooses the next quest from the list instead of jumping straight
-                    // into its offer dialog.
                     let snapshot = snapshot(db.clone(), visit.character().Id).await?;
-                    let (mut choices, mut buttons) =
-                        build_choices(&catalog, dialog.npc, &snapshot.rows);
-                    push_source_entries(&catalog, dialog.source, &mut choices, &mut buttons);
-                    if !buttons.is_empty() {
-                        visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
-                        let dialog_id = visit.dialogs.next_id;
-                        for (choice, entry) in choices.iter().zip(buttons.iter_mut()) {
-                            if let Some(quest) = choice.quest() {
-                                entry.Id = quest as u32;
-                            }
+                    frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot.rows)?);
+                    let row = snapshot
+                        .rows
+                        .iter()
+                        .find(|row| row.id == quest && !row.completed);
+                    let journal = catalog.quest(quest);
+                    if journal
+                        .zip(row)
+                        .is_some_and(|(journal, row)| ends_here(journal, row, dialog.npc))
+                    {
+                        if turn_in(db, catalog, visit, &dialog, quest, &mut frames).await? {
+                            return Ok(frames);
                         }
-                        let npc = dialog.npc;
-                        let actor = dialog.actor;
-                        let source = dialog.source;
-                        visit.dialogs.active = Some(Dialog {
-                            actor,
-                            npc,
-                            source,
-                            choices,
-                            id: dialog_id,
-                        });
-                        frames.push(
-                            S_DIALOG {
-                                Buttons: buttons,
-                                GameId: actor,
-                                Type: MENU_DIALOG,
-                                Key1: npc.template_id,
-                                Key2: u32::from(npc.hunting_zone_id),
-                                TextId: source_dialog_text_id(&catalog, source),
-                                Id: dialog_id,
-                                ..Default::default()
-                            }
-                            .encode()?,
+                    } else if let Some(next) = journal.zip(row).and_then(|(journal, row)| {
+                        journal
+                            .story_dialog(row.step, dialog.npc)
+                            .filter(|next| row.step > 0 && next.id != task)
+                    }) {
+                        // The next step continues the conversation with the same NPC.
+                        let (next, text) = (next.id, next.dialog_text_id());
+                        frames.extend(
+                            open_story(db, catalog, visit, dialog, quest, next, text).await?,
                         );
                         return Ok(frames);
                     }
@@ -710,8 +707,85 @@ fn open_offer(
     Ok(Some(packet))
 }
 
-/// Plays the quest conversation picked in the NPC's menu. Its talk objective counts now; a
-/// quest that ends here offers its turn-in with the rewards, the others close with Continue.
+/// Whether the quest is ready to be turned in to `npc` now.
+fn ends_here(quest: &JournalQuest, row: &SavedQuest, npc: QuestNpc) -> bool {
+    quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step)) == Some(npc)
+        && (row.step == 0 || quest.terminal_delivery(row.step).is_some())
+}
+
+/// Whether confirming the talk objective of the current step finishes the quest at `npc`.
+fn talk_ends_here(quest: &JournalQuest, row: &SavedQuest, npc: QuestNpc) -> bool {
+    row.step > 0
+        && quest.task(row.step).is_some_and(|task| {
+            matches!(task.kind(), 1 | 4)
+                && task.next_id.is_none()
+                && task.branches.is_empty()
+                && !task.contact_credits(npc).is_empty()
+        })
+        && quest.turn_in_npc_at(row.step) == Some(npc)
+}
+
+/// Turns the quest in and reopens the NPC menu when the NPC still has quests or services, so
+/// the player chooses the next quest from the list instead of jumping straight into its offer
+/// dialog. Returns whether the menu was reopened (the caller closes the dialog otherwise).
+async fn turn_in(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    dialog: &Dialog,
+    quest_id: i32,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<bool> {
+    frames.extend(
+        complete_quest(
+            db.clone(),
+            catalog.clone(),
+            visit,
+            quest_id,
+            Some(dialog.npc),
+        )
+        .await?,
+    );
+    let snapshot = snapshot(db, visit.character().Id).await?;
+    let (mut choices, mut buttons) = build_choices(&catalog, dialog.npc, &snapshot.rows);
+    push_source_entries(&catalog, dialog.source, &mut choices, &mut buttons);
+    if buttons.is_empty() {
+        return Ok(false);
+    }
+    visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
+    let id = visit.dialogs.next_id;
+    for (choice, entry) in choices.iter().zip(buttons.iter_mut()) {
+        if let Some(quest) = choice.quest() {
+            entry.Id = quest as u32;
+        }
+    }
+    let (npc, actor, source) = (dialog.npc, dialog.actor, dialog.source);
+    visit.dialogs.active = Some(Dialog {
+        actor,
+        npc,
+        source,
+        choices,
+        id,
+    });
+    frames.push(
+        S_DIALOG {
+            Buttons: buttons,
+            GameId: actor,
+            Type: MENU_DIALOG,
+            Key1: npc.template_id,
+            Key2: u32::from(npc.hunting_zone_id),
+            TextId: source_dialog_text_id(&catalog, source),
+            Id: id,
+            ..Default::default()
+        }
+        .encode()?,
+    );
+    Ok(true)
+}
+
+/// Plays the quest conversation picked in the NPC's menu. Its talk objective counts only when
+/// the player presses the confirmation button; closing the window leaves it pending. A quest
+/// that ends here shows its rewards and turns in on that button.
 async fn open_story(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -721,28 +795,21 @@ async fn open_story(
     task_id: i32,
     text_id: u32,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let mut frames = credit_contact_objectives(
-        db.clone(),
-        catalog.clone(),
-        visit,
-        dialog.npc,
-        ContactCredit::Story(quest_id),
-    )
-    .await?;
+    let mut frames = Vec::new();
     let snapshot = snapshot(db, visit.character().Id).await?;
-    frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot.rows)?);
-    let turn_in = catalog
-        .quest(quest_id)
-        .zip(
-            snapshot
-                .rows
-                .iter()
-                .find(|row| row.id == quest_id && !row.completed),
-        )
-        .filter(|(quest, row)| {
-            quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step)) == Some(dialog.npc)
-                && (row.step == 0 || quest.terminal_delivery(row.step).is_some())
-        });
+    let row = snapshot
+        .rows
+        .iter()
+        .find(|row| row.id == quest_id && !row.completed);
+    // The talk of the current step is still pending until the player confirms it.
+    let pending = row.is_some_and(|row| row.step > 0 && row.step == task_id);
+    let turn_in = catalog.quest(quest_id).zip(row).filter(|(quest, row)| {
+        ends_here(quest, row, dialog.npc) || (pending && talk_ends_here(quest, row, dialog.npc))
+    });
+    let confirm = Choice::Confirm {
+        quest: quest_id,
+        task: task_id,
+    };
     // The task's own completion label (`완료버튼Text`, such as "Right. Okay.") closes the
     // conversation, as in the historical dialogs.
     let label = catalog
@@ -752,7 +819,11 @@ async fn open_story(
         .map(|text| safe_title(text, quest_id));
     let (choices, buttons, rewards) = match turn_in {
         Some((quest, row)) => (
-            vec![Choice::TurnIn(quest_id)],
+            vec![if pending {
+                confirm
+            } else {
+                Choice::TurnIn(quest_id)
+            }],
             vec![button(
                 &label
                     .clone()
@@ -783,6 +854,9 @@ async fn open_story(
             if choices.is_empty() {
                 let close = label.unwrap_or_else(|| "Continue".to_owned());
                 buttons.push(button(&close, 1, COMPLETE_BUTTON));
+                if pending {
+                    choices.push(confirm);
+                }
             }
             (choices, buttons, Vec::new())
         }

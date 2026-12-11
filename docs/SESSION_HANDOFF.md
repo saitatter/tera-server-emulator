@@ -2,6 +2,11 @@
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Quest talks count on confirmation (2026-12-11, issue #19)
+
+- Opening a quest conversation (type 3) no longer credits its talk objective; the closing button (`Choice::Confirm`) does, then turns in a quest whose last talk this was, opens the next conversation at the same NPC, or closes. Closing the window leaves the objective pending. Manual branches were already deferred; auto branches now roll on confirmation.
+- Desktop retest wanted: Niyum in 59902 should keep "talk" until **F**, then show the Thorn Bush step.
+
 ## CI and launcher icon (2026-12-11)
 
 - Windows reports a client that closes while the server is writing as `ConnectionAborted` (10053); the server and the test harness now treat it like `ConnectionReset`/EOF as a normal disconnect.

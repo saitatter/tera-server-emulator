@@ -378,9 +378,8 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     );
     client.expect(opcode::S_DIALOG_CLOSE).await;
 
-    // Contact Scout: the menu lists the quest conversation; the visit counts once it is picked.
-    // Choosing it credits task 1, advances to task 2, clears the scout marker and sets the giver
-    // active (11).
+    // Contact Scout: the menu lists the quest conversation. Picking it only opens the
+    // conversation; the visit counts when the player confirms it (issue #19).
     client
         .send(C_NPC_CONTACT {
             GameId: scout.GameId,
@@ -406,6 +405,25 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             ..Default::default()
         })
         .await;
+    let story = client.receive::<S_DIALOG>().await;
+    assert_eq!(
+        (story.Type, story.QuestTaskId, story.TextId),
+        (3, 1, 200102)
+    );
+    assert_eq!(story.Buttons[0].Text, "Right. Okay.");
+    assert!(story.QuestRewards.is_empty());
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.quest_journal(1).unwrap()[0].step, 1);
+
+    // Confirming credits task 1, advances to task 2, sets the giver active (11), clears the
+    // scout marker and closes the conversation.
+    client
+        .send(C_DIALOG {
+            Id: story.Id,
+            Index: story.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
     let after_visit = next_quest_snapshot(&mut client).await;
     assert_eq!(after_visit.Quests[0].Step, 2);
     let giver_active = client.receive::<S_QUEST_VILLAGER_INFO>().await;
@@ -415,15 +433,10 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     );
     let scout_clear = client.receive::<S_QUEST_VILLAGER_INFO>().await;
     assert_eq!((scout_clear.GameId, scout_clear.Marker), (scout.GameId, 0));
-    let story = client.receive::<S_DIALOG>().await;
-    assert_eq!(
-        (story.Type, story.QuestTaskId, story.TextId),
-        (3, 1, 200102)
-    );
-    assert_eq!(story.Buttons[0].Text, "Right. Okay.");
+    client.expect(opcode::S_DIALOG_CLOSE).await;
 
-    // Contact Quest Giver and pick the quest: credits task 2 -> step 0 (turn-in), sets the giver
-    // marker to 2 and offers the turn-in inside the conversation.
+    // Contact Quest Giver and pick the quest: the final conversation shows the rewards and one
+    // completion bar, still without progress until it is pressed.
     client
         .send(C_NPC_CONTACT {
             GameId: giver.GameId,
@@ -445,13 +458,6 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             ..Default::default()
         })
         .await;
-    let ready = next_quest_snapshot(&mut client).await;
-    assert_eq!(ready.Quests[0].Step, 2);
-    let giver_turnin = client.receive::<S_QUEST_VILLAGER_INFO>().await;
-    assert_eq!(
-        (giver_turnin.GameId, giver_turnin.Marker),
-        (giver.GameId, 2)
-    );
     let turnin = client.receive::<S_DIALOG>().await;
     assert_eq!(
         (turnin.Type, turnin.QuestTaskId, turnin.TextId),
@@ -463,8 +469,10 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         (turnin.Buttons[0].Text.as_str(), turnin.Buttons[0].Type),
         ("Complete Meet Guide", 5)
     );
+    assert_eq!(turnin.QuestRewards.len(), 1);
+    assert_eq!(store.quest_journal(1).unwrap()[0].step, 2);
 
-    // Turn in quest 2001: awards XP/gold/item 500, levels up to 2, auto-chains 2002, reconciles markers.
+    // Pressing it credits task 2 (step 0, giver turn-in marker 2) and turns the quest in.
     client
         .send(C_DIALOG {
             Id: turnin.Id,
@@ -472,6 +480,15 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             ..Default::default()
         })
         .await;
+    let ready = next_quest_snapshot(&mut client).await;
+    assert_eq!(ready.Quests[0].Step, 2);
+    let giver_turnin = client.receive::<S_QUEST_VILLAGER_INFO>().await;
+    assert_eq!(
+        (giver_turnin.GameId, giver_turnin.Marker),
+        (giver.GameId, 2)
+    );
+
+    // Turn in quest 2001: awards XP/gold/item 500, levels up to 2, auto-chains 2002, reconciles markers.
     let levelup = client.receive::<S_USER_LEVELUP>().await;
     assert_eq!(levelup.Level, 2);
     client.expect(opcode::S_PLAYER_STAT_UPDATE).await;
@@ -1184,6 +1201,15 @@ async fn dialog_quest_teleport_spawns_destination_npc_after_load_topo_fin() {
         .send(C_DIALOG {
             Id: menu.Id,
             Index: menu.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
+    let story = client.receive::<S_DIALOG>().await;
+    assert_eq!((story.Type, story.QuestTaskId), (3, 3));
+    client
+        .send(C_DIALOG {
+            Id: story.Id,
+            Index: story.Buttons[0].Index,
             ..Default::default()
         })
         .await;

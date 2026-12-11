@@ -373,8 +373,8 @@ pub(super) enum ContactCredit {
     /// Every objective at the NPC, except the quests whose story the player opens from the
     /// NPC's menu.
     Contact { deferred: Vec<i32> },
-    /// The quest whose story the player selected in the menu.
-    Story(i32),
+    /// The confirmed conversation of a quest's task, selected in the NPC's menu.
+    Story { quest: i32, task: i32 },
     /// A manual branch option: quest, task and the task it leads to.
     Branch { quest: i32, step: i32, next: i32 },
 }
@@ -400,7 +400,7 @@ pub(super) async fn credit_contact_objectives(
             .filter(|row| !row.completed && row.step > 0)
             .filter(|row| match &credit {
                 ContactCredit::Contact { deferred } => !deferred.contains(&row.id),
-                ContactCredit::Story(quest) => row.id == *quest,
+                ContactCredit::Story { quest, task } => (row.id, row.step) == (*quest, *task),
                 ContactCredit::Branch { .. } => true,
             })
         {
@@ -420,7 +420,9 @@ pub(super) async fn credit_contact_objectives(
                     {
                         Some(next)
                     }
-                    ContactCredit::Contact { .. } | ContactCredit::Story(_) if task.branch_auto => {
+                    ContactCredit::Contact { .. } | ContactCredit::Story { .. }
+                        if task.branch_auto =>
+                    {
                         let roll = getrandom::u32()
                             .map_err(|error| io::Error::other(error.to_string()))?;
                         task.automatic_branch(roll)

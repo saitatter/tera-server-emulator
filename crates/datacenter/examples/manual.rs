@@ -73,7 +73,7 @@ fn named(labels: &Labels, group: &str, case: &str) -> Option<String> {
 }
 fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Result<()> {
     let mut index = format!(
-        "# Manual playtests\n\nOnly mark a box after observing that exact result in the desktop client. Edit the relevant page on GitHub and change `[ ]` to `[x]`. Include the build, class, server revision and evidence in the commit or linked issue. Leave untested, blocked and failing checks open. Clear a pass on regression.\n\nSearch by the English name displayed in the game. Technical keys are hidden in Markdown comments. Entries without an identified label are excluded from the named totals. Some entries are candidates pending implementation. Use the first and last names below to find a page. Refresh counts from the workspace root with `{command} -- --summary`. Omit `-- --summary` to include new cases from the local GF catalog, data/extracted-115/image.dat and world tables. Regeneration keeps previous cases and their marks. Change only the boxes on generated pages.\n\n| Area | Passed | Total |\n|---|---:|---:|\n"
+        "# Manual playtests\n\nOnly mark a box after observing that exact result in the desktop client. Edit the relevant page on GitHub and change `[ ]` to `[x]`. Include the build, class, server revision and evidence in the commit or linked issue. Leave untested, blocked and failing checks open. Clear a pass on regression.\n\nSearch by the English name displayed in the game. The [coverage report](coverage.md) shows how many source checks have names. Technical keys are hidden in Markdown comments. Entries without an identified label are excluded from the named totals. Some entries are candidates pending implementation. Use the first and last names below to find a page. Refresh counts from the workspace root with `{command} -- --summary`. Omit `-- --summary` to include new cases from the local GF catalog, data/extracted-115/image.dat and world tables. Regeneration keeps previous cases and their marks. Change only the boxes on generated pages.\n\n| Area | Passed | Total |\n|---|---:|---:|\n"
     );
     if dir.exists() {
         for entry in fs::read_dir(dir)? {
@@ -85,6 +85,10 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
             }
         }
     }
+    let refresh_coverage = cases.values().any(|ids| !ids.is_empty());
+    let mut coverage = String::from(
+        "# Check generation coverage\n\n[Playtest progress](README.md)\n\nA candidate is an action on a source entry. The count includes internal references, variants and entries without a usable English name. Named checks are generated for testers. Only the playtest register records human results. Older checks are retained even when a source entry disappears.\n\n| Area | Candidates | Named | Unresolved |\n|---|---:|---:|---:|\n",
+    );
     let mut total = 0;
     let mut passed = 0;
     let mut files = Vec::new();
@@ -98,8 +102,11 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
                 existing.insert(identity.to_owned(), row.clone());
             }
         }
+        let candidates = ids.len();
+        let mut resolved = 0;
         for id in ids {
             if let Some(row) = named(labels, &group, &id) {
+                resolved += 1;
                 let identity = row.rsplit_once("` ").unwrap().1;
                 let mark = existing
                     .remove(identity)
@@ -108,6 +115,10 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
                 rows.insert(row, mark);
             }
         }
+        coverage += &format!(
+            "| {group} | {candidates} | {resolved} | {} |\n",
+            candidates - resolved
+        );
         if rows.is_empty() {
             continue;
         }
@@ -120,6 +131,7 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
         );
         let mut sorted: Vec<_> = rows.into_iter().collect();
         sorted.sort_by_cached_key(|r| r.0.to_lowercase());
+        let mut directory = BTreeMap::<String, BTreeSet<usize>>::new();
         for (i, page) in sorted.chunks(175).enumerate() {
             let name = format!("{:04}.md", i + 1);
             let mut body = format!(
@@ -127,6 +139,25 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
                 i + 1
             );
             for (id, done) in page {
+                if matches!(
+                    group.as_str(),
+                    "Quests"
+                        | "Quest-steps"
+                        | "Dungeon-zones"
+                        | "Dungeon-maps"
+                        | "Skills"
+                        | "Classes"
+                ) || group.starts_with("Skills-")
+                {
+                    let label = id.split('`').nth(1).ok_or("Missing display name")?;
+                    let title = match group.as_str() {
+                        "Quest-steps" | "Dungeon-maps" | "Skills" => {
+                            label.rsplit_once(" / ").map_or(label, |(v, _)| v)
+                        }
+                        _ => label,
+                    };
+                    directory.entry(title.to_owned()).or_default().insert(i + 1);
+                }
                 body += &format!("- [{}] {id}\n", if *done { 'x' } else { ' ' });
             }
             let key = |i: usize| page[i].0.split('`').nth(1).unwrap();
@@ -140,9 +171,25 @@ fn render(labels: &Labels, dir: &Path, mut cases: Cases, command: &str) -> Resul
             );
             files.push((folder.join(name), body));
         }
+        if !directory.is_empty() {
+            list += "\n## Find by name\n\nUse the browser search to find a name, then open its checklist page.\n\n";
+            let mut entries: Vec<_> = directory.into_iter().collect();
+            entries.sort_by_cached_key(|(title, _)| title.to_lowercase());
+            for (title, pages) in entries {
+                let links = pages
+                    .into_iter()
+                    .map(|n| format!("[{n}]({n:04}.md)"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                list += &format!("- `{title}` ? {links}\n");
+            }
+        }
         files.push((folder.join("README.md"), list));
     }
     index += &format!("| **Total** | **{passed}** | **{total}** |\n");
+    if refresh_coverage {
+        files.push((dir.join("coverage.md"), coverage));
+    }
     files.push((dir.join("README.md"), index));
     for (path, text) in files {
         if fs::read_to_string(&path).is_ok_and(|s| s.replace("\r\n", "\n") == text) {
@@ -581,4 +628,34 @@ fn lookup(labels: &Labels, group: &str, key: &str) -> Option<String> {
         return Some(key.into());
     }
     labels.get(&(group.into(), key.into())).cloned()
+}
+
+#[test]
+fn label_changes_preserve_only_the_matching_action() -> Result<()> {
+    let path = std::env::temp_dir().join(format!(
+        "{}-rename-{}",
+        env!("CARGO_PKG_NAME"),
+        std::process::id()
+    ));
+    fs::create_dir(&path)?;
+    let mut c = Cases::new();
+    add(&mut c, "Quests", "Q", &["Accept", "Finish"]);
+    let mut labels = Labels::new();
+    let key = ("Quests".to_string(), "Q".to_string());
+    labels.insert(key.clone(), "First name".into());
+    render(&labels, &path, c.clone(), "test")?;
+    let page = path.join("Quests/0001.md");
+    fs::write(
+        &page,
+        fs::read_to_string(&page)?.replacen("- [ ]", "- [x]", 1),
+    )?;
+    labels.insert(key, "Second name".into());
+    render(&labels, &path, c, "test")?;
+    render(&Labels::new(), &path, Cases::new(), "test")?;
+    let text = fs::read_to_string(page)?;
+    assert!(!text.contains("First name"));
+    assert!(text.contains("[x] `Second name` Accept") && text.contains("[ ] `Second name` Finish"));
+    assert!(fs::read_to_string(path.join("coverage.md"))?.contains("| Quests | 2 | 2 | 0 |"));
+    fs::remove_dir_all(path)?;
+    Ok(())
 }

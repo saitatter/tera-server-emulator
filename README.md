@@ -1,5 +1,7 @@
 # TERA Online: Offline & LAN Server Emulator
 
+[Datasheet coverage](docs/DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections.
+
 [![CI](https://github.com/saitatter/tera-server-emulator/actions/workflows/ci.yml/badge.svg)](https://github.com/saitatter/tera-server-emulator/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/saitatter/tera-server-emulator?include_prereleases&label=release)](https://github.com/saitatter/tera-server-emulator/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)

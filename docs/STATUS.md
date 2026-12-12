@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+[Datasheet coverage](DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections. Use the documented --check command after regeneration. Unmapped fields and test names are review leads. Only manual checkboxes record client passes.
+
 The NPC registry now separates targets, damage, loot, simulation and presentation. NPC visibility is per viewer and no longer cancels other players' attacks. The Deplen scene override suppresses ambient actions on the injured model (#32). Verify the pose and the #21 and #30 transitions in the client. Combat, skills, dialogue and work objects now separate dispatch from lifecycle and effects.
 
 The [playtest register](manual/README.md) links each indexed name to the checklist and shows passes per name for quests, classes, skills and dungeons. The coverage report counts named and unresolved candidates separately from tester results. Summary refresh preserves the last source report.

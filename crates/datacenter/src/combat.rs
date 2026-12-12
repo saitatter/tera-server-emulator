@@ -651,6 +651,10 @@ pub struct CombatCatalog {
 }
 
 impl CombatCatalog {
+    pub(crate) fn player_skill_count(&self) -> usize {
+        self.player_skills.len()
+    }
+
     pub fn from_cache(directory: &Path) -> io::Result<Self> {
         let player_skills: HashMap<(u32, u32), PlayerSkill> =
             read_json::<Vec<PlayerSkill>>(&directory.join("player_skills.json"))?

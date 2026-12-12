@@ -618,6 +618,27 @@ pub(crate) fn read_json<T: Default + DeserializeOwned>(path: &Path) -> io::Resul
     }
 }
 
+impl RuntimeCatalog {
+    /// Counts after deserialization, filtering and key collisions.
+    pub fn projection_counts(&self) -> BTreeMap<&'static str, usize> {
+        BTreeMap::from([
+            ("AchievementList", self.achievements.len()),
+            ("Quest", self.quests.len()),
+            ("ItemData", self.items.categories.len()),
+            ("NpcData", self.combat.npc_template_count()),
+            ("SkillData", self.combat.player_skill_count()),
+            (
+                "SkillGetConList",
+                self.class_skills.values().map(Vec::len).sum(),
+            ),
+            ("CrestData", self.crests.len()),
+            ("Passivity", self.passivities.len()),
+            ("Abnormality", self.abnormalities.len()),
+            ("WorkObjectData", self.work_objects.len()),
+        ])
+    }
+}
+
 #[cfg(test)]
 mod rank_tests {
     use super::current_ranks;
